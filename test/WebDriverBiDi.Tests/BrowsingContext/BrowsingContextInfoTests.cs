@@ -34,6 +34,7 @@ public class BrowsingContextInfoTests
         Assert.NotNull(info.Children);
         Assert.Empty(info.Children);
         Assert.Null(info.Parent);
+        Assert.Null(info.Title);
     }
 
     [Fact]
@@ -69,6 +70,7 @@ public class BrowsingContextInfoTests
         Assert.NotNull(info.Children);
         Assert.Single(info.Children);
         Assert.Null(info.Parent);
+        Assert.Null(info.Title);
     }
 
     [Fact]
@@ -97,6 +99,35 @@ public class BrowsingContextInfoTests
         Assert.Empty(info.Children);
         Assert.NotNull(info.Parent);
         Assert.Equal("parentContextId", info.Parent);
+        Assert.Null(info.Title);
+    }
+
+    [Fact]
+    public void TestCanDeserializeWithOptionalTitle()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "clientWindow": "myClientWindowId",
+                        "url": "http://example.com",
+                        "userContext": "myUserContextId",
+                        "originalOpener": "openerContext",
+                        "children": [],
+                        "title": "myTitle"
+                      }
+                      """;
+        BrowsingContextInfo? info = JsonSerializer.Deserialize<BrowsingContextInfo>(json, this.options);
+        Assert.NotNull(info);
+        Assert.IsType<BrowsingContextInfo>(info);
+
+        Assert.Equal("myContextId", info.BrowsingContextId);
+        Assert.Equal("http://example.com", info.Url);
+        Assert.Equal("myClientWindowId", info.ClientWindowId);
+        Assert.Equal("openerContext", info.OriginalOpener);
+        Assert.NotNull(info.Children);
+        Assert.Empty(info.Children);
+        Assert.Null(info.Parent);
+        Assert.Null(info.Title);
     }
 
     [Fact]
@@ -124,6 +155,7 @@ public class BrowsingContextInfoTests
         Assert.NotNull(info.Children);
         Assert.Empty(info.Children);
         Assert.Null(info.Parent);
+        Assert.Null(info.Title);
     }
 
     [Fact]
@@ -428,6 +460,22 @@ public class BrowsingContextInfoTests
                         "userContext": "myUserContextId",
                         "children": [],
                         "parent": {}
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<BrowsingContextInfo>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingBrowsingContextInfoWithInvalidTitleTypeThrows()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "url": "http://example.com",
+                        "originalOpener": "openerContext",
+                        "userContext": "myUserContextId",
+                        "children": [],
+                        "title": {}
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<BrowsingContextInfo>(json, this.options));

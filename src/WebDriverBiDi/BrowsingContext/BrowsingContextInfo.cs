@@ -80,6 +80,13 @@ public record BrowsingContextInfo
     public string? Parent { get; internal set; }
 
     /// <summary>
+    /// Gets the title of the document located in the browsing context for top-level
+    /// browsing contexts.
+    /// </summary>
+    [JsonPropertyName("title")]
+    public string? Title { get; internal set; }
+
+    /// <summary>
     /// Gets or sets the list of child browsing contexts for this browsing context, or
     /// <see langword="null"/> when the protocol did not enumerate them. The <c>children</c>
     /// property is required by the protocol but its value is nullable
