@@ -92,7 +92,7 @@
      * See the License for the specific language governing permissions and
      * limitations under the License.
      */
-    var _a$a;
+    var _a$b;
     class ProcessingQueue {
         static LOGGER_PREFIX = `${LogType.debug}:queue`;
         #logger;
@@ -118,7 +118,7 @@
                     continue;
                 }
                 const [entryPromise, name] = arrayEntry;
-                this.#logger?.(_a$a.LOGGER_PREFIX)?.('Processing event:', name);
+                this.#logger?.(_a$b.LOGGER_PREFIX)?.('Processing event:', name);
                 await entryPromise
                     .then((entry) => {
                     if (entry.kind === 'error') {
@@ -134,7 +134,7 @@
             this.#isProcessing = false;
         }
     }
-    _a$a = ProcessingQueue;
+    _a$b = ProcessingQueue;
 
     /**
      * Copyright 2023 Google LLC.
@@ -229,6 +229,12 @@
             EventNames["PrefetchStatusUpdated"] = "speculation.prefetchStatusUpdated";
         })(Speculation.EventNames || (Speculation.EventNames = {}));
     })(Speculation$1 || (Speculation$1 = {}));
+    var GoogSession$3;
+    (function (GoogSession) {
+        (function (EventNames) {
+            EventNames["Changed"] = "goog:session.changed";
+        })(GoogSession.EventNames || (GoogSession.EventNames = {}));
+    })(GoogSession$3 || (GoogSession$3 = {}));
     const EVENT_NAMES = new Set([
         ...Object.values(BiDiModule),
         ...Object.values(Bluetooth$2.EventNames),
@@ -652,6 +658,31 @@
     })(Autofill$2 || (Autofill$2 = {}));
 
     /**
+     * Copyright 2026 Google LLC.
+     * Copyright (c) Microsoft Corporation.
+     *
+     * Licensed under the Apache License, Version 2.0 (the "License");
+     * you may not use this file except in compliance with the License.
+     * You may obtain a copy of the License at
+     *
+     *     http://www.apache.org/licenses/LICENSE-2.0
+     *
+     * Unless required by applicable law or agreed to in writing, software
+     * distributed under the License is distributed on an "AS IS" BASIS,
+     * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     * See the License for the specific language governing permissions and
+     * limitations under the License.
+     */
+    var GoogSession$2;
+    (function (GoogSession) {
+        GoogSession.GrantSource = {
+            Agent: 'agent',
+            User: 'user',
+            UserAgent: 'userAgent',
+        };
+    })(GoogSession$2 || (GoogSession$2 = {}));
+
+    /**
      * Copyright 2023 Google LLC.
      * Copyright (c) Microsoft Corporation.
      *
@@ -893,7 +924,10 @@
         parseSetPermissionsParams(params) {
             return params;
         }
-        parseSetAclParams(params) {
+        parseRequestAccessParams(params) {
+            return params;
+        }
+        parseRevokeAccessParams(params) {
             return params;
         }
         parseSubscribeParams(params) {
@@ -1013,7 +1047,7 @@
 
     const CDP_FIELD_TYPES = {
         [Autofill$2.FieldName.Name]: 'NAME_FULL',
-        [Autofill$2.FieldName.HonorificPrefix]: 'NAME_HONORIFIC_PREFIX',
+        [Autofill$2.FieldName.HonorificPrefix]: null,
         [Autofill$2.FieldName.GivenName]: 'NAME_FIRST',
         [Autofill$2.FieldName.AdditionalName]: 'NAME_MIDDLE',
         [Autofill$2.FieldName.FamilyName]: 'NAME_LAST',
@@ -1032,10 +1066,10 @@
         [Autofill$2.FieldName.CountryName]: null,
         [Autofill$2.FieldName.PostalCode]: 'ADDRESS_HOME_ZIP',
         [Autofill$2.FieldName.Tel]: 'PHONE_HOME_WHOLE_NUMBER',
-        [Autofill$2.FieldName.TelCountryCode]: 'PHONE_HOME_COUNTRY_CODE',
-        [Autofill$2.FieldName.TelNational]: 'PHONE_HOME_CITY_AND_NUMBER',
-        [Autofill$2.FieldName.TelAreaCode]: 'PHONE_HOME_CITY_CODE',
-        [Autofill$2.FieldName.TelLocal]: 'PHONE_HOME_NUMBER',
+        [Autofill$2.FieldName.TelCountryCode]: null,
+        [Autofill$2.FieldName.TelNational]: null,
+        [Autofill$2.FieldName.TelAreaCode]: null,
+        [Autofill$2.FieldName.TelLocal]: null,
         [Autofill$2.FieldName.Email]: 'EMAIL_ADDRESS',
     };
     class AutofillProcessor {
@@ -1919,12 +1953,13 @@
      * See the License for the specific language governing permissions and
      * limitations under the License.
      */
+    const graphemeSegmenter = new Intl.Segmenter('en', { granularity: 'grapheme' });
     function isSingleComplexGrapheme(value) {
         return isSingleGrapheme(value) && value.length > 1;
     }
     function isSingleGrapheme(value) {
-        const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' });
-        return [...segmenter.segment(value)].length === 1;
+        const iterator = graphemeSegmenter.segment(value)[Symbol.iterator]();
+        return !iterator.next().done && Boolean(iterator.next().done);
     }
 
     /**
@@ -2831,7 +2866,7 @@
      * See the License for the specific language governing permissions and
      * limitations under the License.
      */
-    var _a$9;
+    var _a$a;
     const CALCULATE_IN_VIEW_CENTER_PT_DECL = ((i) => {
         const t = i.getClientRects()[0], e = Math.max(0, Math.min(t.x, t.x + t.width)), n = Math.min(window.innerWidth, Math.max(t.x, t.x + t.width)), h = Math.max(0, Math.min(t.y, t.y + t.height)), m = Math.min(window.innerHeight, Math.max(t.y, t.y + t.height));
         return [e + ((n - e) >> 1), h + ((m - h) >> 1)];
@@ -2839,6 +2874,7 @@
     const IS_MAC_DECL = (() => {
         return navigator.platform.toLowerCase().includes('mac');
     }).toString();
+    const MAX_CDP_KEY_EVENT_TEXT_LENGTH = 3;
     const WAIT_FOR_ANIMATION_FRAME_DECL = (() => {
         return new Promise((resolve) => {
             if (document.visibilityState !== 'visible') {
@@ -2874,8 +2910,8 @@
     class ActionDispatcher {
         static #isMacOS;
         static async #getIsMacOS(context) {
-            if (_a$9.#isMacOS === undefined) {
-                _a$9.#isMacOS = await (async () => {
+            if (_a$a.#isMacOS === undefined) {
+                _a$a.#isMacOS = await (async () => {
                     const hiddenSandboxRealm = await context.getOrCreateHiddenSandbox();
                     const result = await hiddenSandboxRealm.callFunction(IS_MAC_DECL, false);
                     assert(result.type !== 'exception');
@@ -2883,7 +2919,7 @@
                     return result.result.value;
                 })().catch(() => false);
             }
-            return _a$9.#isMacOS;
+            return _a$a.#isMacOS;
         }
         #browsingContextStorage;
         #tickStart = 0;
@@ -3077,7 +3113,7 @@
                         tiltX,
                         tiltY,
                         twist,
-                        force: pressure,
+                        force: pressure ?? 0.5,
                     });
                     break;
                 case Input$2.PointerType.Touch:
@@ -3125,6 +3161,7 @@
                         buttons: source.buttons,
                         clickCount: source.getClickCount(button),
                         pointerType,
+                        force: source.pressed.size === 0 ? 0 : 0.5,
                     });
                 case Input$2.PointerType.Touch:
                     return this.#context.cdpTarget.cdpClient.sendCommand('Input.dispatchTouchEvent', {
@@ -3184,7 +3221,7 @@
                                     tiltX,
                                     tiltY,
                                     twist,
-                                    force: pressure,
+                                    force: pressure ?? 0,
                                 }));
                             }
                             else {
@@ -3202,7 +3239,7 @@
                                     tiltX,
                                     tiltY,
                                     twist,
-                                    force: pressure,
+                                    force: pressure ?? (source.pressed.size === 0 ? 0 : 0.5),
                                 });
                             }
                             break;
@@ -3363,10 +3400,11 @@
             }
             source.pressed.add(key);
             const { modifiers } = source;
+            const eventKey = getKeyEventKey(key, source, isGrapheme);
             const unmodifiedText = getKeyEventUnmodifiedText(key, source, isGrapheme);
             const text = getKeyEventText(code ?? '', source) ?? unmodifiedText;
             let command;
-            const isMacOS = await _a$9.#getIsMacOS(this.#context);
+            const isMacOS = await _a$a.#getIsMacOS(this.#context);
             if (isMacOS && source.meta) {
                 switch (code) {
                     case 'KeyA':
@@ -3386,29 +3424,44 @@
                         break;
                 }
             }
-            const promises = [
-                this.#context.cdpTarget.cdpClient.sendCommand('Input.dispatchKeyEvent', {
-                    type: text ? 'keyDown' : 'rawKeyDown',
-                    windowsVirtualKeyCode: KeyToKeyCode[key],
-                    key,
-                    code,
-                    text,
-                    unmodifiedText,
-                    autoRepeat: repeat,
-                    isSystemKey: source.alt || undefined,
-                    location: location < 3 ? location : undefined,
-                    isKeypad: location === 3,
-                    modifiers,
-                    commands: command ? [command] : undefined,
-                }),
-            ];
-            if (key === 'Escape') {
-                if (!source.alt &&
-                    ((isMacOS && !source.ctrl && !source.meta) || !isMacOS)) {
-                    promises.push(this.#context.cdpTarget.cdpClient.sendCommand('Input.cancelDragging'));
-                }
+            const insertText = text !== undefined && text.length > MAX_CDP_KEY_EVENT_TEXT_LENGTH
+                ? text
+                : undefined;
+            const cdpText = insertText ? undefined : text;
+            const cdpUnmodifiedText = unmodifiedText !== undefined &&
+                unmodifiedText.length > MAX_CDP_KEY_EVENT_TEXT_LENGTH
+                ? undefined
+                : unmodifiedText;
+            const keyDownPromise = this.#context.cdpTarget.cdpClient.sendCommand('Input.dispatchKeyEvent', {
+                type: cdpText ? 'keyDown' : 'rawKeyDown',
+                windowsVirtualKeyCode: KeyToKeyCode[key],
+                key: eventKey,
+                code,
+                text: cdpText,
+                unmodifiedText: cdpUnmodifiedText,
+                autoRepeat: repeat,
+                isSystemKey: source.alt || undefined,
+                location: location < 3 ? location : undefined,
+                isKeypad: location === 3,
+                modifiers,
+                commands: command ? [command] : undefined,
+            });
+            if (insertText) {
+                await keyDownPromise;
+                await this.#context.cdpTarget.cdpClient.sendCommand('Input.insertText', {
+                    text: insertText,
+                });
             }
-            await Promise.all(promises);
+            else {
+                const promises = [keyDownPromise];
+                if (key === 'Escape') {
+                    if (!source.alt &&
+                        ((isMacOS && !source.ctrl && !source.meta) || !isMacOS)) {
+                        promises.push(this.#context.cdpTarget.cdpClient.sendCommand('Input.cancelDragging'));
+                    }
+                }
+                await Promise.all(promises);
+            }
         }
         #dispatchKeyUpAction(source, action) {
             const rawKey = action.value;
@@ -3438,15 +3491,23 @@
             }
             source.pressed.delete(key);
             const { modifiers } = source;
+            const eventKey = getKeyEventKey(key, source, isGrapheme);
             const unmodifiedText = getKeyEventUnmodifiedText(key, source, isGrapheme);
             const text = getKeyEventText(code ?? '', source) ?? unmodifiedText;
+            const cdpText = text !== undefined && text.length > MAX_CDP_KEY_EVENT_TEXT_LENGTH
+                ? undefined
+                : text;
+            const cdpUnmodifiedText = unmodifiedText !== undefined &&
+                unmodifiedText.length > MAX_CDP_KEY_EVENT_TEXT_LENGTH
+                ? undefined
+                : unmodifiedText;
             return this.#context.cdpTarget.cdpClient.sendCommand('Input.dispatchKeyEvent', {
                 type: 'keyUp',
                 windowsVirtualKeyCode: KeyToKeyCode[key],
-                key,
+                key: eventKey,
                 code,
-                text,
-                unmodifiedText,
+                text: cdpText,
+                unmodifiedText: cdpUnmodifiedText,
                 location: location < 3 ? location : undefined,
                 isSystemKey: source.alt || undefined,
                 isKeypad: location === 3,
@@ -3454,7 +3515,16 @@
             });
         }
     }
-    _a$9 = ActionDispatcher;
+    _a$a = ActionDispatcher;
+    const getKeyEventKey = (key, source, isGrapheme) => {
+        if (!isGrapheme && [...key].length === 1 && source.shift) {
+            const shifted = key.toLocaleUpperCase('en-US');
+            if ([...shifted].length === 1) {
+                return shifted;
+            }
+        }
+        return key;
+    };
     const getKeyEventUnmodifiedText = (key, source, isGrapheme) => {
         if (isGrapheme) {
             return key;
@@ -3463,9 +3533,7 @@
             return '\r';
         }
         return [...key].length === 1
-            ? source.shift
-                ? key.toLocaleUpperCase('en-US')
-                : key
+            ? getKeyEventKey(key, source, isGrapheme)
             : undefined;
     };
     const getKeyEventText = (code, source) => {
@@ -4035,7 +4103,35 @@
         if (!headers) {
             return [];
         }
-        return Object.entries(headers).map(([name, value]) => ({
+        return Object.entries(headers).flatMap(([name, value]) => value.split('\n').map((headerValue) => ({
+            name,
+            value: {
+                type: 'string',
+                value: headerValue,
+            },
+        })));
+    }
+    function mergeCdpNetworkHeaders(base, extra) {
+        if (!base && !extra) {
+            return undefined;
+        }
+        const result = {};
+        const extraLowerKeys = new Set(Object.keys(extra ?? {}).map((key) => key.toLowerCase()));
+        for (const [key, value] of Object.entries(base ?? {})) {
+            if (!extraLowerKeys.has(key.toLowerCase())) {
+                result[key] = value;
+            }
+        }
+        for (const [key, value] of Object.entries(extra ?? {})) {
+            result[key] = value;
+        }
+        return result;
+    }
+    function bidiNetworkHeadersFromCdpFetchHeaders(headers) {
+        if (!headers) {
+            return [];
+        }
+        return headers.map(({ name, value }) => ({
             name,
             value: {
                 type: 'string',
@@ -4056,21 +4152,53 @@
         if (headers === undefined) {
             return undefined;
         }
-        const value = headers.reduce((acc, value, index) => {
-            if (index > 0) {
-                acc += ';';
-            }
-            const cookieValue = value.value.type === 'base64'
-                ? btoa(value.value.value)
-                : value.value.value;
-            acc += `${value.name}=${cookieValue}`;
-            return acc;
-        }, '');
+        const value = headers
+            .map((cookie) => `${cookie.name}=${deserializeByteValue(cookie.value)}`)
+            .join(';');
         return {
             name: 'Cookie',
             value: {
                 type: 'string',
                 value,
+            },
+        };
+    }
+    const SAME_SITE_HEADER_VALUES = {
+        strict: 'Strict',
+        lax: 'Lax',
+        none: 'None',
+    };
+    function setCookieHeaderFromBidiSetCookieHeader(cookie) {
+        const parts = [`${cookie.name}=${deserializeByteValue(cookie.value)}`];
+        if (cookie.domain !== undefined) {
+            parts.push(`Domain=${cookie.domain}`);
+        }
+        if (cookie.path !== undefined) {
+            parts.push(`Path=${cookie.path}`);
+        }
+        if (cookie.expiry !== undefined) {
+            parts.push(`Expires=${cookie.expiry}`);
+        }
+        if (cookie.maxAge !== undefined) {
+            parts.push(`Max-Age=${cookie.maxAge}`);
+        }
+        if (cookie.secure) {
+            parts.push('Secure');
+        }
+        if (cookie.httpOnly) {
+            parts.push('HttpOnly');
+        }
+        if (cookie.sameSite !== undefined) {
+            const sameSiteValue = SAME_SITE_HEADER_VALUES[cookie.sameSite];
+            if (sameSiteValue !== undefined) {
+                parts.push(`SameSite=${sameSiteValue}`);
+            }
+        }
+        return {
+            name: 'Set-Cookie',
+            value: {
+                type: 'string',
+                value: parts.join(';'),
             },
         };
     }
@@ -5034,15 +5162,23 @@
             this.#targetIds.add(cdpTarget.id);
         }
         async remove() {
-            await Promise.all([
-                this.#cdpPreloadScripts.map(async (cdpPreloadScript) => {
-                    const cdpTarget = cdpPreloadScript.target;
-                    const cdpPreloadScriptId = cdpPreloadScript.preloadScriptId;
-                    return await cdpTarget.cdpClient.sendCommand('Page.removeScriptToEvaluateOnNewDocument', {
+            await Promise.all(this.#cdpPreloadScripts.map(async (cdpPreloadScript) => {
+                const cdpTarget = cdpPreloadScript.target;
+                const cdpPreloadScriptId = cdpPreloadScript.preloadScriptId;
+                try {
+                    await cdpTarget.cdpClient.sendCommand('Page.removeScriptToEvaluateOnNewDocument', {
                         identifier: cdpPreloadScriptId,
                     });
-                }),
-            ]);
+                }
+                catch (error) {
+                    if (!cdpTarget.cdpClient.isCloseError(error) &&
+                        error?.code !== -32001 ) {
+                        throw error;
+                    }
+                }
+            }));
+            this.#cdpPreloadScripts = [];
+            this.#targetIds.clear();
         }
         dispose(cdpTargetId) {
             this.#cdpPreloadScripts = this.#cdpPreloadScripts.filter((cdpPreloadScript) => cdpPreloadScript.target?.id !== cdpTargetId);
@@ -5311,14 +5447,20 @@
             }
             await this.#initConnection(isRestricted ? {} : matchedCapabilities);
             const version = await this.#browserCdpClient.sendCommand('Browser.getVersion');
+            const slashIndex = version.product.indexOf('/');
+            const browserName = slashIndex === -1
+                ? version.product
+                : version.product.slice(0, slashIndex);
+            const browserVersion = (slashIndex === -1 ? undefined : version.product.slice(slashIndex + 1)) ||
+                version.revision;
             this.#created = true;
             return {
                 sessionId: 'unknown',
                 capabilities: {
                     ...matchedCapabilities,
                     acceptInsecureCerts: matchedCapabilities.acceptInsecureCerts ?? false,
-                    browserName: version.product,
-                    browserVersion: version.revision,
+                    browserName,
+                    browserVersion,
                     platformName: '',
                     setWindowRect: false,
                     webSocketUrl: '',
@@ -5326,11 +5468,19 @@
                 },
             };
         }
-        async setAcl(params) {
+        async requestAccess(params) {
+            this.#assertRestricted('goog:session.requestAccess');
+            return await this.#aclManager.requestAccess(params);
+        }
+        revokeAccess(params) {
+            this.#assertRestricted('goog:session.revokeAccess');
+            this.#aclManager.revokeAccess(params);
+            return {};
+        }
+        #assertRestricted(method) {
             if (!this.#aclManager.isEnabled()) {
-                throw new UnsupportedOperationException(`Command 'goog:session.setAcl' requires a restricted session. Request capability "goog:sessionType": "restricted" in session.new.`);
+                throw new UnsupportedOperationException(`Command '${method}' requires a restricted session. Request capability "goog:sessionType": "restricted" in session.new.`);
             }
-            return await this.#aclManager.updateAcl(params.acl, params.reason);
         }
         async subscribe(params, googChannel = null) {
             const subscription = await this.#eventManager.subscribe(params.events, params.contexts ?? [], params.userContexts ?? [], googChannel);
@@ -5866,8 +6016,10 @@
                     return this.#scriptProcessor.getRealms(this.#parser.parseGetRealmsParams(command.params));
                 case 'script.removePreloadScript':
                     return await this.#scriptProcessor.removePreloadScript(this.#parser.parseRemovePreloadScriptParams(command.params));
-                case 'goog:session.setAcl':
-                    return await this.#sessionProcessor.setAcl(this.#parser.parseSetAclParams(command.params));
+                case 'goog:session.requestAccess':
+                    return await this.#sessionProcessor.requestAccess(this.#parser.parseRequestAccessParams(command.params));
+                case 'goog:session.revokeAccess':
+                    return this.#sessionProcessor.revokeAccess(this.#parser.parseRevokeAccessParams(command.params));
                 case 'session.end':
                     throw new UnsupportedOperationException(`Method ${command.method} is not implemented.`);
                 case 'session.new':
@@ -7557,7 +7709,7 @@
      * See the License for the specific language governing permissions and
      * limitations under the License.
      */
-    var _a$8;
+    var _a$9;
     const HIDDEN_SANDBOX = uuidv4();
     class BrowsingContextImpl {
         static LOGGER_PREFIX = `${LogType.debug}:browsingContext`;
@@ -7597,7 +7749,7 @@
             this.#navigationTracker = new NavigationTracker(url, id, eventManager, logger, this.userContext);
         }
         static create(id, parentId, userContext, cdpTarget, eventManager, browsingContextStorage, realmStorage, configStorage, url, originalOpener, logger) {
-            const context = new _a$8(id, parentId, userContext, cdpTarget, eventManager, browsingContextStorage, realmStorage, configStorage, url, originalOpener, logger);
+            const context = new _a$9(id, parentId, userContext, cdpTarget, eventManager, browsingContextStorage, realmStorage, configStorage, url, originalOpener, logger);
             context.#initListeners();
             browsingContextStorage.addContext(context);
             if (!context.isTopLevelContext()) {
@@ -8033,7 +8185,7 @@
                     this.#cdpTarget.cdpClient !== this.parent?.cdpTarget.cdpClient) {
                     return;
                 }
-                const promptType = _a$8.#getPromptType(params.type);
+                const promptType = _a$9.#getPromptType(params.type);
                 this.#lastUserPromptType = promptType;
                 const promptHandler = this.#getPromptHandler(promptType);
                 this.#eventManager.registerEvent({
@@ -8204,13 +8356,13 @@
                 this.#lifecycle.DOMContentLoaded = new Deferred();
             }
             else {
-                this.#logger?.(_a$8.LOGGER_PREFIX)?.('Document changed (DOMContentLoaded)');
+                this.#logger?.(_a$9.LOGGER_PREFIX)?.('Document changed (DOMContentLoaded)');
             }
             if (this.#lifecycle.load.isFinished) {
                 this.#lifecycle.load = new Deferred();
             }
             else {
-                this.#logger?.(_a$8.LOGGER_PREFIX)?.('Document changed (load)');
+                this.#logger?.(_a$9.LOGGER_PREFIX)?.('Document changed (load)');
             }
         }
         #failLifecycleIfNotFinished() {
@@ -8228,6 +8380,7 @@
             catch {
                 throw new InvalidArgumentException(`Invalid URL: ${url}`);
             }
+            await this.targetUnblockedOrThrow();
             const navigationState = this.#navigationTracker.createPendingNavigation(url);
             const cdpNavigatePromise = (async () => {
                 const cdpNavigateResult = await this.#cdpTarget.cdpClient.sendCommand('Page.navigate', {
@@ -8685,7 +8838,7 @@
             };
             const locatorResult = await realm.callFunction(locatorDelegate.functionDeclaration, false, { type: 'undefined' }, locatorDelegate.argumentsLocalValues, Script$2.ResultOwnership.None, serializationOptions);
             if (locatorResult.type !== 'success') {
-                this.#logger?.(_a$8.LOGGER_PREFIX)?.('Failed locateNodesByLocator', locatorResult);
+                this.#logger?.(_a$9.LOGGER_PREFIX)?.('Failed locateNodesByLocator', locatorResult);
                 if (
                 locatorResult.exceptionDetails.text?.endsWith('is not a valid selector.') ||
                     locatorResult.exceptionDetails.text?.endsWith('is not a valid XPath expression.')) {
@@ -8955,7 +9108,7 @@
             await this.cdpTarget.setDeviceMetricsOverride(config.viewport ?? null, config.devicePixelRatio ?? null, config.screenOrientation ?? null, config.screenArea ?? null, config.scrollbarType ?? null, config.viewportMeta ?? null, textLayoutMode);
         }
     }
-    _a$8 = BrowsingContextImpl;
+    _a$9 = BrowsingContextImpl;
     function serializeOrigin(origin) {
         if (['://', ''].includes(origin)) {
             origin = 'null';
@@ -9261,7 +9414,7 @@
             .join('\u0020');
     }
 
-    var _a$7;
+    var _a$8;
     function getBidiStackTrace(cdpStackTrace) {
         const stackFrames = cdpStackTrace?.callFrames.map((callFrame) => {
             return {
@@ -9310,7 +9463,7 @@
             this.#logger = logger;
         }
         static create(cdpTarget, realmStorage, eventManager, logger) {
-            const logManager = new _a$7(cdpTarget, realmStorage, eventManager, logger);
+            const logManager = new _a$8(cdpTarget, realmStorage, eventManager, logger);
             logManager.#initializeEntryAddedEventListener();
             return logManager;
         }
@@ -9389,7 +9542,7 @@
                     return;
                 }
                 for (const browsingContext of realm.associatedBrowsingContexts) {
-                    this.#eventManager.registerPromiseEvent(_a$7.#getExceptionText(params, realm).then((text) => ({
+                    this.#eventManager.registerPromiseEvent(_a$8.#getExceptionText(params, realm).then((text) => ({
                         kind: 'success',
                         value: {
                             type: 'event',
@@ -9420,7 +9573,7 @@
             return await realm.stringifyObject(params.exceptionDetails.exception);
         }
     }
-    _a$7 = LogManager;
+    _a$8 = LogManager;
 
     /*
      * Copyright 2025 Google LLC.
@@ -9615,8 +9768,30 @@
      * limitations under the License.
      *
      */
-    var _a$6;
-    const REALM_REGEX = /(?<=realm=").*(?=")/;
+    var _a$7;
+    const REALM_REGEX = /(?:^|[\s,])realm="((?:\\.|[^"\\])*)"/i;
+    const AUTH_SCHEME_CASE_MAP = {
+        basic: 'Basic',
+        bearer: 'Bearer',
+        digest: 'Digest',
+        hoba: 'HOBA',
+        mutual: 'Mutual',
+        negotiate: 'Negotiate',
+        ntlm: 'NTLM',
+        'scram-sha-1': 'SCRAM-SHA-1',
+        'scram-sha-256': 'SCRAM-SHA-256',
+        vapid: 'VAPID',
+    };
+    function normalizeAuthScheme(scheme) {
+        const mapped = AUTH_SCHEME_CASE_MAP[scheme.toLowerCase()];
+        if (mapped !== undefined) {
+            return mapped;
+        }
+        if (scheme.length === 0) {
+            return scheme;
+        }
+        return `${scheme[0].toUpperCase()}${scheme.slice(1)}`;
+    }
     class NetworkRequest {
         static unknownParameter = 'UNKNOWN';
         #id;
@@ -9696,7 +9871,7 @@
                 this.#request.paused?.request.url ??
                 this.#response.info?.url ??
                 this.#request.info?.request.url ??
-                _a$6.unknownParameter;
+                _a$7.unknownParameter;
             return `${url}${fragment}`;
         }
         get redirectCount() {
@@ -9868,11 +10043,21 @@
             }
             return null;
         }
+        get #responseExtraInfo() {
+            return this.#response.info?.fromDiskCache
+                ? undefined
+                : this.#response.extraInfo;
+        }
         get #statusCode() {
             return (this.#responseOverrides?.statusCode ??
                 this.#response.paused?.responseStatusCode ??
-                this.#response.extraInfo?.statusCode ??
-                this.#response.info?.status);
+                this.#responseExtraInfo?.statusCode ??
+                this.#response.info?.status ??
+                (this.#request.auth
+                    ? this.#request.auth.authChallenge.source === 'Proxy'
+                        ? 407
+                        : 401
+                    : undefined));
         }
         get #requestHeaders() {
             let headers = [];
@@ -9896,29 +10081,40 @@
                     this.#request.auth?.request.headers ??
                     this.#request.paused?.request.headers ??
                     this.#request.info?.request.headers;
-                headers = bidiNetworkHeadersFromCdpNetworkHeaders({
-                    ...requestHeaders,
-                    ...this.#request.extraInfo?.headers,
-                });
+                headers = bidiNetworkHeadersFromCdpNetworkHeaders(mergeCdpNetworkHeaders(requestHeaders, this.#request.extraInfo?.headers));
             }
             return headers;
         }
         get #authChallenges() {
-            if (!this.#response.info) {
-                return;
-            }
             if (!(this.#statusCode === 401 || this.#statusCode === 407)) {
                 return undefined;
             }
-            const headerName = this.#statusCode === 401 ? 'WWW-Authenticate' : 'Proxy-Authenticate';
+            const headerName = this.#statusCode === 401 ? 'www-authenticate' : 'proxy-authenticate';
+            const headers = this.#responseOverrides?.headers ?? this.#getResponseHeaders();
             const authChallenges = [];
-            for (const [header, value] of Object.entries(this.#response.info.headers)) {
-                if (header.localeCompare(headerName, undefined, { sensitivity: 'base' }) === 0) {
-                    authChallenges.push({
-                        scheme: value.split(' ').at(0) ?? '',
-                        realm: value.match(REALM_REGEX)?.at(0) ?? '',
-                    });
+            for (const header of headers) {
+                if (header.name.toLowerCase() !== headerName) {
+                    continue;
                 }
+                const value = header.value.value.trim();
+                if (!value) {
+                    continue;
+                }
+                authChallenges.push({
+                    scheme: value.split(/\s+/).at(0) ?? '',
+                    realm: value.match(REALM_REGEX)?.[1]?.replace(/\\(.)/g, '$1') ?? '',
+                });
+            }
+            const responseHeadersKnown = this.#responseOverrides?.headers !== undefined ||
+                this.#responseExtraInfo !== undefined ||
+                this.#response.paused !== undefined;
+            if (authChallenges.length === 0 &&
+                this.#request.auth &&
+                !responseHeadersKnown) {
+                authChallenges.push({
+                    scheme: normalizeAuthScheme(this.#request.auth.authChallenge.scheme),
+                    realm: this.#request.auth.authChallenge.realm,
+                });
             }
             return authChallenges;
         }
@@ -9974,7 +10170,8 @@
                 this.#isDataUrl() ||
                 Boolean(this.#request.extraInfo) ||
                 this.#extraInfoWaitCanceled ||
-                this.#isBlockedInPhase(Network$2.InterceptPhase.AuthRequired) ||
+                (Boolean(this.#request.auth) &&
+                    this.#isBlockedInPhase(Network$2.InterceptPhase.AuthRequired)) ||
                 this.#servedFromCache ||
                 Boolean(this.#response.info && !this.#response.hasExtraInfo);
             const noInterceptionExpected = this.#isNonInterceptable();
@@ -9992,14 +10189,18 @@
             const requestPhaseCompleted = beforeRequestSentReady ||
                 this.#emittedEvents[Network$3.EventNames.BeforeRequestSent] ||
                 !this.#request.info;
-            const responseExtraInfoCompleted = Boolean(this.#response.extraInfo) ||
+            const responseExtraInfoCompleted = Boolean(this.#response.loadingFailed) ||
+                Boolean(this.#response.extraInfo) ||
+                Boolean(this.#response.info?.fromDiskCache) ||
                 this.#isDataUrl() ||
                 this.#extraInfoWaitCanceled ||
                 this.#servedFromCache ||
                 Boolean(this.#response.info && !this.#response.hasExtraInfo);
             const responseInterceptionExpected = !noInterceptionExpected &&
                 this.#isBlockedInPhase(Network$2.InterceptPhase.ResponseStarted);
-            if ((this.#response.info && requestPhaseCompleted) ||
+            if ((this.#response.info &&
+                requestPhaseCompleted &&
+                responseExtraInfoCompleted) ||
                 (responseInterceptionExpected && Boolean(this.#response.paused))) {
                 this.#emitEvent(this.#getResponseStartedEvent.bind(this));
             }
@@ -10209,7 +10410,7 @@
                 }
             }
             if (this.#interceptPhase === Network$2.InterceptPhase.ResponseStarted) {
-                const overrideHeaders = this.#getOverrideHeader(overrides.headers, overrides.cookies);
+                const overrideHeaders = this.#getResponseOverrideHeaders(overrides.headers, overrides.cookies, bidiNetworkHeadersFromCdpFetchHeaders(this.#response.paused?.responseHeaders));
                 const responseHeaders = cdpFetchHeadersFromBidiNetworkHeaders(overrideHeaders);
                 await this.#continueResponse({
                     responseCode: overrides.statusCode ?? this.#response.paused?.responseStatusCode,
@@ -10254,7 +10455,7 @@
                     response: 'ProvideCredentials',
                 });
             }
-            const overrideHeaders = this.#getOverrideHeader(overrides.headers, overrides.cookies);
+            const overrideHeaders = this.#getResponseOverrideHeaders(overrides.headers, overrides.cookies);
             const responseHeaders = cdpFetchHeadersFromBidiNetworkHeaders(overrideHeaders);
             const responseCode = overrides.statusCode ?? this.#statusCode ?? 200;
             await this.cdpClient.sendCommand('Fetch.fulfillRequest', {
@@ -10264,6 +10465,10 @@
                 responseHeaders,
                 body: getCdpBodyFromBiDiBytesValue(overrides.body),
             });
+            this.#responseOverrides = {
+                statusCode: responseCode,
+                headers: overrideHeaders,
+            };
             this.#interceptPhase = undefined;
         }
         dispose() {
@@ -10361,28 +10566,34 @@
                 ...interceptProps,
             };
         }
+        #getResponseHeaders() {
+            const cdpHeaders = mergeCdpNetworkHeaders(this.#response.info?.headers, this.#responseExtraInfo?.headers);
+            return cdpHeaders === undefined
+                ? bidiNetworkHeadersFromCdpFetchHeaders(this.#response.paused?.responseHeaders)
+                : bidiNetworkHeadersFromCdpNetworkHeaders(cdpHeaders);
+        }
         #getResponseEventParams() {
-            if (this.#response.info?.fromDiskCache) {
-                this.#response.extraInfo = undefined;
-            }
-            const cdpHeaders = this.#response.info?.headers ?? {};
-            const cdpRawHeaders = this.#response.extraInfo?.headers ?? {};
-            for (const [key, value] of Object.entries(cdpRawHeaders)) {
-                cdpHeaders[key] = value;
-            }
-            const headers = bidiNetworkHeadersFromCdpNetworkHeaders(cdpHeaders);
+            const headers = this.#responseOverrides?.headers ?? this.#getResponseHeaders();
             const authChallenges = this.#authChallenges;
+            const status = this.#statusCode ?? -1;
+            const statusText = this.#response.info?.statusText ||
+                this.#response.paused?.responseStatusText ||
+                (this.#request.auth && !this.#response.info && !this.#response.paused
+                    ? status === 407
+                        ? 'Proxy Authentication Required'
+                        : status === 401
+                            ? 'Unauthorized'
+                            : ''
+                    : '');
             const response = {
                 url: this.url,
                 protocol: this.#response.info?.protocol ?? '',
-                status: this.#statusCode ?? -1,
-                statusText: this.#response.info?.statusText ||
-                    this.#response.paused?.responseStatusText ||
-                    '',
+                status,
+                statusText,
                 fromCache: this.#response.info?.fromDiskCache ||
                     this.#response.info?.fromPrefetchCache ||
                     this.#servedFromCache,
-                headers: this.#responseOverrides?.headers ?? headers,
+                headers,
                 mimeType: this.#response.info?.mimeType || '',
                 bytesReceived: this.responseBytesReceived,
                 headersSize: computeHeadersSize(headers),
@@ -10411,7 +10622,7 @@
             const request = {
                 request: this.#id,
                 url: this.url,
-                method: this.#method ?? _a$6.unknownParameter,
+                method: this.#method ?? _a$7.unknownParameter,
                 headers,
                 cookies: this.#cookies,
                 headersSize: computeHeadersSize(headers),
@@ -10479,7 +10690,7 @@
                 params: {
                     ...this.#getBaseEventParams(Network$2.InterceptPhase.BeforeRequestSent),
                     initiator: {
-                        type: _a$6.#getInitiator(this.#request.info.initiator.type),
+                        type: _a$7.#getInitiator(this.#request.info.initiator.type),
                         columnNumber: this.#request.info.initiator.columnNumber,
                         lineNumber: this.#request.info.initiator.lineNumber,
                         stackTrace: this.#request.info.initiator.stack,
@@ -10516,16 +10727,31 @@
             if (!headers && !cookies) {
                 return undefined;
             }
-            let overrideHeaders = headers;
-            const cookieHeader = networkHeaderFromCookieHeaders(cookies);
-            if (cookieHeader && !overrideHeaders) {
-                overrideHeaders = this.#requestHeaders;
-            }
-            if (cookieHeader && overrideHeaders) {
-                overrideHeaders.filter((header) => header.name.localeCompare('cookie', undefined, {
+            let overrideHeaders = headers
+                ? [...headers]
+                : this.#requestHeaders;
+            if (cookies !== undefined) {
+                overrideHeaders = overrideHeaders.filter((header) => header.name.localeCompare('cookie', undefined, {
                     sensitivity: 'base',
                 }) !== 0);
-                overrideHeaders.push(cookieHeader);
+                const cookieHeader = networkHeaderFromCookieHeaders(cookies);
+                if (cookieHeader) {
+                    overrideHeaders.push(cookieHeader);
+                }
+            }
+            return overrideHeaders;
+        }
+        #getResponseOverrideHeaders(headers, cookies, fallbackHeaders) {
+            if (!headers && !cookies) {
+                return undefined;
+            }
+            const overrideHeaders = headers
+                ? [...headers]
+                : (fallbackHeaders ?? []).filter((header) => header.name.toLowerCase() !== 'set-cookie');
+            if (cookies) {
+                for (const cookie of cookies) {
+                    overrideHeaders.push(setCookieHeaderFromBidiSetCookieHeader(cookie));
+                }
             }
             return overrideHeaders;
         }
@@ -10540,7 +10766,7 @@
             }
         }
     }
-    _a$6 = NetworkRequest;
+    _a$7 = NetworkRequest;
     function getCdpBodyFromBiDiBytesValue(body) {
         let parsedBody;
         if (body?.type === 'string') {
@@ -10910,7 +11136,7 @@
         }
     }
 
-    var _a$5;
+    var _a$6;
     class CdpTarget {
         #id;
         #targetType;
@@ -10926,6 +11152,7 @@
         #networkStorage;
         contextConfigStorage;
         #unblocked = new Deferred();
+        #resumed = new Deferred();
         #defaultUserAgent;
         #logger;
         #windowId;
@@ -10938,10 +11165,9 @@
             auth: false,
         };
         static create(targetId, cdpClient, browserCdpClient, parentCdpClient, realmStorage, eventManager, preloadScriptStorage, browsingContextStorage, networkStorage, configStorage, userContext, defaultUserAgent, targetType, logger, parentFrameId) {
-            const cdpTarget = new _a$5(targetId, cdpClient, browserCdpClient, parentCdpClient, eventManager, realmStorage, preloadScriptStorage, browsingContextStorage, configStorage, networkStorage, userContext, defaultUserAgent, targetType, logger, parentFrameId);
+            const cdpTarget = new _a$6(targetId, cdpClient, browserCdpClient, parentCdpClient, eventManager, realmStorage, preloadScriptStorage, browsingContextStorage, configStorage, networkStorage, userContext, defaultUserAgent, targetType, logger, parentFrameId);
             LogManager.create(cdpTarget, realmStorage, eventManager, logger);
             cdpTarget.#setEventListeners();
-            void cdpTarget.#unblock();
             return cdpTarget;
         }
         constructor(targetId, cdpClient, browserCdpClient, parentCdpClient, eventManager, realmStorage, preloadScriptStorage, browsingContextStorage, configStorage, networkStorage, userContext, defaultUserAgent, targetType, logger, parentFrameId) {
@@ -10965,16 +11191,19 @@
             return targetType === 'page' || targetType === 'other';
         }
         static isFrameTarget(targetType) {
-            return _a$5.isPageTarget(targetType) || targetType === 'iframe';
+            return _a$6.isPageTarget(targetType) || targetType === 'iframe';
         }
         get #isPageTarget() {
-            return _a$5.isPageTarget(this.#targetType);
+            return _a$6.isPageTarget(this.#targetType);
         }
         get #isFetchSupported() {
             return this.#targetType !== 'worker';
         }
         get unblocked() {
             return this.#unblocked;
+        }
+        get resumed() {
+            return this.#resumed;
         }
         get id() {
             return this.#id;
@@ -10997,43 +11226,83 @@
             }
             return this.#windowId ?? 0;
         }
-        async #unblock() {
+        async unblock() {
             const config = this.contextConfigStorage.getActiveConfig(this.topLevelId, this.userContext);
-            const promises = [];
-            if (_a$5.isFrameTarget(this.#targetType)) {
-                promises.push(this.#cdpClient.sendCommand('Page.enable', {
+            const logRejectedResults = (results) => {
+                for (const result of results) {
+                    if (result.status === 'rejected' &&
+                        !this.#isExpectedError(result.reason)) {
+                        this.#logger?.(LogType.debugError)?.('Error happened when configuring a new target', result.reason);
+                    }
+                }
+            };
+            const browserStageSettled = Promise.allSettled([
+                this.toggleFetchIfNeeded(),
+                this.#cdpClient.sendCommand('Target.setAutoAttach', {
+                    autoAttach: true,
+                    waitForDebuggerOnStart: true,
+                    flatten: true,
+                }),
+                this.#updateWindowId(),
+            ]);
+            const rendererStagePromises = [];
+            if (_a$6.isFrameTarget(this.#targetType)) {
+                rendererStagePromises.push(this.#cdpClient.sendCommand('Page.enable', {
                     enableFileChooserOpenedEvent: true,
                 }));
                 if (!this.#ignoreFileDialog()) {
-                    promises.push(this.#cdpClient.sendCommand('Page.setInterceptFileChooserDialog', {
+                    rendererStagePromises.push(this.#cdpClient.sendCommand('Page.setInterceptFileChooserDialog', {
                         enabled: true,
                         cancel: true,
                     }));
                 }
-                promises.push(this.#cdpClient
+                rendererStagePromises.push(this.#cdpClient
                     .sendCommand('Page.getFrameTree')
                     .then((frameTree) => this.#restoreFrameTreeState(frameTree.frameTree)), this.#cdpClient.sendCommand('Page.setLifecycleEventsEnabled', {
                     enabled: true,
                 }));
             }
-            promises.push(this.#cdpClient.sendCommand('Runtime.enable'),
+            rendererStagePromises.push(this.#cdpClient.sendCommand('Runtime.enable'),
             this.#cdpClient.sendCommand('Network.enable', {
                 enableDurableMessages: config.disableNetworkDurableMessages !== true,
                 maxTotalBufferSize: MAX_TOTAL_COLLECTED_SIZE,
-            }),
-            this.toggleNetworkIfNeeded(), this.#cdpClient.sendCommand('Target.setAutoAttach', {
-                autoAttach: true,
-                waitForDebuggerOnStart: true,
-                flatten: true,
-            }), this.#updateWindowId(), this.#setUserContextConfig(config), this.#initAndEvaluatePreloadScripts(), this.toggleDeviceAccessIfNeeded(), this.togglePreloadIfNeeded(), this.#cdpClient.sendCommand('Runtime.runIfWaitingForDebugger'));
-            if (this.#isPageTarget) {
-                promises.push(this.#parentCdpClient.sendCommand('Runtime.runIfWaitingForDebugger'));
-            }
-            const results = await Promise.allSettled(promises);
-            for (const result of results) {
-                if (result instanceof Error) {
-                    this.#logger?.(LogType.debugError)?.('Error happened when configuring a new target', result);
+            }), this.toggleSetCacheDisabled(), this.#setUserContextConfig(config), this.#initAndEvaluatePreloadScripts(), this.toggleDeviceAccessIfNeeded(), this.togglePreloadIfNeeded());
+            const rendererStageSettled = Promise.allSettled(rendererStagePromises);
+            let onPausedInFetch;
+            const pausedInFetchPromise = new Promise((resolve) => {
+                onPausedInFetch = (event) => {
+                    if (this.#networkStorage.getRequestByFetchId(event.requestId)
+                        ?.interceptPhase !== undefined) {
+                        resolve();
+                    }
+                };
+                this.#cdpClient.on('Fetch.requestPaused', onPausedInFetch);
+                this.#cdpClient.on('Fetch.authRequired', onPausedInFetch);
+            });
+            try {
+                logRejectedResults(await browserStageSettled);
+                const pageResumeSettled = Promise.allSettled([
+                    this.#cdpClient.sendCommand('Runtime.runIfWaitingForDebugger'),
+                ]);
+                if (this.#isPageTarget) {
+                    logRejectedResults(await Promise.allSettled([
+                        this.#parentCdpClient.sendCommand('Runtime.runIfWaitingForDebugger'),
+                    ]));
                 }
+                this.#resumed.resolve();
+                const allRendererSettled = (async () => {
+                    const [rendererResults, pageResumeResults] = await Promise.all([
+                        rendererStageSettled,
+                        pageResumeSettled,
+                    ]);
+                    logRejectedResults([...rendererResults, ...pageResumeResults]);
+                })();
+                await Promise.race([allRendererSettled, pausedInFetchPromise]);
+            }
+            finally {
+                this.#cdpClient.off('Fetch.requestPaused', onPausedInFetch);
+                this.#cdpClient.off('Fetch.authRequired', onPausedInFetch);
+                this.#resumed.resolve();
             }
             this.#unblocked.resolve({
                 kind: 'success',
@@ -11181,7 +11450,7 @@
             }
         }
         async toggleDeviceAccessIfNeeded() {
-            if (!_a$5.isFrameTarget(this.#targetType)) {
+            if (!_a$6.isFrameTarget(this.#targetType)) {
                 return;
             }
             const enabled = this.isSubscribedTo(Bluetooth$2.EventNames.RequestDevicePromptUpdated);
@@ -11201,7 +11470,7 @@
             }
         }
         async togglePreloadIfNeeded() {
-            if (!_a$5.isFrameTarget(this.#targetType)) {
+            if (!_a$6.isFrameTarget(this.#targetType)) {
                 return;
             }
             const enabled = this.isSubscribedTo(Speculation$1.EventNames.PrefetchStatusUpdated);
@@ -11309,14 +11578,14 @@
                 .flatMap((script) => script.channels);
         }
         async #updateWindowId() {
-            if (!_a$5.isFrameTarget(this.#targetType)) {
+            if (!_a$6.isFrameTarget(this.#targetType)) {
                 return;
             }
             const { windowId } = await this.#browserCdpClient.sendCommand('Browser.getWindowForTarget', { targetId: this.id });
             this.#windowId = windowId;
         }
         async #initAndEvaluatePreloadScripts() {
-            if (!_a$5.isFrameTarget(this.#targetType)) {
+            if (!_a$6.isFrameTarget(this.#targetType)) {
                 return;
             }
             await Promise.all(this.#preloadScriptStorage
@@ -11385,7 +11654,7 @@
                     }));
                 }
             }
-            if (_a$5.isFrameTarget(this.#targetType)) {
+            if (_a$6.isFrameTarget(this.#targetType)) {
                 if (config.bypassCSP !== undefined) {
                     promises.push(this.setBypassCSP(config.bypassCSP));
                 }
@@ -11441,7 +11710,7 @@
                 Session$2.UserPromptHandlerType.Ignore);
         }
         async setGeolocationOverride(geolocation) {
-            if (!_a$5.isFrameTarget(this.#targetType)) {
+            if (!_a$6.isFrameTarget(this.#targetType)) {
                 return;
             }
             if (geolocation === null) {
@@ -11469,7 +11738,7 @@
             }
         }
         async setTouchOverride(maxTouchPoints) {
-            if (!_a$5.isFrameTarget(this.#targetType)) {
+            if (!_a$6.isFrameTarget(this.#targetType)) {
                 return;
             }
             const touchEmulationParams = {
@@ -11549,7 +11818,7 @@
             }
         }
         async setBypassCSP(bypassCSP) {
-            if (!_a$5.isFrameTarget(this.#targetType)) {
+            if (!_a$6.isFrameTarget(this.#targetType)) {
                 return;
             }
             await this.cdpClient.sendCommand('Page.setBypassCSP', {
@@ -11557,7 +11826,7 @@
             });
         }
         async setScriptingEnabled(scriptingEnabled) {
-            if (!_a$5.isFrameTarget(this.#targetType)) {
+            if (!_a$6.isFrameTarget(this.#targetType)) {
                 return;
             }
             await this.cdpClient.sendCommand('Emulation.setScriptExecutionDisabled', {
@@ -11631,7 +11900,7 @@
             ]);
         }
         async setEmulatedMedia(mediaFeatures, forcedColorsModeTheme) {
-            if (!_a$5.isFrameTarget(this.#targetType)) {
+            if (!_a$6.isFrameTarget(this.#targetType)) {
                 return;
             }
             const featuresMap = new Map();
@@ -11650,7 +11919,7 @@
             });
         }
     }
-    _a$5 = CdpTarget;
+    _a$6 = CdpTarget;
 
     const cdpToBidiTargetTypes = {
         service_worker: 'service-worker',
@@ -11663,6 +11932,7 @@
         #browserOnlyTargetKeys = new Set();
         #rendererTargetKeys = new Set();
         #tabSessionIds = new Set();
+        #deferredRendererPageDetaches = new Map();
         #selfTargetId;
         #eventManager;
         #browsingContextStorage;
@@ -11783,6 +12053,30 @@
                 ((targetInfo.type === 'page' || targetInfo.type === 'other') &&
                     !fromBrowserOnlySession)) {
                 this.#logger?.(LogType.debugError)?.(`Ignoring ${targetInfo.type} attach for ${targetInfo.targetId} on non-browser session ${parentSessionCdpClient.sessionId}`);
+                if (targetInfo.type === 'page' && params.waitingForDebugger) {
+                    const existingContext = this.#browsingContextStorage.findContext(targetInfo.targetId);
+                    if (existingContext !== undefined &&
+                        this.#browserOnlyTargetKeys.has(targetInfo.targetId) &&
+                        existingContext.cdpTarget.id === targetInfo.targetId) {
+                        void (async () => {
+                            await existingContext.cdpTarget.resumed;
+                            void detach();
+                        })();
+                    }
+                    else {
+                        let deferred = this.#deferredRendererPageDetaches.get(targetInfo.targetId);
+                        if (deferred === undefined) {
+                            deferred = new Map();
+                            this.#deferredRendererPageDetaches.set(targetInfo.targetId, deferred);
+                        }
+                        deferred.set(sessionId, {
+                            parentSessionId: parentSessionCdpClient.sessionId,
+                            detach: () => {
+                                void detach();
+                            },
+                        });
+                    }
+                }
                 return;
             }
             const targetKey = targetInfo.type === 'service_worker' || targetInfo.type === 'worker'
@@ -11847,6 +12141,7 @@
                             }
                             const cdpTarget = this.#createCdpTarget(targetCdpClient, parentSessionCdpClient, targetInfo, userContext);
                             maybeContext.updateCdpTarget(cdpTarget);
+                            void cdpTarget.unblock();
                             return;
                         }
                         maybeContext.dispose(true);
@@ -11855,6 +12150,19 @@
                     const parentId = this.#findFrameParentId(targetInfo, parentSessionCdpClient.sessionId);
                     BrowsingContextImpl.create(targetInfo.targetId, parentId, userContext, cdpTarget, this.#eventManager, this.#browsingContextStorage, this.#realmStorage, this.#configStorage,
                     targetInfo.url === '' ? 'about:blank' : targetInfo.url, targetInfo.openerFrameId ?? targetInfo.openerId, this.#logger);
+                    void cdpTarget.unblock();
+                    if (targetInfo.type === 'page') {
+                        const deferredDetaches = this.#deferredRendererPageDetaches.get(targetInfo.targetId);
+                        if (deferredDetaches !== undefined) {
+                            this.#deferredRendererPageDetaches.delete(targetInfo.targetId);
+                            void (async () => {
+                                await cdpTarget.resumed;
+                                for (const { detach: deferredDetach, } of deferredDetaches.values()) {
+                                    deferredDetach();
+                                }
+                            })();
+                        }
+                    }
                     return;
                 }
                 case 'worker': {
@@ -11872,6 +12180,7 @@
                     }
                     const cdpTarget = this.#createCdpTarget(targetCdpClient, parentSessionCdpClient, targetInfo, userContext);
                     this.#handleWorkerTarget(cdpToBidiTargetTypes[targetInfo.type], cdpTarget, realm, browsingContext);
+                    void cdpTarget.unblock();
                     return;
                 }
                 case 'service_worker': {
@@ -11885,11 +12194,13 @@
                     }
                     const cdpTarget = this.#createCdpTarget(targetCdpClient, parentSessionCdpClient, targetInfo, userContext);
                     this.#handleWorkerTarget(cdpToBidiTargetTypes[targetInfo.type], cdpTarget, realm);
+                    void cdpTarget.unblock();
                     return;
                 }
                 case 'shared_worker': {
                     const cdpTarget = this.#createCdpTarget(targetCdpClient, parentSessionCdpClient, targetInfo, userContext);
                     this.#handleWorkerTarget(cdpToBidiTargetTypes[targetInfo.type], cdpTarget);
+                    void cdpTarget.unblock();
                     return;
                 }
             }
@@ -11961,12 +12272,29 @@
         }
         #handleDetachedFromTargetEvent({ sessionId, targetId, }) {
             this.#tabSessionIds.delete(sessionId);
-            if (targetId) {
-                this.#preloadScriptStorage.find({ targetId }).map((preloadScript) => {
-                    preloadScript.dispose(targetId);
-                });
+            for (const [deferredTargetId, sessions,] of this.#deferredRendererPageDetaches.entries()) {
+                for (const [deferredSessionId, entry] of sessions.entries()) {
+                    if (deferredSessionId === sessionId ||
+                        entry.parentSessionId === sessionId) {
+                        sessions.delete(deferredSessionId);
+                    }
+                }
+                if (sessions.size === 0) {
+                    this.#deferredRendererPageDetaches.delete(deferredTargetId);
+                }
             }
             const context = this.#browsingContextStorage.findContextBySession(sessionId);
+            const preloadTargetId = context?.id ??
+                (targetId && !this.#browsingContextStorage.hasContext(targetId)
+                    ? targetId
+                    : undefined);
+            if (preloadTargetId) {
+                this.#preloadScriptStorage
+                    .find({ targetId: preloadTargetId })
+                    .map((preloadScript) => {
+                    preloadScript.dispose(preloadTargetId);
+                });
+            }
             if (context) {
                 this.#rendererTargetKeys.delete(context.id);
                 this.#browserOnlyTargetKeys.delete(context.id);
@@ -12012,10 +12340,10 @@
     var BrowsingContextStorageEvents;
     (function (BrowsingContextStorageEvents) {
         BrowsingContextStorageEvents["Added"] = "added";
+        BrowsingContextStorageEvents["Deleted"] = "deleted";
     })(BrowsingContextStorageEvents || (BrowsingContextStorageEvents = {}));
-    class BrowsingContextStorage {
+    class BrowsingContextStorage extends EventEmitter {
         #contexts = new Map();
-        #eventEmitter = new EventEmitter();
         getTopLevelContexts() {
             return this.getAllContexts().filter((context) => context.isTopLevelContext());
         }
@@ -12023,14 +12351,17 @@
             return Array.from(this.#contexts.values());
         }
         deleteContextById(id) {
-            this.#contexts.delete(id);
+            if (!this.#contexts.delete(id)) {
+                return;
+            }
+            this.emit("deleted" , { browsingContextId: id });
         }
         deleteContext(context) {
-            this.#contexts.delete(context.id);
+            this.deleteContextById(context.id);
         }
         addContext(context) {
             this.#contexts.set(context.id, context);
-            this.#eventEmitter.emit("added" , {
+            this.emit("added" , {
                 browsingContext: context,
             });
         }
@@ -12041,11 +12372,11 @@
             return new Promise((resolve) => {
                 const listener = (event) => {
                     if (event.browsingContext.id === browsingContextId) {
-                        this.#eventEmitter.off("added" , listener);
+                        this.off("added" , listener);
                         resolve(event.browsingContext);
                     }
                 };
-                this.#eventEmitter.on("added" , listener);
+                this.on("added" , listener);
             });
         }
         hasContext(id) {
@@ -12257,10 +12588,29 @@
      * See the License for the specific language governing permissions and
      * limitations under the License.
      */
-    const allowAllUpdateAclHandler = (requestedAcl) => {
-        return Promise.resolve({ acl: requestedAcl });
+    var _a$5;
+    const DEFAULT_ACL_HANDLER = {
+        requestAccess: () => Promise.resolve({ approved: true }),
     };
+    const ACCESS_LEVEL_RANK = {
+        none: 0,
+        read: 1,
+        write: 2,
+    };
+    function coversAccessLevel(level, requiredLevel) {
+        const rank = typeof level === 'string' && Object.hasOwn(ACCESS_LEVEL_RANK, level)
+            ? ACCESS_LEVEL_RANK[level]
+            : ACCESS_LEVEL_RANK.none;
+        return rank >= ACCESS_LEVEL_RANK[requiredLevel];
+    }
+    function read(rule) {
+        return { ...rule, level: 'read' };
+    }
+    function write(rule) {
+        return { ...rule, level: 'write' };
+    }
     const CONTEXT_TARGET_RULE = {
+        grantScope: 'navigable',
         getTargetContext(params) {
             if ('context' in params && typeof params.context === 'string') {
                 return params.context;
@@ -12269,11 +12619,22 @@
         },
     };
     const NO_TARGET_RULE = {
+        grantScope: 'nonNavigable',
         getTargetContext() {
             return undefined;
         },
     };
+    const GET_TREE_RULE = {
+        grantScope: 'both',
+        getTargetContext(params) {
+            if ('root' in params && typeof params.root === 'string') {
+                return params.root;
+            }
+            return undefined;
+        },
+    };
     const SANDBOXED_SCRIPT_TARGET_RULE = {
+        grantScope: 'navigable',
         getTargetContext(params) {
             const context = params.target?.context;
             if (typeof context === 'string') {
@@ -12291,23 +12652,25 @@
         },
     };
     const SUPPORTED_ACL_COMMAND_RULES = new Map([
-        ['browsingContext.captureScreenshot', CONTEXT_TARGET_RULE],
-        ['browsingContext.close', CONTEXT_TARGET_RULE],
-        ['browsingContext.create', NO_TARGET_RULE],
-        ['browsingContext.getTree', NO_TARGET_RULE],
-        ['browsingContext.handleUserPrompt', CONTEXT_TARGET_RULE],
-        ['browsingContext.locateNodes', CONTEXT_TARGET_RULE],
-        ['browsingContext.navigate', CONTEXT_TARGET_RULE],
-        ['browsingContext.reload', CONTEXT_TARGET_RULE],
-        ['browsingContext.traverseHistory', CONTEXT_TARGET_RULE],
-        ['input.performActions', CONTEXT_TARGET_RULE],
-        ['input.releaseActions', CONTEXT_TARGET_RULE],
-        ['script.callFunction', SANDBOXED_SCRIPT_TARGET_RULE],
-        ['script.evaluate', SANDBOXED_SCRIPT_TARGET_RULE],
+        ['browsingContext.captureScreenshot', read(CONTEXT_TARGET_RULE)],
+        ['browsingContext.close', write(CONTEXT_TARGET_RULE)],
+        ['browsingContext.create', write(NO_TARGET_RULE)],
+        ['browsingContext.getTree', read(GET_TREE_RULE)],
+        ['browsingContext.handleUserPrompt', write(CONTEXT_TARGET_RULE)],
+        ['browsingContext.locateNodes', read(CONTEXT_TARGET_RULE)],
+        ['browsingContext.navigate', write(CONTEXT_TARGET_RULE)],
+        ['browsingContext.reload', write(CONTEXT_TARGET_RULE)],
+        ['browsingContext.traverseHistory', write(CONTEXT_TARGET_RULE)],
+        ['goog:browsingContext.getAccessibilityTree', read(CONTEXT_TARGET_RULE)],
+        ['input.performActions', write(CONTEXT_TARGET_RULE)],
+        ['input.releaseActions', write(CONTEXT_TARGET_RULE)],
+        ['script.callFunction', write(SANDBOXED_SCRIPT_TARGET_RULE)],
+        ['script.evaluate', write(SANDBOXED_SCRIPT_TARGET_RULE)],
     ]);
-    const SUPPORTED_ACL_COMMANDS = new Set(SUPPORTED_ACL_COMMAND_RULES.keys());
+    new Set(SUPPORTED_ACL_COMMAND_RULES.keys());
     const ACL_EXEMPT_COMMANDS = new Set([
-        'goog:session.setAcl',
+        'goog:session.requestAccess',
+        'goog:session.revokeAccess',
         'session.end',
         'session.new',
         'session.status',
@@ -12326,122 +12689,163 @@
     ]);
     class AclManager {
         #browsingContextStorage;
-        #updateAclHandler;
-        #updateAclMutex = new Mutex();
+        #emitEvent;
+        #aclHandler;
         #enabled = false;
-        #defaultCommands = new Set();
-        #navigableCommands = new WeakMap();
-        #defaultEvents = new Set();
-        #navigableEvents = new WeakMap();
-        constructor(browsingContextStorage,
-        updateAclHandler = allowAllUpdateAclHandler) {
+        #grants = new Map();
+        #inFlightAccessRequests = new Set();
+        constructor(browsingContextStorage, emitEvent, aclHandler = DEFAULT_ACL_HANDLER) {
             this.#browsingContextStorage = browsingContextStorage;
-            this.#updateAclHandler = updateAclHandler;
-        }
-        async updateAcl(requestedAcl, reason) {
-            return await this.#updateAclMutex.run(async () => {
-                const decision = await this.#updateAclHandler(this.#normalizeAcl(requestedAcl), reason);
-                return { ...decision, acl: this.#setAcl(decision.acl) };
+            this.#emitEvent = emitEvent;
+            this.#aclHandler = aclHandler;
+            browsingContextStorage.on("deleted" , ({ browsingContextId }) => {
+                this.#handleAccessChanged({ [browsingContextId]: 'none' }, 'The browsing context was closed.');
             });
+        }
+        async requestAccess(params) {
+            const requests = params.grants.map((request) => _a$5.normalizeAccessGrantRequest(request, this.#browsingContextStorage));
+            const navigables = _a$5.#getRequiredAccessLevels(requests);
+            if (Object.keys(navigables).length > 0) {
+                const changedLevels = new Map();
+                this.#inFlightAccessRequests.add(changedLevels);
+                let decision;
+                try {
+                    decision = await this.#aclHandler.requestAccess(navigables);
+                }
+                catch (error) {
+                    if (error instanceof Error) {
+                        throw error;
+                    }
+                    throw new Error(String(error), { cause: error });
+                }
+                finally {
+                    this.#inFlightAccessRequests.delete(changedLevels);
+                }
+                if (decision?.approved !== true) {
+                    const reason = typeof decision?.reason === 'string' && decision.reason !== ''
+                        ? `: ${decision.reason}`
+                        : '.';
+                    throw new UnsupportedOperationException(`The access request was refused${reason}`);
+                }
+                for (const [contextId, requiredLevel] of Object.entries(navigables)) {
+                    if (changedLevels.has(contextId) &&
+                        !coversAccessLevel(changedLevels.get(contextId), requiredLevel)) {
+                        throw new UnsupportedOperationException('The access request was refused: access changed while the request was pending.');
+                    }
+                }
+            }
+            const grants = requests.map((request) => {
+                const grant = {
+                    grant: uuidv4(),
+                    source: GoogSession$2.GrantSource.Agent,
+                    reason: params.reason ?? null,
+                    ...request,
+                    active: true,
+                };
+                this.#grants.set(grant.grant, grant);
+                return grant;
+            });
+            return {
+                grants: grants,
+            };
+        }
+        revokeAccess(params) {
+            for (const grantId of params.grants) {
+                this.#grants.delete(grantId);
+            }
+        }
+        #handleAccessChanged = (navigables, reason) => {
+            if (typeof navigables !== 'object' || navigables === null) {
+                return;
+            }
+            for (const changedLevels of this.#inFlightAccessRequests) {
+                for (const [contextId, level] of Object.entries(navigables)) {
+                    changedLevels.set(contextId, level);
+                }
+            }
+            let changed = false;
+            for (const [grantId, grant] of this.#grants) {
+                if (grant.context === null || !Object.hasOwn(navigables, grant.context)) {
+                    continue;
+                }
+                const requiredLevel = _a$5.#getRequiredAccessLevel(grant);
+                if (!coversAccessLevel(navigables[grant.context], requiredLevel)) {
+                    this.#grants.delete(grantId);
+                    changed = true;
+                }
+            }
+            if (!changed) {
+                return;
+            }
+            this.#emitEvent({
+                type: 'event',
+                method: GoogSession$3.EventNames.Changed,
+                params: {
+                    grants: Array.from(this.#grants.values()),
+                    ...(typeof reason === 'string' ? { reason } : {}),
+                },
+            });
+        };
+        static #getRequiredAccessLevel(grant) {
+            for (const command of grant.commands) {
+                const rule = SUPPORTED_ACL_COMMAND_RULES.get(command);
+                if (rule === undefined || rule.level === 'write') {
+                    return 'write';
+                }
+            }
+            return 'read';
+        }
+        static #getRequiredAccessLevels(requests) {
+            const levels = new Map();
+            for (const request of requests) {
+                if (request.context === null) {
+                    continue;
+                }
+                const level = _a$5.#getRequiredAccessLevel(request);
+                if (level === 'write' || !levels.has(request.context)) {
+                    levels.set(request.context, level);
+                }
+            }
+            return Object.fromEntries(levels);
         }
         isEnabled() {
             return this.#enabled;
         }
         enable() {
+            if (this.#enabled) {
+                return;
+            }
             this.#enabled = true;
-        }
-        #setAcl(acl) {
-            const normalizedAcl = this.#normalizeAcl(acl);
-            this.#defaultCommands = new Set(normalizedAcl.default?.commands);
-            this.#navigableCommands = new WeakMap();
-            this.#defaultEvents = new Set(normalizedAcl.default?.events);
-            this.#navigableEvents = new WeakMap();
-            for (const [contextId, entry] of Object.entries(normalizedAcl.perNavigable ?? {})) {
-                const context = this.#browsingContextStorage.getContext(contextId);
-                this.#navigableCommands.set(context, new Set(entry.commands));
-                this.#navigableEvents.set(context, new Set(entry.events));
+            try {
+                this.#aclHandler.setOnAccessChanged?.(this.#handleAccessChanged);
             }
-            return this.getAcl();
-        }
-        #normalizeAcl(acl) {
-            const aclConfig = acl;
-            const perNavigable = {};
-            for (const [contextId, entry] of Object.entries(aclConfig?.perNavigable ?? {})) {
-                const context = this.#browsingContextStorage.findContext(contextId);
-                if (context?.isTopLevelContext()) {
-                    perNavigable[contextId] = {
-                        commands: Array.from(this.#extractSupportedCommands(entry)),
-                        events: Array.from(this.#extractSupportedEvents(entry)),
-                    };
+            catch (error) {
+                if (error instanceof Error) {
+                    throw error;
                 }
+                throw new Error(String(error), { cause: error });
             }
-            return {
-                default: {
-                    commands: Array.from(this.#extractSupportedCommands(aclConfig?.default)),
-                    events: Array.from(this.#extractSupportedEvents(aclConfig?.default)),
-                },
-                perNavigable,
-            };
-        }
-        #extractSupportedCommands(entry) {
-            const commands = new Set();
-            if (Array.isArray(entry?.commands)) {
-                for (const command of entry.commands) {
-                    if (SUPPORTED_ACL_COMMANDS.has(command)) {
-                        commands.add(command);
-                    }
-                }
-            }
-            return commands;
-        }
-        #extractSupportedEvents(entry) {
-            const events = new Set();
-            if (Array.isArray(entry?.events)) {
-                for (const event of entry.events) {
-                    if (SUPPORTED_ACL_EVENTS.has(event)) {
-                        events.add(event);
-                    }
-                }
-            }
-            return events;
-        }
-        getAcl() {
-            const entries = [];
-            for (const context of this.#browsingContextStorage.getTopLevelContexts()) {
-                const commands = this.#navigableCommands.get(context);
-                const events = this.#navigableEvents.get(context);
-                if (commands !== undefined || events !== undefined) {
-                    entries.push([
-                        context.id,
-                        {
-                            commands: Array.from(commands ?? []),
-                            events: Array.from(events ?? []),
-                        },
-                    ]);
-                }
-            }
-            return {
-                default: {
-                    commands: Array.from(this.#defaultCommands),
-                    events: Array.from(this.#defaultEvents),
-                },
-                perNavigable: Object.fromEntries(entries),
-            };
         }
         isCommandAllowed(command, contextId) {
             if (!this.#enabled) {
                 return true;
             }
-            if (this.#defaultCommands.has(command)) {
-                return true;
+            const rule = SUPPORTED_ACL_COMMAND_RULES.get(command);
+            if (rule === undefined) {
+                return false;
             }
-            if (contextId !== undefined) {
-                const topLevelContextId = this.#browsingContextStorage.findTopLevelContextId(contextId);
-                if (topLevelContextId !== null) {
-                    const topLevelContext = this.#browsingContextStorage.findContext(topLevelContextId);
-                    if (topLevelContext !== undefined) {
-                        return (this.#navigableCommands.get(topLevelContext)?.has(command) ?? false);
-                    }
+            let context = null;
+            if (rule.grantScope !== 'nonNavigable' && contextId !== undefined) {
+                context = this.#browsingContextStorage.findTopLevelContextId(contextId);
+                if (context === null) {
+                    return false;
+                }
+            }
+            for (const grant of this.#grants.values()) {
+                if (grant.active &&
+                    grant.context === context &&
+                    grant.commands.includes(command)) {
+                    return true;
                 }
             }
             return false;
@@ -12450,21 +12854,18 @@
             if (!this.#enabled) {
                 return true;
             }
-            if (this.#defaultEvents.has(eventName)) {
-                return true;
-            }
-            if (contextId === null) {
-                return false;
-            }
             const topLevelContextId = this.#browsingContextStorage.findTopLevelContextId(contextId);
             if (topLevelContextId === null) {
                 return false;
             }
-            const topLevelContext = this.#browsingContextStorage.findContext(topLevelContextId);
-            if (topLevelContext === undefined) {
-                return false;
+            for (const grant of this.#grants.values()) {
+                if (grant.active &&
+                    grant.context === topLevelContextId &&
+                    grant.events.includes(eventName)) {
+                    return true;
+                }
             }
-            return this.#navigableEvents.get(topLevelContext)?.has(eventName) ?? false;
+            return false;
         }
         assertCommandAllowed(command, params) {
             if (!this.#enabled || ACL_EXEMPT_COMMANDS.has(command)) {
@@ -12474,21 +12875,56 @@
             if (rule === undefined) {
                 throw new UnsupportedOperationException(`Command '${command}' is not supported in restricted sessions.`);
             }
-            if (!this.isCommandAllowed(command)) {
-                let contextId;
-                if (typeof params === 'object' && params !== null) {
-                    contextId = rule.getTargetContext(params);
-                }
-                if (contextId === undefined) {
+            let contextId;
+            if (typeof params === 'object' && params !== null) {
+                contextId = rule.getTargetContext(params);
+            }
+            if (contextId === undefined) {
+                if (!this.isCommandAllowed(command)) {
                     throw new UnsupportedOperationException(`Command '${command}' is not allowed by the session ACL.`);
                 }
-                if (!this.isCommandAllowed(command, contextId)) {
-                    throw new UnsupportedOperationException(`Command '${command}' is not allowed by the session ACL for browsing context '${contextId}'.`);
-                }
+            }
+            else if (!this.isCommandAllowed(command, contextId)) {
+                throw new UnsupportedOperationException(`Command '${command}' is not allowed by the session ACL for browsing context '${contextId}'.`);
             }
             rule.assertParamsAllowed?.(params);
         }
+        static normalizeAccessGrantRequest(request, browsingContextStorage) {
+            if (request.commands.length === 0 && request.events.length === 0) {
+                throw new InvalidArgumentException("At least one of 'commands' or 'events' must be non-empty.");
+            }
+            const context = request.context ?? null;
+            for (const command of request.commands) {
+                const rule = SUPPORTED_ACL_COMMAND_RULES.get(command);
+                if (rule === undefined) {
+                    throw new UnsupportedOperationException(`Command '${command}' is not supported in restricted sessions.`);
+                }
+                if (rule.grantScope === 'navigable' && context === null) {
+                    throw new InvalidArgumentException(`Command '${command}' targets a navigable and requires 'context'.`);
+                }
+                if (rule.grantScope === 'nonNavigable' && context !== null) {
+                    throw new InvalidArgumentException(`Command '${command}' does not target a navigable and requires 'context' to be omitted or null.`);
+                }
+            }
+            for (const event of request.events) {
+                if (!SUPPORTED_ACL_EVENTS.has(event)) {
+                    throw new UnsupportedOperationException(`Event '${event}' is not supported in restricted sessions.`);
+                }
+                if (context === null) {
+                    throw new InvalidArgumentException(`Event '${event}' targets a navigable and requires 'context'.`);
+                }
+            }
+            if (context !== null) {
+                browsingContextStorage.verifyTopLevelContextsList([context]);
+            }
+            return {
+                commands: Array.from(new Set(request.commands)),
+                events: Array.from(new Set(request.events)),
+                context,
+            };
+        }
     }
+    _a$5 = AclManager;
 
     /**
      * Copyright 2022 Google LLC.
@@ -13204,18 +13640,16 @@
             }
             await this.#transport.sendMessage(message);
         };
-        constructor(bidiTransport, cdpConnection, browserCdpClient, selfTargetId, defaultUserContextId, defaultUserAgent, parser, logger, restrictedMode = false) {
+        constructor(bidiTransport, cdpConnection, browserCdpClient, selfTargetId, defaultUserContextId, defaultUserAgent, parser, logger, restrictedMode = false, aclHandler) {
             super();
             this.#logger = logger;
             this.#messageQueue = new ProcessingQueue(this.#processOutgoingMessage, this.#logger);
             this.#transport = bidiTransport;
-            this.#transport.setOnMessage(this.#handleIncomingMessage);
             const userContextStorage = new UserContextStorage(browserCdpClient);
             const contextConfigStorage = new ContextConfigStorage(this.#browsingContextStorage, userContextStorage);
-            const aclManager = new AclManager(this.#browsingContextStorage);
-            if (restrictedMode) {
-                aclManager.enable();
-            }
+            const aclManager = new AclManager(this.#browsingContextStorage, (event) => {
+                this.emitOutgoingMessage(OutgoingMessage.createResolved(event), event.method);
+            }, aclHandler);
             this.#eventManager = new EventManager(this.#browsingContextStorage, userContextStorage, aclManager);
             const networkStorage = new NetworkStorage(this.#eventManager, this.#browsingContextStorage, browserCdpClient, logger);
             this.#bluetoothProcessor = new BluetoothProcessor(this.#eventManager, this.#browsingContextStorage);
@@ -13259,8 +13693,21 @@
             this.#commandProcessor.on("response" , ({ message, event }) => {
                 this.emitOutgoingMessage(message, event);
             });
+            if (restrictedMode) {
+                aclManager.enable();
+            }
+            this.#transport.setOnMessage(this.#handleIncomingMessage);
         }
-        static async createAndStart(bidiTransport, cdpConnection, browserCdpClient, selfTargetId, parser, logger, restrictedMode = false) {
+        static async createAndStart(bidiTransport, cdpConnection, browserCdpClient, selfTargetId, parser, logger, restrictedMode = false, aclHandler) {
+            if (aclHandler !== undefined) {
+                if (typeof aclHandler?.requestAccess !== 'function') {
+                    throw new TypeError('aclHandler.requestAccess must be a function');
+                }
+                if (aclHandler.setOnAccessChanged !== undefined &&
+                    typeof aclHandler.setOnAccessChanged !== 'function') {
+                    throw new TypeError('aclHandler.setOnAccessChanged must be a function');
+                }
+            }
             const [defaultUserContextId, version] = await Promise.all([
                 this.#getDefaultUserContextId(browserCdpClient),
                 browserCdpClient.sendCommand('Browser.getVersion'),
@@ -13269,7 +13716,7 @@
                     eventsEnabled: true,
                 }),
             ]);
-            const server = new BidiServer(bidiTransport, cdpConnection, browserCdpClient, selfTargetId, defaultUserContextId, version.userAgent, parser, logger, restrictedMode);
+            const server = new BidiServer(bidiTransport, cdpConnection, browserCdpClient, selfTargetId, defaultUserContextId, version.userAgent, parser, logger, restrictedMode, aclHandler);
             return server;
         }
         static async #getDefaultUserContextId(browserCdpClient) {
@@ -24144,16 +24591,17 @@
         GoogCdp$1.GetSessionSchema,
         GoogCdp$1.ResolveRealmSchema,
         GoogCdp$1.SendCommandSchema,
-        GoogSession$1.SetAclSchema,
+        GoogSession$1.RequestAccessSchema,
+        GoogSession$1.RevokeAccessSchema,
     ]));
     lazy(() => union([
         GoogBrowsingContext$1.GetAccessibilityTreeResultSchema,
         GoogCdp$1.GetSessionResultSchema,
         GoogCdp$1.ResolveRealmResultSchema,
         GoogCdp$1.SendCommandResultSchema,
-        GoogSession$1.SetAclResultSchema,
+        GoogSession$1.RequestAccessResultSchema,
     ]));
-    lazy(() => GoogCdp$1.EventSchema);
+    lazy(() => union([GoogCdp$1.EventSchema, GoogSession$1.ChangedSchema]));
     var GoogBrowsingContext$1;
     (function (GoogBrowsingContext) {
         GoogBrowsingContext.AccessibilityNodeSchema = lazy(() => object({
@@ -24251,38 +24699,68 @@
     })(GoogCdp$1 || (GoogCdp$1 = {}));
     var GoogSession$1;
     (function (GoogSession) {
-        GoogSession.AclEntrySchema = lazy(() => object({
-            commands: array(string()).optional(),
-            events: array(string()).optional(),
+        GoogSession.GrantIdSchema = lazy(() => string());
+    })(GoogSession$1 || (GoogSession$1 = {}));
+    (function (GoogSession) {
+        GoogSession.GrantSourceSchema = lazy(() => _enum(['agent', 'user', 'userAgent']));
+    })(GoogSession$1 || (GoogSession$1 = {}));
+    (function (GoogSession) {
+        GoogSession.AccessGrantSchema = lazy(() => object({
+            grant: GoogSession.GrantIdSchema,
+            source: GoogSession.GrantSourceSchema,
+            reason: union([string(), _null()]),
+            commands: array(string()),
+            events: array(string()),
+            context: union([BrowsingContext$1.BrowsingContextSchema, _null()]),
+            active: boolean(),
         }));
     })(GoogSession$1 || (GoogSession$1 = {}));
     (function (GoogSession) {
-        GoogSession.AclSchema = lazy(() => object({
-            default: GoogSession.AclEntrySchema.optional(),
-            perNavigable: record(BrowsingContext$1.BrowsingContextSchema, GoogSession.AclEntrySchema)
+        GoogSession.AccessGrantRequestSchema = lazy(() => object({
+            commands: array(string()),
+            events: array(string()),
+            context: union([BrowsingContext$1.BrowsingContextSchema, _null()])
                 .optional(),
         }));
     })(GoogSession$1 || (GoogSession$1 = {}));
     (function (GoogSession) {
-        GoogSession.SetAclSchema = lazy(() => object({
-            method: literal('goog:session.setAcl'),
-            params: GoogSession.SetAclParametersSchema,
+        GoogSession.RequestAccessSchema = lazy(() => object({
+            method: literal('goog:session.requestAccess'),
+            params: GoogSession.RequestAccessParametersSchema,
         }));
     })(GoogSession$1 || (GoogSession$1 = {}));
     (function (GoogSession) {
-        GoogSession.SetAclParametersSchema = lazy(() => object({
-            acl: GoogSession.AclSchema,
+        GoogSession.RequestAccessParametersSchema = lazy(() => object({
+            grants: array(GoogSession.AccessGrantRequestSchema).nonempty(),
             reason: string().optional(),
         }));
     })(GoogSession$1 || (GoogSession$1 = {}));
     (function (GoogSession) {
-        GoogSession.SetAclResultSchema = lazy(() => object({
-            acl: GoogSession.AclSchema,
-            denied: object({
-                acl: GoogSession.AclSchema,
-                reason: string().optional(),
-            })
-                .optional(),
+        GoogSession.RequestAccessResultSchema = lazy(() => object({
+            grants: array(GoogSession.AccessGrantSchema).nonempty(),
+        }));
+    })(GoogSession$1 || (GoogSession$1 = {}));
+    (function (GoogSession) {
+        GoogSession.RevokeAccessSchema = lazy(() => object({
+            method: literal('goog:session.revokeAccess'),
+            params: GoogSession.RevokeAccessParametersSchema,
+        }));
+    })(GoogSession$1 || (GoogSession$1 = {}));
+    (function (GoogSession) {
+        GoogSession.RevokeAccessParametersSchema = lazy(() => object({
+            grants: array(GoogSession.GrantIdSchema).nonempty(),
+        }));
+    })(GoogSession$1 || (GoogSession$1 = {}));
+    (function (GoogSession) {
+        GoogSession.ChangedSchema = lazy(() => object({
+            method: literal('goog:session.changed'),
+            params: GoogSession.ChangedParametersSchema,
+        }));
+    })(GoogSession$1 || (GoogSession$1 = {}));
+    (function (GoogSession) {
+        GoogSession.ChangedParametersSchema = lazy(() => object({
+            grants: array(GoogSession.AccessGrantSchema),
+            reason: string().optional(),
         }));
     })(GoogSession$1 || (GoogSession$1 = {}));
 
@@ -25199,10 +25677,14 @@
     })(GoogBrowsingContext || (GoogBrowsingContext = {}));
     var GoogSession;
     (function (GoogSession) {
-        function parseSetAclRequest(params) {
-            return parseObject(params, GoogSession$1.SetAclParametersSchema);
+        function parseRequestAccessRequest(params) {
+            return parseObject(params, GoogSession$1.RequestAccessParametersSchema);
         }
-        GoogSession.parseSetAclRequest = parseSetAclRequest;
+        GoogSession.parseRequestAccessRequest = parseRequestAccessRequest;
+        function parseRevokeAccessRequest(params) {
+            return parseObject(params, GoogSession$1.RevokeAccessParametersSchema);
+        }
+        GoogSession.parseRevokeAccessRequest = parseRevokeAccessRequest;
     })(GoogSession || (GoogSession = {}));
     var Permissions;
     (function (Permissions) {
@@ -25529,8 +26011,11 @@
         parseRemovePreloadScriptParams(params) {
             return Script.parseRemovePreloadScriptParams(params);
         }
-        parseSetAclParams(params) {
-            return GoogSession.parseSetAclRequest(params);
+        parseRequestAccessParams(params) {
+            return GoogSession.parseRequestAccessRequest(params);
+        }
+        parseRevokeAccessParams(params) {
+            return GoogSession.parseRevokeAccessRequest(params);
         }
         parseSubscribeParams(params) {
             return Session.parseSubscribeParams(params);
@@ -25740,7 +26225,7 @@
         windowCdpConnection ??= new MapperCdpConnection(windowCdpTransport, log);
         return windowCdpConnection;
     }
-    async function runMapperInstance(selfTargetId, bidiTransport = windowBidiTransport, cdpTransport = windowCdpTransport, restrictedMode = false) {
+    async function runMapperInstance(selfTargetId, bidiTransport = windowBidiTransport, cdpTransport = windowCdpTransport, restrictedMode = false, aclHandler) {
         const usesWindowBidi = bidiTransport === windowBidiTransport;
         if (usesWindowBidi) {
             if (isWindowBidiTransportUsed) {
@@ -25771,7 +26256,7 @@
         let bidiServer;
         try {
             browserCdpClient = await cdpConnection.createBrowserSession();
-            bidiServer = await BidiServer.createAndStart(bidiTransport, cdpConnection, browserCdpClient, selfTargetId, new BidiParser(), log, restrictedMode === true);
+            bidiServer = await BidiServer.createAndStart(bidiTransport, cdpConnection, browserCdpClient, selfTargetId, new BidiParser(), log, restrictedMode === true, aclHandler);
         }
         catch (error) {
             if (usesWindowBidi) {
@@ -25784,8 +26269,8 @@
         log(LogType.debugInfo)?.('Mapper instance has been launched');
         return bidiServer;
     }
-    window.runMapperInstance = async (selfTargetId, bidiTransport, cdpTransport, restrictedMode) => {
-        return await runMapperInstance(selfTargetId, bidiTransport, cdpTransport, restrictedMode);
+    window.runMapperInstance = async (selfTargetId, bidiTransport, cdpTransport, restrictedMode, aclHandler) => {
+        return await runMapperInstance(selfTargetId, bidiTransport, cdpTransport, restrictedMode, aclHandler);
     };
 
 })();
