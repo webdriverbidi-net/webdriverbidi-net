@@ -236,10 +236,12 @@ public class ChromiumTransport : Transport
         {
             this.initializationCommandDictionary.TryAdd(currentCommand.Id, currentCommand);
             await this.Connection.SendDataAsync(currentCommand.SerializeToUtf8Bytes()).ConfigureAwait(false);
-            Task completedTask = await Task.WhenAny(budgetExhaustedTask, currentCommand.TaskCompletionSource.Task).ConfigureAwait(false);
-            if (completedTask == budgetExhaustedTask)
+
+            // When the budget runs out, the loop's condition ends it, wherever it ran out.
+            await Task.WhenAny(budgetExhaustedTask, currentCommand.TaskCompletionSource.Task).ConfigureAwait(false);
+            if (!currentCommand.TaskCompletionSource.Task.IsCompleted)
             {
-                break;
+                continue;
             }
 
             JsonElement response = await currentCommand.TaskCompletionSource.Task.ConfigureAwait(false);
@@ -265,14 +267,7 @@ public class ChromiumTransport : Transport
                 currentCommand.SessionId = command.SessionId;
             }
 
-            try
-            {
-                await Task.Delay(RetryDelay, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
+            await Task.WhenAny(budgetExhaustedTask, Task.Delay(RetryDelay)).ConfigureAwait(false);
         }
 
         // The command in flight when the budget ran out never received a response, so nothing
