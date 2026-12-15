@@ -87,6 +87,7 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(CommandResponseMessage<RemoveUserContextCommandResult>))]
 [JsonSerializable(typeof(CommandResponseMessage<SetClientWindowStateCommandResult>))]
 [JsonSerializable(typeof(CommandResponseMessage<SetDownloadBehaviorCommandResult>))]
+[JsonSerializable(typeof(CommandResponseMessage<SetFileDialogBehaviorCommandResult>))]
 
 // ── BrowsingContext module (command responses and event handlers) ──
 [JsonSerializable(typeof(CommandResponseMessage<ActivateCommandResult>))]
@@ -235,11 +236,16 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(DownloadBehaviorAllowed))]
 [JsonSerializable(typeof(DownloadBehaviorDenied))]
 [JsonSerializable(typeof(DownloadBehaviorType))]
+[JsonSerializable(typeof(FileDialogBehavior))]
+[JsonSerializable(typeof(FileDialogBehaviorAccept))]
+[JsonSerializable(typeof(FileDialogBehaviorDismiss))]
+[JsonSerializable(typeof(FileDialogBehaviorType))]
 [JsonSerializable(typeof(GetClientWindowsCommandParameters))]
 [JsonSerializable(typeof(GetUserContextsCommandParameters))]
 [JsonSerializable(typeof(RemoveUserContextCommandParameters))]
 [JsonSerializable(typeof(SetClientWindowStateCommandParameters))]
 [JsonSerializable(typeof(SetDownloadBehaviorCommandParameters))]
+[JsonSerializable(typeof(SetFileDialogBehaviorCommandParameters))]
 [JsonSerializable(typeof(UserContextInfo))]
 
 // ── BrowsingContext module ──

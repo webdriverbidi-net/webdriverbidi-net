@@ -149,7 +149,7 @@ Some commands can reset a value on the remote end to its original state. These c
 
 **Commands with optional parameters** include: `Browser.CloseAsync`, `Browser.CreateUserContextAsync`, `Browser.GetClientWindowsAsync`, `Browser.GetUserContextsAsync`, `BrowsingContext.GetTreeAsync`, `Script.GetRealmsAsync`, `Session.EndAsync`, `Session.NewSessionAsync`, `Session.StatusAsync`, `Storage.DeleteCookiesAsync`, `Storage.GetCookiesAsync`.
 
-**Commands that require parameters** (because they have reset properties) include: `UserAgentClientHints.SetClientHintsOverrideAsync`, `Browser.SetDownloadBehaviorAsync`, `BrowsingContext.SetViewportAsync`, `BrowsingContext.SetBypassCSPAsync`, `Network.SetExtraHeadersAsync`, and every command on the Emulation module — both the `Set*OverrideAsync` commands (e.g., `SetUserAgentOverrideAsync`, `SetGeolocationOverrideAsync`) and `SetNetworkConditionsAsync` and `SetScriptingEnabledAsync`. See [API Design Principles](advanced/api-design.md#required-vs-optional-parameters) for the complete table.
+**Commands that require parameters** (because they have reset properties) include: `UserAgentClientHints.SetClientHintsOverrideAsync`, `Browser.SetDownloadBehaviorAsync`, `Browser.SetFileDialogBehaviorAsync`, `BrowsingContext.SetViewportAsync`, `BrowsingContext.SetBypassCSPAsync`, `Network.SetExtraHeadersAsync`, and every command on the Emulation module — both the `Set*OverrideAsync` commands (e.g., `SetUserAgentOverrideAsync`, `SetGeolocationOverrideAsync`) and `SetNetworkConditionsAsync` and `SetScriptingEnabledAsync`. See [API Design Principles](advanced/api-design.md#required-vs-optional-parameters) for the complete table.
 
 ### Command Results
 

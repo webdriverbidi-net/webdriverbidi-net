@@ -77,6 +77,8 @@ The `OnFileDialogOpened` event fires when a file dialog is opened (for example, 
 
 Remember to call `Session.SubscribeAsync` with the event name before the file dialog can be triggered. Use `ObservableEventHandlerOptions.RunHandlerAsynchronously` when the handler calls commands such as `SetFilesAsync`.
 
+To choose the files, or dismiss the dialog, before it opens, use [`Browser.SetFileDialogBehaviorAsync`](browser.md#file-dialog-behavior).
+
 ## Common Key Constants
 
 [!code-csharp[Common Key Constants](../../code/modules/InputModuleSamples.cs#CommonKeyConstants)]

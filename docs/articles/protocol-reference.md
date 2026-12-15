@@ -60,6 +60,7 @@ Commands for browser-level operations including user contexts and client windows
 | `browser.removeUserContext` | [RemoveUserContextCommandParameters](xref:WebDriverBiDi.Browser.RemoveUserContextCommandParameters) | [RemoveUserContextCommandResult](xref:WebDriverBiDi.Browser.RemoveUserContextCommandResult) | [Browser Guide](modules/browser.md#user-contexts) |
 | `browser.setClientWindowState` | [SetClientWindowStateCommandParameters](xref:WebDriverBiDi.Browser.SetClientWindowStateCommandParameters) | [SetClientWindowStateCommandResult](xref:WebDriverBiDi.Browser.SetClientWindowStateCommandResult) | [Browser Guide](modules/browser.md#client-windows) |
 | `browser.setDownloadBehavior` | [SetDownloadBehaviorCommandParameters](xref:WebDriverBiDi.Browser.SetDownloadBehaviorCommandParameters) | [SetDownloadBehaviorCommandResult](xref:WebDriverBiDi.Browser.SetDownloadBehaviorCommandResult) | [Browser Guide](modules/browser.md#download-behavior) |
+| `browser.setFileDialogBehavior` | [SetFileDialogBehaviorCommandParameters](xref:WebDriverBiDi.Browser.SetFileDialogBehaviorCommandParameters) | [SetFileDialogBehaviorCommandResult](xref:WebDriverBiDi.Browser.SetFileDialogBehaviorCommandResult) | [Browser Guide](modules/browser.md#file-dialog-behavior) |
 
 ---
 
