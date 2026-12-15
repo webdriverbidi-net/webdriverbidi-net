@@ -21,10 +21,10 @@ public class FirefoxLauncher : BrowserLauncher
 {
     // Firefox announces that its WebDriver BiDi endpoint is accepting connections with a
     // line of the form "WebDriver BiDi listening on ws://127.0.0.1:9222" on its standard
-    // error stream, naming the port it chose if it was given port 0. This differs from the
+    // error stream, naming the address and port it listens on. This differs from the
     // "DevTools listening on ..." line matched by the base class implementation, which
     // Firefox never emits.
-    private static readonly Regex BiDiEndpointReadyMatcher = new(@"WebDriver BiDi listening on ws:\/\/[^\s\/]+:(\d+)", RegexOptions.IgnoreCase);
+    private static readonly Regex BiDiEndpointReadyMatcher = new(@"WebDriver BiDi listening on (ws:\/\/[^\s\/]+:\d+)", RegexOptions.IgnoreCase);
 
     private readonly List<string> firefoxArguments = [
       "--no-remote",
@@ -36,7 +36,7 @@ public class FirefoxLauncher : BrowserLauncher
     private TemporaryProfile? profile;
 
     // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required
-    private int reportedPort;
+    private string? reportedEndpoint;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FirefoxLauncher"/> class.
@@ -98,14 +98,14 @@ public class FirefoxLauncher : BrowserLauncher
     // The temporary profile is created before the profile directory is first needed.
     private string ProfileDirectory => this.LaunchSettings.UserDataDirectory ?? this.profile!.Path;
 
-    // The port Firefox reported its WebDriver BiDi endpoint listening on, or 0 before it has.
+    // The URL Firefox reported its WebDriver BiDi endpoint listening on, or null before it has.
     // Set from the browser process's output handler, which runs on a thread pool thread, and
     // read by the initialization wait loop, which may resume on a different one. Reads and
     // writes go through Interlocked so both threads are guaranteed to agree on the value.
-    private int ReportedPort
+    private string? ReportedEndpoint
     {
-        get => Interlocked.CompareExchange(ref this.reportedPort, 0, 0);
-        set => Interlocked.Exchange(ref this.reportedPort, value);
+        get => Interlocked.CompareExchange(ref this.reportedEndpoint, null, null);
+        set => Interlocked.Exchange(ref this.reportedEndpoint, value);
     }
 
     /// <summary>
@@ -148,7 +148,7 @@ public class FirefoxLauncher : BrowserLauncher
 
         // With port 0, Firefox chooses a free port itself and reports it when its endpoint is ready.
         this.ConnectionString = string.Empty;
-        this.ReportedPort = 0;
+        this.ReportedEndpoint = null;
         this.profile = this.LaunchSettings.UserDataDirectory is null ? TemporaryProfile.Create("firefox") : null;
         try
         {
@@ -189,8 +189,9 @@ public class FirefoxLauncher : BrowserLauncher
             throw;
         }
 
-        this.Port = this.ReportedPort;
-        this.ConnectionString = $"ws://localhost:{this.Port}/session";
+        // The address is Firefox's own, not localhost, which could resolve to one where something else listens on the port.
+        this.ConnectionString = $"{this.ReportedEndpoint}/session";
+        this.Port = new Uri(this.ConnectionString).Port;
 
         return this.CreateBrowserInstance(this.ConnectionString, this.GetProcessId());
     }
@@ -254,9 +255,8 @@ public class FirefoxLauncher : BrowserLauncher
     /// <param name="sender">The source of the event.</param>
     /// <param name="e">The event data.</param>
     /// <remarks>
-    /// This records only the announced port. Firefox announces the endpoint's origin without a
-    /// path, whereas creating a session requires the "/session" path, so <see cref="LaunchBrowserAsync"/>
-    /// constructs the session URL from the port.
+    /// Firefox announces the endpoint's origin without a path, whereas creating a session requires the
+    /// "/session" path, so <see cref="LaunchBrowserAsync"/> adds it.
     /// </remarks>
     protected override void ReadConsoleOutputForWebSocketUrl(object sender, DataReceivedEventArgs e)
     {
@@ -265,7 +265,7 @@ public class FirefoxLauncher : BrowserLauncher
             Match match = BiDiEndpointReadyMatcher.Match(e.Data);
             if (match.Success)
             {
-                this.ReportedPort = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+                this.ReportedEndpoint = match.Groups[1].Value;
             }
         }
     }
@@ -574,7 +574,7 @@ public class FirefoxLauncher : BrowserLauncher
         Stopwatch initializationStopwatch = Stopwatch.StartNew();
         while (initializationStopwatch.Elapsed <= this.InitializationTimeout && this.IsRunning)
         {
-            if (this.ReportedPort != 0)
+            if (this.ReportedEndpoint is not null)
             {
                 return true;
             }
