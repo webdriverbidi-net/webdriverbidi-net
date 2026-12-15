@@ -51,7 +51,7 @@ public class SafariLauncher : ClassicDriverExecutableBrowserLauncher
         // should not be necessary in the future.
         Dictionary<string, object?> capabilities = new()
         {
-            ["browserName"] = "safari",
+            ["browserName"] = this.isTechnologyPreview ? "safari technology preview" : "safari",
             ["webSocketUrl"] = true,
             [ExperimentalWebSocketUrlCapabilityName] = true,
         };
