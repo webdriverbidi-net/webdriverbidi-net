@@ -30,13 +30,13 @@ Module commands fall into two categories based on their `CommandParameters`:
 |--------------------|--------------------------------------|
 | `Browser.CloseAsync` | `UserAgentClientHints.SetClientHintsOverrideAsync` |
 | `Browser.CreateUserContextAsync` | `Browser.SetDownloadBehaviorAsync` |
-| `Browser.GetClientWindowsAsync` | `BrowsingContext.SetBypassCSPAsync` |
-| `Browser.GetUserContextsAsync` | `BrowsingContext.SetViewportAsync` |
-| `BrowsingContext.GetTreeAsync` | `Network.SetExtraHeadersAsync` |
-| `Script.GetRealmsAsync` | All Emulation `Set*OverrideAsync` commands |
+| `Browser.GetClientWindowsAsync` | `Browser.SetFileDialogBehaviorAsync` |
+| `Browser.GetUserContextsAsync` | `BrowsingContext.SetBypassCSPAsync` |
+| `BrowsingContext.GetTreeAsync` | `BrowsingContext.SetViewportAsync` |
+| `Script.GetRealmsAsync` | `Network.SetExtraHeadersAsync` |
+| | All Emulation `Set*OverrideAsync` commands |
 | | `Emulation.SetNetworkConditionsAsync` |
-| | `Emulation.SetScriptingEnabledAsync` |
-| `Session.EndAsync` | |
+| `Session.EndAsync` | `Emulation.SetScriptingEnabledAsync` |
 | `Session.NewSessionAsync` | |
 | `Session.StatusAsync` | |
 | `Storage.DeleteCookiesAsync` | |

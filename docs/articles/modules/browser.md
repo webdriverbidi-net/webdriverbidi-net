@@ -9,6 +9,7 @@ The Browser module allows you to:
 - Manage user contexts (profiles/incognito)
 - Control browser window state
 - Set download behavior
+- Set file dialog behavior
 - Close the browser
 
 ## Accessing the Module
@@ -72,6 +73,30 @@ Control how the browser handles downloads.
 To remove a download behavior override and restore the browser's default handling, pass `SetDownloadBehaviorCommandParameters.ResetDownloadBehavior`. It returns a new instance on each access, so you can add entries to its `UserContexts` to reset the behavior for those user contexts only:
 
 [!code-csharp[Reset Download Behavior](../../code/modules/BrowserModuleSamples.cs#ResetDownloadBehavior)]
+
+## File Dialog Behavior
+
+Control how the browser handles file dialogs, such as the one opened by clicking an `input type="file"` element. The behavior is configured before a dialog opens, and takes precedence over the `File` and `Default` user prompt handlers of the session.
+
+### Accept File Dialogs
+
+Accepting selects the given paths without displaying the dialog:
+
+[!code-csharp[Accept File Dialogs](../../code/modules/BrowserModuleSamples.cs#AcceptFileDialogs)]
+
+Pass additional paths to the `FileDialogBehaviorAccept` constructor, or add them to its `Paths` property, to select multiple files. The browser interprets the paths, and might require them to be absolute. If it cannot select them in a given dialog (for example, a file does not exist, or there are multiple paths but the dialog accepts only one), it dismisses the dialog without reporting an error.
+
+### Dismiss File Dialogs
+
+[!code-csharp[Dismiss File Dialogs](../../code/modules/BrowserModuleSamples.cs#DismissFileDialogs)]
+
+### Reset File Dialog Behavior
+
+To remove a file dialog behavior override and restore the browser's default handling, pass `SetFileDialogBehaviorCommandParameters.ResetFileDialogBehavior`. It returns a new instance on each access, so you can add entries to its `UserContexts` to reset the behavior for those user contexts only:
+
+[!code-csharp[Reset File Dialog Behavior](../../code/modules/BrowserModuleSamples.cs#ResetFileDialogBehavior)]
+
+To be notified when a file dialog opens, see the [FileDialogOpened event](input.md#filedialogopened).
 
 ## Closing Browser
 

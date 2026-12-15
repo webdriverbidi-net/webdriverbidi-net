@@ -189,6 +189,42 @@ public static class BrowserModuleSamples
     }
 
     /// <summary>
+    /// Accept file dialogs.
+    /// </summary>
+    public static async Task AcceptFileDialogs(BiDiDriver driver)
+    {
+        #region AcceptFileDialogs
+        SetFileDialogBehaviorCommandParameters parameters = new SetFileDialogBehaviorCommandParameters();
+        parameters.FileDialogBehavior = new FileDialogBehaviorAccept("/path/to/upload.txt");
+
+        await driver.Browser.SetFileDialogBehaviorAsync(parameters);
+        #endregion
+    }
+
+    /// <summary>
+    /// Dismiss file dialogs.
+    /// </summary>
+    public static async Task DismissFileDialogs(BiDiDriver driver)
+    {
+        #region DismissFileDialogs
+        SetFileDialogBehaviorCommandParameters parameters = new SetFileDialogBehaviorCommandParameters();
+        parameters.FileDialogBehavior = new FileDialogBehaviorDismiss();
+
+        await driver.Browser.SetFileDialogBehaviorAsync(parameters);
+        #endregion
+    }
+
+    /// <summary>
+    /// Reset file dialog behavior.
+    /// </summary>
+    public static async Task ResetFileDialogBehavior(BiDiDriver driver)
+    {
+        #region ResetFileDialogBehavior
+        await driver.Browser.SetFileDialogBehaviorAsync(SetFileDialogBehaviorCommandParameters.ResetFileDialogBehavior);
+        #endregion
+    }
+
+    /// <summary>
     /// Close browser.
     /// </summary>
     public static async Task CloseBrowser(BiDiDriver driver)
