@@ -46,7 +46,7 @@
          on compilers at or above the Roslyn version it was built against (older compilers raise CS9057
          and silently skip it), so the floor determines the minimum supported SDK. Dependabot raises this
          value along with the Roslyn packages; do not accept that part of its PRs. -->
-    <RoslynVersion Condition="'$(RoslynVersion)' == ''">5.0.0</RoslynVersion>
+    <RoslynVersion Condition="'$(RoslynVersion)' == ''">5.13.0</RoslynVersion>
   </PropertyGroup>
 
 

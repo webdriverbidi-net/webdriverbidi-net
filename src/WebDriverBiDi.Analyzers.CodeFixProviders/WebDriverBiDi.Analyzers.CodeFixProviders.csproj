@@ -22,7 +22,7 @@
     <!-- Built once per Roslyn variant by WebDriverBiDi.Analyzers.csproj's packaging target; defaults to
          the compatibility floor (5.0.0, .NET 10 SDK). See the note in WebDriverBiDi.Analyzers.csproj,
          including about Dependabot raising it. -->
-    <RoslynVersion Condition="'$(RoslynVersion)' == ''">5.0.0</RoslynVersion>
+    <RoslynVersion Condition="'$(RoslynVersion)' == ''">5.13.0</RoslynVersion>
   </PropertyGroup>
 
   <ItemGroup>
