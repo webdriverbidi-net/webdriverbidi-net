@@ -264,7 +264,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <remarks>
     /// It is raised by the loop that dispatches the session's messages, after every message received before the
     /// loss, once the transport has torn the session down: its state is <see cref="TransportState.Disconnected"/>
-    /// and commands in flight have failed. Like any observer run on that loop, an observer can stop the
+    /// and commands with no reply have failed. Like any observer run on that loop, an observer can stop the
     /// transport, but connecting it again waits for the loop to finish, at most <see cref="ShutdownTimeout"/>, so
     /// reconnect from outside the observer, or from one added with
     /// <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/>. It is not raised when the client stops
@@ -1586,7 +1586,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // channel behind them would leave the count reporting messages that have already been handled.
         while (await session.WaitToDequeueMessageAsync().ConfigureAwait(false))
         {
-            while (session.TryDequeueMessage(out IncomingMessage? packet))
+            while (session.TryDequeueMessageForProcessing(out IncomingMessage? packet))
             {
                 try
                 {
@@ -1957,11 +1957,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     {
         // An observer's fault is attributed to the session that was lost.
         this.sessionId.Value = session.Id;
+
+        // A command is left here only if processing the reply it was kept for failed.
+        session.PendingCommands.FailAllPendingCommands(() => new WebDriverBiDiConnectionException(lostConnection.Message, lostConnection));
         await this.invocableConnectionLostObservableEvent.InvokeNotifyObserversAsync(new ConnectionLostEventArgs(lostConnection)).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Tears down the session after the connection is lost, failing every pending command.
+    /// Tears down the session after the connection is lost, failing every pending command whose reply was not
+    /// received before the loss.
     /// </summary>
     /// <param name="connectionExceptionFactory">
     /// Creates the exception describing the loss. It is invoked once per pending command, because an
@@ -2047,10 +2051,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // receive a response.
             this.State = TransportState.Disconnected;
 
-            // Close the pending command collection and fail every in-flight command
-            // with an appropriate exception.
+            // Close the pending command collection and fail the in-flight commands that can no longer
+            // be answered. A command whose reply is already queued is left for the reader to complete:
+            // a remote end that answers a command and then closes, as for browser.close, has answered it.
             await this.PendingCommands.CloseAsync().ConfigureAwait(false);
-            this.PendingCommands.FailAllPendingCommands(connectionExceptionFactory);
+            this.PendingCommands.FailPendingCommandsExcept(this.session.GetUnprocessedReplyCommandIds(), connectionExceptionFactory);
 
             // The reader reports the loss once it has drained the queue.
             this.session.LostConnection = connectionExceptionFactory();
@@ -2435,7 +2440,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     {
         private readonly Channel<IncomingMessage> messageChannel;
         private readonly Task previousMessageQueueProcessingTask;
+        private readonly object dequeueLock = new();
         private Task? messageQueueProcessingTask;
+        private long? processingReplyCommandId;
         private int queuedMessageCount = 0;
         private long commandMessagesSent = 0;
         private long commandResponseMessagesReceived = 0;
@@ -2464,9 +2471,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // real-world usage indicate otherwise, we will update this behavior
             // with a bounded channel, and add monitoring of the queue depth to
             // the transport events.
+            //
+            // GetUnprocessedReplyCommandIds reads the queue while the processing loop may be waiting on it,
+            // so there is not a single reader.
             this.messageChannel = Channel.CreateUnbounded<IncomingMessage>(new UnboundedChannelOptions()
             {
-                SingleReader = true,
+                SingleReader = false,
                 SingleWriter = true,
             });
         }
@@ -2499,11 +2509,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// </summary>
         /// <remarks>
         /// <para>
-        /// The SingleConsumerUnboundedChannel implementation returned by
-        /// Channel.CreateUnbounded&lt;T&gt;(new UnboundedChannelOptions { SingleReader = true,
-        /// SingleWriter = true }) does not support ChannelReader&lt;T&gt;.Count (CanCount is
-        /// false), so the count is maintained here, by <see cref="TryEnqueueMessage"/> and
-        /// <see cref="TryDequeueMessage"/>, which are the only ways onto and off the queue.
+        /// The count is maintained here, by <see cref="TryEnqueueMessage"/> and <see cref="TryDequeueMessage"/>,
+        /// rather than read from the channel, which <see cref="GetUnprocessedReplyCommandIds"/> empties and
+        /// refills.
         /// </para>
         /// <para>
         /// The count belongs to this session alone, which is what keeps it accurate across a
@@ -2606,6 +2614,65 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         }
 
         /// <summary>
+        /// Dequeues the next message queued on this session for the processing loop, if one is available now,
+        /// recording the command it replies to so that a connection loss does not fail that command.
+        /// </summary>
+        /// <param name="message">When this method returns <see langword="true"/>, the message dequeued.</param>
+        /// <returns><see langword="true"/> if a message was dequeued; otherwise, <see langword="false"/>.</returns>
+        public bool TryDequeueMessageForProcessing([NotNullWhen(true)] out IncomingMessage? message)
+        {
+            lock (this.dequeueLock)
+            {
+                if (!this.TryDequeueMessage(out message))
+                {
+                    return false;
+                }
+
+                this.processingReplyCommandId = GetReplyCommandId(message);
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Gets the IDs of the commands whose replies have been received but not yet processed. The messages
+        /// stay queued, in order.
+        /// </summary>
+        /// <returns>The command IDs.</returns>
+        /// <remarks>
+        /// The caller must ensure that no message is being queued and that the queue is open, as when handling
+        /// a lost connection, which happens on the connection's receive loop.
+        /// </remarks>
+        public HashSet<long> GetUnprocessedReplyCommandIds()
+        {
+            HashSet<long> commandIds = [];
+            lock (this.dequeueLock)
+            {
+                if (this.processingReplyCommandId is long processingCommandId)
+                {
+                    commandIds.Add(processingCommandId);
+                }
+
+                List<IncomingMessage> messages = [];
+                while (this.messageChannel.Reader.TryRead(out IncomingMessage? message))
+                {
+                    if (GetReplyCommandId(message) is long queuedCommandId)
+                    {
+                        commandIds.Add(queuedCommandId);
+                    }
+
+                    messages.Add(message);
+                }
+
+                foreach (IncomingMessage message in messages)
+                {
+                    this.messageChannel.Writer.TryWrite(message);
+                }
+            }
+
+            return commandIds;
+        }
+
+        /// <summary>
         /// Waits until a message can be dequeued from this session, or the queue has been closed and
         /// emptied.
         /// </summary>
@@ -2694,6 +2761,23 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         public void RaiseMessageStatisticsEvent(string connectionId)
         {
             WebDriverBiDiEventSource.RaiseEvent.MessageStatistics(connectionId, this.Id, Interlocked.Read(ref this.commandMessagesSent), Interlocked.Read(ref this.commandResponseMessagesReceived), Interlocked.Read(ref this.eventMessagesReceived), Interlocked.Read(ref this.errorMessagesReceived));
+        }
+
+        private static long? GetReplyCommandId(IncomingMessage message)
+        {
+            try
+            {
+                // The parsed document is kept by the message, so processing it does not parse it again.
+                message.Parse();
+            }
+            catch (Exception)
+            {
+                // Processing the message parses it again, and reports the failure.
+                return null;
+            }
+
+            bool isReply = message.MessageKind is IncomingMessageKind.CommandResponse or IncomingMessageKind.ErrorResponse;
+            return isReply && message.TryGetCommandId(out long commandId) ? commandId : null;
         }
     }
 }

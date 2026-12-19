@@ -96,6 +96,24 @@ public class PendingCommandCollectionTests
     }
 
     [Fact]
+    public async Task TestCanFailPendingCommandsExceptThoseSpecified()
+    {
+        Command failedCommand = new(1, new TestCommandParameters("module.command1"));
+        Command excludedCommand = new(2, new TestCommandParameters("module.command2"));
+        PendingCommandCollection collection = new();
+        await collection.AddPendingCommandAsync(failedCommand, TestContext.Current.CancellationToken);
+        await collection.AddPendingCommandAsync(excludedCommand, TestContext.Current.CancellationToken);
+        await collection.CloseAsync();
+
+        collection.FailPendingCommandsExcept(new HashSet<long> { 2 }, () => new Exception("connection lost"));
+        Assert.Equal("connection lost", failedCommand.ThrownException?.Message);
+        Assert.Null(excludedCommand.ThrownException);
+        Assert.Equal(1, collection.PendingCommandCount);
+        Assert.True(collection.RemovePendingCommand(2, out Command? removedCommand));
+        Assert.Same(excludedCommand, removedCommand);
+    }
+
+    [Fact]
     public async Task TestCannotFailAllPendingCommandsUnlessClosed()
     {
         Command testCommand = new(1, new TestCommandParameters("module.command"));

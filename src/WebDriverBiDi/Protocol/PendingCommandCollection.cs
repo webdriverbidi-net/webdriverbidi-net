@@ -251,6 +251,23 @@ public class PendingCommandCollection : IDisposable
     /// </exception>
     public virtual void FailAllPendingCommands(Func<Exception> exceptionFactory)
     {
+        this.FailPendingCommandsExcept(new HashSet<long>(), exceptionFactory);
+    }
+
+    /// <summary>
+    /// Fails the pending commands in the collection other than those specified, which stay pending, giving
+    /// each one its own exception. The collection must have been closed before calling this method.
+    /// </summary>
+    /// <param name="excludedCommandIds">The IDs of the commands to leave pending.</param>
+    /// <param name="exceptionFactory">
+    /// Creates the exception for a pending command; invoked once per command, for the reason described in
+    /// <see cref="FailAllPendingCommands"/>.
+    /// </param>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown if the collection has not been closed to the addition of new commands.
+    /// </exception>
+    public virtual void FailPendingCommandsExcept(ISet<long> excludedCommandIds, Func<Exception> exceptionFactory)
+    {
         if (this.IsAcceptingCommands)
         {
             throw new InvalidOperationException($"Cannot fail commands while the collection can accept new incoming commands; close it with {nameof(this.CloseAsync)} first");
@@ -258,10 +275,12 @@ public class PendingCommandCollection : IDisposable
 
         foreach (Command pendingCommand in this.pendingCommands.Values)
         {
-            pendingCommand.SetException(exceptionFactory());
+            if (!excludedCommandIds.Contains(pendingCommand.CommandId))
+            {
+                pendingCommand.SetException(exceptionFactory());
+                this.pendingCommands.TryRemove(pendingCommand.CommandId, out _);
+            }
         }
-
-        this.pendingCommands.Clear();
     }
 
     /// <summary>

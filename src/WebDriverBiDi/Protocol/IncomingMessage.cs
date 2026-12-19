@@ -126,6 +126,10 @@ public class IncomingMessage : IDisposable
     /// <summary>
     /// Parses the incoming message data as a JSON document.
     /// </summary>
+    /// <remarks>
+    /// The transport can call this method more than once for a message. Once it has succeeded, further calls do
+    /// nothing; after a failure, each call parses the data again. An override must allow for repeated calls.
+    /// </remarks>
     public virtual void Parse()
     {
         if (this.document is null && this.messagePacketType != IncomingMessageKind.Filtered)
