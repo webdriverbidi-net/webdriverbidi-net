@@ -43,6 +43,32 @@ public class ResponseDataTests
     }
 
     [Fact]
+    public void TestDeserializingResponseDataWithNegativeStatusReadsZero()
+    {
+        // Chrome 159 and earlier send this before they have received the response.
+        string json = """
+                      {
+                        "url": "requestUrl",
+                        "protocol": "",
+                        "status": -1,
+                        "statusText": "",
+                        "fromCache": false,
+                        "headers": [],
+                        "mimeType": "",
+                        "bytesReceived": 0,
+                        "headersSize": 0,
+                        "bodySize": null,
+                        "content": {
+                          "size": 0
+                        }
+                      }
+                      """;
+        ResponseData? response = JsonSerializer.Deserialize<ResponseData>(json);
+        Assert.NotNull(response);
+        Assert.Equal(0u, response.Status);
+    }
+
+    [Fact]
     public void TestCanDeserializeResponseDataWithHeaders()
     {
         string json = """
