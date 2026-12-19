@@ -44,8 +44,9 @@
          shipped with the .NET 10 SDK) for normal builds and for the assembly consumed by the test
          project; the packaging target below overrides it per shipped variant. An analyzer loads only
          on compilers at or above the Roslyn version it was built against (older compilers raise CS9057
-         and silently skip it), so the floor determines the minimum supported SDK. -->
-    <RoslynVersion Condition="'$(RoslynVersion)' == ''">5.12.0</RoslynVersion>
+         and silently skip it), so the floor determines the minimum supported SDK. Dependabot raises this
+         value along with the Roslyn packages; do not accept that part of its PRs. -->
+    <RoslynVersion Condition="'$(RoslynVersion)' == ''">5.0.0</RoslynVersion>
   </PropertyGroup>
 
 
@@ -54,7 +55,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="$(RoslynVersion)" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" Version="5.12.0">
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" Version="5.13.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
