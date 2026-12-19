@@ -225,7 +225,7 @@ command fails.
 [!code-csharp[OnConnectionLost](../code/events-observables/EventObserverSamples.cs#OnConnectionLost)]
 
 The event is raised by the loop that delivers events, after every event received before the loss, once the
-session has been torn down: `IsStarted` is `false` and commands in flight have failed with
+session has been torn down: `IsStarted` is `false` and commands with no reply have failed with
 `WebDriverBiDiConnectionException`. Like any observer run on that loop, an observer of it can call `StopAsync`,
 but calling `StartAsync` from it waits for the loop to finish, for at most `Transport.ShutdownTimeout`;
 reconnect from outside the observer, or from one added with `ObservableEventHandlerOptions.RunHandlerAsynchronously`. The

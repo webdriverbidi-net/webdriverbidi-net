@@ -3787,6 +3787,126 @@ public class TransportTests
         Assert.Equal(["message", "message", "lost"], order);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestReplyBeingProcessedWhenConnectionIsLostCompletesItsCommand(bool isConnectionError)
+    {
+        // A browser answers browser.close and then closes the connection, so the loss can be reported before
+        // the reply has been matched to its command.
+        TaskCompletionSource processing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource lost = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int unknownMessages = 0;
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection)
+        {
+            MessageProcessingStarted = () => processing.TrySetResult(),
+            MessageProcessingGate = () => gate.Task,
+        };
+        transport.OnUnknownMessageReceived.AddObserver(_ => unknownMessages++);
+        transport.OnConnectionLost.AddObserver(_ => lost.TrySetResult());
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken);
+
+        await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{command.CommandId}}, "result": { "value": "reply" } }""");
+        await processing.Task.WaitAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken);
+        if (isConnectionError)
+        {
+            await connection.RaiseConnectionErrorEventAsync(new InvalidOperationException("connection failed"));
+        }
+        else
+        {
+            await connection.RaiseRemoteDisconnectedEventAsync();
+        }
+
+        Assert.Equal(TransportState.Disconnected, transport.State);
+        gate.TrySetResult();
+        await lost.Task.WaitAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken);
+
+        Assert.Null(command.ThrownException);
+        Assert.True(command.TryGetResult(out CommandResult? result));
+        Assert.Equal("reply", Assert.IsType<TestCommandResult>(result).Value);
+        Assert.Equal(0, unknownMessages);
+    }
+
+    [Fact]
+    public async Task TestConnectionLossFailsOnlyCommandsWithNoQueuedReply()
+    {
+        TaskCompletionSource processing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource lost = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<string> unknownMessages = [];
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection)
+        {
+            MessageProcessingStarted = () => processing.TrySetResult(),
+            MessageProcessingGate = () => gate.Task,
+        };
+        transport.OnUnknownMessageReceived.AddObserver(e => unknownMessages.Add(e.Message));
+        transport.OnConnectionLost.AddObserver(_ => lost.TrySetResult());
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        Command succeeded = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken);
+        Command rejected = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken);
+        Command unanswered = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken);
+
+        // The first message holds the reader, so everything after it is still queued when the connection is
+        // lost. Neither an unparseable message nor one with no ID identifies a command.
+        await connection.RaiseDataReceivedEventAsync("""{ "type": "first" }""");
+        await processing.Task.WaitAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken);
+        await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{succeeded.CommandId}}, "result": { "value": "reply" } }""");
+        await connection.RaiseDataReceivedEventAsync("not json");
+        await connection.RaiseDataReceivedEventAsync("""{ "type": "success" }""");
+        await connection.RaiseDataReceivedEventAsync($$"""{ "type": "error", "id": {{rejected.CommandId}}, "error": "unknown command", "message": "rejected" }""");
+        Assert.Equal(4, transport.IncomingQueueDepth);
+        await connection.RaiseRemoteDisconnectedEventAsync();
+
+        // The reader is still held, so only the loss itself can have completed a command.
+        Assert.IsType<WebDriverBiDiConnectionException>(unanswered.ThrownException);
+        Assert.Null(succeeded.ThrownException);
+        Assert.Null(rejected.ThrownException);
+        Assert.Equal(2, transport.PendingCommandCount);
+        Assert.Equal(4, transport.IncomingQueueDepth);
+
+        gate.TrySetResult();
+        await lost.Task.WaitAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken);
+
+        Assert.True(succeeded.TryGetResult(out CommandResult? result));
+        Assert.False(result.IsError);
+        Assert.True(rejected.TryGetResult(out CommandResult? errorResult));
+        Assert.True(errorResult.IsError);
+        Assert.Equal(0, transport.PendingCommandCount);
+        Assert.Equal(["""{ "type": "first" }""", "not json", """{ "type": "success" }"""], unknownMessages);
+    }
+
+    [Fact]
+    public async Task TestReplyThatCannotBeProcessedAfterConnectionLossFailsItsCommand()
+    {
+        TaskCompletionSource processing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource lost = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection)
+        {
+            MessageProcessingStarted = () => processing.TrySetResult(),
+            MessageProcessingGate = () => gate.Task,
+        };
+        transport.OnConnectionLost.AddObserver(_ => lost.TrySetResult());
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken);
+
+        await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{command.CommandId}}, "result": { "value": "reply" } }""");
+        await processing.Task.WaitAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken);
+        await connection.RaiseRemoteDisconnectedEventAsync();
+        Assert.Null(command.ThrownException);
+        gate.TrySetException(new InvalidOperationException("processing failed"));
+        await lost.Task.WaitAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken);
+
+        Assert.IsType<WebDriverBiDiConnectionException>(command.ThrownException);
+        Assert.Contains("Remote end closed the connection", command.ThrownException.Message);
+        Assert.Equal(0, transport.PendingCommandCount);
+    }
+
     [Fact]
     public async Task TestConnectionLossIsReportedWithoutWaitingForAStuckHandler()
     {

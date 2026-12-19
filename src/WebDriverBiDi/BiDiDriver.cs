@@ -312,7 +312,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// </summary>
     /// <remarks>
     /// It is raised after the events received before the loss, once the session has been torn down:
-    /// <see cref="IsStarted"/> is <see langword="false"/> and commands in flight have failed. Starting the driver
+    /// <see cref="IsStarted"/> is <see langword="false"/> and commands with no reply have failed. Starting the driver
     /// again from inside an observer waits for the loop that runs it, as for any event observer, so restart from
     /// outside the observer, or from one added with <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/>.
     /// It is not raised when the driver is stopped, nor for a
