@@ -44,11 +44,13 @@ public record ResponseData
     public string Protocol { get; internal set; } = string.Empty;
 
     /// <summary>
-    /// Gets the status code of the response.
+    /// Gets the status code of the response. In a <see cref="NetworkModule.OnAuthRequired"/> event from Chrome 159
+    /// or earlier, the status code is not available, and this is zero.
     /// </summary>
     [JsonPropertyName("status")]
     [JsonRequired]
     [JsonInclude]
+    [JsonConverter(typeof(ResponseStatusJsonConverter))]
     public ulong Status { get; internal set; } = 0;
 
     /// <summary>
