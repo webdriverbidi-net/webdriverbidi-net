@@ -2,6 +2,7 @@ namespace WebDriverBiDi.Input;
 
 using System.Text.Json;
 using Newtonsoft.Json.Linq;
+using WebDriverBiDi.Script;
 
 public class NoneSourceActionsTests
 {
@@ -36,8 +37,10 @@ public class NoneSourceActionsTests
     [Fact]
     public void TestCanSerializeParametersWithActions()
     {
+        SharedReference sharedRef = new("mySharedReferenceId");
         NoneSourceActions properties = new();
         properties.Actions.Add(new PauseAction());
+        properties.Actions.Add(new ScrollIntoViewAction(new ElementOrigin(sharedRef)));
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(3, serialized.Count);
@@ -59,21 +62,35 @@ public class NoneSourceActionsTests
         Assert.Equal(JTokenType.Array, actionsToken.Type);
         JArray? actionsArray = actionsToken.Value<JArray>();
         Assert.NotNull(actionsArray);
-        Assert.Single(actionsArray);
+        Assert.Equal(2, actionsArray.Count);
 
-        JToken? actionToken = actionsArray[0];
-        Assert.NotNull(actionToken);
-        Assert.Equal(JTokenType.Object, actionToken.Type);
+        JToken? pauseActionToken = actionsArray[0];
+        Assert.NotNull(pauseActionToken);
+        Assert.Equal(JTokenType.Object, pauseActionToken.Type);
 
-        JObject? action = actionToken.Value<JObject>();
-        Assert.NotNull(action);
-        Assert.Single(action);
+        JObject? pauseAction = pauseActionToken.Value<JObject>();
+        Assert.NotNull(pauseAction);
+        Assert.Single(pauseAction);
 
-        Assert.True(action.ContainsKey("type"));
-        JToken? actionType = action["type"];
-        Assert.NotNull(actionType);
-        Assert.Equal(JTokenType.String, actionType.Type);
-        Assert.Equal("pause", actionType.Value<string>());
+        Assert.True(pauseAction.ContainsKey("type"));
+        JToken? pauseActionType = pauseAction["type"];
+        Assert.NotNull(pauseActionType);
+        Assert.Equal(JTokenType.String, pauseActionType.Type);
+        Assert.Equal("pause", pauseActionType.Value<string>());
+
+        JToken? scrollActionToken = actionsArray[1];
+        Assert.NotNull(scrollActionToken);
+        Assert.Equal(JTokenType.Object, scrollActionToken.Type);
+
+        JObject? scrollAction = scrollActionToken.Value<JObject>();
+        Assert.NotNull(scrollAction);
+        Assert.Equal(2, scrollAction.Count);
+
+        Assert.True(scrollAction.ContainsKey("type"));
+        JToken? scrollActionType = scrollAction["type"];
+        Assert.NotNull(scrollActionType);
+        Assert.Equal(JTokenType.String, scrollActionType.Type);
+        Assert.Equal("scrollIntoView", scrollActionType.Value<string>());
     }
 
     [Fact]

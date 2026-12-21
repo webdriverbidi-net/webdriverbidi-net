@@ -6,7 +6,9 @@
 namespace WebDriverBiDi.Input;
 
 /// <summary>
-/// An input source that performs only pauses, which sets how long a tick lasts without any device acting.
+/// An input source that performs actions that do not apply to input devices. Examples include
+/// pauses, which set how long a tick lasts without any device acting; and scrolling an element
+/// into the view port during the execution of an action sequence.
 /// </summary>
 public class NoneInputSource : InputSource
 {

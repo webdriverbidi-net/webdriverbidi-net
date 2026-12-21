@@ -39,6 +39,11 @@ using Module = WebDriverBiDi.Module;
 /// payload is written through <see cref="JsonConverters.FixedDoubleJsonConverter"/>, so that an integer-valued
 /// double keeps a decimal point on the wire and reads as a JSON float rather than a JSON integer.
 /// </para>
+/// <para>
+/// The declaration rule for polymorphic types: every concrete subtype of a type that declares
+/// <see cref="JsonDerivedTypeAttribute"/> or <see cref="JsonConverters.DiscriminatedDerivedTypeAttribute"/>
+/// is declared on it, so that it can be written or read.
+/// </para>
 /// </remarks>
 public class WebDriverBiDiConventionTests
 {
@@ -782,10 +787,58 @@ public class WebDriverBiDiConventionTests
         Assert.True(offenders.Count == 0, $"Every NonProtocolEnums entry must name a library enum that declares no JSON converter. Offenders:{Environment.NewLine}{string.Join(Environment.NewLine, offenders)}");
     }
 
+    [Fact]
+    public void TestEveryConcreteSubtypeOfAPolymorphicTypeIsDeclaredOnIt()
+    {
+        // System.Text.Json refuses to serialize a runtime type its polymorphic base does not declare, and the
+        // discriminated-union converter can never produce one, so an undeclared subtype fails only at run time.
+        Type[] libraryTypes = [.. typeof(CommandParameters).Assembly.GetTypes().Where(IsLibraryType)];
+        List<string> offenders = [];
+        int polymorphicTypeCount = 0;
+        foreach (Type baseType in libraryTypes)
+        {
+            HashSet<Type> declared = [.. baseType.GetCustomAttributes<JsonDerivedTypeAttribute>().Select(attribute => attribute.DerivedType)];
+            string attributeName = nameof(JsonDerivedTypeAttribute);
+            if (declared.Count == 0)
+            {
+                declared = [.. baseType.GetCustomAttributes<JsonConverters.DiscriminatedDerivedTypeAttribute>().Select(attribute => attribute.DerivedType)];
+                attributeName = nameof(JsonConverters.DiscriminatedDerivedTypeAttribute);
+
+                // The fallback for an unrecognized discriminator is produced too, so it counts as declared.
+                if (declared.Count > 0 && baseType.GetCustomAttribute<JsonConverters.DiscriminatedTypePropertyAttribute>()?.UnmatchedValueType is Type unmatchedValueType)
+                {
+                    declared.Add(unmatchedValueType);
+                }
+            }
+
+            if (declared.Count == 0)
+            {
+                continue;
+            }
+
+            polymorphicTypeCount++;
+            foreach (Type subtype in libraryTypes.Where(type => type != baseType && !type.IsAbstract && !type.IsInterface && baseType.IsAssignableFrom(type)))
+            {
+                if (!declared.Contains(subtype))
+                {
+                    offenders.Add($"{subtype.FullName} is not declared by [{attributeName.Replace("Attribute", string.Empty)}] on {baseType.FullName}");
+                }
+            }
+        }
+
+        Assert.True(polymorphicTypeCount > 0, "The sweep found no polymorphic types, so it guards nothing.");
+        Assert.True(offenders.Count == 0, $"Every concrete subtype of a polymorphic type must be declared on it. Offenders:{Environment.NewLine}{string.Join(Environment.NewLine, offenders)}");
+    }
+
+    private static bool IsLibraryType(Type type)
+    {
+        return type.Namespace is not null && (type.Namespace == "WebDriverBiDi" || type.Namespace.StartsWith("WebDriverBiDi.", StringComparison.Ordinal));
+    }
+
     private static IEnumerable<Type> GetLibraryEnums()
     {
         return typeof(CommandParameters).Assembly.GetTypes()
-            .Where(type => type.IsEnum && type.Namespace is not null && (type.Namespace == "WebDriverBiDi" || type.Namespace.StartsWith("WebDriverBiDi.", StringComparison.Ordinal)));
+            .Where(type => type.IsEnum && IsLibraryType(type));
     }
 
     private static string Key(PropertyInfo property)
