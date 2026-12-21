@@ -11,6 +11,7 @@ using System.Text.Json.Serialization;
 /// Interface marking an action as an action used with no source input device.
 /// </summary>
 [JsonDerivedType(typeof(PauseAction))]
+[JsonDerivedType(typeof(ScrollIntoViewAction))]
 public interface INoneSourceAction
 {
 }

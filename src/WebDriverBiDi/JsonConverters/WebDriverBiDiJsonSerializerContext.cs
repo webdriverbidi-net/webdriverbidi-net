@@ -363,6 +363,8 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(PointerType))]
 [JsonSerializable(typeof(PointerUpAction))]
 [JsonSerializable(typeof(ReleaseActionsCommandParameters))]
+[JsonSerializable(typeof(ScrollIntoViewAction))]
+[JsonSerializable(typeof(ScrollIntoViewAlignment))]
 [JsonSerializable(typeof(SetFilesCommandParameters))]
 [JsonSerializable(typeof(SourceActions))]
 [JsonSerializable(typeof(WheelSourceActions))]

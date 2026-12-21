@@ -10,6 +10,7 @@ The Input module allows you to:
 - Send keyboard input
 - Perform touch gestures
 - Simulate wheel scrolling
+- Scroll an element into view
 - Chain multiple actions together
 
 ## Accessing the Module
@@ -33,6 +34,24 @@ All commands in this module accept optional `timeoutOverride` and `CancellationT
 ### Click on Element
 
 [!code-csharp[Click on Element](../../code/modules/InputModuleSamples.cs#ClickonElement)]
+
+### Scroll an Element into View
+
+`ScrollIntoViewAction` scrolls an element into the viewport partway through an action sequence. It belongs to a
+`NoneSourceActions` source, because it does not come from an input device. Identify the element with an
+`ElementOrigin`, and optionally set:
+
+- `Block` and `Inline`: where the element ends up on the block axis (vertical in horizontal text) and the inline
+  axis, as `Start`, `Center`, `End` or `Nearest`. The browser uses `End` for `Block` and `Nearest` for `Inline`
+  when they are not set.
+- `OnlyIfNecessary`: when `true`, the default, the browser scrolls only if the element is not already in view.
+  Set it to `false` to apply the alignment even then.
+
+Actions from every source in one call run together, one tick at a time: tick 1 runs the first action of each
+source, tick 2 the second, and so on. To scroll before clicking, give the pointer source a `PauseAction` for the
+tick in which the scroll happens:
+
+[!code-csharp[Scroll into View](../../code/modules/InputModuleSamples.cs#ScrollIntoView)]
 
 ### Send Keys to Element
 
