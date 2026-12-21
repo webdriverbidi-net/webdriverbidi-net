@@ -53,6 +53,9 @@ tick in which the scroll happens:
 
 [!code-csharp[Scroll into View](../../code/modules/InputModuleSamples.cs#ScrollIntoView)]
 
+The `InputBuilder` in WebDriverBiDi.Extensions adds the pauses for you; see
+[Scrolling an Element into View](../advanced/webdriverbidi-extensions.md#scrolling-an-element-into-view).
+
 ### Send Keys to Element
 
 [!code-csharp[Send Keys to Element](../../code/modules/InputModuleSamples.cs#SendKeystoElement)]

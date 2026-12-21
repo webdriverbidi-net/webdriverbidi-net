@@ -124,6 +124,38 @@ public class InputBuilderTests
     }
 
     [Fact]
+    public async Task NoneSourceScrollsAnElementIntoViewLeavingUnsetOptionsToTheBrowser()
+    {
+        InputBuilder builder = new();
+
+        builder.AddAction(builder.DefaultNoneInputSource.CreateScrollIntoView(Element));
+
+        JsonNode none = (await SendAsync(builder))[0]!;
+        Assert.Equal("none", (string?)none["type"]);
+        JsonObject action = Assert.Single(none["actions"]!.AsArray())!.AsObject();
+        Assert.Equal("scrollIntoView", (string?)action["type"]);
+        Assert.Equal("element-1", (string?)action["element"]!["element"]!["sharedId"]);
+        Assert.Equal(["type", "element"], action.Select(property => property.Key));
+    }
+
+    [Fact]
+    public async Task NoneSourceScrollsAnElementIntoViewWithEveryOption()
+    {
+        InputBuilder builder = new();
+        NoneInputSource none = builder.DefaultNoneInputSource;
+
+        builder.AddAction(none.CreateScrollIntoView(Element, onlyIfNecessary: false, block: ScrollIntoViewAlignment.Start, inline: ScrollIntoViewAlignment.End));
+
+        Assert.Same(none, builder.DefaultNoneInputSource);
+        JsonNode action = (await SendAsync(builder))[0]!["actions"]![0]!;
+        Assert.Equal("scrollIntoView", (string?)action["type"]);
+        Assert.Equal("element-1", (string?)action["element"]!["element"]!["sharedId"]);
+        Assert.False((bool?)action["onlyIfNecessary"]);
+        Assert.Equal("start", (string?)action["block"]);
+        Assert.Equal("end", (string?)action["inline"]);
+    }
+
+    [Fact]
     public async Task SourceAddedLaterPausesThroughEarlierTicks()
     {
         InputBuilder builder = new();
