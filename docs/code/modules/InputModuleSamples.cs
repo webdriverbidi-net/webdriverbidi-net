@@ -108,6 +108,40 @@ public static class InputModuleSamples
     }
 
     /// <summary>
+    /// Scroll an element into view with a none source, then click it.
+    /// </summary>
+    public static async Task ScrollIntoView(BiDiDriver driver, string contextId)
+    {
+        #region ScrollIntoView
+        LocateNodesCommandResult locateResult = await driver.BrowsingContext.LocateNodesAsync(
+            new LocateNodesCommandParameters(contextId, new CssLocator("#footer-button")));
+        SharedReference element = locateResult.Nodes[0].ToSharedReference();
+
+        PerformActionsCommandParameters parameters = new PerformActionsCommandParameters(contextId);
+
+        // Tick 1: center the element vertically, even if it is already visible
+        NoneSourceActions noneSource = new NoneSourceActions();
+        noneSource.Actions.Add(new ScrollIntoViewAction(new ElementOrigin(element))
+        {
+            Block = ScrollIntoViewAlignment.Center,
+            OnlyIfNecessary = false,
+        });
+
+        // The pointer pauses for tick 1, then clicks the element in the ticks that follow
+        PointerSourceActions mouseSource = new PointerSourceActions();
+        mouseSource.Actions.Add(new PauseAction());
+        mouseSource.Actions.Add(new PointerMoveAction { Origin = Origin.Element(element) });
+        mouseSource.Actions.Add(new PointerDownAction(0));
+        mouseSource.Actions.Add(new PointerUpAction(0));
+
+        parameters.Actions.Add(noneSource);
+        parameters.Actions.Add(mouseSource);
+
+        await driver.Input.PerformActionsAsync(parameters);
+        #endregion
+    }
+
+    /// <summary>
     /// Send keys to element with Enter. Uses Unicode U+E007 for Enter key.
     /// </summary>
     public static async Task SendKeysToElement(BiDiDriver driver, string contextId)

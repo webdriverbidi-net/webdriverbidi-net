@@ -9,7 +9,7 @@ using System.Text.Json.Serialization;
 using WebDriverBiDi.Script;
 
 /// <summary>
-/// Represents an element used as the origin for a pointer action.
+/// Represents an element used as the origin for an action that operates on an element, like a pointer or scroll-into-view action.
 /// </summary>
 public class ElementOrigin
 {
