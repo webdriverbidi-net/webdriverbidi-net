@@ -59,6 +59,26 @@ public static class ExtensionsSamples
     }
 
     /// <summary>
+    /// Scrolling an element into view before clicking it.
+    /// </summary>
+    /// <param name="driver">A connected driver.</param>
+    /// <param name="contextId">The browsing context.</param>
+    /// <param name="button">The element to scroll to and click.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static async Task InputScrollIntoView(BiDiDriver driver, string contextId, SharedReference button)
+    {
+        #region InputScrollIntoView
+        InputBuilder builder = new();
+        NoneInputSource none = builder.DefaultNoneInputSource;
+
+        // The scroll is a tick of its own, so the click that follows finds the element where it stopped.
+        builder.AddAction(none.CreateScrollIntoView(button, block: ScrollIntoViewAlignment.Center))
+            .AddClickOnElementAction(button);
+        await driver.Input.PerformActionsAsync(contextId, builder);
+        #endregion
+    }
+
+    /// <summary>
     /// Actions of several sources in one tick.
     /// </summary>
     /// <param name="driver">A connected driver.</param>

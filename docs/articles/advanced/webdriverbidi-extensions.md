@@ -56,7 +56,7 @@ The helper methods cover the common gestures:
 ### How Ticks Work
 
 The builder follows the protocol's model:
-- Each input source (a keyboard, a pointer, a wheel, or a `none` source that only pauses) has its own list of actions.
+- Each input source (a keyboard, a pointer, a wheel, or a `none` source, which pauses or scrolls an element into view) has its own list of actions.
 - The browser runs them in ticks: in each tick it takes the next action from every source.
 - `AddAction` adds a tick in which one source acts and every other source pauses.
 - `AddActions` adds a tick in which several sources act together, with at most one action for each source.
@@ -65,11 +65,17 @@ A source created partway through pauses for the ticks that came before it.
 
 [!code-csharp[Simultaneous Sources](../../code/advanced/ExtensionsSamples.cs#InputSimultaneousSources)]
 
-`DefaultKeyInputSource`, `DefaultPointerInputSource` (a mouse), and `DefaultWheelInputSource` are created the first time they are used. `CreatePointerInputSource` adds another pointer, such as a pen or a touch point for multi-touch, and that pointer never becomes the default. `Clear()` removes every source and action, including the defaults.
+`DefaultKeyInputSource`, `DefaultPointerInputSource` (a mouse), `DefaultWheelInputSource`, and `DefaultNoneInputSource` are created the first time they are used. `CreatePointerInputSource` adds another pointer, such as a pen or a touch point for multi-touch, and that pointer never becomes the default. `Clear()` removes every source and action, including the defaults.
 
 Pointer coordinates are fractional CSS pixels. `PointerActionProperties` sets the pen and touch properties the protocol defines: width, height, pressure, tangential pressure, twist, and altitude and azimuth angles.
 
 Typed text is split into user-perceived characters, so an emoji (including a family, a flag, or one with a skin tone) or a letter with combining accents is sent as one key, on .NET Framework too.
+
+### Scrolling an Element into View
+
+`NoneInputSource.CreateScrollIntoView` scrolls an element into the viewport as one step of a sequence. The optional `block` and `inline` arguments set where the element ends up on each axis, as `Start`, `Center`, `End`, or `Nearest`. `block` is the axis along which lines of text stack (vertical for horizontal text), and `inline` is the one along which text runs. When they are left out, the browser uses `End` for `block` and `Nearest` for `inline`. The browser scrolls only when the element is not already in view, unless `onlyIfNecessary` is `false`.
+
+[!code-csharp[Scroll into View](../../code/advanced/ExtensionsSamples.cs#InputScrollIntoView)]
 
 ## See Also
 

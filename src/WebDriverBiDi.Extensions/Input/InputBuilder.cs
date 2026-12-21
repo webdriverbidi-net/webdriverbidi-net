@@ -15,6 +15,7 @@ public class InputBuilder
     private KeyInputSource? defaultKeyInputSource;
     private PointerInputSource? defaultPointerInputSource;
     private WheelInputSource? defaultWheelInputSource;
+    private NoneInputSource? defaultNoneInputSource;
 
     /// <summary>
     /// Gets the default key input source, which is created the first time it is used.
@@ -31,6 +32,11 @@ public class InputBuilder
     /// Gets the default wheel input source, which is created the first time it is used.
     /// </summary>
     public WheelInputSource DefaultWheelInputSource => this.defaultWheelInputSource ??= this.CreateWheelInputSource();
+
+    /// <summary>
+    /// Gets the default none input source, which is created the first time it is used.
+    /// </summary>
+    public NoneInputSource DefaultNoneInputSource => this.defaultNoneInputSource ??= this.CreateNoneInputSource();
 
     /// <summary>
     /// Creates a key input source.
