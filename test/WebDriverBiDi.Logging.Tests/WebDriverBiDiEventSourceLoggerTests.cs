@@ -225,14 +225,14 @@ public class WebDriverBiDiEventSourceLoggerTests
     [Fact]
     public void OnEventWritten_DropsEventAboveMinimumLevel_WhenDeliveredBeforeConstructorSubscribes()
     {
-        // Regression test for the base-constructor ordering window: OnEventSourceCreated (run during
-        // the base EventListener constructor) enables an already-existing WebDriverBiDi EventSource at
-        // the default EventLevel.LogAlways, because this instance's minimum level is not assigned until
-        // the constructor body runs. The constructor re-subscribes at the configured level, but an event
-        // written by another thread inside that window is still delivered at the default level, so
-        // OnEventWritten must enforce the configured minimum itself. Capture a real Verbose event args
-        // and invoke OnEventWritten directly on a Warning-level listener to reproduce that delivery:
-        // the normal path cannot, because the constructor has by then lowered the source's own level.
+        // OnEventSourceCreated (run during the base EventListener constructor) enables an already-existing
+        // WebDriverBiDi EventSource at every level, because this instance's minimum level is not assigned
+        // until the constructor body runs. The constructor assigns the level, publishes the logger and then
+        // re-subscribes at the configured level, so an event written by another thread between the last two
+        // steps is delivered at every level, and OnEventWritten must enforce the configured minimum itself.
+        // Capture a real Verbose event args and invoke OnEventWritten directly on a Warning-level listener to
+        // reproduce that delivery: the normal path cannot, because the constructor has by then lowered the
+        // source's own level.
         EventWrittenEventArgs? capturedArgs = null;
         using (WebDriverBiDiArgsCapturingListener capture = new(args => capturedArgs ??= args))
         {
