@@ -1563,4 +1563,63 @@ public class BiDiDriver005CodeFixProviderTests
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(action, document);
         Assert.Contains("new SubscribeCommandParameters([\"network.beforeRequestSent\", driver.Log.OnEntryAdded.EventName])", fixedText);
     }
+
+    /// <summary>
+    /// Tests that the code fix extends the events argument when it is passed by name after another list.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CodeFix_WithEventsPassedByNameAfterUserContexts_ExtendsTheEvents()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        {|#0:driver.Log.OnEntryAdded.AddObserver(async (e) => { })|};
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(userContexts: new[] { "default" }, events: new[] { "browsingContext.load" }));
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        driver.Log.OnEntryAdded.AddObserver(async (e) => { });
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(userContexts: new[] { "default" }, events: new[] { "browsingContext.load", driver.Log.OnEntryAdded.EventName }));
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("log.entryAdded"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
 }

@@ -321,7 +321,57 @@ internal static class AnalyzerSymbolHelpers
     /// </remarks>
     internal static ArgumentSyntax? GetArgumentForParameter(InvocationExpressionSyntax invocation, IMethodSymbol method, string parameterName)
     {
-        SeparatedSyntaxList<ArgumentSyntax> arguments = invocation.ArgumentList.Arguments;
+        return GetArgumentForParameter(invocation.ArgumentList, method, parameterName);
+    }
+
+    /// <summary>
+    /// Gets the argument bound to a method's first parameter, whether it is written positionally or by name.
+    /// </summary>
+    /// <param name="invocation">The invocation whose arguments to search.</param>
+    /// <param name="method">The method the invocation binds to.</param>
+    /// <returns>The argument, or <see langword="null"/> when the method has no parameters or the call passes none for the first.</returns>
+    /// <remarks>
+    /// <c>Session.SubscribeAsync</c> and the driver's <c>ExecuteCommandAsync</c> both take the command parameters first,
+    /// so <c>SubscribeAsync(timeoutOverride: …, commandParameters: …)</c> is the same call as the positional form.
+    /// </remarks>
+    internal static ArgumentSyntax? GetArgumentForFirstParameter(InvocationExpressionSyntax invocation, IMethodSymbol method)
+    {
+        return method.Parameters.Length == 0 ? null : GetArgumentForParameter(invocation, method, method.Parameters[0].Name);
+    }
+
+    /// <summary>
+    /// Gets the argument naming the events of a <c>SubscribeCommandParameters</c> construction, whether it is written
+    /// positionally or by name.
+    /// </summary>
+    /// <param name="semanticModel">The semantic model of the construction's document.</param>
+    /// <param name="objectCreation">The construction.</param>
+    /// <param name="argumentList">The construction's argument list, which passes at least one argument.</param>
+    /// <returns>The events argument, or <see langword="null"/> when the construction binds to no constructor.</returns>
+    /// <remarks>
+    /// Both constructors take the events first, as <c>events</c> or as the single <c>eventName</c>, and require
+    /// them, so a construction that binds passes an argument for that parameter.
+    /// </remarks>
+    internal static ArgumentSyntax? GetSubscribeEventsArgument(SemanticModel semanticModel, BaseObjectCreationExpressionSyntax objectCreation, ArgumentListSyntax argumentList)
+    {
+        if (semanticModel.GetSymbolInfo(objectCreation).Symbol is not IMethodSymbol constructor)
+        {
+            return null;
+        }
+
+        return GetArgumentForParameter(argumentList, constructor, constructor.Parameters[0].Name)!;
+    }
+
+    /// <summary>
+    /// Gets the argument in an argument list bound to a parameter of the given name, whether it is written
+    /// positionally or by name.
+    /// </summary>
+    /// <param name="argumentList">The argument list to search.</param>
+    /// <param name="method">The method or constructor the argument list binds to.</param>
+    /// <param name="parameterName">The parameter's name.</param>
+    /// <returns>The argument, or <see langword="null"/> when the call passes none.</returns>
+    internal static ArgumentSyntax? GetArgumentForParameter(BaseArgumentListSyntax argumentList, IMethodSymbol method, string parameterName)
+    {
+        SeparatedSyntaxList<ArgumentSyntax> arguments = argumentList.Arguments;
         ArgumentSyntax? namedArgument = arguments.FirstOrDefault(argument => argument.NameColon?.Name.Identifier.ValueText == parameterName);
         if (namedArgument is not null)
         {
@@ -329,9 +379,10 @@ internal static class AnalyzerSymbolHelpers
         }
 
         // Written without a name, an argument sits at its parameter's position: C# permits a positional
-        // argument only there. The parameter may be absent, or optional and omitted.
+        // argument only there. The parameter may be absent, or optional and omitted, in which case the
+        // argument at its position, if any, is named for another parameter.
         IParameterSymbol? parameter = method.Parameters.FirstOrDefault(candidate => candidate.Name == parameterName);
-        if (parameter is null || parameter.Ordinal >= arguments.Count)
+        if (parameter is null || parameter.Ordinal >= arguments.Count || arguments[parameter.Ordinal].NameColon is not null)
         {
             return null;
         }
