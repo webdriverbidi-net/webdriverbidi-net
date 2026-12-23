@@ -15,7 +15,7 @@ public sealed class ObservableEventNameAttribute : Attribute
     /// <summary>
     /// Initializes a new instance of the <see cref="ObservableEventNameAttribute"/> class.
     /// </summary>
-    /// <param name="eventName">The event name string passed to the <see cref="ObservableEvent{T}"/> constructor.</param>
+    /// <param name="eventName">The event name string passed to the <see cref="ObservableEventSource{T}"/> constructor.</param>
     public ObservableEventNameAttribute(string eventName)
     {
         this.EventName = eventName;

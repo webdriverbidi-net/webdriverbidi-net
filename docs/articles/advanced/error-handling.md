@@ -66,7 +66,7 @@ WebDriverBiDi.NET allows you to configure how transport-layer errors are handled
 
 **Important:** Command errors always throw exceptions immediately, regardless of this setting. This behavior only affects:
 - Exceptions thrown by event handlers (`EventHandlerExceptionBehavior`)
-- Protocol errors: an error response or registered event whose payload cannot be deserialized, or an unexpected failure while processing a message (`ProtocolErrorBehavior`)
+- Protocol errors: an error response that matches no pending command, or a registered event, whose payload cannot be deserialized, or an unexpected failure while processing a message (`ProtocolErrorBehavior`)
 - Unknown messages: a message that is not valid JSON, or not a command response, error response or registered event (`UnknownMessageBehavior`)
 - Unexpected error responses without matching commands (`UnexpectedErrorBehavior`)
 

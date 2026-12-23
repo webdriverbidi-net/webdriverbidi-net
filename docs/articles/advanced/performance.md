@@ -112,7 +112,7 @@ WebDriverBiDi.NET uses an **unbounded message queue** to buffer incoming message
 - Messages received from the WebSocket connection are queued immediately
 - A dedicated reader task processes messages sequentially
 - No limit on queue depth (unbounded)
-- Single-reader, single-writer for optimal throughput
+- Single-writer, with one processing loop dequeuing messages in order
 
 **Normal Operation:**
 In typical usage, message processing is fast enough that the queue remains nearly empty. Messages arrive, get processed within milliseconds, and the queue clears immediately.

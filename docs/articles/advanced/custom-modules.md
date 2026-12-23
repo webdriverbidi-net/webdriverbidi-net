@@ -146,8 +146,9 @@ else, which the [BIDI035](analyzers.md#bidi035) analyzer reports.
 
 Mark each `ObservableEvent<T>` property on your module with `[ObservableEventName("your.event")]`, naming the
 same string you passed to the `ObservableEventSource<T>` constructor, as the module sample above does. The library's analyzers read that attribute
-from compiled metadata, which is what lets BIDI005 and BIDI015 recognise your module's events in a consuming
-project that references your module as a package.
+from compiled metadata. BIDI005 and BIDI015 recognise an event only when it is reached as a module property of a
+driver (`driver.MyModule.OnMyEvent`), so they judge your module's events when a class derived from `BiDiDriver`
+exposes the module as a property, but not for a module reached through `GetModule<T>()` or held in a local.
 
 ## Enum Wire Values
 

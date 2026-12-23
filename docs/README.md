@@ -12,6 +12,7 @@ docs/
 ├── docfx.json              # DocFX configuration
 ├── articles/               # Conceptual documentation
 │   ├── getting-started.md
+│   ├── coding-agents.md
 │   ├── browser-setup.md
 │   ├── first-application.md
 │   ├── core-concepts.md
@@ -48,6 +49,7 @@ docs/
 │   │   ├── analyzers.md
 │   │   ├── observability.md
 │   │   ├── webdriverbidi-logging.md
+│   │   ├── webdriverbidi-extensions.md
 │   │   ├── api-design.md
 │   │   ├── error-handling.md
 │   │   ├── performance.md
@@ -61,6 +63,8 @@ docs/
 │   ├── README.md
 │   ├── DocsReadmeSamples.cs
 │   ├── IndexSamples.cs
+│   ├── PackageReadmeSamples.cs
+│   ├── QuickReferenceRowSamples.cs
 │   ├── QuickReferenceSamples.cs
 │   ├── WebDriverBiDi.DocSnippets.csproj
 │   ├── advanced/
@@ -74,10 +78,11 @@ docs/
 │   ├── examples/
 │   ├── modules/
 │   ├── remote-values/
-│   └── script/
+│   ├── script/
+│   └── skill/
 ├── images/                 # Mascot image and favicon
 ├── templates/              # Custom DocFX template
-├── tools/                  # validate-doc-regions.sh (run by CI on doc changes)
+├── tools/                  # validate-doc-regions.sh and generate-llms.cs (both run by CI on doc changes)
 └── _site/                  # Generated documentation (gitignored)
 ```
 
@@ -156,14 +161,14 @@ choice rather than an oversight. `validate-doc-regions.sh` fails on any unmarked
 
 Two places cannot use a region reference at all, and have rules of their own.
 
-The READMEs packed into the NuGet packages (`README.md`, `src/WebDriverBiDi/README.md`,
-`src/WebDriverBiDi.Logging/README.md`) are rendered by nuget.org, which knows nothing of DocFX, so their
-samples are written out in full. Each fence names the region it mirrors on the line above it,
+The READMEs packed into the NuGet packages (the repository `README.md` and every `src/*/README.md`) are
+rendered by nuget.org, which knows nothing of DocFX, so their samples are written out in full. Each fence names the region it mirrors on the line above it,
 `<!-- readme-csharp: docs/code/PackageReadmeSamples.cs#RegionName -->` (the path is relative to the
 repository root, because a package's reader has only the README). `validate-doc-regions.sh` then compares
 the fence with that region, ignoring indentation and line breaks, and checks that every `using` directive
 the fence shows is one the region's file declares. A fence that could not compile carries the
-`inline-csharp` marker instead.
+`inline-csharp` marker instead. The agent skill files under `skills/` are read as plain files too, and follow
+the same rule.
 
 The quick reference states its code in table cells, which DocFX cannot fill from a region. Every row's
 code is therefore duplicated in `docs/code/QuickReferenceRowSamples.cs`, and the script requires the row

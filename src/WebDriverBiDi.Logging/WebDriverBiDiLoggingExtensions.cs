@@ -83,9 +83,15 @@ public static class WebDriverBiDiLoggingExtensions
     /// services.AddLogging(builder =>
     /// {
     ///     builder.AddConsole();
-    ///     builder.AddWebDriverBiDi(EventLevel.Verbose); // Capture all events including verbose
+    ///     builder.AddWebDriverBiDi(EventLevel.Verbose); // Raise verbose events as well...
+    ///     builder.SetMinimumLevel(LogLevel.Debug);      // ...and let them through: they are logged at Debug
     /// });
     /// </code>
+    /// <para>
+    /// <paramref name="minimumLevel"/> decides which events are raised and forwarded; the logger's own level for
+    /// the category then decides which of them are written, so an event mapped to a level the logger filters out
+    /// is dropped there.
+    /// </para>
     /// <para>
     /// <strong>Registered once (first call wins):</strong> the listener is registered with
     /// <c>TryAddSingleton</c>, capturing <paramref name="minimumLevel"/> in the registration. Only the

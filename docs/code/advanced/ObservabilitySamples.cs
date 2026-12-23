@@ -333,7 +333,8 @@ public static class ObservabilitySamples
         var builder = WebApplication.CreateBuilder(args);
 
         // Configuration is loaded from appsettings.json
-        builder.Logging.AddWebDriverBiDi(); // Respects configured log levels
+        // Verbose events are raised so that the Debug level appsettings.json sets for the category can show them
+        builder.Logging.AddWebDriverBiDi(EventLevel.Verbose);
 
         var app = builder.Build();
         #endregion

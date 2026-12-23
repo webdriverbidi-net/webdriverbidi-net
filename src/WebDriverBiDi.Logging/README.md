@@ -44,8 +44,9 @@ the bridge.
 
 Activation rides on an `ILoggerProvider` that `AddWebDriverBiDi` registers, so two shapes start nothing
 and report no error: calling `ClearProviders()` *after* `AddWebDriverBiDi()`, which removes that provider
-along with the rest; and replacing `ILoggerFactory` (Serilog's `UseSerilog()`/`AddSerilog()` with the
-default `writeToProviders: false`), because only the default factory constructs registered providers. Call
+along with the rest; and replacing `ILoggerFactory` (Serilog's `UseSerilog()`, or `AddSerilog()` called on the
+`IServiceCollection` with the default `writeToProviders: false`), because only the default factory constructs
+registered providers. `AddSerilog()` called on the `ILoggingBuilder` adds a provider instead, and works. Call
 `AddWebDriverBiDi()` after any `ClearProviders()`, and with a replaced factory resolve
 `WebDriverBiDiEventSourceLogger` from the provider once at startup.
 
@@ -91,9 +92,19 @@ Specify a minimum event level to capture:
 <!-- readme-csharp: docs/code/PackageReadmeSamples.cs#LoggingCustomEventLevel -->
 ```csharp
 using System.Diagnostics.Tracing;
+using Microsoft.Extensions.Logging;
 
-services.AddLogging(builder => builder.AddWebDriverBiDi(EventLevel.Verbose)); // Capture all events
+services.AddLogging(builder =>
+{
+    builder.AddWebDriverBiDi(EventLevel.Verbose); // Raise verbose events as well...
+    builder.SetMinimumLevel(LogLevel.Debug);      // ...and let them through: they are logged at Debug
+});
 ```
+
+Two filters apply, one after the other. The `EventLevel` decides which events are raised and forwarded at
+all; the logger's own level for the category then decides which of those are written. Verbose events are
+logged at `Debug`, which the default `Information` minimum filters out, so capturing them takes both
+`EventLevel.Verbose` and a `Debug` (or lower) level for the category.
 
 Call `AddWebDriverBiDi` once. The listener is registered with `TryAddSingleton`, so the first call on a
 given service collection wins; a later call is silently ignored, and the level from the first call remains
@@ -162,6 +173,9 @@ Or use configuration:
 }
 ```
 
+A category level can only narrow what the `EventLevel` raised: `"Debug"` shows verbose events only when the
+bridge was registered with `AddWebDriverBiDi(EventLevel.Verbose)`.
+
 ## Usage Examples
 
 ### ASP.NET Core
@@ -184,6 +198,7 @@ using ILoggerFactory factory = LoggerFactory.Create(builder =>
 {
     builder.AddConsole();
     builder.AddWebDriverBiDi(EventLevel.Verbose);
+    builder.SetMinimumLevel(LogLevel.Debug);
 });
 ```
 

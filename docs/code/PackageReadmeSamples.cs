@@ -115,7 +115,11 @@ public static class PackageReadmeSamples
     public static void LoggingCustomEventLevel(IServiceCollection services)
     {
         #region LoggingCustomEventLevel
-        services.AddLogging(builder => builder.AddWebDriverBiDi(EventLevel.Verbose)); // Capture all events
+        services.AddLogging(builder =>
+        {
+            builder.AddWebDriverBiDi(EventLevel.Verbose); // Raise verbose events as well...
+            builder.SetMinimumLevel(LogLevel.Debug);      // ...and let them through: they are logged at Debug
+        });
         #endregion
     }
 
@@ -158,6 +162,7 @@ public static class PackageReadmeSamples
         {
             builder.AddConsole();
             builder.AddWebDriverBiDi(EventLevel.Verbose);
+            builder.SetMinimumLevel(LogLevel.Debug);
         });
         #endregion
     }
