@@ -49,12 +49,15 @@ public sealed class WebDriverBiDiEventSourceLogger : EventListener
     // is never null.
     private readonly ConcurrentDictionary<int, string> namedMessageTemplates = new();
 
-    // Declared nullable because the base EventListener constructor can deliver events (see
-    // OnEventWritten) before this derived instance's constructor body assigns this field, during
-    // which window a plain field read yields null.
-    private readonly Lazy<ILogger>? logger;
     private readonly EventLevel minimumLevel;
     private readonly bool isMinimumLevelAssigned;
+
+    // Declared nullable because the base EventListener constructor can deliver events (see
+    // OnEventWritten) before this derived instance's constructor body assigns this field, during
+    // which window a read yields null. The constructor publishes it last, and OnEventWritten reads it,
+    // through Interlocked operations, which provide the barriers that make an event that finds it
+    // assigned also find the minimum level assigned. Not readonly, because they take it by reference.
+    private Lazy<ILogger>? logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="WebDriverBiDiEventSourceLogger"/> class.
@@ -93,9 +96,9 @@ public sealed class WebDriverBiDiEventSourceLogger : EventListener
     {
         // This constructor is internal and is only ever called with a non-null factory (see
         // WebDriverBiDiLoggingExtensions.AddWebDriverBiDi), so no null guard is needed.
-        this.logger = logger;
         this.minimumLevel = minimumLevel;
         this.isMinimumLevelAssigned = true;
+        Interlocked.Exchange(ref this.logger, logger);
         this.EnableConfiguredEvents();
     }
 
@@ -147,20 +150,19 @@ public sealed class WebDriverBiDiEventSourceLogger : EventListener
 
         // OnEventSourceCreated runs during the base EventListener constructor and can enable a
         // WebDriverBiDi EventSource that already exists when this listener is created, so an event may
-        // be delivered here before the constructor body has assigned the logger field. An event in
-        // that window has nowhere to go yet, so drop it rather than dereferencing the not-yet-assigned
-        // field. This is the same base-constructor ordering caveat documented for minimumLevel below.
-        Lazy<ILogger>? currentLogger = this.logger;
+        // be delivered here before the constructor body has published the logger. An event in that
+        // window has nowhere to go yet, so it is dropped.
+        Lazy<ILogger>? currentLogger = Interlocked.CompareExchange(ref this.logger, null, null);
         if (currentLogger is null)
         {
             return;
         }
 
-        // Enforce the configured minimum level here rather than relying solely on EnableEvents.
-        // OnEventSourceCreated runs during the base EventListener constructor, before this instance's
-        // minimum level is assigned, so a WebDriver BiDi EventSource that already exists when the
-        // listener is created is enabled at the default level (everything). This authoritative check
-        // keeps the configured level correct regardless of that ordering. EventLevel.LogAlways is the
+        // Enforce the configured minimum level here rather than relying solely on EnableEvents. The
+        // subscription made by the base EventListener constructor enables an existing source at every
+        // level, and it stays in force from the moment the logger is published until the constructor
+        // re-subscribes at the configured level; the minimum level is assigned before the logger is
+        // published, so it is known here for every event that gets this far. EventLevel.LogAlways is the
         // "no filtering" level, so it captures every event; otherwise a higher EventLevel value is a
         // less severe event and is dropped when it exceeds the configured minimum.
         if (this.minimumLevel != EventLevel.LogAlways && eventData.Level > this.minimumLevel)
