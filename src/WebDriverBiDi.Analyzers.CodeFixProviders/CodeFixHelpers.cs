@@ -6,6 +6,7 @@
 namespace WebDriverBiDi.Analyzers;
 
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,6 +15,7 @@ using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Formatting;
 using Microsoft.CodeAnalysis.Simplification;
 using Microsoft.CodeAnalysis.Text;
@@ -32,6 +34,28 @@ internal static class CodeFixHelpers
     // first await (AnalyzerSymbolHelpers.RunsBeforeFirstAwaitPropertyName, which is internal to the analyzer
     // assembly).
     private const string RunsBeforeFirstAwaitPropertyName = "RunsBeforeFirstAwait";
+
+    /// <summary>
+    /// Runs an analyzer over a document as it now stands and gets the diagnostics it reports there.
+    /// </summary>
+    /// <param name="document">The document to analyze.</param>
+    /// <param name="analyzer">The analyzer to run.</param>
+    /// <param name="cancellationToken">A token to cancel the analysis.</param>
+    /// <returns>The analyzer's diagnostics in the document.</returns>
+    /// <remarks>
+    /// A fix that needs to know what else the analyzer reports, in a document an earlier fix may already have
+    /// changed, cannot rely on the diagnostics the host computed for the original. Every analyzer this serves
+    /// reports from syntax node actions, whose diagnostics are the semantic diagnostics of the document they are
+    /// reported in. Running the analyzer through the project's options honors the same <c>#pragma</c> and severity
+    /// configuration the host applies.
+    /// </remarks>
+    internal static async Task<ImmutableArray<Diagnostic>> GetAnalyzerDiagnosticsAsync(Document document, DiagnosticAnalyzer analyzer, CancellationToken cancellationToken)
+    {
+        Compilation compilation = (await document.Project.GetCompilationAsync(cancellationToken).ConfigureAwait(false))!;
+        SyntaxTree syntaxTree = (await document.GetSyntaxTreeAsync(cancellationToken).ConfigureAwait(false))!;
+        CompilationWithAnalyzers compilationWithAnalyzers = compilation.WithAnalyzers(ImmutableArray.Create(analyzer), document.Project.AnalyzerOptions);
+        return await compilationWithAnalyzers.GetAnalyzerSemanticDiagnosticsAsync(compilation.GetSemanticModel(syntaxTree), null, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Gets the C# language version the document is compiled with.
