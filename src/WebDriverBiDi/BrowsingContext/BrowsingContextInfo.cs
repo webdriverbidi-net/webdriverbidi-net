@@ -84,6 +84,7 @@ public record BrowsingContextInfo
     /// browsing contexts.
     /// </summary>
     [JsonPropertyName("title")]
+    [JsonInclude]
     public string? Title { get; internal set; }
 
     /// <summary>

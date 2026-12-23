@@ -59,6 +59,12 @@ public record ContextCreatedEventArgs : WebDriverBiDiEventArgs
     public string? Parent => this.info.Parent;
 
     /// <summary>
+    /// Gets the title of the document located in the browsing context for top-level
+    /// browsing contexts.
+    /// </summary>
+    public string? Title => this.info.Title;
+
+    /// <summary>
     /// Gets a value indicating whether the browsing context will navigate after this event is raised.
     /// </summary>
     // TODO(Issue #279) Make non-nullable when implemented by browser.
