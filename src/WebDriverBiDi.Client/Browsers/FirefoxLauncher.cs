@@ -56,7 +56,7 @@ public class FirefoxLauncher : BrowserLauncher
     /// <summary>
     /// Gets an observable event that notifies when a log message is emitted by the browser launcher.
     /// </summary>
-    protected override ObservableEventInvocable<LogMessageEventArgs> InvocableLogMessageObservableEvent { get; } = new("firefoxLauncher.logMessage");
+    protected override ObservableEventSource<LogMessageEventArgs> LogMessageEventSource { get; } = new("firefoxLauncher.logMessage");
 
     [ExcludeFromCodeCoverage] // Takes only the branch for the operating system it runs on.
     private static IEnumerable<string> PlatformDefaultArguments

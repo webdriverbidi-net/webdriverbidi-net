@@ -7,7 +7,7 @@ public class ObservableEventTests
     [Fact]
     public async Task TestCanAddHandler()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(e => { });
         Assert.Equal(1, testEventSource.TestObservableEvent.CurrentObserverCount);
     }
@@ -15,7 +15,7 @@ public class ObservableEventTests
     [Fact]
     public async Task TestCanAddEventDataCollector()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddDataCollector();
         Assert.Equal(1, testEventSource.TestObservableEvent.CurrentObserverCount);
     }
@@ -24,7 +24,7 @@ public class ObservableEventTests
     public async Task TestCanRemoveObservableEventHandler()
     {
         string? observedValue = null;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => observedValue = e.EventValue);
         await testEventSource.RaiseTestEventAsync("myValue1");
         Assert.NotNull(observedValue);
@@ -38,7 +38,7 @@ public class ObservableEventTests
     [Fact]
     public async Task TestDisposingEventDataCollectorRemovesObserver()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventDataCollector<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddDataCollector();
         Assert.Equal(1, testEventSource.TestObservableEvent.CurrentObserverCount);
         observer.Dispose();
@@ -48,7 +48,7 @@ public class ObservableEventTests
     [Fact]
     public async Task TestCannotAddMoreThanMaxObserversUsingStandardObservers()
     {
-        TestEventSource testEventSource = new(1);
+        TestWebDriverBiDiEventSource testEventSource = new(1);
         Assert.Equal(1u, testEventSource.TestObservableEvent.MaxObserverCount);
         Assert.Equal(0, testEventSource.TestObservableEvent.CurrentObserverCount);
         testEventSource.TestObservableEvent.AddObserver(e => { });
@@ -70,7 +70,7 @@ public class ObservableEventTests
     [Fact]
     public async Task TestCannotAddMoreThanMaxObserversUsingEventDataCollectors()
     {
-        TestEventSource testEventSource = new(1);
+        TestWebDriverBiDiEventSource testEventSource = new(1);
         Assert.Equal(1u, testEventSource.TestObservableEvent.MaxObserverCount);
         Assert.Equal(0, testEventSource.TestObservableEvent.CurrentObserverCount);
         testEventSource.TestObservableEvent.AddDataCollector();
@@ -90,7 +90,7 @@ public class ObservableEventTests
     [Fact]
     public async Task TestCannotAddMoreThanMaxObserversUsingMixedObservers()
     {
-        TestEventSource testEventSource = new(2);
+        TestWebDriverBiDiEventSource testEventSource = new(2);
         Assert.Equal(2u, testEventSource.TestObservableEvent.MaxObserverCount);
         Assert.Equal(0, testEventSource.TestObservableEvent.CurrentObserverCount);
         testEventSource.TestObservableEvent.AddObserver(e => { });
@@ -105,7 +105,7 @@ public class ObservableEventTests
     [Fact]
     public void TestCannotAddNullObserver()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         Func<TestObservableEventArgs, Task> func = null!;
         Assert.Throws<ArgumentNullException>(() => testEventSource.TestObservableEvent.AddObserver(func));
 
@@ -116,7 +116,7 @@ public class ObservableEventTests
     [Fact]
     public async Task TestToStringReturnsDescriptionForEventObserver()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(e => { }, ObservableEventHandlerOptions.RunHandlerSynchronously, "My first handler");
         string eventSourceString = testEventSource.TestObservableEvent.ToString();
         Assert.Equal("ObservableEvent<TestObservableEventArgs> with observers:\n    My first handler", eventSourceString);
@@ -125,7 +125,7 @@ public class ObservableEventTests
     [Fact]
     public async Task TestToStringReturnsDefaultDescriptionForEventObserver()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(e => { });
         string eventSourceString = testEventSource.TestObservableEvent.ToString();
         Assert.StartsWith("ObservableEvent<TestObservableEventArgs> with observers:\n    EventObserver<TestObservableEventArgs> (id:", eventSourceString);
@@ -134,7 +134,7 @@ public class ObservableEventTests
     [Fact]
     public async Task TestToStringReturnsDescriptionForEventDataCollector()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddDataCollector(description: "My first collector");
         string eventSourceString = testEventSource.TestObservableEvent.ToString();
         Assert.Equal("ObservableEvent<TestObservableEventArgs> with observers:\n    My first collector", eventSourceString);
@@ -143,7 +143,7 @@ public class ObservableEventTests
     [Fact]
     public async Task TestToStringReturnsDefaultDescriptionForEventDataCollector()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddDataCollector();
         string eventSourceString = testEventSource.TestObservableEvent.ToString();
         Assert.StartsWith("ObservableEvent<TestObservableEventArgs> with observers:\n    EventDataCollector<TestObservableEventArgs> (id:", eventSourceString);
@@ -152,7 +152,7 @@ public class ObservableEventTests
     [Fact]
     public async Task TestEventName()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         Assert.Equal("testModule.testEvent", testEventSource.TestObservableEvent.EventName);
     }
 
@@ -160,7 +160,7 @@ public class ObservableEventTests
     public async Task TestThrowingObserverDoesNotPreventSubsequentObserversFromBeingNotified()
     {
         string? observedValue = null;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(e => throw new InvalidOperationException("observer failure"));
         testEventSource.TestObservableEvent.AddObserver(e => observedValue = e.EventValue);
 
@@ -177,7 +177,7 @@ public class ObservableEventTests
         // rethrow site, degrading diagnostics exactly when a second observer is added.
         static void ThrowingHandlerMethod(TestObservableEventArgs e) => throw new InvalidOperationException("observer failure");
 
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(ThrowingHandlerMethod);
         testEventSource.TestObservableEvent.AddObserver(e => { });
 
@@ -189,7 +189,7 @@ public class ObservableEventTests
     [Fact]
     public async Task TestMultipleThrowingObserversProduceAggregateException()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(e => throw new InvalidOperationException("first failure"));
         testEventSource.TestObservableEvent.AddObserver(e => throw new ArgumentException("second failure"));
 
@@ -216,7 +216,7 @@ public class ObservableEventTests
     public async Task TestThrowingAsyncObserverDoesNotPreventSubsequentObserversFromBeingNotified()
     {
         string? observedValue = null;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(e =>
         {
             return Task.FromException(new InvalidOperationException("async observer failure"));
@@ -232,7 +232,7 @@ public class ObservableEventTests
     {
         string? firstValue = null;
         string? secondValue = null;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(e => firstValue = e.EventValue);
         testEventSource.TestObservableEvent.AddObserver(e => secondValue = e.EventValue);
 
@@ -249,7 +249,7 @@ public class ObservableEventTests
         // corrupt the dataCollectorCount, which would cause data collectors to lose
         // their guaranteed execution order ahead of standard handlers.
         int capturedEventDataCount = 0;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
             e => capturedEventDataCount = collector.GetCollectedEventData().Count);
@@ -273,7 +273,7 @@ public class ObservableEventTests
         // Exercises the TryGetValue-returns-false branch in RemoveObserver: calling
         // RemoveObserver with an ID that is no longer in the dictionary must not
         // throw or corrupt observer count.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         Assert.Equal(1, testEventSource.TestObservableEvent.CurrentObserverCount);
 
@@ -289,7 +289,7 @@ public class ObservableEventTests
     public async Task TestDataCollectorsExecuteBeforeHandlers()
     {
         int capturedEventDataCount = 0;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         testEventSource.TestObservableEvent.AddObserver(e => capturedEventDataCount = collector.GetCollectedEventData().Count);
         await testEventSource.RaiseTestEventAsync("myValue1");
@@ -300,7 +300,7 @@ public class ObservableEventTests
     public async Task TestHandlersExecuteInAdditionOrder()
     {
         List<string> eventValues = [];
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => eventValues.Add("first"));
         testEventSource.TestObservableEvent.AddObserver(e => eventValues.Add("second"));
 
@@ -325,7 +325,7 @@ public class ObservableEventTests
         // Otherwise the option would be a no-op and the handler would block the caller.
         using ManualResetEventSlim releaseHandler = new(false);
         TaskCompletionSource handlerStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
             e =>
             {
@@ -358,7 +358,7 @@ public class ObservableEventTests
         // through the observer error reporter as an asynchronous, post-return fault.
         EventObserverErrorInfo? reportedErrorInfo = null;
         TaskCompletionSource reporterInvoked = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.SetObserverErrorReporter(errorInfo =>
         {
             reportedErrorInfo = errorInfo;
@@ -390,7 +390,7 @@ public class ObservableEventTests
         // With a reporter installed, each failing synchronously-run observer is reported individually, identified
         // as it would be were it run asynchronously, and notification neither throws nor stops at the failure.
         List<EventObserverErrorInfo> reports = [];
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.SetObserverErrorReporter(errorInfo =>
         {
             reports.Add(errorInfo);
@@ -434,7 +434,7 @@ public class ObservableEventTests
         // asynchronously-run handler is.
         EventObserverErrorInfo? reportedErrorInfo = null;
         TaskCompletionSource reporterInvoked = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.SetObserverErrorReporter(errorInfo =>
         {
             reportedErrorInfo = errorInfo;
@@ -458,7 +458,7 @@ public class ObservableEventTests
     [Fact]
     public async Task TestAsynchronousFuncHandlerThrowingBeforeReturningItsTaskDoesNotThrowWithoutReporter()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         Func<TestObservableEventArgs, Task> throwingHandler = e => throw new InvalidOperationException("thrown before returning");
         testEventSource.TestObservableEvent.AddObserver(throwingHandler, ObservableEventHandlerOptions.RunHandlerAsynchronously);
 
@@ -471,7 +471,7 @@ public class ObservableEventTests
         int notifyingThreadId = Environment.CurrentManagedThreadId;
         int handlerThreadId = -1;
         bool handlerCompleted = false;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(e =>
         {
             handlerThreadId = Environment.CurrentManagedThreadId;

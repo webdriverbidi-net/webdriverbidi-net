@@ -16,7 +16,7 @@ public class EventObserverTests
     public async Task TestObserverCanHandleObservableEvent()
     {
         string? observedValue = null;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(e => observedValue = e.EventValue);
         await testEventSource.RaiseTestEventAsync("myValue");
         Assert.NotNull(observedValue);
@@ -26,7 +26,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestDisposeAfterDisposeAsyncDoesNotThrow()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         await observer.DisposeAsync();
         observer.Dispose();
@@ -35,7 +35,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestDoubleDisposeAsyncDoesNotThrow()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         await observer.DisposeAsync();
         await observer.DisposeAsync();
@@ -44,7 +44,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestDisposeAsyncAfterDisposeDoesNotThrow()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.Dispose();
         await observer.DisposeAsync();
@@ -53,7 +53,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestIsCapturingReturnsFalseWhenNotCapturing()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         Assert.False(observer.IsCapturing);
     }
@@ -61,7 +61,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestIsCapturingReturnsTrueWhenCapturing()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         Assert.True(observer.IsCapturing);
@@ -71,7 +71,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestStartCapturingWithActiveCaptureThrows()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         Assert.Contains("already has an active capture session", Assert.ThrowsAny<WebDriverBiDiException>(() => observer.StartCapturingTasks()).Message);
@@ -81,7 +81,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestStopCapturingWithoutStartCapturingIsNoOp()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StopCapturingTasks();
         Assert.False(observer.IsCapturing);
@@ -90,7 +90,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestCallingStopCapturingRepeatedlyDoesNotThrow()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         observer.StopCapturingTasks();
@@ -100,7 +100,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestWaitForCapturedTasksAsyncCountZeroThrows()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         Assert.Contains("must be greater than 0", (await Assert.ThrowsAnyAsync<ArgumentException>(async () => await observer.WaitForCapturedTasksAsync(0, TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken))).Message);
@@ -110,7 +110,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestWaitForCapturedTasksAsyncWithoutStartCapturingThrows()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         Assert.Contains("No capture session is active", (await Assert.ThrowsAnyAsync<InvalidOperationException>(async () => await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken))).Message);
     }
@@ -118,7 +118,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestWaitForCapturedTasksAsync()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue1");
@@ -136,7 +136,7 @@ public class EventObserverTests
         // not leave the internal waiting-reader count incremented; if it did, a subsequent
         // fulfilled sole-reader wait would see more than one reader and would not auto-close
         // the capture session. IsCapturing being false afterward proves the count was not leaked.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
 
@@ -153,7 +153,7 @@ public class EventObserverTests
     {
         TimeSpan timeout = TimeSpan.FromSeconds(1);
         FakeTimeProvider fakeTimeProvider = new();
-        TestEventSource testEventSource = new(fakeTimeProvider);
+        TestWebDriverBiDiEventSource testEventSource = new(fakeTimeProvider);
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue1");
@@ -173,7 +173,7 @@ public class EventObserverTests
     public async Task TestWaitForCapturedTasksAsyncCanBeCancelled()
     {
         CancellationTokenSource cancellationTokenSource = new();
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue1");
@@ -187,7 +187,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestGetCapturedTasksWithWithoutStartCaptureReturnsEmptyArray()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         Task[] tasks = observer.GetCapturedTasks();
         Assert.Empty(tasks);
@@ -196,7 +196,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestGetCapturedTasksWithActiveCaptureAndNoTasksReturnsEmptyArray()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         Task[] tasks = observer.GetCapturedTasks();
@@ -207,7 +207,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestGetCapturedTasksWithActiveCaptureReturnsPendingTasks()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue1");
@@ -220,7 +220,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestWaitForCapturedTasksCompleteAsync()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue1");
@@ -235,7 +235,7 @@ public class EventObserverTests
     {
         TaskCompletionSource bothStartedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int startedCount = 0;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
             async e =>
             {
@@ -267,7 +267,7 @@ public class EventObserverTests
     {
         TimeSpan timeout = TimeSpan.FromSeconds(1);
         FakeTimeProvider fakeTimeProvider = new();
-        TestEventSource testEventSource = new(fakeTimeProvider);
+        TestWebDriverBiDiEventSource testEventSource = new(fakeTimeProvider);
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue1");
@@ -285,7 +285,7 @@ public class EventObserverTests
     public async Task TestWaitForCapturedTasksCompleteAsyncCanBeCancelledWaitingForTaskCapture()
     {
         CancellationTokenSource cancellationTokenSource = new();
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue1");
@@ -312,7 +312,7 @@ public class EventObserverTests
         List<Task> handlerTasks = [];
         object handlerTasksLock = new();
 
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
             e =>
             {
@@ -359,7 +359,7 @@ public class EventObserverTests
     {
         TimeSpan timeout = TimeSpan.FromSeconds(1);
         FakeTimeProvider fakeTimeProvider = new();
-        TestEventSource testEventSource = new(fakeTimeProvider);
+        TestWebDriverBiDiEventSource testEventSource = new(fakeTimeProvider);
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
 
         observer.StartCapturingTasks();
@@ -396,7 +396,7 @@ public class EventObserverTests
         // confidence, and the fake-clock pattern is already used elsewhere in this file.
         TimeSpan timeout = TimeSpan.FromSeconds(1);
         TestTimeProvider timeProvider = new();
-        TestEventSource testEventSource = new(timeProvider);
+        TestWebDriverBiDiEventSource testEventSource = new(timeProvider);
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
             e =>
             {
@@ -459,7 +459,7 @@ public class EventObserverTests
         using CancellationTokenSource handlerCancellationTokenSource = new();
         List<Task> handlerTasks = [];
         object handlerTasksLock = new();
-        TestEventSource testEventSource = new(fakeTimeProvider);
+        TestWebDriverBiDiEventSource testEventSource = new(fakeTimeProvider);
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
             e =>
             {
@@ -515,7 +515,7 @@ public class EventObserverTests
         // observer-error pipeline.
         List<EventObserverErrorInfo> reportedErrors = [];
         TaskCompletionSource errorReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.SetObserverErrorReporter(errorInfo =>
         {
             lock (reportedErrors)
@@ -571,7 +571,7 @@ public class EventObserverTests
         // A zero timeout means "take whatever is already here", as it does for every other timeout in
         // the library. The wait used to create an already-canceled token and hand it to the semaphore
         // and the channel, so it could never return a task it was already holding.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
 
         observer.StartCapturingTasks();
@@ -592,7 +592,7 @@ public class EventObserverTests
     {
         // Fewer buffered than asked for is the timed-out shape of the result: what is there is
         // returned, and the session stays open for a later call.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
 
         observer.StartCapturingTasks();
@@ -610,7 +610,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestWaitForCapturedTasksAsyncWithZeroTimeoutReturnsNothingWhenNothingIsCaptured()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
 
         observer.StartCapturingTasks();
@@ -627,7 +627,7 @@ public class EventObserverTests
     {
         // The fast path must not swallow the caller's cancellation: a token canceled before the call
         // is an instruction not to do the work, not a zero-length budget.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
 
         observer.StartCapturingTasks();
@@ -646,7 +646,7 @@ public class EventObserverTests
     {
         // Both phases behave the same way at zero: the capture phase takes what is buffered, and the
         // completion phase reports what is already true rather than spending a budget it does not have.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
 
         observer.StartCapturingTasks();
@@ -676,7 +676,7 @@ public class EventObserverTests
         {
             AutoAdvanceAmount = timeout + TimeSpan.FromMilliseconds(1)
         };
-        TestEventSource testEventSource = new(fakeTimeProvider);
+        TestWebDriverBiDiEventSource testEventSource = new(fakeTimeProvider);
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
 
         observer.StartCapturingTasks();
@@ -704,7 +704,7 @@ public class EventObserverTests
         TaskCompletionSource gateTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int startedCount = 0;
         int finishedCount = 0;
-        TestEventSource testEventSource = new(fakeTimeProvider);
+        TestWebDriverBiDiEventSource testEventSource = new(fakeTimeProvider);
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
             async e =>
             {
@@ -750,7 +750,7 @@ public class EventObserverTests
         TaskCompletionSource bothStartedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource gateTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int startedCount = 0;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
             async e =>
             {
@@ -787,7 +787,7 @@ public class EventObserverTests
         // An infinite timeout must not be treated as an exhausted completion budget: with
         // synchronous handlers the captured tasks are already complete, so the method must
         // report success rather than computing a negative remaining time.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue1");
@@ -808,7 +808,7 @@ public class EventObserverTests
         TaskCompletionSource bothStartedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource gateTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int startedCount = 0;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
             async e =>
             {
@@ -854,7 +854,7 @@ public class EventObserverTests
         List<Task> handlerTasks = [];
         object handlerTasksLock = new();
 
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
             e =>
             {
@@ -895,7 +895,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestWaitForCapturedTasksAsyncWithTimeoutExceedingMaximumThrows()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         ArgumentOutOfRangeException exception = await Assert.ThrowsAnyAsync<ArgumentOutOfRangeException>(async () => await observer.WaitForCapturedTasksAsync(1, TimeSpan.MaxValue, TestContext.Current.CancellationToken));
@@ -908,7 +908,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestWaitForCapturedTasksAsyncWithNegativeTimeoutThrows()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         ArgumentOutOfRangeException exception = await Assert.ThrowsAnyAsync<ArgumentOutOfRangeException>(async () => await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(-1), TestContext.Current.CancellationToken));
@@ -920,7 +920,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestWaitForCapturedTasksCompleteAsyncWithTimeoutExceedingMaximumThrows()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         ArgumentOutOfRangeException exception = await Assert.ThrowsAnyAsync<ArgumentOutOfRangeException>(async () => await observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.MaxValue, TestContext.Current.CancellationToken));
@@ -932,7 +932,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestWaitForCapturedTasksAsyncPropagatesHandlerException()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
             (e) => Task.FromException(new InvalidOperationException("capture failure")),
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
@@ -950,7 +950,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestDisposeWithActiveCaptureDoesNotThrow()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         Assert.True(observer.IsCapturing);
@@ -961,7 +961,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestDisposeAsyncWithActiveCaptureDoesNotThrow()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         Assert.True(observer.IsCapturing);
@@ -972,7 +972,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestCapturingTasksFromSynchronousHandler()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
             (e) => { },
             ObservableEventHandlerOptions.RunHandlerSynchronously);
@@ -990,7 +990,7 @@ public class EventObserverTests
         bool handlerCompleted = false;
         TaskCompletionSource handlerGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
             async (e) =>
             {
@@ -1014,7 +1014,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestAsynchronousHandlerExceptionCanBeCaptured()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
             async e =>
             {
@@ -1056,7 +1056,7 @@ public class EventObserverTests
         [MethodImpl(MethodImplOptions.NoInlining)]
         static async Task<WeakReference<Task>> CaptureFaultedHandlerTaskAsync()
         {
-            TestEventSource testEventSource = new();
+            TestWebDriverBiDiEventSource testEventSource = new();
             EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
                 async e =>
                 {
@@ -1085,7 +1085,7 @@ public class EventObserverTests
         // captureLock before the first await in WaitForCapturedTasksAsync. Starting
         // both waiters before raising any events guarantees waitingReaderCount == 2
         // when the first task is written to the channel.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
 
         // Local function typed as Task so the Func<T,Task> overload is chosen rather than
         // Action<T>. An Action<T> wrapper always returns Task.CompletedTask (a singleton), which
@@ -1121,7 +1121,7 @@ public class EventObserverTests
     {
         // WaitForAsync blocked waiting for 3 tasks should return early (with however
         // many arrived so far) when StopCapturing is called from another thread.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(_ => { });
         observer.StartCapturingTasks();
 
@@ -1144,7 +1144,7 @@ public class EventObserverTests
         // completes synchronously, before StopCapturingTasks runs; there is no race, and the auto-close's
         // check that the channel is still the one it started with is true here. Stopping a session the wait
         // has already closed must be harmless.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         static Task DistinctTaskHandler(TestObservableEventArgs _) => Task.FromResult(Guid.NewGuid());
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(DistinctTaskHandler);
         observer.StartCapturingTasks();
@@ -1192,7 +1192,7 @@ public class EventObserverTests
         [MethodImpl(MethodImplOptions.NoInlining)]
         static async Task<WeakReference<Task>> FaultRacedTaskAfterDrainAsync()
         {
-            TestEventSource testEventSource = new();
+            TestWebDriverBiDiEventSource testEventSource = new();
 
             TaskCompletionSource handlerStartedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
             TaskCompletionSource allowFaultTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1265,7 +1265,7 @@ public class EventObserverTests
         // Verify that path also prevents UnobservedTaskException.
         using UnobservedTaskExceptionMonitor monitor = new("already faulted raced task");
 
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
 
         static Task RacedFaultHandler(TestObservableEventArgs e) => e.EventValue == "raced"
             ? Task.FromException(new InvalidOperationException("already faulted raced task"))
@@ -1312,7 +1312,7 @@ public class EventObserverTests
         // open deliberately, so the completion phase can only end by timing out.
         TimeSpan timeout = TimeSpan.FromSeconds(1);
         TestTimeProvider timeProvider = new();
-        TestEventSource testEventSource = new(timeProvider);
+        TestWebDriverBiDiEventSource testEventSource = new(timeProvider);
         Task? faultingTask = null;
         async Task FaultingHandlerAsync(TestObservableEventArgs _)
         {
@@ -1374,7 +1374,7 @@ public class EventObserverTests
         // captureLock before the first await in WaitForCapturedTasksAsync. Starting
         // both waiters before raising any events guarantees waitingReaderCount == 2
         // when the first task is written to the channel.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         static Task DistinctTaskHandler(TestObservableEventArgs _) => Task.FromResult(Guid.NewGuid());
 
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(DistinctTaskHandler);
@@ -1401,7 +1401,7 @@ public class EventObserverTests
     {
         // After WaitForAsync(N) collects N tasks, subsequent handler invocations should not
         // accumulate in the channel — the capture session is auto-closed.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         static Task DistinctTaskHandler(TestObservableEventArgs _) => Task.FromResult(Guid.NewGuid());
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(DistinctTaskHandler);
         observer.StartCapturingTasks();
@@ -1432,7 +1432,7 @@ public class EventObserverTests
     public async Task TestDisposeRemovesObserver()
     {
         string? observedValue = null;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => observedValue = e.EventValue);
         await testEventSource.RaiseTestEventAsync("myValue1");
         Assert.Equal("myValue1", observedValue);
@@ -1448,7 +1448,7 @@ public class EventObserverTests
     public async Task TestUsingPatternRemovesObserver()
     {
         string? observedValue = null;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
 
         using (EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => observedValue = e.EventValue))
         {
@@ -1467,7 +1467,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestDoubleDisposeDoesNotThrow()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.Dispose();
         observer.Dispose();
@@ -1477,7 +1477,7 @@ public class EventObserverTests
     public async Task TestDisposeAsyncRemovesObserver()
     {
         string? observedValue = null;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => observedValue = e.EventValue);
         await testEventSource.RaiseTestEventAsync("myValue1");
         Assert.Equal("myValue1", observedValue);
@@ -1493,7 +1493,7 @@ public class EventObserverTests
     public async Task TestAwaitUsingPatternRemovesObserver()
     {
         string? observedValue = null;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
 
         await using (EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => observedValue = e.EventValue))
         {
@@ -1517,7 +1517,7 @@ public class EventObserverTests
         // early the task faults — including a task that is already faulted when returned.
         // Were the outcome decided by inspecting the task's state after the handler returns,
         // it would depend on thread scheduling for handlers that fault very quickly.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(
             _ => Task.FromException(new InvalidOperationException("sync fire-and-forget failure")),
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
@@ -1529,7 +1529,7 @@ public class EventObserverTests
     public async Task TestHandlerRunAsynchronouslyWithAlreadyFaultedTaskDoesNotPreventSubsequentObservers()
     {
         string? observedValue = null;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(
             _ => Task.FromException(new InvalidOperationException("sync fire-and-forget failure")),
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
@@ -1556,7 +1556,7 @@ public class EventObserverTests
         static async Task<WeakReference<Task>> FaultFireAndForgetHandlerAsync()
         {
             TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            TestEventSource testEventSource = new();
+            TestWebDriverBiDiEventSource testEventSource = new();
             Task? handlerTask = null;
             async Task FaultingHandlerAsync(TestObservableEventArgs _)
             {
@@ -1589,7 +1589,7 @@ public class EventObserverTests
         TaskCompletionSource handlerReachedAsyncTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource resumeHandlerTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource handlerFinishedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(
             async _ =>
             {
@@ -1621,7 +1621,7 @@ public class EventObserverTests
     {
         TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using TestEventListener listener = new();
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(
             async _ => await taskCompletionSource.Task,
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
@@ -1656,7 +1656,7 @@ public class EventObserverTests
     public async Task TestAsyncHandlerFaultStillRaisesDecrementEventSourceEvent()
     {
         using TestEventListener listener = new();
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(
             async _ =>
             {
@@ -1680,7 +1680,7 @@ public class EventObserverTests
         // EventObserver{T}.NotifyAsync). A synchronously completed handler therefore
         // raises a balanced increment/decrement pair of counter events.
         using TestEventListener listener = new();
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(
             _ => Task.CompletedTask,
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
@@ -1710,7 +1710,7 @@ public class EventObserverTests
         TaskCompletionSource reporterInvokedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         using TestEventListener listener = new();
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.SetObserverErrorReporter(errorInfo =>
         {
             reportedErrorInfo = errorInfo with { };
@@ -1753,7 +1753,7 @@ public class EventObserverTests
         // NullReferenceException naming nothing. It now carries the observer's identity, as every
         // other synchronous handler failure does.
         EventObserverErrorInfo? reportedErrorInfo = null;
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.SetObserverErrorReporter(errorInfo =>
         {
             reportedErrorInfo = errorInfo with { };
@@ -1780,7 +1780,7 @@ public class EventObserverTests
     {
         // Without a reporter there is nowhere to route a synchronously-run handler's failure, so it
         // reaches the producer -- as a throwing handler's does -- rather than being swallowed.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(
             _ => null!,
             ObservableEventHandlerOptions.RunHandlerSynchronously);
@@ -1794,7 +1794,7 @@ public class EventObserverTests
     public async Task TestSynchronousHandlerDoesNotRaiseCounterEvents()
     {
         using TestEventListener listener = new();
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.TestObservableEvent.AddObserver(
             _ => { },
             ObservableEventHandlerOptions.RunHandlerSynchronously);
@@ -1810,7 +1810,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestObserverSetMutatedDuringDispatchDoesNotDisturbThatDispatch()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         ObservableEvent<TestObservableEventArgs> observable = testEventSource.TestObservableEvent;
 
         int steadyInvocations = 0;
@@ -1844,7 +1844,7 @@ public class EventObserverTests
         EventObserverErrorInfo? reportedErrorInfo = null;
         TaskCompletionSource reporterInvokedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.SetObserverErrorReporter(errorInfo =>
         {
             reportedErrorInfo = errorInfo with { };
@@ -1888,7 +1888,7 @@ public class EventObserverTests
         EventObserverErrorInfo? reportedErrorInfo = null;
         TaskCompletionSource reporterInvokedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         testEventSource.SetObserverErrorReporter(errorInfo =>
         {
             reportedErrorInfo = errorInfo;
@@ -1913,7 +1913,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestToStringReturnsDescription()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         await using EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { }, ObservableEventHandlerOptions.RunHandlerSynchronously, "My first handler");
         Assert.Equal("My first handler", observer.ToString());
     }
@@ -1921,7 +1921,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestToStringReturnsDefaultDescription()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         await using EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         Assert.StartsWith("EventObserver<TestObservableEventArgs> (id:", observer.ToString());
     }
@@ -1929,7 +1929,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestDisposeWhileWaitingForCapturedTasksEndsWaitWithObjectDisposedException()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
 
@@ -1944,7 +1944,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestDisposeAsyncWhileWaitingForCapturedTasksCompleteEndsWaitWithObjectDisposedException()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
 
@@ -1958,7 +1958,7 @@ public class EventObserverTests
     public async Task TestFulfilledWaitIsUnaffectedByLaterDisposal()
     {
         // Disposal only turns an unfulfilled wait into an exception; tasks already collected are returned.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("value");
@@ -1973,7 +1973,7 @@ public class EventObserverTests
     [Fact]
     public async Task TestCaptureMethodsAfterDisposeThrowObjectDisposedException()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.Dispose();
 

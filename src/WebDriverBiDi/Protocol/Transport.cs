@@ -96,12 +96,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
     private const string NormalShutdownReason = "Normal shutdown";
 
-    private readonly ObservableEventInvocable<EventReceivedEventArgs> invocableEventReceivedObservableEvent;
-    private readonly ObservableEventInvocable<ErrorReceivedEventArgs> invocableUnexpectedErrorReceivedObservableEvent;
-    private readonly ObservableEventInvocable<UnknownMessageReceivedEventArgs> invocableUnknownMessageReceivedObservableEvent;
-    private readonly ObservableEventInvocable<EventHandlerErrorOccurredEventArgs> invocableErrorHandlerErrorOccurredObservableEvent;
-    private readonly ObservableEventInvocable<LogMessageEventArgs> invocableLogMessageObservableEvent;
-    private readonly ObservableEventInvocable<ConnectionLostEventArgs> invocableConnectionLostObservableEvent;
+    private readonly ObservableEventSource<EventReceivedEventArgs> eventReceivedEventSource;
+    private readonly ObservableEventSource<ErrorReceivedEventArgs> unexpectedErrorReceivedEventSource;
+    private readonly ObservableEventSource<UnknownMessageReceivedEventArgs> unknownMessageReceivedEventSource;
+    private readonly ObservableEventSource<EventHandlerErrorOccurredEventArgs> eventHandlerErrorOccurredEventSource;
+    private readonly ObservableEventSource<LogMessageEventArgs> logMessageEventSource;
+    private readonly ObservableEventSource<ConnectionLostEventArgs> connectionLostEventSource;
 
     private readonly ConcurrentDictionary<string, EventMessageRegistration> eventMessageTypes = [];
     private readonly ConcurrentDictionary<Type, JsonTypeInfo> responseTypeInfoCache = [];
@@ -210,12 +210,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         this.commandJsonTypeInfo = (JsonTypeInfo<Command>)this.options.GetTypeInfo(typeof(Command));
         this.errorResponseJsonTypeInfo = (JsonTypeInfo<ErrorResponseMessage>)this.options.GetTypeInfo(typeof(ErrorResponseMessage));
 
-        this.invocableEventReceivedObservableEvent = this.CreateObservableEvent<EventReceivedEventArgs>(EventReceivedEventName);
-        this.invocableUnexpectedErrorReceivedObservableEvent = this.CreateObservableEvent<ErrorReceivedEventArgs>(UnexpectedErrorReceivedEventName);
-        this.invocableUnknownMessageReceivedObservableEvent = this.CreateObservableEvent<UnknownMessageReceivedEventArgs>(UnknownMessageReceivedEventName);
-        this.invocableErrorHandlerErrorOccurredObservableEvent = this.CreateObservableEvent<EventHandlerErrorOccurredEventArgs>(EventHandlerErrorOccurredEventName);
-        this.invocableLogMessageObservableEvent = this.CreateObservableEvent<LogMessageEventArgs>(LogMessageEventName);
-        this.invocableConnectionLostObservableEvent = this.CreateObservableEvent<ConnectionLostEventArgs>(ConnectionLostEventName);
+        this.eventReceivedEventSource = this.CreateEventSource<EventReceivedEventArgs>(EventReceivedEventName);
+        this.unexpectedErrorReceivedEventSource = this.CreateEventSource<ErrorReceivedEventArgs>(UnexpectedErrorReceivedEventName);
+        this.unknownMessageReceivedEventSource = this.CreateEventSource<UnknownMessageReceivedEventArgs>(UnknownMessageReceivedEventName);
+        this.eventHandlerErrorOccurredEventSource = this.CreateEventSource<EventHandlerErrorOccurredEventArgs>(EventHandlerErrorOccurredEventName);
+        this.logMessageEventSource = this.CreateEventSource<LogMessageEventArgs>(LogMessageEventName);
+        this.connectionLostEventSource = this.CreateEventSource<ConnectionLostEventArgs>(ConnectionLostEventName);
 
         // Route failures of observers of the connection's own events through this transport's
         // unhandled-error pipeline, so that a fault in a user's asynchronously-run observer of
@@ -234,28 +234,28 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <summary>
     /// Gets an observable event that notifies when an event is received from the protocol.
     /// </summary>
-    public ObservableEvent<EventReceivedEventArgs> OnEventReceived => this.invocableEventReceivedObservableEvent;
+    public ObservableEvent<EventReceivedEventArgs> OnEventReceived => this.eventReceivedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when an error is received from the protocol
     /// that is not the result of a command execution.
     /// </summary>
-    public ObservableEvent<ErrorReceivedEventArgs> OnUnexpectedErrorReceived => this.invocableUnexpectedErrorReceivedObservableEvent;
+    public ObservableEvent<ErrorReceivedEventArgs> OnUnexpectedErrorReceived => this.unexpectedErrorReceivedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when an unknown message is received from the protocol.
     /// </summary>
-    public ObservableEvent<UnknownMessageReceivedEventArgs> OnUnknownMessageReceived => this.invocableUnknownMessageReceivedObservableEvent;
+    public ObservableEvent<UnknownMessageReceivedEventArgs> OnUnknownMessageReceived => this.unknownMessageReceivedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when an error occurs in an observer of an observable event.
     /// </summary>
-    public ObservableEvent<EventHandlerErrorOccurredEventArgs> OnEventHandlerErrorOccurred => this.invocableErrorHandlerErrorOccurredObservableEvent;
+    public ObservableEvent<EventHandlerErrorOccurredEventArgs> OnEventHandlerErrorOccurred => this.eventHandlerErrorOccurredEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a log message is written.
     /// </summary>
-    public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.invocableLogMessageObservableEvent;
+    public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.logMessageEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when an established connection ends without the client stopping
@@ -270,7 +270,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/>. It is not raised when the client stops
     /// the transport, nor for a connection lost while it is being established, which fails the start instead.
     /// </remarks>
-    public ObservableEvent<ConnectionLostEventArgs> OnConnectionLost => this.invocableConnectionLostObservableEvent;
+    public ObservableEvent<ConnectionLostEventArgs> OnConnectionLost => this.connectionLostEventSource.Event;
 
     /// <summary>
     /// Gets or sets a value indicating how this <see cref="Transport"/> should behave when an
@@ -600,8 +600,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <summary>
     /// Gets or sets the <see cref="TimeProvider"/> whose clock measures this transport's
     /// <see cref="ShutdownTimeout"/> waits. Defaults to <see cref="TimeProvider.System"/>. A derived type
-    /// may substitute another, for example to drive the waits with virtual time in a test, in the same
-    /// way that <see cref="ObservableEvent{T}"/> exposes its provider to derived types. The
+    /// may substitute another, for example to drive the waits with virtual time in a test. The
     /// <see cref="Connection"/> measures its own timeouts with its own provider.
     /// </summary>
     protected TimeProvider TimeProvider { get; set; } = TimeProvider.System;
@@ -1143,7 +1142,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         WebDriverBiDiEventSource.RaiseEvent.EventHandlerError(this.ConnectionId, this.CurrentSessionId, errorInfo.ObservableEventName, errorInfo.Exception.Message);
         if (notifyObservers)
         {
-            await this.invocableErrorHandlerErrorOccurredObservableEvent.InvokeNotifyObserversAsync(new EventHandlerErrorOccurredEventArgs(errorInfo)).ConfigureAwait(false);
+            await this.eventHandlerErrorOccurredEventSource.NotifyObserversAsync(new EventHandlerErrorOccurredEventArgs(errorInfo)).ConfigureAwait(false);
         }
 
         await this.CaptureSessionErrorAsync(UnhandledErrorKind.EventHandlerException, errorInfo.Exception, this.GetEventHandlerTerminalReason(errorInfo.ObservableEventName)).ConfigureAwait(false);
@@ -1889,21 +1888,21 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     // A failing observer of the transport's own events is reported by the observer itself, through the
-    // reporter each event is created with (see CreateObservableEvent), so notifying these events does not
+    // reporter each event is created with (see CreateEventSource), so notifying these events does not
     // throw for an observer's failure.
     private Task OnProtocolEventReceivedAsync(EventReceivedEventArgs e)
     {
-        return this.invocableEventReceivedObservableEvent.InvokeNotifyObserversAsync(e);
+        return this.eventReceivedEventSource.NotifyObserversAsync(e);
     }
 
     private Task OnProtocolErrorEventReceivedAsync(ErrorReceivedEventArgs e)
     {
-        return this.invocableUnexpectedErrorReceivedObservableEvent.InvokeNotifyObserversAsync(e);
+        return this.unexpectedErrorReceivedEventSource.NotifyObserversAsync(e);
     }
 
     private Task OnProtocolUnknownMessageReceivedAsync(UnknownMessageReceivedEventArgs e)
     {
-        return this.invocableUnknownMessageReceivedObservableEvent.InvokeNotifyObserversAsync(e);
+        return this.unknownMessageReceivedEventSource.NotifyObserversAsync(e);
     }
 
     private Task OnConnectionLogMessageAsync(LogMessageEventArgs e)
@@ -1960,7 +1959,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
         // A command is left here only if processing the reply it was kept for failed.
         session.PendingCommands.FailAllPendingCommands(() => new WebDriverBiDiConnectionException(lostConnection.Message, lostConnection));
-        await this.invocableConnectionLostObservableEvent.InvokeNotifyObserversAsync(new ConnectionLostEventArgs(lostConnection)).ConfigureAwait(false);
+        await this.connectionLostEventSource.NotifyObserversAsync(new ConnectionLostEventArgs(lostConnection)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -2348,7 +2347,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // does not propagate into whatever operation happened to emit the log message, and is governed by
         // EventHandlerExceptionBehavior like any other observer. ReportEventObserverErrorAsync emits no log
         // messages, so reporting such a failure cannot recurse.
-        return this.invocableLogMessageObservableEvent.InvokeNotifyObserversAsync(e);
+        return this.logMessageEventSource.NotifyObserversAsync(e);
     }
 
     private Exception CreateTerminationException(IList<Exception> exceptions, TransportErrorBehavior errorBehavior = TransportErrorBehavior.Terminate)
@@ -2407,12 +2406,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         return $"Unhandled exception in user event handler for event name {observableEventName}";
     }
 
-    private ObservableEventInvocable<T> CreateObservableEvent<T>(string eventName)
+    private ObservableEventSource<T> CreateEventSource<T>(string eventName)
         where T : WebDriverBiDiEventArgs
     {
-        ObservableEventInvocable<T> observableEvent = new(eventName);
-        observableEvent.InvokeSetObserverErrorReporter(this.ReportEventObserverErrorAsync);
-        return observableEvent;
+        ObservableEventSource<T> eventSource = new(eventName);
+        eventSource.SetObserverErrorReporter(this.ReportEventObserverErrorAsync);
+        return eventSource;
     }
 
     private async Task ReportEventObserverErrorAsync(EventObserverErrorInfo errorInfo)

@@ -263,7 +263,7 @@ results and operate the baseline workflow.
 |------------------------ |----------:|----------:|
 | AddRemovePendingCommand |  47.25 ns |      48 B |
 
-**EventDispatchBenchmarks** — `ObservableEvent<T>.NotifyObserversAsync` dispatch cost
+**EventDispatchBenchmarks** — `ObservableEventSource<T>.NotifyObserversAsync` dispatch cost
 
 | Method               | ObserverCount | Mean         | Allocated |
 |--------------------- |-------------- |-------------:|----------:|

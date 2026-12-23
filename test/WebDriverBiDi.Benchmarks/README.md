@@ -52,7 +52,7 @@ Measures the transport's pending-command bookkeeping overhead:
   driver sends traverses this path once.
 
 ### EventDispatchBenchmarks
-Measures dispatch cost for `ObservableEvent<T>.NotifyObserversAsync` across
+Measures dispatch cost for `ObservableEventSource<T>.NotifyObserversAsync` across
 multiple observer counts:
 - **NotifyObservers (ObserverCount=1, 4, 16)**: Fires one event with the
   specified number of registered no-op observers. The single-observer case

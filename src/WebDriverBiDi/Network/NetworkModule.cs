@@ -21,11 +21,11 @@ public sealed class NetworkModule : Module
     private const string ResponseStartedEventName = $"{NetworkModuleName}.responseStarted";
     private const string ResponseCompletedEventName = $"{NetworkModuleName}.responseCompleted";
 
-    private readonly ObservableEventInvocable<AuthRequiredEventArgs> invocableAuthRequiredObservableEvent = new(AuthRequiredEventName);
-    private readonly ObservableEventInvocable<BeforeRequestSentEventArgs> invocableBeforeRequestSentObservableEvent = new(BeforeRequestSentEventName);
-    private readonly ObservableEventInvocable<FetchErrorEventArgs> invocableFetchErrorObservableEvent = new(FetchErrorEventName);
-    private readonly ObservableEventInvocable<ResponseStartedEventArgs> invocableResponseStartedObservableEvent = new(ResponseStartedEventName);
-    private readonly ObservableEventInvocable<ResponseCompletedEventArgs> invocableResponseCompletedObservableEvent = new(ResponseCompletedEventName);
+    private readonly ObservableEventSource<AuthRequiredEventArgs> authRequiredEventSource = new(AuthRequiredEventName);
+    private readonly ObservableEventSource<BeforeRequestSentEventArgs> beforeRequestSentEventSource = new(BeforeRequestSentEventName);
+    private readonly ObservableEventSource<FetchErrorEventArgs> fetchErrorEventSource = new(FetchErrorEventName);
+    private readonly ObservableEventSource<ResponseStartedEventArgs> responseStartedEventSource = new(ResponseStartedEventName);
+    private readonly ObservableEventSource<ResponseCompletedEventArgs> responseCompletedEventSource = new(ResponseCompletedEventName);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="NetworkModule"/> class.
@@ -34,42 +34,42 @@ public sealed class NetworkModule : Module
     public NetworkModule(IBiDiModuleHost driver)
         : base(driver)
     {
-        this.RegisterObservableEvent(this.invocableAuthRequiredObservableEvent);
-        this.RegisterObservableEvent(this.invocableBeforeRequestSentObservableEvent);
-        this.RegisterObservableEvent(this.invocableFetchErrorObservableEvent);
-        this.RegisterObservableEvent(this.invocableResponseCompletedObservableEvent);
-        this.RegisterObservableEvent(this.invocableResponseStartedObservableEvent);
+        this.RegisterObservableEvent(this.authRequiredEventSource);
+        this.RegisterObservableEvent(this.beforeRequestSentEventSource);
+        this.RegisterObservableEvent(this.fetchErrorEventSource);
+        this.RegisterObservableEvent(this.responseCompletedEventSource);
+        this.RegisterObservableEvent(this.responseStartedEventSource);
     }
 
     /// <summary>
     /// Gets an observable event that notifies when an authorization required response is received.
     /// </summary>
     [ObservableEventName(AuthRequiredEventName)]
-    public ObservableEvent<AuthRequiredEventArgs> OnAuthRequired => this.invocableAuthRequiredObservableEvent;
+    public ObservableEvent<AuthRequiredEventArgs> OnAuthRequired => this.authRequiredEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies before a network request is sent.
     /// </summary>
     [ObservableEventName(BeforeRequestSentEventName)]
-    public ObservableEvent<BeforeRequestSentEventArgs> OnBeforeRequestSent => this.invocableBeforeRequestSentObservableEvent;
+    public ObservableEvent<BeforeRequestSentEventArgs> OnBeforeRequestSent => this.beforeRequestSentEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when an error is encountered fetching data.
     /// </summary>
     [ObservableEventName(FetchErrorEventName)]
-    public ObservableEvent<FetchErrorEventArgs> OnFetchError => this.invocableFetchErrorObservableEvent;
+    public ObservableEvent<FetchErrorEventArgs> OnFetchError => this.fetchErrorEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when network response has started.
     /// </summary>
     [ObservableEventName(ResponseStartedEventName)]
-    public ObservableEvent<ResponseStartedEventArgs> OnResponseStarted => this.invocableResponseStartedObservableEvent;
+    public ObservableEvent<ResponseStartedEventArgs> OnResponseStarted => this.responseStartedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when network response has completed.
     /// </summary>
     [ObservableEventName(ResponseCompletedEventName)]
-    public ObservableEvent<ResponseCompletedEventArgs> OnResponseCompleted => this.invocableResponseCompletedObservableEvent;
+    public ObservableEvent<ResponseCompletedEventArgs> OnResponseCompleted => this.responseCompletedEventSource.Event;
 
     /// <summary>
     /// Gets the module name.

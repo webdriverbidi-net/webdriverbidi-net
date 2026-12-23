@@ -499,20 +499,20 @@ public class CustomEventsModule : Module
     public const string CustomModuleName = "customModule";
     private const string CustomEventName = "custom.eventOccurred";
 
-    private readonly ObservableEventInvocable<CustomEventArgs> onCustomEvent =
-        new ObservableEventInvocable<CustomEventArgs>(CustomEventName);
+    private readonly ObservableEventSource<CustomEventArgs> customEventSource =
+        new ObservableEventSource<CustomEventArgs>(CustomEventName);
 
     public CustomEventsModule(IBiDiModuleHost driver)
         : base(driver)
     {
         // Register event with driver
-        this.RegisterObservableEvent(this.onCustomEvent);
+        this.RegisterObservableEvent(this.customEventSource);
     }
 
     public override string ModuleName => CustomModuleName;
 
     [ObservableEventName(CustomEventName)]
-    public ObservableEvent<CustomEventArgs> OnCustomEvent => this.onCustomEvent;
+    public ObservableEvent<CustomEventArgs> OnCustomEvent => this.customEventSource.Event;
 }
 
 public record CustomEventArgs : WebDriverBiDiEventArgs

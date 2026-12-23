@@ -8,8 +8,8 @@ using WebDriverBiDi.Protocol;
 
 public class TestWebSocketConnection : WebSocketConnection
 {
-    private readonly ObservableEventInvocable<TestWebSocketConnectionDataSentEventArgs> dataSendCompleteInvocable = new("connection.DataSendComplete");
-    private readonly ObservableEventInvocable<WebDriverBiDiEventArgs> dataSendStartingInvocable = new("connection.dataSendStarting");
+    private readonly ObservableEventSource<TestWebSocketConnectionDataSentEventArgs> dataSendCompleteEventSource = new("connection.DataSendComplete");
+    private readonly ObservableEventSource<WebDriverBiDiEventArgs> dataSendStartingEventSource = new("connection.dataSendStarting");
 
     private int receiveCallCount;
     private int stopCallCount;
@@ -110,9 +110,9 @@ public class TestWebSocketConnection : WebSocketConnection
         }
     }
 
-    public ObservableEvent<WebDriverBiDiEventArgs> OnDataSendStarting => this.dataSendStartingInvocable;
+    public ObservableEvent<WebDriverBiDiEventArgs> OnDataSendStarting => this.dataSendStartingEventSource.Event;
 
-    public ObservableEvent<TestWebSocketConnectionDataSentEventArgs> OnDataSendComplete => this.dataSendCompleteInvocable;
+    public ObservableEvent<TestWebSocketConnectionDataSentEventArgs> OnDataSendComplete => this.dataSendCompleteEventSource.Event;
 
     public async Task RaiseDataReceivedEventAsync(string data)
     {
@@ -297,7 +297,7 @@ public class TestWebSocketConnection : WebSocketConnection
             return;
         }
 
-        await this.dataSendStartingInvocable.InvokeNotifyObserversAsync(new WebDriverBiDiEventArgs());
+        await this.dataSendStartingEventSource.NotifyObserversAsync(new WebDriverBiDiEventArgs());
         this.DataSent = Encoding.UTF8.GetString(data.Span);
 
         if (this.SendBarrier is not null)
@@ -310,7 +310,7 @@ public class TestWebSocketConnection : WebSocketConnection
             await base.SendConnectionDataAsync(data, cancellationToken).ConfigureAwait(false);
         }
 
-        await this.dataSendCompleteInvocable.InvokeNotifyObserversAsync(new TestWebSocketConnectionDataSentEventArgs(this.DataSent));
+        await this.dataSendCompleteEventSource.NotifyObserversAsync(new TestWebSocketConnectionDataSentEventArgs(this.DataSent));
     }
 
     protected override async Task WriteWebSocketDataAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)

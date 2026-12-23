@@ -90,7 +90,7 @@ public class WebDriverClassicBrowserLauncher : BrowserLauncher
     /// <summary>
     /// Gets an observable event that notifies when a log message is emitted by the browser launcher.
     /// </summary>
-    protected override ObservableEventInvocable<LogMessageEventArgs> InvocableLogMessageObservableEvent { get; } = new("classicBrowserLauncher.logMessage");
+    protected override ObservableEventSource<LogMessageEventArgs> LogMessageEventSource { get; } = new("classicBrowserLauncher.logMessage");
 
     /// <summary>
     /// Gets or sets the location of the browser executable.

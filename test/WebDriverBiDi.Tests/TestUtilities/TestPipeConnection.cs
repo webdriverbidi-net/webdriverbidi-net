@@ -5,7 +5,7 @@ using WebDriverBiDi.Protocol;
 
 public class TestPipeConnection : PipeConnection
 {
-    private readonly ObservableEventInvocable<WebDriverBiDiEventArgs> dataSendStartingInvocable = new("connection.dataSendStaring");
+    private readonly ObservableEventSource<WebDriverBiDiEventArgs> dataSendStartingEventSource = new("connection.dataSendStaring");
     private int receiveCallCount;
 
     public TestPipeConnection(IPipeServerProcessProvider pipeServerProcessProvider, TimeProvider? timeProvider = null)
@@ -118,7 +118,7 @@ public class TestPipeConnection : PipeConnection
         }
     }
 
-    public ObservableEvent<WebDriverBiDiEventArgs> OnDataSendStarting => this.dataSendStartingInvocable;
+    public ObservableEvent<WebDriverBiDiEventArgs> OnDataSendStarting => this.dataSendStartingEventSource.Event;
 
     protected override Task StopConnectionAsync(CancellationToken cancellationToken)
     {
@@ -154,7 +154,7 @@ public class TestPipeConnection : PipeConnection
     protected override async Task SendConnectionDataAsync(ReadOnlyMemory<byte> messageBuffer, CancellationToken cancellationToken = default)
     {
         this.LastSendCancellationToken = cancellationToken;
-        await this.dataSendStartingInvocable.InvokeNotifyObserversAsync(new WebDriverBiDiEventArgs());
+        await this.dataSendStartingEventSource.NotifyObserversAsync(new WebDriverBiDiEventArgs());
 
         if (this.SendBarrier is not null)
         {
