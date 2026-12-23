@@ -92,7 +92,7 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer : DiagnosticA
                 continue;
             }
 
-            AnalyzeSubscribeCall(context, invocation, driverVariable);
+            AnalyzeSubscribeCall(context, invocation, methodSymbol, driverVariable);
         }
     }
 
@@ -135,30 +135,24 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer : DiagnosticA
     private static void AnalyzeSubscribeCall(
         SyntaxNodeAnalysisContext context,
         InvocationExpressionSyntax invocation,
+        IMethodSymbol methodSymbol,
         DriverReference driverVariable)
     {
-        if (invocation.ArgumentList.Arguments.Count == 0)
+        // Both arguments are found by parameter rather than position, so named or reordered arguments are read
+        // as the positional form is. BaseObjectCreationExpressionSyntax so the target-typed form (`new(...)`) is
+        // recognized, matching what BIDI005 already accepts for the same argument.
+        if (AnalyzerSymbolHelpers.GetArgumentForFirstParameter(invocation, methodSymbol) is not { Expression: BaseObjectCreationExpressionSyntax objectCreation }
+            || objectCreation.ArgumentList is not { Arguments.Count: > 0 } argumentList)
         {
             return;
         }
 
-        // Get the first argument (SubscribeCommandParameters)
-        ExpressionSyntax firstArg = invocation.ArgumentList.Arguments[0].Expression;
-        // BaseObjectCreationExpressionSyntax so the target-typed form (`new(...)`) is recognized,
-        // matching what BIDI005 already accepts for the same argument.
-        if (firstArg is not BaseObjectCreationExpressionSyntax objectCreation || objectCreation.ArgumentList == null)
+        if (AnalyzerSymbolHelpers.GetSubscribeEventsArgument(context.SemanticModel, objectCreation, argumentList) is not { } eventsArgument)
         {
             return;
         }
 
-        if (objectCreation.ArgumentList.Arguments.Count == 0)
-        {
-            return;
-        }
-
-        // Get the events array argument
-        ExpressionSyntax eventsArg = objectCreation.ArgumentList.Arguments[0].Expression;
-        AnalyzeEventsArray(context, eventsArg, driverVariable);
+        AnalyzeEventsArray(context, eventsArgument.Expression, driverVariable);
     }
 
     private static void AnalyzeEventsArray(

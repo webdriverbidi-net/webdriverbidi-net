@@ -392,14 +392,15 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            ExpressionSyntax firstArg = invocation.ArgumentList.Arguments[0].Expression;
-            if (!IsSubscription(context, memberName, methodSymbol, firstArg))
+            // Found by parameter rather than position, so named and reordered arguments are read as the positional form is.
+            if (AnalyzerSymbolHelpers.GetArgumentForFirstParameter(invocation, methodSymbol) is not { } parametersArgument
+                || !IsSubscription(context, memberName, methodSymbol, parametersArgument.Expression))
             {
                 continue;
             }
 
             // Extract event names from the SubscribeCommandParameters argument
-            if (firstArg is not BaseObjectCreationExpressionSyntax objectCreation)
+            if (parametersArgument.Expression is not BaseObjectCreationExpressionSyntax objectCreation)
             {
                 // The subscription parameters are not created inline; they are held
                 // in a variable (and possibly built up before the call), so the set
@@ -418,7 +419,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
                 return false;
             }
 
-            amendableEventsArgument ??= GetAmendableEventsArgument(objectCreation);
+            amendableEventsArgument ??= GetAmendableEventsArgument(context, objectCreation);
         }
 
         return true;
@@ -432,9 +433,9 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     /// <param name="context">The analysis context.</param>
     /// <param name="memberName">The invoked member's name, already known to be one of the two.</param>
     /// <param name="methodSymbol">The bound method.</param>
-    /// <param name="firstArg">The invocation's first argument.</param>
+    /// <param name="parametersArgument">The invocation's command parameters argument.</param>
     /// <returns><see langword="true"/> if the invocation sends a subscription; otherwise <see langword="false"/>.</returns>
-    private static bool IsSubscription(SyntaxNodeAnalysisContext context, string memberName, IMethodSymbol methodSymbol, ExpressionSyntax firstArg)
+    private static bool IsSubscription(SyntaxNodeAnalysisContext context, string memberName, IMethodSymbol methodSymbol, ExpressionSyntax parametersArgument)
     {
         if (memberName == "SubscribeAsync")
         {
@@ -445,7 +446,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
         // whether this call is a subscription. The library's own type is required, as for the session
         // module, so a user's type of the same name is not mistaken for it.
         return AnalyzerSymbolHelpers.IsCommandExecutorType(methodSymbol.ContainingType)
-            && context.SemanticModel.GetTypeInfo(firstArg).Type is INamedTypeSymbol { Name: "SubscribeCommandParameters" } parametersType
+            && context.SemanticModel.GetTypeInfo(parametersArgument).Type is INamedTypeSymbol { Name: "SubscribeCommandParameters" } parametersType
             && AnalyzerSymbolHelpers.IsInWebDriverBiDiNamespace(parametersType);
     }
 
@@ -453,12 +454,14 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     /// Gets the events argument of a validated parameters construction, or <see langword="null"/> when
     /// the construction names its events somewhere the code fix cannot amend in place.
     /// </summary>
+    /// <param name="context">The analysis context.</param>
     /// <param name="objectCreation">The parameters construction, already read successfully.</param>
     /// <returns>The events argument, or <see langword="null"/>.</returns>
-    private static ExpressionSyntax? GetAmendableEventsArgument(BaseObjectCreationExpressionSyntax objectCreation)
+    private static ExpressionSyntax? GetAmendableEventsArgument(SyntaxNodeAnalysisContext context, BaseObjectCreationExpressionSyntax objectCreation)
     {
+        // Its events were read, so a construction that passes arguments binds to a constructor.
         return objectCreation.ArgumentList is { Arguments.Count: > 0 } argumentList
-            ? argumentList.Arguments[0].Expression
+            ? AnalyzerSymbolHelpers.GetSubscribeEventsArgument(context.SemanticModel, objectCreation, argumentList)!.Expression
             : null;
     }
 
@@ -488,8 +491,13 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
             return true;
         }
 
-        ExpressionSyntax eventsArg = objectCreation.ArgumentList.Arguments[0].Expression;
-        return ExtractEventNamesFromArrayExpression(context, eventsArg, eventNames);
+        // A construction that binds to no constructor names its events nowhere this can read.
+        if (AnalyzerSymbolHelpers.GetSubscribeEventsArgument(context.SemanticModel, objectCreation, objectCreation.ArgumentList) is not { } eventsArgument)
+        {
+            return false;
+        }
+
+        return ExtractEventNamesFromArrayExpression(context, eventsArgument.Expression, eventNames);
     }
 
     private static bool MayExtendEventList(InitializerExpressionSyntax initializer)
