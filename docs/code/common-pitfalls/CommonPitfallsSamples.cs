@@ -231,8 +231,8 @@ public static class CommonPitfallsSamples
         localeParams.UserContexts.Add(userContextId);   // ...or add later
 
         // Shape 2: nullable and settable. The headers and cookies of the network continueRequest,
-        // continueResponse and provideResponse commands, and Brands, FullVersionList and FormFactors on
-        // ClientHintsMetadata, where the protocol distinguishes an absent field from an empty array.
+        // continueResponse and provideResponse commands, and Brands and FullVersionList on ClientHintsMetadata,
+        // where the protocol distinguishes an absent field from an empty array.
         continueParams.Headers = [];           // sends "headers": []
         ClientHintsMetadata clientHints = new ClientHintsMetadata
         {
