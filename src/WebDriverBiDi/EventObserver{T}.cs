@@ -179,15 +179,13 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <para>
     /// One kind of invocation does not produce a captured task: a failing handler registered with
     /// <see cref="ObservableEventHandlerOptions.RunHandlerSynchronously"/>. Notification awaits such
-    /// a handler, so its exception propagates out of the notification to the producer instead of
-    /// being captured, and a wait for a fixed number of tasks is never satisfied by it. A handler
-    /// registered with <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/> is
-    /// captured whether it later succeeds or fails, provided it <em>returns</em> a task (including a
-    /// task that is already faulted). A handler that instead throws <em>synchronously</em>, before
-    /// returning a task — for example a non-<c>async</c> delegate that throws while producing its
-    /// <see cref="Task"/> — propagates the exception to the producer before capture can occur, so
-    /// like the synchronous-handler case it produces no captured task and never satisfies a
-    /// fixed-count wait.
+    /// a handler, so its exception is reported through the event's observer-error reporter, which
+    /// every event the library creates has, or propagates to the producer for an event without one,
+    /// instead of being captured, and a wait for a fixed number of tasks is never satisfied by it. A
+    /// handler registered with <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/> is
+    /// captured whether it later succeeds or fails, including one that returns a task that is already
+    /// faulted, and one that throws <em>synchronously</em>, before returning a task at all, which is
+    /// treated as having returned a faulted task.
     /// </para>
     /// </remarks>
     /// <example>

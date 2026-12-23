@@ -156,7 +156,7 @@ public class WebDriverBiDiLoggingExtensionsTests
     public void AddWebDriverBiDi_WithReplacedLoggerFactory_ForwardsNothingUntilTheListenerIsResolved()
     {
         // Only the default LoggerFactory resolves IEnumerable<ILoggerProvider>. A replacement -- the
-        // shape of Serilog's UseSerilog()/AddSerilog() with writeToProviders: false -- never constructs
+        // shape of Serilog's UseSerilog(), or IServiceCollection.AddSerilog() with writeToProviders: false -- never constructs
         // the activator, so the bridge never subscribes.
         ServiceCollection services = new();
         TestLogger fakeLogger = new();

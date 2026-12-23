@@ -985,10 +985,10 @@ public abstract class Connection : IAsyncDisposable
     /// rather than adopted.
     /// </para>
     /// <para>
-    /// The observers are notified even when logging the message fails because an observer of
-    /// <see cref="OnLogMessage"/> throws. That failure still propagates to the caller once the observers have been
-    /// notified, as the failure of a log observer does anywhere else, unless an observer of
-    /// <see cref="OnConnectionError"/> also throws, in which case its failure is the one that propagates.
+    /// A failing observer of <see cref="OnLogMessage"/> or of <see cref="OnConnectionError"/> is reported through
+    /// the connection's observer-error reporter (see <see cref="SetObserverErrorReporter"/>) rather than thrown, so
+    /// it neither prevents the observers of <see cref="OnConnectionError"/> from being notified nor fails the
+    /// receive loop.
     /// </para>
     /// </remarks>
     protected async Task NotifyConnectionErrorObserversAsync(string logMessage, Exception exception)

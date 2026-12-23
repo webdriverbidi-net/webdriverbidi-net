@@ -20,7 +20,7 @@ Module commands fall into two categories based on their `CommandParameters`:
 
 [!code-csharp[Optional Parameters](../../code/api-design/TimeoutAndCancellationSamples.cs#OptionalParameters)]
 
-**Commands with required parameters** always require a parameters object, because the parameters type has required members. Some of them also expose a static "reset" property that clears a value on the remote end. Passing no parameters would be ambiguous—are you setting or resetting?
+**Commands with required parameters** always require a parameters object, either because the parameters type has required members, or because it exposes a static "reset" property that clears a value on the remote end. For the second kind, passing no parameters would be ambiguous—are you setting or resetting? The table's right-hand column lists the commands of that kind, whose parameters can otherwise be constructed with no arguments.
 
 [!code-csharp[Required Parameters](../../code/api-design/TimeoutAndCancellationSamples.cs#RequiredParameters)]
 
@@ -168,7 +168,7 @@ The library uses `TransportErrorBehavior` (Ignore, Collect, Terminate) to contro
 | Property | Default | Controls |
 |----------|---------|----------|
 | `EventHandlerExceptionBehavior` | Ignore | Exceptions thrown by event handlers |
-| `ProtocolErrorBehavior` | Ignore | An error response or registered event whose payload cannot be deserialized; an unexpected failure while processing a message |
+| `ProtocolErrorBehavior` | Ignore | An error response that matches no pending command, or a registered event, whose payload cannot be deserialized (a malformed error response for a pending command fails that command instead); an unexpected failure while processing a message |
 | `UnknownMessageBehavior` | Ignore | A message that is not valid JSON, or not a command response, error response or registered event |
 | `UnexpectedErrorBehavior` | Ignore | Error response with no corresponding command |
 

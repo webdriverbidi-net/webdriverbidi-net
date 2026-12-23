@@ -117,7 +117,7 @@ Events (Browser → Observers):
 
 The Transport uses an unbounded `Channel<IncomingMessage>` to buffer incoming messages:
 
-- **Design**: Single-reader, single-writer unbounded channel
+- **Design**: Single-writer unbounded channel, dequeued by one processing loop (a connection loss also inspects the queue, so it is not created single-reader)
 - **Purpose**: Decouple connection I/O from message processing
 - **Normal Behavior**: Queue stays near-empty as processing is typically faster than message arrival
 - **High-Throughput**: Queue can grow if messages arrive faster than processing (see [Performance Considerations](advanced/performance.md#message-queue-and-high-throughput-scenarios))
@@ -472,7 +472,7 @@ If you explicitly capture async handler tasks with `WaitForCapturedTasksAsync()`
 
 #### ProtocolErrorBehavior
 
-Controls how protocol errors are handled (an error response or registered event whose payload cannot be deserialized, or an unexpected failure while processing a message):
+Controls how protocol errors are handled (an error response that matches no pending command, or a registered event, whose payload cannot be deserialized, or an unexpected failure while processing a message; a malformed error response for a pending command fails that command instead):
 
 [!code-csharp[ProtocolErrorBehavior](../code/architecture/ArchitectureSamples.cs#ProtocolErrorBehavior)]
 
