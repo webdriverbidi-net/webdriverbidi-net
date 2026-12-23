@@ -124,14 +124,7 @@ internal sealed class SequentialDocumentFixAllProvider : FixAllProvider
 
     private async Task<ImmutableArray<Diagnostic>> GetDiagnosticsAsync(Document document, ImmutableHashSet<string> diagnosticIds, CancellationToken cancellationToken)
     {
-        // Every analyzer this provider serves reports from syntax node actions, whose diagnostics are the
-        // semantic diagnostics of the document they are reported in. Running the analyzer through the
-        // project's options honors the same #pragma and severity configuration the host applied.
-        Compilation compilation = (await document.Project.GetCompilationAsync(cancellationToken).ConfigureAwait(false))!;
-        SyntaxTree syntaxTree = (await document.GetSyntaxTreeAsync(cancellationToken).ConfigureAwait(false))!;
-        SemanticModel semanticModel = compilation.GetSemanticModel(syntaxTree);
-        CompilationWithAnalyzers compilationWithAnalyzers = compilation.WithAnalyzers(ImmutableArray.Create(this.analyzer), document.Project.AnalyzerOptions);
-        ImmutableArray<Diagnostic> diagnostics = await compilationWithAnalyzers.GetAnalyzerSemanticDiagnosticsAsync(semanticModel, null, cancellationToken).ConfigureAwait(false);
+        ImmutableArray<Diagnostic> diagnostics = await CodeFixHelpers.GetAnalyzerDiagnosticsAsync(document, this.analyzer, cancellationToken).ConfigureAwait(false);
         return diagnostics.Where(diagnostic => diagnosticIds.Contains(diagnostic.Id)).ToImmutableArray();
     }
 }

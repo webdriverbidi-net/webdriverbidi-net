@@ -159,9 +159,8 @@ public class BiDiDriver009CodeFixProviderTests
     [Fact]
     public async Task FixAll_WithTwoCommandsBeforeStartAsync_MovesBothAndKeepsTheirOrder()
     {
-        // Each move inserts its command directly after StartAsync, and the first move shifts the text the
-        // second command occupies, so the second fix must be located in the document the first produced, and
-        // fix all must move the commands last first for them to run in the order they were written.
+        // Fixed one at a time, the first fix moves the later command with it; fixed all at once, the later
+        // command is moved first and the earlier one lands ahead of it. Either way they keep their order.
         string testCode = """
             using WebDriverBiDi;
             using System.Threading.Tasks;
@@ -183,29 +182,6 @@ public class BiDiDriver009CodeFixProviderTests
             }
             """;
 
-        string batchFixedCode = """
-            using WebDriverBiDi;
-            using System.Threading.Tasks;
-            using WebDriverBiDi.BrowsingContext;
-            using WebDriverBiDi.Session;
-
-            namespace TestNamespace
-            {
-                public class TestClass
-                {
-                    public async Task TestMethod()
-                    {
-                        BiDiDriver driver = new();
-                        await driver.StartAsync("ws://localhost:9222");
-                        await driver.BrowsingContext.GetTreeAsync(new GetTreeCommandParameters());
-                        await driver.Session.StatusAsync(new StatusCommandParameters());
-                    }
-                }
-            }
-            """;
-
-        // Fixed one at a time from the top, as the test framework also applies them, each command lands directly
-        // after StartAsync and so ahead of the one moved before it. That is the single fix's own behavior.
         string fixedCode = """
             using WebDriverBiDi;
             using System.Threading.Tasks;
@@ -220,8 +196,8 @@ public class BiDiDriver009CodeFixProviderTests
                     {
                         BiDiDriver driver = new();
                         await driver.StartAsync("ws://localhost:9222");
-                        await driver.Session.StatusAsync(new StatusCommandParameters());
                         await driver.BrowsingContext.GetTreeAsync(new GetTreeCommandParameters());
+                        await driver.Session.StatusAsync(new StatusCommandParameters());
                     }
                 }
             }
@@ -231,7 +207,6 @@ public class BiDiDriver009CodeFixProviderTests
         {
             TestCode = testCode,
             FixedCode = fixedCode,
-            BatchFixedCode = batchFixedCode,
         };
         testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
             .WithLocation(0)
@@ -239,6 +214,68 @@ public class BiDiDriver009CodeFixProviderTests
         testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
             .WithLocation(1)
             .WithArguments("StatusAsync"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task CodeFix_WithAStatementBetweenTwoCommands_MovesTheCommandsAndLeavesTheStatement()
+    {
+        // Only the commands the analyzer reports move with the one being fixed; the statement between them stays
+        // ahead of StartAsync, where it was written.
+        string testCode = """
+            using WebDriverBiDi;
+            using System.Threading.Tasks;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new();
+                        await {|#0:driver.Session.StatusAsync(new StatusCommandParameters())|};
+                        System.Console.WriteLine("between");
+                        await {|#1:driver.Session.EndAsync()|};
+                        await driver.StartAsync("ws://localhost:9222");
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using WebDriverBiDi;
+            using System.Threading.Tasks;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new();
+                        System.Console.WriteLine("between");
+                        await driver.StartAsync("ws://localhost:9222");
+                        await driver.Session.StatusAsync(new StatusCommandParameters());
+                        await driver.Session.EndAsync();
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("StatusAsync"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(1)
+            .WithArguments("EndAsync"));
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
