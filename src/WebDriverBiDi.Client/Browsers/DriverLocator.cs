@@ -18,7 +18,7 @@ public class DriverLocator
     // Prefixes the version request that records which driver matches a required version.
     private const string MatchRequestPrefix = "match-";
 
-    private readonly ObservableEventInvocable<LogMessageEventArgs> invocableLogMessageObservableEvent = new("driverLocator.logMessage");
+    private readonly ObservableEventSource<LogMessageEventArgs> logMessageEventSource = new("driverLocator.logMessage");
     private readonly BrowserLocatorSettings settings;
 
     /// <summary>
@@ -40,7 +40,7 @@ public class DriverLocator
     /// <summary>
     /// Gets an observable event that notifies when a log message is emitted by the driver locator.
     /// </summary>
-    public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.invocableLogMessageObservableEvent;
+    public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.logMessageEventSource.Event;
 
     /// <summary>
     /// Finds the driver executable, downloading it if necessary.
@@ -171,7 +171,7 @@ public class DriverLocator
     /// <returns>The task object representing the asynchronous operation.</returns>
     internal async Task LogAsync(string message, WebDriverBiDiLogLevel level)
     {
-        await this.invocableLogMessageObservableEvent.InvokeNotifyObserversAsync(new LogMessageEventArgs(message, level, LoggerComponentName)).ConfigureAwait(false);
+        await this.logMessageEventSource.NotifyObserversAsync(new LogMessageEventArgs(message, level, LoggerComponentName)).ConfigureAwait(false);
     }
 
     /// <summary>

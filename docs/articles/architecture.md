@@ -315,7 +315,7 @@ ObservableEvent<TEventArgs>
 Your Event Handlers
 ```
 
-**Observable Event:** See `ObservableEvent<T>` in the WebDriverBiDi namespace—it provides `AddObserver(Func<T, Task> handler, ObservableEventHandlerOptions handlerOptions = ObservableEventHandlerOptions.RunHandlerSynchronously, string description = "")` and a `protected NotifyObserversAsync(T notifyData)` that only the producing side (`ObservableEventInvocable<T>`) can call.
+**Observable Event:** See `ObservableEvent<T>` in the WebDriverBiDi namespace—it provides `AddObserver(Func<T, Task> handler, ObservableEventHandlerOptions handlerOptions = ObservableEventHandlerOptions.RunHandlerSynchronously, string description = "")`. Only the producing side can raise it, through the `ObservableEventSource<T>` that owns it: `NotifyObserversAsync(T notifyData)` notifies observers and `SetObserverErrorReporter` sets where their failures are reported. The producer keeps the source private and exposes its `Event` property.
 
 **Event Observer:** See `EventObserver<T>` in the WebDriverBiDi namespace—it provides `StartCapturingTasks`, `StopCapturingTasks`, `WaitForCapturedTasksAsync`, `WaitForCapturedTasksCompleteAsync`, `GetCapturedTasks`, and `Unobserve`.
 

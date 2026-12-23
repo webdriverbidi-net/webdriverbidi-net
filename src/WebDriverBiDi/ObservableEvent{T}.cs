@@ -16,7 +16,7 @@ using System.Runtime.ExceptionServices;
 /// <para>
 /// <strong>Thread Safety:</strong>
 /// This class is thread-safe. <see cref="AddObserver(Func{T, Task}, ObservableEventHandlerOptions, string)"/>,
-/// <see cref="RemoveObserver"/>, <see cref="NotifyObserversAsync"/>, and <see cref="CurrentObserverCount"/> may be called
+/// <see cref="RemoveObserver"/>, <see cref="ObservableEventSource{T}.NotifyObserversAsync"/>, and <see cref="CurrentObserverCount"/> may be called
 /// concurrently from multiple threads. Observer registration and removal are serialized via an
 /// internal lock, which each publishes a new array of the observers in notification order.
 /// Notification reads that array without taking the lock and iterates it to completion, so a
@@ -24,14 +24,19 @@ using System.Runtime.ExceptionServices;
 /// removed while an event is being dispatched takes effect from the next event. See
 /// <see cref="EventObserver{T}"/> for thread-safety of the capture methods on observers.
 /// </para>
+/// <para>
+/// Instances are created and raised through an <see cref="ObservableEventSource{T}"/>, which exposes
+/// this event to consumers through its <see cref="ObservableEventSource{T}.Event"/> property.
+/// </para>
 /// </remarks>
-public class ObservableEvent<T>
+public sealed class ObservableEvent<T>
     where T : WebDriverBiDiEventArgs
 {
     // Static field for each generic type, so ordering of the observers allocates no additional memory.
     private static readonly EventObserverComparer ObserverComparer = new();
     private readonly object observerLock = new();
     private readonly Dictionary<string, EventObserver<T>> observers = [];
+    private readonly TimeProvider timeProvider;
 
     // The observers in notification order, rebuilt whenever one is added or removed and published as
     // a whole. It is never mutated in place, so a notification can iterate it without a lock and
@@ -50,10 +55,12 @@ public class ObservableEvent<T>
     /// </summary>
     /// <param name="eventName">The name of the event.</param>
     /// <param name="maxObserverCount">The maximum number of observers that may observe this event.</param>
-    protected ObservableEvent(string eventName, uint maxObserverCount)
+    /// <param name="timeProvider">The <see cref="TimeProvider"/> used for time comparisons in observers.</param>
+    internal ObservableEvent(string eventName, uint maxObserverCount, TimeProvider timeProvider)
     {
         this.EventName = eventName;
         this.MaxObserverCount = maxObserverCount;
+        this.timeProvider = timeProvider;
     }
 
     /// <summary>
@@ -73,8 +80,9 @@ public class ObservableEvent<T>
     public int CurrentObserverCount => Interlocked.CompareExchange(ref this.sortedObservers, null!, null!).Length;
 
     /// <summary>
-    /// Gets the reporter used to surface observer failures that occur after the handler has
-    /// already returned to the caller, or <see langword="null"/> if no reporter is installed.
+    /// Gets or sets the reporter through which observer failures are reported instead of propagating
+    /// to the caller, or <see langword="null"/> if no reporter is installed. It is set through
+    /// <see cref="ObservableEventSource{T}.SetObserverErrorReporter"/>.
     /// </summary>
     /// <remarks>
     /// <see cref="EventObserver{T}"/> reads this at the moment it reports a fault, rather than
@@ -83,12 +91,7 @@ public class ObservableEvent<T>
     /// <see cref="Protocol.Transport"/> constructed around a <see cref="Protocol.Connection"/>
     /// that already carries observers of its events is the case that requires this.
     /// </remarks>
-    internal Func<EventObserverErrorInfo, Task>? ObserverErrorReporter { get; private set; }
-
-    /// <summary>
-    /// Gets or sets the <see cref="TimeProvider"/> used for time comparisons in observers.
-    /// </summary>
-    protected TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+    internal Func<EventObserverErrorInfo, Task>? ObserverErrorReporter { get; set; }
 
     /// <summary>
     /// Adds a function to observe the event that takes an argument of type T and returns void.
@@ -232,17 +235,6 @@ public class ObservableEvent<T>
     }
 
     /// <summary>
-    /// Sets the reporter through which observer failures are reported instead of propagating to
-    /// the caller: a synchronously-run observer's failure as it happens, and an asynchronously-run
-    /// observer's failure after its handler has returned.
-    /// </summary>
-    /// <param name="reporter">The reporter callback.</param>
-    protected void SetObserverErrorReporter(Func<EventObserverErrorInfo, Task> reporter)
-    {
-        this.ObserverErrorReporter = reporter;
-    }
-
-    /// <summary>
     /// Asynchronously notifies observers when this observable event occurs. Each observer is
     /// notified independently; an exception thrown by one observer does not prevent subsequent
     /// observers from being notified.
@@ -260,7 +252,7 @@ public class ObservableEvent<T>
     /// <see cref="AggregateException"/> containing all caught exceptions is thrown after all observers have been
     /// notified. A failure of an asynchronously-run observer never propagates to the caller.
     /// </remarks>
-    protected async Task NotifyObserversAsync(T notifyData)
+    internal async Task NotifyObserversAsync(T notifyData)
     {
         // Read the observers without taking the lock. The array is replaced wholesale when the set
         // changes and never written in place, so the one read here is a stable snapshot for the whole
@@ -351,7 +343,7 @@ public class ObservableEvent<T>
             }
 
             this.observerSequence += 1;
-            EventObserver<T> observer = new(this, handler, handlerOptions, description, this.TimeProvider, this.observerSequence, priority);
+            EventObserver<T> observer = new(this, handler, handlerOptions, description, this.timeProvider, this.observerSequence, priority);
             this.observers.Add(observer.Id, observer);
             this.UpdateSortedObserverList();
             return observer;

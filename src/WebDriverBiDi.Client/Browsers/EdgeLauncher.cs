@@ -25,7 +25,7 @@ public class EdgeLauncher : ChromeLauncher
     /// <summary>
     /// Gets an observable event that notifies when a log message is emitted by the browser launcher.
     /// </summary>
-    protected override ObservableEventInvocable<LogMessageEventArgs> InvocableLogMessageObservableEvent { get; } = new("edgeLauncher.logMessage");
+    protected override ObservableEventSource<LogMessageEventArgs> LogMessageEventSource { get; } = new("edgeLauncher.logMessage");
 
     /// <inheritdoc/>
     private protected override string ProductName => "Edge";

@@ -83,17 +83,18 @@ You can also expose observable events from your custom module:
 
 [!code-csharp[Custom Events Module](../../code/advanced/CustomModulesSamples.cs#CustomEventsModule)]
 
-`RegisterObservableEvent(invocable)` registers the event with the driver and, each time the remote end sends it,
-raises the `ObservableEventInvocable<T>` with the deserialized data as the event args. When the type you deserialize
+`RegisterObservableEvent(eventSource)` registers the event with the driver and, each time the remote end sends it,
+raises the `ObservableEventSource<T>` with the deserialized data as the event args. When the type you deserialize
 is not the event args type you expose, use the overload
-`RegisterObservableEvent<T, TEventArgs>(invocable, Func<T, TEventArgs> eventArgsConverter)`: it builds the event args
-through the AOT-safe `ToEventArgs` factory overload described below. Both overloads also connect the invocable to the
+`RegisterObservableEvent<T, TEventArgs>(eventSource, Func<T, TEventArgs> eventArgsConverter)`: it builds the event args
+through the AOT-safe `ToEventArgs` factory overload described below. Both overloads also connect the event source to the
 driver's reporting of observer failures, described below.
 
-The invocable is also how a module raises an event it produces itself rather than one the remote end sends:
-`InvokeNotifyObserversAsync(args)` notifies its observers, and `InvokeSetObserverErrorReporter(reporter)` sets the
-callback that receives the failures of its observers, which the registration overloads set for you. Expose
-the invocable to callers as its base type, `ObservableEvent<T>`, so that only your module can raise it.
+The event source is also how a module raises an event it produces itself rather than one the remote end sends:
+`NotifyObserversAsync(args)` notifies its observers, and `SetObserverErrorReporter(reporter)` sets the
+callback that receives the failures of its observers, which the registration overloads set for you. Keep the
+event source private and expose its `Event` property, an `ObservableEvent<T>`, so that callers can observe the
+event but only your module can raise it.
 
 > **Why `IBiDiModuleHost`, not `IBiDiDriverConfiguration`?**
 > The `Module` base class constructor requires `IBiDiModuleHost` because event registration
@@ -144,7 +145,7 @@ uses `T` itself as the event args type and throws `WebDriverBiDiException` when 
 else, which the [BIDI035](analyzers.md#bidi035) analyzer reports.
 
 Mark each `ObservableEvent<T>` property on your module with `[ObservableEventName("your.event")]`, naming the
-same string you passed to the `ObservableEventInvocable<T>` constructor, as the module sample above does. The library's analyzers read that attribute
+same string you passed to the `ObservableEventSource<T>` constructor, as the module sample above does. The library's analyzers read that attribute
 from compiled metadata, which is what lets BIDI005 and BIDI015 recognise your module's events in a consuming
 project that references your module as a package.
 

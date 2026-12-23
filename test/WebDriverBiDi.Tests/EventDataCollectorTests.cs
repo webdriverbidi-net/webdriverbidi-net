@@ -7,7 +7,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestCanCaptureEventData()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         await testEventSource.RaiseTestEventAsync("myValue");
         IReadOnlyList<TestObservableEventArgs> eventArgsList = collector.GetCollectedEventData();
@@ -18,7 +18,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestCanFilterCapturedEventData()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector((e) => e.EventValue == "myValue1");
         await testEventSource.RaiseTestEventAsync("myValue1");
         await testEventSource.RaiseTestEventAsync("myValue2");
@@ -30,7 +30,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestCanOnlyCaptureNewEventData()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         await testEventSource.RaiseTestEventAsync("myValue1");
         await testEventSource.RaiseTestEventAsync("myValue2");
@@ -52,7 +52,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestCanReturnZeroEvents()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         IReadOnlyList<TestObservableEventArgs> eventArgsList = collector.GetCollectedEventData();
         Assert.Empty(eventArgsList);
@@ -61,7 +61,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestDisposeAsyncRemovesCollector()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventDataCollector<TestObservableEventArgs> disposingCollector = testEventSource.TestObservableEvent.AddDataCollector();
         EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         await testEventSource.RaiseTestEventAsync("myValue1");
@@ -78,7 +78,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestDisposeAfterDisposeAsyncDoesNotThrow()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         await collector.DisposeAsync();
         collector.Dispose();
@@ -87,7 +87,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestDoubleDisposeAsyncDoesNotThrow()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         await collector.DisposeAsync();
         await collector.DisposeAsync();
@@ -96,7 +96,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestDisposeAsyncAfterDisposeDoesNotThrow()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         collector.Dispose();
         await collector.DisposeAsync();
@@ -105,7 +105,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestGettingCollectedDataAfterDisposeThrows()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         collector.Dispose();
         Assert.ThrowsAny<ObjectDisposedException>(() => collector.GetCollectedEventData());
@@ -114,7 +114,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestGettingCollectedDataAfterDisposeAsyncThrows()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         await collector.DisposeAsync();
         Assert.ThrowsAny<ObjectDisposedException>(() => collector.GetCollectedEventData());
@@ -123,7 +123,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestToStringReturnsDescription()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector(description: "My first data collector");
         Assert.Equal("My first data collector", collector.ToString());
     }
@@ -131,7 +131,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestToStringReturnsDefaultDescription()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         Assert.StartsWith("EventDataCollector<TestObservableEventArgs> (id:", collector.ToString());
     }
@@ -139,7 +139,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestEventsYieldsBufferedItemsInOrder()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         await testEventSource.RaiseTestEventAsync("value1");
         await testEventSource.RaiseTestEventAsync("value2");
@@ -163,7 +163,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestEventsRespectsFilter()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector((e) => e.EventValue == "myValue1");
         await testEventSource.RaiseTestEventAsync("myValue1");
         await testEventSource.RaiseTestEventAsync("myValue2");
@@ -181,7 +181,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestEventsTerminatesAndDrainsBufferWhenCollectorDisposed()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         await testEventSource.RaiseTestEventAsync("value1");
         await testEventSource.RaiseTestEventAsync("value2");
@@ -203,7 +203,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestEventsCancellationTokenCancelsIteration()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         using CancellationTokenSource cts = new();
         cts.Cancel();
@@ -218,7 +218,7 @@ public class EventDataCollectorTests
     [Fact]
     public async Task TestEventsAndGetCollectedEventDataShareBuffer()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         await testEventSource.RaiseTestEventAsync("value1");
         await testEventSource.RaiseTestEventAsync("value2");

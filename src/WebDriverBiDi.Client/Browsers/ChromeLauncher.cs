@@ -113,7 +113,7 @@ public class ChromeLauncher : BrowserLauncher, IPipeServerProcessProvider
     /// <summary>
     /// Gets an observable event that notifies when a log message is emitted by the browser launcher.
     /// </summary>
-    protected override ObservableEventInvocable<LogMessageEventArgs> InvocableLogMessageObservableEvent { get; } = new("chromeLauncher.logMessage");
+    protected override ObservableEventSource<LogMessageEventArgs> LogMessageEventSource { get; } = new("chromeLauncher.logMessage");
 
     /// <summary>
     /// Gets the name of the browser in messages, and, in lowercase, in the name of its temporary profile.

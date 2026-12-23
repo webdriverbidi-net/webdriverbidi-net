@@ -21,10 +21,10 @@ public sealed class BluetoothModule : Module
     private const string CharacteristicEventGeneratedEventName = $"{BluetoothModuleName}.characteristicEventGenerated";
     private const string DescriptorEventGeneratedEventName = $"{BluetoothModuleName}.descriptorEventGenerated";
 
-    private readonly ObservableEventInvocable<CharacteristicEventGeneratedEventArgs> invocableCharacteristicEventGeneratedObservableEvent = new(CharacteristicEventGeneratedEventName);
-    private readonly ObservableEventInvocable<DescriptorEventGeneratedEventArgs> invocableDescriptorEventGeneratedObservableEvent = new(DescriptorEventGeneratedEventName);
-    private readonly ObservableEventInvocable<GattConnectionAttemptedEventArgs> invocableGattConnectionAttemptedObservableEvent = new(GattConnectionAttemptedEventName);
-    private readonly ObservableEventInvocable<RequestDevicePromptUpdatedEventArgs> invocableRequestDevicePromptUpdatedObservableEvent = new(RequestDevicePromptUpdatedEventName);
+    private readonly ObservableEventSource<CharacteristicEventGeneratedEventArgs> characteristicEventGeneratedEventSource = new(CharacteristicEventGeneratedEventName);
+    private readonly ObservableEventSource<DescriptorEventGeneratedEventArgs> descriptorEventGeneratedEventSource = new(DescriptorEventGeneratedEventName);
+    private readonly ObservableEventSource<GattConnectionAttemptedEventArgs> gattConnectionAttemptedEventSource = new(GattConnectionAttemptedEventName);
+    private readonly ObservableEventSource<RequestDevicePromptUpdatedEventArgs> requestDevicePromptUpdatedEventSource = new(RequestDevicePromptUpdatedEventName);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BluetoothModule"/> class.
@@ -33,10 +33,10 @@ public sealed class BluetoothModule : Module
     public BluetoothModule(IBiDiModuleHost driver)
         : base(driver)
     {
-        this.RegisterObservableEvent(this.invocableRequestDevicePromptUpdatedObservableEvent);
-        this.RegisterObservableEvent(this.invocableGattConnectionAttemptedObservableEvent);
-        this.RegisterObservableEvent(this.invocableCharacteristicEventGeneratedObservableEvent);
-        this.RegisterObservableEvent(this.invocableDescriptorEventGeneratedObservableEvent);
+        this.RegisterObservableEvent(this.requestDevicePromptUpdatedEventSource);
+        this.RegisterObservableEvent(this.gattConnectionAttemptedEventSource);
+        this.RegisterObservableEvent(this.characteristicEventGeneratedEventSource);
+        this.RegisterObservableEvent(this.descriptorEventGeneratedEventSource);
     }
 
     /// <summary>
@@ -44,27 +44,27 @@ public sealed class BluetoothModule : Module
     /// Bluetooth device.
     /// </summary>
     [ObservableEventName(CharacteristicEventGeneratedEventName)]
-    public ObservableEvent<CharacteristicEventGeneratedEventArgs> OnCharacteristicEventGenerated => this.invocableCharacteristicEventGeneratedObservableEvent;
+    public ObservableEvent<CharacteristicEventGeneratedEventArgs> OnCharacteristicEventGenerated => this.characteristicEventGeneratedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a descriptor event is generated on a simulated
     /// Bluetooth device.
     /// </summary>
     [ObservableEventName(DescriptorEventGeneratedEventName)]
-    public ObservableEvent<DescriptorEventGeneratedEventArgs> OnDescriptorEventGenerated => this.invocableDescriptorEventGeneratedObservableEvent;
+    public ObservableEvent<DescriptorEventGeneratedEventArgs> OnDescriptorEventGenerated => this.descriptorEventGeneratedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when the page attempts a GATT connection to a simulated
     /// Bluetooth device.
     /// </summary>
     [ObservableEventName(GattConnectionAttemptedEventName)]
-    public ObservableEvent<GattConnectionAttemptedEventArgs> OnGattConnectionAttempted => this.invocableGattConnectionAttemptedObservableEvent;
+    public ObservableEvent<GattConnectionAttemptedEventArgs> OnGattConnectionAttempted => this.gattConnectionAttemptedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a Bluetooth device prompt is updated.
     /// </summary>
     [ObservableEventName(RequestDevicePromptUpdatedEventName)]
-    public ObservableEvent<RequestDevicePromptUpdatedEventArgs> OnRequestDevicePromptUpdated => this.invocableRequestDevicePromptUpdatedObservableEvent;
+    public ObservableEvent<RequestDevicePromptUpdatedEventArgs> OnRequestDevicePromptUpdated => this.requestDevicePromptUpdatedEventSource.Event;
 
     /// <summary>
     /// Gets the module name.

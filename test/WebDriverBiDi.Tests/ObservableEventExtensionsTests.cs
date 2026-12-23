@@ -8,7 +8,7 @@ public class ObservableEventExtensionsTests
     [Fact]
     public async Task TestToObservableReturnsIObservable()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         IObservable<TestObservableEventArgs> observable = testEventSource.TestObservableEvent.ToObservable();
         Assert.NotNull(observable);
     }
@@ -16,7 +16,7 @@ public class ObservableEventExtensionsTests
     [Fact]
     public async Task TestSubscribeReceivesRaisedEvents()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         IObservable<TestObservableEventArgs> observable = testEventSource.TestObservableEvent.ToObservable();
 
         List<string> received = [];
@@ -43,19 +43,19 @@ public class ObservableEventExtensionsTests
     [Fact]
     public async Task TestSubscribeReturnsIDisposable()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         IObservable<TestObservableEventArgs> observable = testEventSource.TestObservableEvent.ToObservable();
         IDisposable subscription = observable.Subscribe(new DelegateObserver<TestObservableEventArgs>());
         Assert.NotNull(subscription);
         Assert.IsType<IDisposable>(subscription, exactMatch: false);
-        await testEventSource.TestObservableEvent.InvokeNotifyObserversAsync(new TestObservableEventArgs("value"));
+        await testEventSource.RaiseTestEventAsync("value");
         subscription.Dispose();
     }
 
     [Fact]
     public async Task TestDisposingSubscriptionCallsOnCompleted()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         IObservable<TestObservableEventArgs> observable = testEventSource.TestObservableEvent.ToObservable();
 
         TaskCompletionSource<bool> completed = new();
@@ -71,7 +71,7 @@ public class ObservableEventExtensionsTests
     [Fact]
     public async Task TestDisposingSubscriptionStopsDeliveringEvents()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         IObservable<TestObservableEventArgs> observable = testEventSource.TestObservableEvent.ToObservable();
 
         List<string> received = [];
@@ -105,7 +105,7 @@ public class ObservableEventExtensionsTests
     [Fact]
     public async Task TestOnErrorCalledWhenOnNextThrows()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         IObservable<TestObservableEventArgs> observable = testEventSource.TestObservableEvent.ToObservable();
 
         TaskCompletionSource<Exception> errorReceived = new();
@@ -123,7 +123,7 @@ public class ObservableEventExtensionsTests
     [Fact]
     public async Task TestOnErrorNotCalledWhenOnCompletedThrows()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         IObservable<TestObservableEventArgs> observable = testEventSource.TestObservableEvent.ToObservable();
 
         TaskCompletionSource completedInvoked = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -169,7 +169,7 @@ public class ObservableEventExtensionsTests
         [MethodImpl(MethodImplOptions.NoInlining)]
         static async Task<WeakReference<Task>> SubscribeAndCompleteWithThrowingObserverAsync()
         {
-            TestEventSource testEventSource = new();
+            TestWebDriverBiDiEventSource testEventSource = new();
             IObservable<TestObservableEventArgs> observable = testEventSource.TestObservableEvent.ToObservable();
 
             TaskCompletionSource completedInvoked = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -199,7 +199,7 @@ public class ObservableEventExtensionsTests
     [Fact]
     public async Task TestMultipleSubscribersEachReceiveAllEvents()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         IObservable<TestObservableEventArgs> observable = testEventSource.TestObservableEvent.ToObservable();
 
         List<string> received1 = [];
@@ -240,7 +240,7 @@ public class ObservableEventExtensionsTests
     [Fact]
     public async Task TestToObservableOnSameSourceProducesIndependentObservables()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         IObservable<TestObservableEventArgs> observable1 = testEventSource.TestObservableEvent.ToObservable();
         IObservable<TestObservableEventArgs> observable2 = testEventSource.TestObservableEvent.ToObservable();
 
@@ -267,7 +267,7 @@ public class ObservableEventExtensionsTests
     [Fact]
     public async Task TestSubscriptionCompletionEndsAfterOnCompleted()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         IObservable<TestObservableEventArgs> observable = testEventSource.TestObservableEvent.ToObservable();
 
         bool completedBeforeCompletion = false;
@@ -289,7 +289,7 @@ public class ObservableEventExtensionsTests
     [Fact]
     public async Task TestSubscriptionCompletionEndsAfterOnError()
     {
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         IObservable<TestObservableEventArgs> observable = testEventSource.TestObservableEvent.ToObservable();
 
         IDisposable subscription = observable.Subscribe(new DelegateObserver<TestObservableEventArgs>(
@@ -324,7 +324,7 @@ public class ObservableEventExtensionsTests
         // failure surfaces only at the first event: the delivery loop catches the
         // NullReferenceException, reports it to the null observer, swallows that failure too, and
         // disposes the collector, so the caller holds a subscription that delivers nothing.
-        TestEventSource testEventSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
         IObservable<TestObservableEventArgs> observable = testEventSource.TestObservableEvent.ToObservable();
 
         ArgumentNullException exception = Assert.ThrowsAny<ArgumentNullException>(() => observable.Subscribe(null!));

@@ -4,7 +4,7 @@ public sealed class TestProtocolModule : Module
 {
     private const string EventName = "protocol.event";
 
-    private readonly ObservableEventInvocable<TestEventArgs> invocableTestObservableEvent;
+    private readonly ObservableEventSource<TestEventArgs> testEventSource;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TestProtocolModule"/> class.
@@ -13,14 +13,14 @@ public sealed class TestProtocolModule : Module
     public TestProtocolModule(IBiDiModuleHost driver, uint maxObserverCount = 0, bool registerEvents = true)
         : base(driver)
     {
-        this.invocableTestObservableEvent = new ObservableEventInvocable<TestEventArgs>(EventName, maxObserverCount);
+        this.testEventSource = new ObservableEventSource<TestEventArgs>(EventName, maxObserverCount);
         if (registerEvents)
         {
-            this.RegisterObservableEvent(this.invocableTestObservableEvent);
+            this.RegisterObservableEvent(this.testEventSource);
         }
     }
 
-    public ObservableEvent<TestEventArgs> OnEventInvoked => this.invocableTestObservableEvent;
+    public ObservableEvent<TestEventArgs> OnEventInvoked => this.testEventSource.Event;
 
     public override string ModuleName => "protocol";
 

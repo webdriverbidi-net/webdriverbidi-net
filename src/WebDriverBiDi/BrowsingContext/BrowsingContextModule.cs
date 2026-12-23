@@ -30,20 +30,20 @@ public sealed class BrowsingContextModule : Module
     private const string UserPromptClosedEventName = $"{BrowsingContextModuleName}.userPromptClosed";
     private const string UserPromptOpenedEventName = $"{BrowsingContextModuleName}.userPromptOpened";
 
-    private readonly ObservableEventInvocable<ContextCreatedEventArgs> invocableContextCreatedObservableEvent = new(ContextCreatedEventName);
-    private readonly ObservableEventInvocable<ContextDestroyedEventArgs> invocableContextDestroyedObservableEvent = new(ContextDestroyedEventName);
-    private readonly ObservableEventInvocable<NavigationEventArgs> invocableNavigationStartedObservableEvent = new(NavigationStartedEventName);
-    private readonly ObservableEventInvocable<NavigationEventArgs> invocableFragmentNavigatedObservableEvent = new(FragmentNavigatedEventName);
-    private readonly ObservableEventInvocable<NavigationEventArgs> invocableDomContentLoadedObservableEvent = new(DomContentLoadedEventName);
-    private readonly ObservableEventInvocable<NavigationEventArgs> invocableLoadObservableEvent = new(LoadEventName);
-    private readonly ObservableEventInvocable<NavigationEventArgs> invocableNavigationAbortedObservableEvent = new(NavigationAbortedEventName);
-    private readonly ObservableEventInvocable<NavigationEventArgs> invocableNavigationCommittedObservableEvent = new(NavigationCommittedEventName);
-    private readonly ObservableEventInvocable<NavigationEventArgs> invocableNavigationFailedObservableEvent = new(NavigationFailedEventName);
-    private readonly ObservableEventInvocable<DownloadWillBeginEventArgs> invocableDownloadWillBeginObservableEvent = new(DownloadWillBeginEventName);
-    private readonly ObservableEventInvocable<DownloadEndEventArgs> invocableDownloadEndObservableEvent = new(DownloadEndEventName);
-    private readonly ObservableEventInvocable<HistoryUpdatedEventArgs> invocableHistoryUpdatedObservableEvent = new(HistoryUpdatedEventName);
-    private readonly ObservableEventInvocable<UserPromptClosedEventArgs> invocableUserPromptClosedObservableEvent = new(UserPromptClosedEventName);
-    private readonly ObservableEventInvocable<UserPromptOpenedEventArgs> invocableUserPromptOpenedObservableEvent = new(UserPromptOpenedEventName);
+    private readonly ObservableEventSource<ContextCreatedEventArgs> contextCreatedEventSource = new(ContextCreatedEventName);
+    private readonly ObservableEventSource<ContextDestroyedEventArgs> contextDestroyedEventSource = new(ContextDestroyedEventName);
+    private readonly ObservableEventSource<NavigationEventArgs> navigationStartedEventSource = new(NavigationStartedEventName);
+    private readonly ObservableEventSource<NavigationEventArgs> fragmentNavigatedEventSource = new(FragmentNavigatedEventName);
+    private readonly ObservableEventSource<NavigationEventArgs> domContentLoadedEventSource = new(DomContentLoadedEventName);
+    private readonly ObservableEventSource<NavigationEventArgs> loadEventSource = new(LoadEventName);
+    private readonly ObservableEventSource<NavigationEventArgs> navigationAbortedEventSource = new(NavigationAbortedEventName);
+    private readonly ObservableEventSource<NavigationEventArgs> navigationCommittedEventSource = new(NavigationCommittedEventName);
+    private readonly ObservableEventSource<NavigationEventArgs> navigationFailedEventSource = new(NavigationFailedEventName);
+    private readonly ObservableEventSource<DownloadWillBeginEventArgs> downloadWillBeginEventSource = new(DownloadWillBeginEventName);
+    private readonly ObservableEventSource<DownloadEndEventArgs> downloadEndEventSource = new(DownloadEndEventName);
+    private readonly ObservableEventSource<HistoryUpdatedEventArgs> historyUpdatedEventSource = new(HistoryUpdatedEventName);
+    private readonly ObservableEventSource<UserPromptClosedEventArgs> userPromptClosedEventSource = new(UserPromptClosedEventName);
+    private readonly ObservableEventSource<UserPromptOpenedEventArgs> userPromptOpenedEventSource = new(UserPromptOpenedEventName);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BrowsingContextModule"/> class.
@@ -52,105 +52,105 @@ public sealed class BrowsingContextModule : Module
     public BrowsingContextModule(IBiDiModuleHost driver)
         : base(driver)
     {
-        this.RegisterObservableEvent<ContextCreatedEventData, ContextCreatedEventArgs>(this.invocableContextCreatedObservableEvent, info => new ContextCreatedEventArgs(info));
-        this.RegisterObservableEvent<BrowsingContextInfo, ContextDestroyedEventArgs>(this.invocableContextDestroyedObservableEvent, info => new ContextDestroyedEventArgs(info));
-        this.RegisterObservableEvent(this.invocableNavigationStartedObservableEvent);
-        this.RegisterObservableEvent(this.invocableFragmentNavigatedObservableEvent);
-        this.RegisterObservableEvent(this.invocableDomContentLoadedObservableEvent);
-        this.RegisterObservableEvent(this.invocableLoadObservableEvent);
-        this.RegisterObservableEvent(this.invocableDownloadWillBeginObservableEvent);
-        this.RegisterObservableEvent(this.invocableDownloadEndObservableEvent);
-        this.RegisterObservableEvent(this.invocableNavigationAbortedObservableEvent);
-        this.RegisterObservableEvent(this.invocableNavigationCommittedObservableEvent);
-        this.RegisterObservableEvent(this.invocableNavigationFailedObservableEvent);
-        this.RegisterObservableEvent(this.invocableHistoryUpdatedObservableEvent);
-        this.RegisterObservableEvent(this.invocableUserPromptClosedObservableEvent);
-        this.RegisterObservableEvent(this.invocableUserPromptOpenedObservableEvent);
+        this.RegisterObservableEvent<ContextCreatedEventData, ContextCreatedEventArgs>(this.contextCreatedEventSource, info => new ContextCreatedEventArgs(info));
+        this.RegisterObservableEvent<BrowsingContextInfo, ContextDestroyedEventArgs>(this.contextDestroyedEventSource, info => new ContextDestroyedEventArgs(info));
+        this.RegisterObservableEvent(this.navigationStartedEventSource);
+        this.RegisterObservableEvent(this.fragmentNavigatedEventSource);
+        this.RegisterObservableEvent(this.domContentLoadedEventSource);
+        this.RegisterObservableEvent(this.loadEventSource);
+        this.RegisterObservableEvent(this.downloadWillBeginEventSource);
+        this.RegisterObservableEvent(this.downloadEndEventSource);
+        this.RegisterObservableEvent(this.navigationAbortedEventSource);
+        this.RegisterObservableEvent(this.navigationCommittedEventSource);
+        this.RegisterObservableEvent(this.navigationFailedEventSource);
+        this.RegisterObservableEvent(this.historyUpdatedEventSource);
+        this.RegisterObservableEvent(this.userPromptClosedEventSource);
+        this.RegisterObservableEvent(this.userPromptOpenedEventSource);
     }
 
     /// <summary>
     /// Gets an observable event that notifies when a browsing context is created.
     /// </summary>
     [ObservableEventName(ContextCreatedEventName)]
-    public ObservableEvent<ContextCreatedEventArgs> OnContextCreated => this.invocableContextCreatedObservableEvent;
+    public ObservableEvent<ContextCreatedEventArgs> OnContextCreated => this.contextCreatedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a browsing context is destroyed.
     /// </summary>
     [ObservableEventName(ContextDestroyedEventName)]
-    public ObservableEvent<ContextDestroyedEventArgs> OnContextDestroyed => this.invocableContextDestroyedObservableEvent;
+    public ObservableEvent<ContextDestroyedEventArgs> OnContextDestroyed => this.contextDestroyedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a browsing context navigation is started.
     /// </summary>
     [ObservableEventName(NavigationStartedEventName)]
-    public ObservableEvent<NavigationEventArgs> OnNavigationStarted => this.invocableNavigationStartedObservableEvent;
+    public ObservableEvent<NavigationEventArgs> OnNavigationStarted => this.navigationStartedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a browsing context fragment is navigated.
     /// </summary>
     [ObservableEventName(FragmentNavigatedEventName)]
-    public ObservableEvent<NavigationEventArgs> OnFragmentNavigated => this.invocableFragmentNavigatedObservableEvent;
+    public ObservableEvent<NavigationEventArgs> OnFragmentNavigated => this.fragmentNavigatedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when the DOM content in a browsing context is loaded.
     /// </summary>
     [ObservableEventName(DomContentLoadedEventName)]
-    public ObservableEvent<NavigationEventArgs> OnDomContentLoaded => this.invocableDomContentLoadedObservableEvent;
+    public ObservableEvent<NavigationEventArgs> OnDomContentLoaded => this.domContentLoadedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a download in a browsing context is about to begin.
     /// </summary>
     [ObservableEventName(DownloadWillBeginEventName)]
-    public ObservableEvent<DownloadWillBeginEventArgs> OnDownloadWillBegin => this.invocableDownloadWillBeginObservableEvent;
+    public ObservableEvent<DownloadWillBeginEventArgs> OnDownloadWillBegin => this.downloadWillBeginEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a download has ended.
     /// </summary>
     [ObservableEventName(DownloadEndEventName)]
-    public ObservableEvent<DownloadEndEventArgs> OnDownloadEnd => this.invocableDownloadEndObservableEvent;
+    public ObservableEvent<DownloadEndEventArgs> OnDownloadEnd => this.downloadEndEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when the content in a browsing context is loaded.
     /// </summary>
     [ObservableEventName(LoadEventName)]
-    public ObservableEvent<NavigationEventArgs> OnLoad => this.invocableLoadObservableEvent;
+    public ObservableEvent<NavigationEventArgs> OnLoad => this.loadEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a browsing context navigation is aborted.
     /// </summary>
     [ObservableEventName(NavigationAbortedEventName)]
-    public ObservableEvent<NavigationEventArgs> OnNavigationAborted => this.invocableNavigationAbortedObservableEvent;
+    public ObservableEvent<NavigationEventArgs> OnNavigationAborted => this.navigationAbortedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a browsing context navigation is committed.
     /// </summary>
     [ObservableEventName(NavigationCommittedEventName)]
-    public ObservableEvent<NavigationEventArgs> OnNavigationCommitted => this.invocableNavigationCommittedObservableEvent;
+    public ObservableEvent<NavigationEventArgs> OnNavigationCommitted => this.navigationCommittedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a browsing context navigation fails.
     /// </summary>
     [ObservableEventName(NavigationFailedEventName)]
-    public ObservableEvent<NavigationEventArgs> OnNavigationFailed => this.invocableNavigationFailedObservableEvent;
+    public ObservableEvent<NavigationEventArgs> OnNavigationFailed => this.navigationFailedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when the browser history is updated.
     /// </summary>
     [ObservableEventName(HistoryUpdatedEventName)]
-    public ObservableEvent<HistoryUpdatedEventArgs> OnHistoryUpdated => this.invocableHistoryUpdatedObservableEvent;
+    public ObservableEvent<HistoryUpdatedEventArgs> OnHistoryUpdated => this.historyUpdatedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a user prompt is opened.
     /// </summary>
     [ObservableEventName(UserPromptOpenedEventName)]
-    public ObservableEvent<UserPromptOpenedEventArgs> OnUserPromptOpened => this.invocableUserPromptOpenedObservableEvent;
+    public ObservableEvent<UserPromptOpenedEventArgs> OnUserPromptOpened => this.userPromptOpenedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a user prompt is closed.
     /// </summary>
     [ObservableEventName(UserPromptClosedEventName)]
-    public ObservableEvent<UserPromptClosedEventArgs> OnUserPromptClosed => this.invocableUserPromptClosedObservableEvent;
+    public ObservableEvent<UserPromptClosedEventArgs> OnUserPromptClosed => this.userPromptClosedEventSource.Event;
 
     /// <summary>
     /// Gets the module name.

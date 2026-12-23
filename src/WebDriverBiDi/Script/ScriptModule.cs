@@ -19,9 +19,9 @@ public sealed class ScriptModule : Module
     private const string RealmDestroyedEventName = $"{ScriptModuleName}.realmDestroyed";
     private const string MessageEventName = $"{ScriptModuleName}.message";
 
-    private readonly ObservableEventInvocable<RealmCreatedEventArgs> invocableRealmCreatedObservableEvent = new(RealmCreatedEventName);
-    private readonly ObservableEventInvocable<RealmDestroyedEventArgs> invocableRealmDestroyedObservableEvent = new(RealmDestroyedEventName);
-    private readonly ObservableEventInvocable<MessageEventArgs> invocableMessageObservableEvent = new(MessageEventName);
+    private readonly ObservableEventSource<RealmCreatedEventArgs> realmCreatedEventSource = new(RealmCreatedEventName);
+    private readonly ObservableEventSource<RealmDestroyedEventArgs> realmDestroyedEventSource = new(RealmDestroyedEventName);
+    private readonly ObservableEventSource<MessageEventArgs> messageEventSource = new(MessageEventName);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ScriptModule"/> class.
@@ -30,28 +30,28 @@ public sealed class ScriptModule : Module
     public ScriptModule(IBiDiModuleHost driver)
         : base(driver)
     {
-        this.RegisterObservableEvent<RealmInfo, RealmCreatedEventArgs>(this.invocableRealmCreatedObservableEvent, info => new RealmCreatedEventArgs(info));
-        this.RegisterObservableEvent(this.invocableRealmDestroyedObservableEvent);
-        this.RegisterObservableEvent(this.invocableMessageObservableEvent);
+        this.RegisterObservableEvent<RealmInfo, RealmCreatedEventArgs>(this.realmCreatedEventSource, info => new RealmCreatedEventArgs(info));
+        this.RegisterObservableEvent(this.realmDestroyedEventSource);
+        this.RegisterObservableEvent(this.messageEventSource);
     }
 
     /// <summary>
     /// Gets an observable event that notifies when a new script realm is created.
     /// </summary>
     [ObservableEventName(RealmCreatedEventName)]
-    public ObservableEvent<RealmCreatedEventArgs> OnRealmCreated => this.invocableRealmCreatedObservableEvent;
+    public ObservableEvent<RealmCreatedEventArgs> OnRealmCreated => this.realmCreatedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a script realm is destroyed.
     /// </summary>
     [ObservableEventName(RealmDestroyedEventName)]
-    public ObservableEvent<RealmDestroyedEventArgs> OnRealmDestroyed => this.invocableRealmDestroyedObservableEvent;
+    public ObservableEvent<RealmDestroyedEventArgs> OnRealmDestroyed => this.realmDestroyedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a script sends data to the client over a channel.
     /// </summary>
     [ObservableEventName(MessageEventName)]
-    public ObservableEvent<MessageEventArgs> OnMessage => this.invocableMessageObservableEvent;
+    public ObservableEvent<MessageEventArgs> OnMessage => this.messageEventSource.Event;
 
     /// <summary>
     /// Gets the module name.

@@ -97,10 +97,10 @@ public abstract class Connection : IAsyncDisposable
     // NotifyRemoteDisconnectedObserversAsync record that the receive loop ended before notifying anyone. Exposing
     // the events themselves to derived classes would let an implementation skip that work, which is how a
     // connection whose receive loop had ended once went on reporting itself active.
-    private readonly ObservableEventInvocable<ConnectionDataReceivedEventArgs> dataReceivedObservableEvent = new(DataReceivedEventName, 1);
-    private readonly ObservableEventInvocable<ConnectionErrorEventArgs> connectionErrorObservableEvent = new(ConnectionErrorEventName);
-    private readonly ObservableEventInvocable<ConnectionDisconnectedEventArgs> remoteDisconnectedObservableEvent = new(RemoteDisconnectedEventName);
-    private readonly ObservableEventInvocable<LogMessageEventArgs> logMessageObservableEvent = new(LogMessageEventName);
+    private readonly ObservableEventSource<ConnectionDataReceivedEventArgs> dataReceivedEventSource = new(DataReceivedEventName, 1);
+    private readonly ObservableEventSource<ConnectionErrorEventArgs> connectionErrorEventSource = new(ConnectionErrorEventName);
+    private readonly ObservableEventSource<ConnectionDisconnectedEventArgs> remoteDisconnectedEventSource = new(RemoteDisconnectedEventName);
+    private readonly ObservableEventSource<LogMessageEventArgs> logMessageEventSource = new(LogMessageEventName);
 
     private TimeSpan startupTimeout = DefaultTimeout;
     private TimeSpan shutdownTimeout = DefaultTimeout;
@@ -322,22 +322,22 @@ public abstract class Connection : IAsyncDisposable
     /// <see cref="EventObserver{ConnectionDataReceivedEventArgs}"/> can be observing this
     /// event at a time. Attempting to connect a second observer will throw an exception.
     /// </remarks>
-    public ObservableEvent<ConnectionDataReceivedEventArgs> OnDataReceived => this.dataReceivedObservableEvent;
+    public ObservableEvent<ConnectionDataReceivedEventArgs> OnDataReceived => this.dataReceivedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a communication error occurs on this connection.
     /// </summary>
-    public ObservableEvent<ConnectionErrorEventArgs> OnConnectionError => this.connectionErrorObservableEvent;
+    public ObservableEvent<ConnectionErrorEventArgs> OnConnectionError => this.connectionErrorEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when the remote end gracefully closes this connection.
     /// </summary>
-    public ObservableEvent<ConnectionDisconnectedEventArgs> OnRemoteDisconnected => this.remoteDisconnectedObservableEvent;
+    public ObservableEvent<ConnectionDisconnectedEventArgs> OnRemoteDisconnected => this.remoteDisconnectedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a log message is written.
     /// </summary>
-    public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.logMessageObservableEvent;
+    public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.logMessageEventSource.Event;
 
     /// <summary>
     /// Gets a value indicating whether this connection has been disposed.
@@ -365,8 +365,7 @@ public abstract class Connection : IAsyncDisposable
     /// Gets or sets the <see cref="TimeProvider"/> whose clock measures this connection's timeouts:
     /// <see cref="StartupTimeout"/>, <see cref="ShutdownTimeout"/> and <see cref="DataTimeout"/>.
     /// Defaults to <see cref="TimeProvider.System"/>. A derived type may substitute another, for
-    /// example to drive the timeouts with virtual time in a test, in the same way that
-    /// <see cref="ObservableEvent{T}"/> exposes its provider to derived types.
+    /// example to drive the timeouts with virtual time in a test.
     /// </summary>
     protected TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 
@@ -722,10 +721,10 @@ public abstract class Connection : IAsyncDisposable
     {
         // Every reporter is applied to all four events alike, so a failure is reported the same way whichever
         // connection event the failing observer was added to.
-        this.dataReceivedObservableEvent.InvokeSetObserverErrorReporter(reporter);
-        this.connectionErrorObservableEvent.InvokeSetObserverErrorReporter(reporter);
-        this.remoteDisconnectedObservableEvent.InvokeSetObserverErrorReporter(reporter);
-        this.logMessageObservableEvent.InvokeSetObserverErrorReporter(reporter);
+        this.dataReceivedEventSource.SetObserverErrorReporter(reporter);
+        this.connectionErrorEventSource.SetObserverErrorReporter(reporter);
+        this.remoteDisconnectedEventSource.SetObserverErrorReporter(reporter);
+        this.logMessageEventSource.SetObserverErrorReporter(reporter);
     }
 
     /// <summary>
@@ -958,7 +957,7 @@ public abstract class Connection : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(messageLength), $"The message length must be between zero and the length of the memory holding the message ({memoryLength} bytes); received {messageLength}");
         }
 
-        if (this.dataReceivedObservableEvent.CurrentObserverCount == 0)
+        if (this.dataReceivedEventSource.Event.CurrentObserverCount == 0)
         {
             messageOwner.Dispose();
             return;
@@ -967,7 +966,7 @@ public abstract class Connection : IAsyncDisposable
         // A failing log observer is reported through this connection's observer-error reporter rather than
         // thrown, so logging the message cannot prevent its delivery.
         await this.LogMessageContentAsync(LogReceiveMessagePrefix, messageOwner.Memory, messageLength).ConfigureAwait(false);
-        await this.dataReceivedObservableEvent.InvokeNotifyObserversAsync(new ConnectionDataReceivedEventArgs(messageOwner, messageLength)).ConfigureAwait(false);
+        await this.dataReceivedEventSource.NotifyObserversAsync(new ConnectionDataReceivedEventArgs(messageOwner, messageLength)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1001,7 +1000,7 @@ public abstract class Connection : IAsyncDisposable
         }
         finally
         {
-            await this.connectionErrorObservableEvent.InvokeNotifyObserversAsync(new ConnectionErrorEventArgs(exception)).ConfigureAwait(false);
+            await this.connectionErrorEventSource.NotifyObserversAsync(new ConnectionErrorEventArgs(exception)).ConfigureAwait(false);
         }
     }
 
@@ -1018,7 +1017,7 @@ public abstract class Connection : IAsyncDisposable
     protected async Task NotifyRemoteDisconnectedObserversAsync()
     {
         this.IsReceiveLoopEnded = true;
-        await this.remoteDisconnectedObservableEvent.InvokeNotifyObserversAsync(new ConnectionDisconnectedEventArgs()).ConfigureAwait(false);
+        await this.remoteDisconnectedEventSource.NotifyObserversAsync(new ConnectionDisconnectedEventArgs()).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1049,7 +1048,7 @@ public abstract class Connection : IAsyncDisposable
             return;
         }
 
-        await this.logMessageObservableEvent.InvokeNotifyObserversAsync(new LogMessageEventArgs(message, level, LoggerComponentName)).ConfigureAwait(false);
+        await this.logMessageEventSource.NotifyObserversAsync(new LogMessageEventArgs(message, level, LoggerComponentName)).ConfigureAwait(false);
     }
 
     private Task RecordObserverError(EventObserverErrorInfo errorInfo)

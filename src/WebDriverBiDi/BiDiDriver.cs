@@ -79,12 +79,12 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     private readonly EventObserver<EventHandlerErrorOccurredEventArgs> transportEventHandlerErrorOccurredObserver;
     private readonly EventObserver<ConnectionLostEventArgs> transportConnectionLostObserver;
 
-    private readonly ObservableEventInvocable<EventReceivedEventArgs> invocableEventReceivedObservableEvent;
-    private readonly ObservableEventInvocable<ErrorReceivedEventArgs> invocableErrorReceivedObservableEvent;
-    private readonly ObservableEventInvocable<UnknownMessageReceivedEventArgs> invocableUnknownMessageReceivedObservableEvent;
-    private readonly ObservableEventInvocable<EventHandlerErrorOccurredEventArgs> invocableEventHandlerErrorOccurredObservableEvent;
-    private readonly ObservableEventInvocable<LogMessageEventArgs> invocableLogMessageObservableEvent;
-    private readonly ObservableEventInvocable<ConnectionLostEventArgs> invocableConnectionLostObservableEvent;
+    private readonly ObservableEventSource<EventReceivedEventArgs> eventReceivedEventSource;
+    private readonly ObservableEventSource<ErrorReceivedEventArgs> errorReceivedEventSource;
+    private readonly ObservableEventSource<UnknownMessageReceivedEventArgs> unknownMessageReceivedEventSource;
+    private readonly ObservableEventSource<EventHandlerErrorOccurredEventArgs> eventHandlerErrorOccurredEventSource;
+    private readonly ObservableEventSource<LogMessageEventArgs> logMessageEventSource;
+    private readonly ObservableEventSource<ConnectionLostEventArgs> connectionLostEventSource;
 
     private readonly BuiltInModuleExecutor moduleExecutor;
     private readonly Transport transport;
@@ -220,12 +220,12 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         this.transportEventHandlerErrorOccurredObserver = this.transport.OnEventHandlerErrorOccurred.AddObserver(this.OnTransportEventHandlerErrorOccurredAsync, description: "driver dispatch of event handler errors");
         this.transportConnectionLostObserver = this.transport.OnConnectionLost.AddObserver(this.OnTransportConnectionLostAsync, description: "driver dispatch of connection loss");
 
-        this.invocableEventReceivedObservableEvent = this.CreateObservableEvent<EventReceivedEventArgs>(EventReceivedEventName);
-        this.invocableErrorReceivedObservableEvent = this.CreateObservableEvent<ErrorReceivedEventArgs>(UnexpectedErrorReceivedEventName);
-        this.invocableUnknownMessageReceivedObservableEvent = this.CreateObservableEvent<UnknownMessageReceivedEventArgs>(UnknownMessageReceivedEventName);
-        this.invocableEventHandlerErrorOccurredObservableEvent = this.CreateObservableEvent<EventHandlerErrorOccurredEventArgs>(EventHandlerErrorOccurredEventName);
-        this.invocableLogMessageObservableEvent = this.CreateObservableEvent<LogMessageEventArgs>(LogMessageEventName);
-        this.invocableConnectionLostObservableEvent = this.CreateObservableEvent<ConnectionLostEventArgs>(ConnectionLostEventName);
+        this.eventReceivedEventSource = this.CreateEventSource<EventReceivedEventArgs>(EventReceivedEventName);
+        this.errorReceivedEventSource = this.CreateEventSource<ErrorReceivedEventArgs>(UnexpectedErrorReceivedEventName);
+        this.unknownMessageReceivedEventSource = this.CreateEventSource<UnknownMessageReceivedEventArgs>(UnknownMessageReceivedEventName);
+        this.eventHandlerErrorOccurredEventSource = this.CreateEventSource<EventHandlerErrorOccurredEventArgs>(EventHandlerErrorOccurredEventName);
+        this.logMessageEventSource = this.CreateEventSource<LogMessageEventArgs>(LogMessageEventName);
+        this.connectionLostEventSource = this.CreateEventSource<ConnectionLostEventArgs>(ConnectionLostEventName);
 
         this.moduleExecutor = new(this);
 
@@ -280,17 +280,17 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <summary>
     /// Gets an observable event that notifies when a protocol event is received from protocol transport.
     /// </summary>
-    public ObservableEvent<EventReceivedEventArgs> OnEventReceived => this.invocableEventReceivedObservableEvent;
+    public ObservableEvent<EventReceivedEventArgs> OnEventReceived => this.eventReceivedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a protocol error is received from protocol transport.
     /// </summary>
-    public ObservableEvent<ErrorReceivedEventArgs> OnUnexpectedErrorReceived => this.invocableErrorReceivedObservableEvent;
+    public ObservableEvent<ErrorReceivedEventArgs> OnUnexpectedErrorReceived => this.errorReceivedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when an unknown message is received from protocol transport.
     /// </summary>
-    public ObservableEvent<UnknownMessageReceivedEventArgs> OnUnknownMessageReceived => this.invocableUnknownMessageReceivedObservableEvent;
+    public ObservableEvent<UnknownMessageReceivedEventArgs> OnUnknownMessageReceived => this.unknownMessageReceivedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when an error occurs in an observer of an observable event.
@@ -299,12 +299,12 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// This event is for diagnostic and observability purposes, and does not prevent
     /// the propagation of the error back to the Transport class.
     /// </remarks>
-    public ObservableEvent<EventHandlerErrorOccurredEventArgs> OnEventHandlerErrorOccurred => this.invocableEventHandlerErrorOccurredObservableEvent;
+    public ObservableEvent<EventHandlerErrorOccurredEventArgs> OnEventHandlerErrorOccurred => this.eventHandlerErrorOccurredEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a log message is emitted by this driver.
     /// </summary>
-    public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.invocableLogMessageObservableEvent;
+    public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.logMessageEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when an established connection ends without the client stopping
@@ -318,7 +318,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// It is not raised when the driver is stopped, nor for a
     /// connection lost while it is being established, which fails <see cref="StartAsync(string, CancellationToken)"/> instead.
     /// </remarks>
-    public ObservableEvent<ConnectionLostEventArgs> OnConnectionLost => this.invocableConnectionLostObservableEvent;
+    public ObservableEvent<ConnectionLostEventArgs> OnConnectionLost => this.connectionLostEventSource.Event;
 
     /// <summary>
     /// Gets the bluetooth module as described in the W3C Web Bluetooth Specification.
@@ -884,7 +884,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         // A failing log observer is reported by the observer itself, through the event's reporter, so it
         // does not propagate into whatever operation happened to emit the log message; disposal in
         // particular is not interrupted.
-        await this.invocableLogMessageObservableEvent.InvokeNotifyObserversAsync(new LogMessageEventArgs(message, logLevel, LoggerComponentName)).ConfigureAwait(false);
+        await this.logMessageEventSource.NotifyObserversAsync(new LogMessageEventArgs(message, logLevel, LoggerComponentName)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -916,12 +916,12 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         return this.transport.ReportEventObserverErrorAsync(errorInfo, notifyObservers);
     }
 
-    private ObservableEventInvocable<T> CreateObservableEvent<T>(string eventName)
+    private ObservableEventSource<T> CreateEventSource<T>(string eventName)
         where T : WebDriverBiDiEventArgs
     {
-        ObservableEventInvocable<T> observableEvent = new(eventName);
-        observableEvent.InvokeSetObserverErrorReporter(this.ReportObservableEventObserverError);
-        return observableEvent;
+        ObservableEventSource<T> eventSource = new(eventName);
+        eventSource.SetObserverErrorReporter(this.ReportObservableEventObserverError);
+        return eventSource;
     }
 
     private void RegisterModuleCore(Module module)
@@ -1026,7 +1026,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
             }
         }
 
-        await this.invocableEventReceivedObservableEvent.InvokeNotifyObserversAsync(e).ConfigureAwait(false);
+        await this.eventReceivedEventSource.NotifyObserversAsync(e).ConfigureAwait(false);
 
 #pragma warning disable IDE0011, SA1503
         if (invokerException is not null)
@@ -1036,27 +1036,27 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
 
     private Task OnTransportErrorEventReceivedAsync(ErrorReceivedEventArgs e)
     {
-        return this.invocableErrorReceivedObservableEvent.InvokeNotifyObserversAsync(e);
+        return this.errorReceivedEventSource.NotifyObserversAsync(e);
     }
 
     private Task OnTransportUnknownMessageReceivedAsync(UnknownMessageReceivedEventArgs e)
     {
-        return this.invocableUnknownMessageReceivedObservableEvent.InvokeNotifyObserversAsync(e);
+        return this.unknownMessageReceivedEventSource.NotifyObserversAsync(e);
     }
 
     private Task OnTransportEventHandlerErrorOccurredAsync(EventHandlerErrorOccurredEventArgs e)
     {
-        return this.invocableEventHandlerErrorOccurredObservableEvent.InvokeNotifyObserversAsync(e);
+        return this.eventHandlerErrorOccurredEventSource.NotifyObserversAsync(e);
     }
 
     private Task OnTransportLogMessageAsync(LogMessageEventArgs e)
     {
-        return this.invocableLogMessageObservableEvent.InvokeNotifyObserversAsync(e);
+        return this.logMessageEventSource.NotifyObserversAsync(e);
     }
 
     private Task OnTransportConnectionLostAsync(ConnectionLostEventArgs e)
     {
-        return this.invocableConnectionLostObservableEvent.InvokeNotifyObserversAsync(e);
+        return this.connectionLostEventSource.NotifyObserversAsync(e);
     }
 
     /// <summary>

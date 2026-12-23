@@ -18,7 +18,7 @@ public sealed class SpeculationModule : Module
 
     private const string PrefetchStatusUpdatedEventName = $"{SpeculationModuleName}.prefetchStatusUpdated";
 
-    private readonly ObservableEventInvocable<PrefetchStatusUpdatedEventArgs> invocablePrefetchStatusUpdatedObservableEvent = new(PrefetchStatusUpdatedEventName);
+    private readonly ObservableEventSource<PrefetchStatusUpdatedEventArgs> prefetchStatusUpdatedEventSource = new(PrefetchStatusUpdatedEventName);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SpeculationModule"/> class.
@@ -27,14 +27,14 @@ public sealed class SpeculationModule : Module
     public SpeculationModule(IBiDiModuleHost driver)
         : base(driver)
     {
-        this.RegisterObservableEvent(this.invocablePrefetchStatusUpdatedObservableEvent);
+        this.RegisterObservableEvent(this.prefetchStatusUpdatedEventSource);
     }
 
     /// <summary>
     /// Gets an observable event that notifies when the prefetch status of a resource is updated.
     /// </summary>
     [ObservableEventName(PrefetchStatusUpdatedEventName)]
-    public ObservableEvent<PrefetchStatusUpdatedEventArgs> OnPrefetchStatusUpdated => this.invocablePrefetchStatusUpdatedObservableEvent;
+    public ObservableEvent<PrefetchStatusUpdatedEventArgs> OnPrefetchStatusUpdated => this.prefetchStatusUpdatedEventSource.Event;
 
     /// <summary>
     /// Gets the module name.
