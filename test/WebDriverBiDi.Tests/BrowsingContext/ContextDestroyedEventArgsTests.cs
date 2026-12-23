@@ -32,6 +32,7 @@ public class ContextDestroyedEventArgsTests
         Assert.NotNull(eventArgs.Children);
         Assert.Empty(eventArgs.Children);
         Assert.Null(eventArgs.Parent);
+        Assert.Null(eventArgs.Title);
     }
 
     [Fact]
@@ -93,6 +94,31 @@ public class ContextDestroyedEventArgsTests
 
         Assert.Equal("myContextId", eventArgs.BrowsingContextId);
         Assert.Equal("parentContextId", eventArgs.Parent);
+    }
+
+    [Fact]
+    public async Task TestCanDeserializeWithOptionalTitle()
+    {
+        string json = """
+                      {
+                        "type": "event",
+                        "method": "browsingContext.contextDestroyed",
+                        "params": {
+                          "context": "myContextId",
+                          "clientWindow": "myClientWindowId",
+                          "url": "http://example.com",
+                          "userContext": "myUserContextId",
+                          "originalOpener": "openerContext",
+                          "children": [],
+                          "title": "myTitle"
+                        }
+                      }
+                      """;
+        ContextDestroyedEventArgs? eventArgs = await this.GenerateEventArgs(json);
+        Assert.NotNull(eventArgs);
+
+        Assert.Equal("myContextId", eventArgs.BrowsingContextId);
+        Assert.Equal("myTitle", eventArgs.Title);
     }
 
     [Fact]

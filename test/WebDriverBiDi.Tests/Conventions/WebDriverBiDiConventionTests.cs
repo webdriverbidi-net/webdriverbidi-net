@@ -736,6 +736,33 @@ public class WebDriverBiDiConventionTests
     }
 
     [Fact]
+    public void TestDeserializedMembersWithNonPublicSettersDeclareJsonInclude()
+    {
+        // The serializer ignores a non-public setter unless the member carries [JsonInclude], so a wire member
+        // without it is accepted and silently left at its default, as BrowsingContextInfo.Title once was.
+        List<string> offenders = [];
+        foreach (Type type in GetDeserializedTypes())
+        {
+            foreach (PropertyInfo property in type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            {
+                if (property.GetCustomAttribute<JsonPropertyNameAttribute>() is null
+                    || property.SetMethod is not { IsPublic: false }
+                    || property.GetCustomAttribute<JsonIgnoreAttribute>() is { Condition: JsonIgnoreCondition.Always })
+                {
+                    continue;
+                }
+
+                if (property.GetCustomAttribute<JsonIncludeAttribute>() is null)
+                {
+                    offenders.Add(Key(property));
+                }
+            }
+        }
+
+        Assert.True(offenders.Count == 0, $"A member the library deserializes that has a non-public setter must declare [JsonInclude], or the serializer never populates it. Offenders: {string.Join(", ", offenders)}");
+    }
+
+    [Fact]
     public void TestProtocolEnumsDeclareTheirEnumValueJsonConverter()
     {
         // The converter must be declared on the enum type itself, and for that same enum, so that every property,
@@ -934,23 +961,29 @@ public class WebDriverBiDiConventionTests
     /// </remarks>
     private static HashSet<Type> GetReceivedTypes()
     {
+        HashSet<Type> receivedTypes = GetDeserializedTypes();
+        receivedTypes.ExceptWith(GetSentTypes());
+        return receivedTypes;
+    }
+
+    /// <summary>
+    /// Gets every type the library deserializes from the remote end: the command results and event arguments, and
+    /// every library type the walk described on <see cref="GetReceivedTypes"/> reaches from them, including the
+    /// types that are also sent.
+    /// </summary>
+    /// <returns>The deserialized types.</returns>
+    private static HashSet<Type> GetDeserializedTypes()
+    {
         Assembly assembly = typeof(CommandResult).Assembly;
         Type[] assemblyTypes = assembly.GetTypes();
-        HashSet<Type> sentTypes = [.. GetSentTypes()];
         Queue<Type> pending = new(assemblyTypes.Where(IsReceivedRootType));
         HashSet<Type> visited = [];
-        HashSet<Type> receivedTypes = [];
         while (pending.Count > 0)
         {
             Type type = pending.Dequeue();
             if (!visited.Add(type))
             {
                 continue;
-            }
-
-            if (!sentTypes.Contains(type))
-            {
-                receivedTypes.Add(type);
             }
 
             foreach (Type derived in assemblyTypes.Where(candidate => candidate != type && type.IsAssignableFrom(candidate)))
@@ -972,7 +1005,7 @@ public class WebDriverBiDiConventionTests
             }
         }
 
-        return receivedTypes;
+        return visited;
     }
 
     /// <summary>

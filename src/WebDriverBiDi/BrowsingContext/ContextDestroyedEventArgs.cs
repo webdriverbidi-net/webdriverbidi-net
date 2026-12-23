@@ -57,4 +57,10 @@ public record ContextDestroyedEventArgs : WebDriverBiDiEventArgs
     /// Gets the browsing context ID of the parent browsing context.
     /// </summary>
     public string? Parent => this.info.Parent;
+
+    /// <summary>
+    /// Gets the title of the document located in the browsing context for top-level
+    /// browsing contexts.
+    /// </summary>
+    public string? Title => this.info.Title;
 }

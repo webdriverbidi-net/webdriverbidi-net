@@ -34,6 +34,7 @@ public class ContextCreatedEventArgsTests
         Assert.NotNull(eventArgs.Children);
         Assert.Empty(eventArgs.Children);
         Assert.Null(eventArgs.Parent);
+        Assert.Null(eventArgs.Title);
     }
 
     [Fact]
@@ -172,6 +173,32 @@ public class ContextCreatedEventArgsTests
 
         Assert.Equal("myContextId", eventArgs.BrowsingContextId);
         Assert.Null(eventArgs.Children);
+    }
+
+    [Fact]
+    public async Task TestCanDeserializeWithOptionalTitle()
+    {
+        string json = """
+                      {
+                        "type": "event",
+                        "method": "browsingContext.contextCreated",
+                        "params": {
+                          "context": "myContextId",
+                          "clientWindow": "myClientWindowId",
+                          "url": "http://example.com",
+                          "userContext": "myUserContextId",
+                          "originalOpener": "openerContext",
+                          "hasPlannedNavigation": false,
+                          "children": [],
+                          "title": "myTitle"
+                        }
+                      }
+                      """;
+        ContextCreatedEventArgs? eventArgs = await this.GenerateEventArgs(json);
+        Assert.NotNull(eventArgs);
+
+        Assert.Equal("myContextId", eventArgs.BrowsingContextId);
+        Assert.Equal("myTitle", eventArgs.Title);
     }
 
     [Fact]
