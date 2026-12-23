@@ -189,7 +189,7 @@ public static class UserAgentClientHintsModuleSamples
             Architecture = "arm",
             Model = "Pixel 7",
             Mobile = true,
-            FormFactors = new List<string> { "Mobile" }
+            FormFactors = { "Mobile" }
         };
 
         await driver.UserAgentClientHints.SetClientHintsOverrideAsync(parameters);

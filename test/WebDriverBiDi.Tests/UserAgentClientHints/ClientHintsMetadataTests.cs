@@ -29,7 +29,7 @@ public class ClientHintsMetadataTests
             Mobile = false,
             Bitness = "myBitness",
             Wow64 = false,
-            FormFactors = ["myFormFactor"],
+            FormFactors = { "myFormFactor" },
         };
         string json = JsonSerializer.Serialize(metadata);
         JObject serialized = JObject.Parse(json);
@@ -135,11 +135,10 @@ public class ClientHintsMetadataTests
         {
             Brands = [],
             FullVersionList = [],
-            FormFactors = [],
         };
         string json = JsonSerializer.Serialize(metadata);
         JObject serialized = JObject.Parse(json);
-        Assert.Equal(3, serialized.Count);
+        Assert.Equal(2, serialized.Count);
 
         Assert.True(serialized.ContainsKey("brands"));
         JToken? brandsToken = serialized["brands"];
@@ -157,12 +156,7 @@ public class ClientHintsMetadataTests
         Assert.NotNull(fullVersionListArray);
         Assert.Empty(fullVersionListArray);
 
-        Assert.True(serialized.ContainsKey("formFactors"));
-        JToken? formFactorsToken = serialized["formFactors"];
-        Assert.NotNull(formFactorsToken);
-        Assert.Equal(JTokenType.Array, formFactorsToken.Type);
-        JArray? formFactorsArray = formFactorsToken.Value<JArray>();
-        Assert.NotNull(formFactorsArray);
-        Assert.Empty(formFactorsArray);
+        // FormFactors is read-only and omitted while empty, unlike the two lists above.
+        Assert.False(serialized.ContainsKey("formFactors"));
     }
 }

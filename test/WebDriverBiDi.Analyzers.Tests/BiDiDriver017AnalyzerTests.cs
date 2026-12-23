@@ -33,7 +33,7 @@ public class BiDiDriver017AnalyzerTests
                     public void TestMethod()
                     {
                         ClientHintsMetadata parameters = new ClientHintsMetadata();
-                        {|#0:parameters.FormFactors|}.Add("proxy1");
+                        {|#0:parameters.Brands|}.Add(new BrandVersion("brand", "1"));
                     }
                 }
             }
@@ -41,7 +41,7 @@ public class BiDiDriver017AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("string", "FormFactors");
+            .WithArguments("BrandVersion", "Brands");
 
         RealAssemblyAnalyzerTest<BiDiDriver017_NullableListAddAnalyzer> testState = new()
         {
@@ -71,7 +71,7 @@ public class BiDiDriver017AnalyzerTests
                     public void TestMethod()
                     {
                         ClientHintsMetadata parameters = new ClientHintsMetadata();
-                        (parameters.FormFactors ??= new List<string>()).Add("proxy1");
+                        (parameters.Brands ??= new List<BrandVersion>()).Add(new BrandVersion("brand", "1"));
                     }
                 }
             }
@@ -1055,7 +1055,7 @@ public class BiDiDriver017AnalyzerTests
                     {
                         ClientHintsMetadata p = new ClientHintsMetadata();
                         // null-conditional ?.Add — should be suppressed (line 84)
-                        p.FormFactors?.Add("item");
+                        p.Brands?.Add(new BrandVersion("brand", "1"));
                     }
                 }
             }
@@ -1090,8 +1090,8 @@ public class BiDiDriver017AnalyzerTests
                     public void TestMethod()
                     {
                         ClientHintsMetadata p = new ClientHintsMetadata();
-                        // (p.FormFactors ??= new List<string>()).Add(...) — suppressed (line 90)
-                        (p.FormFactors ??= new List<string>()).Add("item");
+                        // (p.Brands ??= new List<BrandVersion>()).Add(...) — suppressed (line 90)
+                        (p.Brands ??= new List<BrandVersion>()).Add(new BrandVersion("brand", "1"));
                     }
                 }
             }
