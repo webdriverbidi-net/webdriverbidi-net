@@ -29,7 +29,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
     /// <inheritdoc/>
     // Every diagnostic in a member moves its call to the same place, so the batch fixer would keep
     // one edit and drop the rest; the fixes are applied one after another instead.
-    public sealed override FixAllProvider GetFixAllProvider() => SequentialDocumentFixAllProvider.Create(this);
+    public sealed override FixAllProvider GetFixAllProvider() => SequentialDocumentFixAllProvider.Create(this, new BiDiDriver009_CommandExecutionBeforeStartAnalyzer(), SequentialFixOrder.ReverseDocumentOrder);
 
     /// <inheritdoc/>
     public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)
