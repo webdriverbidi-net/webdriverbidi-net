@@ -60,6 +60,38 @@ public class BiDiDriver032AnalyzerTests
     }
 
     /// <summary>
+    /// Tests that a connection held in a local, the usual way to create one, is recognized as wrapped.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task ObserverAddedToTheDataEventOfAWrappedLocalConnection_ReportsWarning()
+    {
+        string testCode = """
+            using WebDriverBiDi;
+            using WebDriverBiDi.Protocol;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod()
+                    {
+                        WebSocketConnection local = new();
+                        Transport transport = new(local);
+                        {|#0:local.OnDataReceived.AddObserver(e => { })|};
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver032_ConnectionDataReceivedObserverAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("AddObserver", "local");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver032_ConnectionDataReceivedObserverAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
     /// Tests the code the rule leaves alone: a connection no transport in this body wraps, a transport given nothing or
     /// something other than a local or parameter, reads of the event that add no observer, a connection reached through
     /// more than one member or through <c>this</c>, and a same-named member of another type handed to a transport.
