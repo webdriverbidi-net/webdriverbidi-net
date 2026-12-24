@@ -9,7 +9,8 @@
     <!-- The advisory analyzers (Info/Warning severity) suggest best practices that focused
          documentation snippets deliberately omit for brevity — passing a CancellationToken to every
          call (BIDI004/013), pairing every AddObserver with a Session.SubscribeAsync (BIDI005), disposing
-         every observer (BIDI006), keeping the observer AddObserver returns (BIDI031), etc.
+         every observer (BIDI006) and every driver, transport or connection (BIDI041), keeping the
+         observer AddObserver returns (BIDI031), etc.
          BIDI015 is not suppressed: the articles tell readers to name events through
          ObservableEvent.EventName rather than string literals, so a sample that did otherwise would
          teach the opposite of the guidance, and the analyzer keeps every sample honest about it.
@@ -27,7 +28,7 @@
          and BIDI030, whose subjects — disposing without stopping, an async void handler, a value
          outside the specification range, and starting a capture session twice — a sample has no
          reason to exhibit. -->
-    <NoWarn>$(NoWarn);CS1998;BIDI004;BIDI005;BIDI006;BIDI007;BIDI008;BIDI009;BIDI013;BIDI014;BIDI016;BIDI021;BIDI022;BIDI023;BIDI031</NoWarn>
+    <NoWarn>$(NoWarn);CS1998;BIDI004;BIDI005;BIDI006;BIDI007;BIDI008;BIDI009;BIDI013;BIDI014;BIDI016;BIDI021;BIDI022;BIDI023;BIDI031;BIDI041</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
