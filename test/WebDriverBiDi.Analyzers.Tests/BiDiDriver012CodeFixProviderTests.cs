@@ -72,8 +72,7 @@ public class BiDiDriver012CodeFixProviderTests
     }
 
     /// <summary>
-    /// Tests that the code fix also applies to the Warning-severity Collect-mode variant of the
-    /// diagnostic, which shares the diagnostic ID.
+    /// Tests that the code fix also applies to BIDI043, the Collect-mode variant of the diagnostic.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
@@ -121,7 +120,7 @@ public class BiDiDriver012CodeFixProviderTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithMessage("Call StopAsync on 'driver' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them");
@@ -1403,7 +1402,7 @@ public class BiDiDriver012CodeFixProviderTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");

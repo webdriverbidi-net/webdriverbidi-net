@@ -620,8 +620,7 @@ public class BiDiDriver012AnalyzerTests
 
     /// <summary>
     /// Tests that when a Collect behavior is assigned on the driver in the same method and
-    /// DisposeAsync is called without StopAsync, the diagnostic escalates to a Warning with
-    /// the Collect-specific message.
+    /// DisposeAsync is called without StopAsync, BIDI043 is reported in place of BIDI012.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
@@ -648,7 +647,7 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
             DiagnosticSeverity.Warning)
             .WithSpan(14, 19, 14, 40)
             .WithMessage("Call StopAsync on 'driver' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them");
@@ -690,7 +689,7 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
             DiagnosticSeverity.Warning)
             .WithSpan(18, 19, 18, 40)
             .WithMessage("Call StopAsync on 'driver' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them");
@@ -731,8 +730,8 @@ public class BiDiDriver012AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that assigning a behavior other than Collect (Terminate) keeps the diagnostic at
-    /// Info with the original message — exercises the field-name check failing.
+    /// Tests that assigning a behavior other than Collect (Terminate) reports BIDI012
+    /// rather than BIDI043 — exercises the field-name check failing.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
@@ -769,7 +768,7 @@ public class BiDiDriver012AnalyzerTests
 
     /// <summary>
     /// Tests that a field named Collect on an unrelated enum, assigned to a same-named property on
-    /// an unrelated type, does not escalate — exercises the containing-type check failing — and that
+    /// an unrelated type, reports BIDI012 — exercises the containing-type check failing — and that
     /// assignments whose target is neither a member access nor an identifier (element access) and
     /// assignments to unrelated properties are skipped.
     /// </summary>
@@ -823,7 +822,7 @@ public class BiDiDriver012AnalyzerTests
 
     /// <summary>
     /// Tests that two DisposeAsync calls without StopAsync in a Collect-configured method both
-    /// escalate, and that the Collect lookup is performed once and reused for the second call.
+    /// report BIDI043, and that the Collect lookup is performed once and reused for the second call.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
@@ -851,13 +850,13 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expectedFirst = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
             DiagnosticSeverity.Warning)
             .WithSpan(14, 19, 14, 39)
             .WithMessage("Call StopAsync on 'first' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them");
 
         DiagnosticResult expectedSecond = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
             DiagnosticSeverity.Warning)
             .WithSpan(15, 19, 15, 40)
             .WithMessage("Call StopAsync on 'second' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them");
@@ -946,7 +945,7 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");
