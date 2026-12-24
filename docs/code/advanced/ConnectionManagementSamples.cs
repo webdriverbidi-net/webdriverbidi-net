@@ -682,15 +682,15 @@ public class CustomConnection : Connection
             await NotifyDataReceivedObserverAsync(messageBuffer);
 
             // When your transport reports that the remote end has closed the connection, end the loop by
-            // saying so. Reporting the end is what makes IsActive false while your channel may still be
-            // open, so a Transport starts this connection again on its next connect rather than adopting
-            // a connection that nothing reads.
+            // saying so. Reporting the end makes IsActive false before any observer is notified, so a
+            // Transport tearing its session down already sees a connection it must start again rather than
+            // adopt, even while your channel may still be open.
             await NotifyRemoteDisconnectedObserversAsync();
         }
         catch (IOException ex)
         {
             // When a read fails, end the loop by reporting the error, which logs the message and raises
-            // OnConnectionError. These two calls are the only way to raise those two events.
+            // OnConnectionError. An exception you do not catch is reported the same way on your behalf.
             await NotifyConnectionErrorObserversAsync($"Unexpected error during receive of data: {ex.Message}", ex);
         }
     }

@@ -722,7 +722,7 @@ public class PipeConnectionTests
     {
         // The receive loop runs on a fire-and-forget task, and StopAsync only waits on it with
         // Task.WhenAny, which does not observe a fault. Without the fault-observing continuation
-        // attached by Connection.ObserveReceiveLoopFault, a receive loop that faults leaves its
+        // attached by Connection.StartDataReceiveTask, a receive loop that faults leaves its
         // exception unobserved until the finalizer raises TaskScheduler.UnobservedTaskException,
         // which then surfaces as a failure in whatever unrelated test happens to force the next
         // garbage collection.

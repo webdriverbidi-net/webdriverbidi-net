@@ -63,8 +63,8 @@ public class TestPipeConnection : PipeConnection
     /// <remarks>
     /// The real receive loop catches every exception it expects to see, so under normal
     /// operation <c>dataReceiveTask</c> never faults. This seam simulates an unrecoverable
-    /// outer-loop fault so that the fault-observing continuation attached by
-    /// <c>Connection.ObserveReceiveLoopFault</c> can be exercised.
+    /// outer-loop fault so that the fault continuation <c>Connection.StartDataReceiveTask</c>
+    /// attaches can be exercised.
     /// </remarks>
     public Exception? ReceiveLoopOuterFault { get; set; }
 

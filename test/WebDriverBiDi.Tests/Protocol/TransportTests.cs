@@ -1312,6 +1312,69 @@ public class TransportTests
         Assert.True(connection.IsActive);
     }
 
+    /// <summary>
+    /// A custom connection whose receive loop lets an exception escape has ended without reporting it. Before the
+    /// connection reported such an end on the loop's behalf, the transport stayed connected, the pending command
+    /// waited out its whole timeout, and the connection kept reporting itself active.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task TestUnreportedReceiveLoopFaultTearsDownTheSessionAndFailsPendingCommands()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TestReportingConnection connection = new();
+        await using Transport transport = new(connection);
+        await transport.ConnectAsync("custom://remote", testCancellationToken);
+
+        // Added after the transport's own observer, so it is notified once the transport has torn the session down.
+        TaskCompletionSource connectionErrorHandled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        connection.OnConnectionError.AddObserver(e =>
+        {
+            connectionErrorHandled.TrySetResult();
+        });
+
+        // No timeout bounds the wait, so only the loss of the connection can complete the command.
+        Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), testCancellationToken);
+        InvalidOperationException fault = new("Simulated unhandled receive failure");
+        connection.EndReceiveLoopWithUnreportedFault(fault);
+        await connectionErrorHandled.Task.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken);
+
+        Assert.Equal(TransportState.Disconnected, transport.State);
+        Assert.False(connection.IsActive);
+        Assert.True(await command.WaitForCompletionAsync(Timeout.InfiniteTimeSpan, testCancellationToken));
+        WebDriverBiDiConnectionException exception = Assert.IsType<WebDriverBiDiConnectionException>(command.ThrownException);
+        Assert.Same(fault, exception.InnerException);
+    }
+
+    /// <summary>
+    /// A stop whose close handshake the remote end never answers can leave the channel reporting itself open after
+    /// the receive loop has exited on the stop's cancellation, with the connection string already cleared. Before a
+    /// connection's activity accounted for the receive loop's completion, every later connect adopted that
+    /// connection and threw an <see cref="ArgumentException"/> naming an empty connection string.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task TestConnectAfterStopLeftTheChannelOpenStartsTheConnectionAgain()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TestReportingConnection connection = new()
+        {
+            KeepOpenWhenStopped = true,
+        };
+        await using Transport transport = new(connection);
+        await transport.ConnectAsync("custom://remote", testCancellationToken);
+        await transport.DisconnectAsync(testCancellationToken);
+        Assert.True(connection.IsOpen);
+        Assert.Equal(string.Empty, connection.ConnectionString);
+
+        await transport.ConnectAsync("custom://other", testCancellationToken);
+
+        Assert.Equal(TransportState.Connected, transport.State);
+        Assert.Equal(2, connection.StartConnectionCallCount);
+        Assert.Equal("custom://other", connection.ConnectionString);
+        Assert.True(connection.IsActive);
+    }
+
     [Fact]
     public async Task TestConcurrentConnectAsyncCallsAreSerialized()
     {
