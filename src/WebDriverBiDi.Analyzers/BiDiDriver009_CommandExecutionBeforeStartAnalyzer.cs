@@ -28,11 +28,11 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
     private const string Category = "Usage";
 
-    private static readonly LocalizableString Title = "Commands executed before StartAsync";
+    private static readonly LocalizableString Title = "Command executed on a driver that is not started";
 
-    private static readonly LocalizableString MessageFormat = "Method '{0}' cannot be called before StartAsync() on the BiDiDriver. Call StartAsync() first to establish the connection.";
+    private static readonly LocalizableString MessageFormat = "Method '{0}' cannot be called on a BiDiDriver that is not started. Call StartAsync() first, or again after StopAsync(), to establish the connection.";
 
-    private static readonly LocalizableString Description = "Commands cannot be executed before calling StartAsync() on the BiDiDriver. StartAsync() establishes the connection to the remote end, and all commands require an active connection. Attempting to execute commands before the driver has started will fail.";
+    private static readonly LocalizableString Description = "Every command requires an active connection, which StartAsync() establishes and StopAsync() ends. A command executed before StartAsync(), or after StopAsync() without a new StartAsync(), fails.";
 
     private static readonly Func<InvocationExpressionSyntax, bool> ReportEverything = invocation => true;
 
