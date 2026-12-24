@@ -134,7 +134,7 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
                 _ => null,
             };
 
-            if (!SymbolEqualityComparer.Default.Equals(symbolType, tokenType))
+            if (!SymbolEqualityComparer.Default.Equals(symbolType, tokenType) || !IsUsableAt(semanticModel, symbol, position))
             {
                 continue;
             }
@@ -148,6 +148,40 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
         }
 
         return firstMatch;
+    }
+
+    /// <summary>
+    /// Determines whether a symbol that lookup returns at a position can be named there.
+    /// </summary>
+    /// <param name="semanticModel">The semantic model for the document.</param>
+    /// <param name="symbol">The symbol.</param>
+    /// <param name="position">The position.</param>
+    /// <returns><see langword="true"/> if naming the symbol at the position compiles; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// Lookup returns a local of the enclosing block even before its declaration (CS0841), and an instance member
+    /// even in a static context (CS0120).
+    /// </remarks>
+    private static bool IsUsableAt(SemanticModel semanticModel, ISymbol symbol, int position)
+    {
+        if (symbol is ILocalSymbol)
+        {
+            return symbol.Locations[0].SourceSpan.Start < position;
+        }
+
+        return symbol.IsStatic || symbol is IParameterSymbol || !IsInStaticContext(semanticModel, position);
+    }
+
+    private static bool IsInStaticContext(SemanticModel semanticModel, int position)
+    {
+        // A lambda or local function not itself declared static can reach whatever the member enclosing it can.
+        // Every position in a call being fixed lies within some member, so there is always an enclosing symbol.
+        ISymbol enclosingSymbol = semanticModel.GetEnclosingSymbol(position)!;
+        while (enclosingSymbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction, IsStatic: false })
+        {
+            enclosingSymbol = enclosingSymbol.ContainingSymbol;
+        }
+
+        return enclosingSymbol.IsStatic;
     }
 
     /// <summary>

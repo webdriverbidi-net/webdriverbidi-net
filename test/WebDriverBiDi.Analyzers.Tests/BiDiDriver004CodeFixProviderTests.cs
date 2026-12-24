@@ -671,4 +671,276 @@ public class BiDiDriver004CodeFixProviderTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>
+    /// Tests that a token local declared after the call is not offered, since naming it there does not compile
+    /// (CS0841).
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DoesNotOfferLocalTokenDeclaredAfterTheCall()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, CancellationTokenSource source)
+                    {
+                        await driver.BrowsingContext.GetTreeAsync();
+                        CancellationToken token = source.Token;
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        CodeAction action = Assert.Single(actions);
+        Assert.Equal("Add CancellationToken.None parameter", action.Title);
+    }
+
+    /// <summary>
+    /// Tests that a token local declared before the call is offered.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task OffersLocalTokenDeclaredBeforeTheCall()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, CancellationTokenSource source)
+                    {
+                        CancellationToken token = source.Token;
+                        await driver.BrowsingContext.GetTreeAsync();
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        Assert.Equal(2, actions.Count);
+        Assert.Equal("Add token parameter", actions[1].Title);
+    }
+
+    /// <summary>
+    /// Tests that an instance token field is not offered in a static method, since naming it there does not
+    /// compile (CS0120).
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DoesNotOfferInstanceTokenInStaticMethod()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private CancellationToken instanceToken;
+
+                    public static async Task TestMethod(BiDiDriver driver)
+                    {
+                        await driver.BrowsingContext.GetTreeAsync();
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        CodeAction action = Assert.Single(actions);
+        Assert.Equal("Add CancellationToken.None parameter", action.Title);
+    }
+
+    /// <summary>
+    /// Tests that a lambda inside a static method reaches only what that method reaches.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DoesNotOfferInstanceTokenInLambdaOfStaticMethod()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private CancellationToken instanceToken;
+
+                    public static void TestMethod(BiDiDriver driver)
+                    {
+                        Func<Task> run = async () => await driver.BrowsingContext.GetTreeAsync();
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        CodeAction action = Assert.Single(actions);
+        Assert.Equal("Add CancellationToken.None parameter", action.Title);
+    }
+
+    /// <summary>
+    /// Tests that a local function inside a static method reaches only what that method reaches.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DoesNotOfferInstanceTokenInLocalFunctionOfStaticMethod()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private CancellationToken instanceToken;
+
+                    public static void TestMethod(BiDiDriver driver)
+                    {
+                        async Task RunAsync() => await driver.BrowsingContext.GetTreeAsync();
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        CodeAction action = Assert.Single(actions);
+        Assert.Equal("Add CancellationToken.None parameter", action.Title);
+    }
+
+    /// <summary>
+    /// Tests that a static lambda inside an instance method cannot reach instance members.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DoesNotOfferInstanceTokenInStaticLambda()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private CancellationToken instanceToken;
+
+                    public void TestMethod()
+                    {
+                        Func<BiDiDriver, Task> run = static async driver => await driver.BrowsingContext.GetTreeAsync();
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        CodeAction action = Assert.Single(actions);
+        Assert.Equal("Add CancellationToken.None parameter", action.Title);
+    }
+
+    /// <summary>
+    /// Tests that an instance token field is offered in an instance method.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task OffersInstanceTokenInInstanceMethod()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private CancellationToken instanceToken;
+
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        await driver.BrowsingContext.GetTreeAsync();
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        Assert.Equal(2, actions.Count);
+        Assert.Equal("Add instanceToken parameter", actions[1].Title);
+    }
+
+    /// <summary>
+    /// Tests that a static token field is offered in a static method.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task OffersStaticTokenInStaticMethod()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private static CancellationToken sharedToken;
+
+                    public static async Task TestMethod(BiDiDriver driver)
+                    {
+                        await driver.BrowsingContext.GetTreeAsync();
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        Assert.Equal(2, actions.Count);
+        Assert.Equal("Add sharedToken parameter", actions[1].Title);
+    }
 }

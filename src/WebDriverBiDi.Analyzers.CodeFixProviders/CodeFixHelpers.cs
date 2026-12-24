@@ -183,10 +183,11 @@ internal static class CodeFixHelpers
         SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
         SemanticModel semanticModel = (await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
 
+        // Qualified for a file without a using of the namespace; the simplifier shortens it where one exists.
         ArgumentSyntax optionsArgument = SyntaxFactory.Argument(
             SyntaxFactory.MemberAccessExpression(
                 SyntaxKind.SimpleMemberAccessExpression,
-                SyntaxFactory.IdentifierName(OptionsTypeName),
+                SyntaxFactory.ParseExpression($"global::WebDriverBiDi.{OptionsTypeName}").WithAdditionalAnnotations(Simplifier.Annotation),
                 SyntaxFactory.IdentifierName(RunHandlerAsynchronouslyName)));
 
         // A positional argument cannot follow a named one (CS8323), and AddObserver's description
@@ -562,12 +563,16 @@ internal static class CodeFixHelpers
         // call always yields a name; the StartAsync search is filtered to the same driver, otherwise
         // the fix could move the registration before an unrelated receiver's StartAsync — possibly
         // ahead of the flagged driver's own declaration.
-        // The analyzer walks the body's top-level statements and reported a StartAsync on this
-        // driver before the registration, so one of those statements holds it.
+        // A registration is also reported where an IsStarted test proves the driver started, with no StartAsync in
+        // the method to move it before.
         string driverVariableName = GetRootIdentifierName(registrationInvocation.Expression)!;
-        StatementSyntax startAsyncStatement = method.Body.Statements.First(statement => statement.DescendantNodes()
+        StatementSyntax? startAsyncStatement = method.Body.Statements.FirstOrDefault(statement => statement.DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Any(invocation => IsStartAsyncOn(invocation, driverVariableName)));
+        if (startAsyncStatement is null)
+        {
+            return;
+        }
 
         StatementSyntax registrationStatement = registrationInvocation.FirstAncestorOrSelf<StatementSyntax>()!;
         List<StatementSyntax>? statementsToMove = CollectStatementsToMove(registrationStatement, startAsyncStatement);
@@ -612,13 +617,9 @@ internal static class CodeFixHelpers
                 break;
             }
 
-            if (candidate is LocalDeclarationStatementSyntax declaration)
+            if (candidate is LocalDeclarationStatementSyntax declaration
+                && declaration.Declaration.Variables.Any(variable => referencedNames.Contains(variable.Identifier.ValueText)))
             {
-                if (!declaration.Declaration.Variables.Any(variable => referencedNames.Contains(variable.Identifier.ValueText)))
-                {
-                    continue;
-                }
-
                 if (declaration.DescendantNodes().OfType<AwaitExpressionSyntax>().Any())
                 {
                     return null;
@@ -629,10 +630,10 @@ internal static class CodeFixHelpers
             }
             else if (WritesAnyOf(candidate, referencedNames))
             {
-                // A statement that is not a declaration cannot be moved, but one that writes a name the
-                // moved statements read — an assignment, or an out or ref argument — would be left behind
-                // them, so the moved code would read the variable before it is assigned (CS0165) or read
-                // a stale value. Decline rather than produce that.
+                // A statement that stays behind but writes or declares a name the moved statements read — an
+                // assignment, an out or ref argument, or an out, pattern or deconstruction variable — would leave
+                // the moved code reading the variable before it is assigned (CS0165) or declared (CS0841), or
+                // reading a stale value. Decline rather than produce that.
                 return null;
             }
         }
@@ -649,6 +650,7 @@ internal static class CodeFixHelpers
                 AssignmentExpressionSyntax { Left: IdentifierNameSyntax target } => target.Identifier.ValueText,
                 ArgumentSyntax { Expression: IdentifierNameSyntax target } argument
                     when argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) || argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) => target.Identifier.ValueText,
+                SingleVariableDesignationSyntax designation => designation.Identifier.ValueText,
                 _ => null,
             };
 

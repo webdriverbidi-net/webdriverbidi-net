@@ -186,13 +186,15 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
     {
         StatementSyntax commandStatement = invocation.FirstAncestorOrSelf<StatementSyntax>()!;
         string? driverVariableName = CodeFixHelpers.GetRootIdentifierName(invocation.Expression);
+        // Only a later StartAsync can be moved after; one before the command means the command follows a StopAsync,
+        // and moving it up would reorder it ahead of the session's other work.
         StatementSyntax? startAsyncStatement = method.Body!.DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
-            .Where(inv => CodeFixHelpers.IsStartAsyncOn(inv, driverVariableName))
+            .Where(inv => inv.SpanStart > invocation.SpanStart && CodeFixHelpers.IsStartAsyncOn(inv, driverVariableName))
             .Select(inv => inv.FirstAncestorOrSelf<StatementSyntax>()!)
             .FirstOrDefault();
 
-        // The driver may never be started at all, which is the very thing the diagnostic reports.
+        // The driver may never be started after the command, which is the very thing the diagnostic reports.
         // There is then nothing to move the command after.
         if (startAsyncStatement is null)
         {
