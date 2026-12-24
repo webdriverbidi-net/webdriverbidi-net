@@ -1,6 +1,7 @@
 namespace WebDriverBiDi.Protocol;
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text;
 using WebDriverBiDi.TestUtilities;
 
@@ -724,18 +725,15 @@ public class PipeConnectionTests
         using UnobservedTaskExceptionMonitor monitor = new("simulated receive loop fault");
 
         // The connection and its receive task are created inside a separate method so that
-        // nothing roots them once it returns, letting the collection below finalize the task.
-        await StartAndDisposeFaultingConnectionAsync();
+        // nothing roots them once it returns, and the collection is asserted before the monitor,
+        // because a task that was never collected could not have raised the event either way.
+        WeakReference<Task> weakReceiveTask = await StartAndDisposeFaultingConnectionAsync();
 
-        // Force garbage collection to trigger UnobservedTaskException
-        // for any task whose exception was not observed.
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-
+        Assert.True(await UnobservedTaskExceptionMonitor.CollectAsync(weakReceiveTask), "The receive task was not collected, so the check below would prove nothing.");
         Assert.False(monitor.Raised, monitor.Exception?.ToString());
 
-        static async Task StartAndDisposeFaultingConnectionAsync()
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static async Task<WeakReference<Task>> StartAndDisposeFaultingConnectionAsync()
         {
             using TestPipeServer testPipeServer = new();
             TestPipeConnection connection = new(testPipeServer)
@@ -745,8 +743,11 @@ public class PipeConnectionTests
 
             testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
             await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
+            Task receiveTask = connection.ReceiveTask!;
             testPipeServer.Stop();
             await connection.DisposeAsync();
+            Assert.True(receiveTask.IsFaulted);
+            return new WeakReference<Task>(receiveTask);
         }
     }
 

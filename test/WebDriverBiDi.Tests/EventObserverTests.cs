@@ -1438,7 +1438,7 @@ public class EventObserverTests
         // The scenario runs in a separate method so that nothing in this test roots the raced task, and the
         // collection is asserted before the monitor, because a task that was never collected could not have
         // raised the event whatever the drain did.
-        using UnobservedTaskExceptionMonitor monitor = new("raced task fault");
+        using UnobservedTaskExceptionMonitor monitor = new("raced task fault after drain");
 
         WeakReference<Task> weakRacedTask = await FaultRacedTaskAfterDrainAsync();
 
@@ -1463,7 +1463,7 @@ public class EventObserverTests
                     try
                     {
                         await allowFaultTaskCompletionSource.Task;
-                        throw new InvalidOperationException("raced task fault");
+                        throw new InvalidOperationException("raced task fault after drain");
                     }
                     finally
                     {
@@ -1519,37 +1519,52 @@ public class EventObserverTests
         // If the raced task is already faulted by the time the drain runs, the direct
         // observation path in the drain's reporting continuation is taken.
         // Verify that path also prevents UnobservedTaskException.
+        //
+        // The scenario runs in a separate method so that nothing in this test roots the raced task, and the
+        // collection is asserted before the monitor, because a task that was never collected could not have
+        // raised the event whatever the drain did.
         using UnobservedTaskExceptionMonitor monitor = new("already faulted raced task");
 
-        TestWebDriverBiDiEventSource testEventSource = new();
+        WeakReference<Task> weakRacedTask = await DrainAlreadyFaultedRacedTaskAsync();
 
-        static Task RacedFaultHandler(TestObservableEventArgs e) => e.EventValue == "raced"
-            ? Task.FromException(new InvalidOperationException("already faulted raced task"))
-            : Task.CompletedTask;
-
-        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
-            RacedFaultHandler,
-            ObservableEventHandlerOptions.RunHandlerAsynchronously);
-
-        observer.StartCapturingTasks();
-
-        // Raise both events so both tasks land in the buffer before WaitForAsync reads.
-        await testEventSource.RaiseTestEventAsync("collected");
-
-        // The raced handler returns an already-faulted task, which the raise does not rethrow.
-        await testEventSource.RaiseTestEventAsync("raced");
-
-        // WaitForAsync collects 1 task, auto-closes, and drains the already-faulted raced task.
-        Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-        _ = Assert.Single(tasks);
-
-        // Force garbage collection to trigger UnobservedTaskException
-        // for any task whose exception was not observed.
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-
+        Assert.True(await UnobservedTaskExceptionMonitor.CollectAsync(weakRacedTask), "The raced handler task was not collected, so the check below would prove nothing.");
         Assert.False(monitor.Raised, monitor.Exception?.ToString());
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static async Task<WeakReference<Task>> DrainAlreadyFaultedRacedTaskAsync()
+        {
+            TestWebDriverBiDiEventSource testEventSource = new();
+
+            // The observer handler keeps a reference to the raced handler's task, so the scenario can hand a weak
+            // reference to it back to the test.
+            Task? racedTask = null;
+            EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+                e =>
+                {
+                    if (e.EventValue != "raced")
+                    {
+                        return Task.CompletedTask;
+                    }
+
+                    racedTask = Task.FromException(new InvalidOperationException("already faulted raced task"));
+                    return racedTask;
+                },
+                ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+            observer.StartCapturingTasks();
+
+            // Raise both events so both tasks land in the buffer before WaitForAsync reads.
+            await testEventSource.RaiseTestEventAsync("collected");
+
+            // The raced handler returns an already-faulted task, which the raise does not rethrow.
+            await testEventSource.RaiseTestEventAsync("raced");
+
+            // WaitForAsync collects 1 task, auto-closes, and drains the already-faulted raced task.
+            Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+            _ = Assert.Single(tasks);
+            Assert.NotNull(racedTask);
+            return new WeakReference<Task>(racedTask);
+        }
     }
 
     [Fact]
@@ -1559,64 +1574,70 @@ public class EventObserverTests
         // the Task.WhenAll wrapper it built over the captured tasks. The wrapper holds its
         // own aggregate of any handler faults, so it must be observed before abandonment;
         // otherwise a handler faulting after the timeout raises UnobservedTaskException.
+        //
+        // The scenario runs in a separate method so that nothing in this test roots the handler task, and the
+        // collection is asserted before the monitor. The wrapper is reachable only through the handler task's
+        // continuations, so once the handler task has been collected the wrapper has been too.
         using UnobservedTaskExceptionMonitor monitor = new("late fault after completion timeout");
 
-        TaskCompletionSource allowFaultTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource handlerFaultedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        WeakReference<Task> weakFaultingTask = await FaultHandlerAfterCompletionTimeoutAsync();
 
-        // Virtual time, for the same reason as the execution-timeout test above: the handler is held
-        // open deliberately, so the completion phase can only end by timing out.
-        TimeSpan timeout = TimeSpan.FromSeconds(1);
-        TestTimeProvider timeProvider = new();
-        TestWebDriverBiDiEventSource testEventSource = new(timeProvider);
-        Task? faultingTask = null;
-        async Task FaultingHandlerAsync(TestObservableEventArgs _)
-        {
-            try
-            {
-                await allowFaultTaskCompletionSource.Task;
-            }
-            finally
-            {
-                handlerFaultedTaskCompletionSource.TrySetResult();
-            }
-
-            throw new InvalidOperationException("late fault after completion timeout");
-        }
-
-        // The observer handler is a synchronous wrapper so the test can keep a reference to the
-        // handler's task and later poll its faulted state instead of racing a fixed delay.
-        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
-            e => faultingTask = FaultingHandlerAsync(e),
-            ObservableEventHandlerOptions.RunHandlerAsynchronously);
-
-        observer.StartCapturingTasks();
-        await testEventSource.RaiseTestEventAsync("myValue");
-
-        // The event is captured but the handler is still blocked, so the completion phase
-        // times out and the method returns false, abandoning the WhenAll wrapper.
-        Task<bool> completionTask = observer.WaitForCapturedTasksCompleteAsync(1, timeout, TestContext.Current.CancellationToken);
-        await timeProvider.AdvanceUntilCompletedAsync(completionTask, timeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
-        bool completed = await completionTask;
-        Assert.False(completed);
-
-        // Let the handler fault after the wait has been abandoned.
-        allowFaultTaskCompletionSource.TrySetResult();
-        await handlerFaultedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-
-        // handlerFaultedTaskCompletionSource fires from the finally block, which runs
-        // before the async state machine calls SetException to transition the task to
-        // Faulted. Wait (bounded) for that transition, which also runs the wrapper's
-        // ExecuteSynchronously fault continuation, rather than betting a fixed delay is long enough.
-        await WaitUntilFaultedAsync(faultingTask!, TestContext.Current.CancellationToken);
-
-        // Force garbage collection to trigger UnobservedTaskException
-        // for any task whose exception was not observed.
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-
+        Assert.True(await UnobservedTaskExceptionMonitor.CollectAsync(weakFaultingTask), "The handler task was not collected, so the check below would prove nothing.");
         Assert.False(monitor.Raised, monitor.Exception?.ToString());
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static async Task<WeakReference<Task>> FaultHandlerAfterCompletionTimeoutAsync()
+        {
+            TaskCompletionSource allowFaultTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource handlerFaultedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            // Virtual time, for the same reason as the execution-timeout test above: the handler is held
+            // open deliberately, so the completion phase can only end by timing out.
+            TimeSpan timeout = TimeSpan.FromSeconds(1);
+            TestTimeProvider timeProvider = new();
+            TestWebDriverBiDiEventSource testEventSource = new(timeProvider);
+            Task? faultingTask = null;
+            async Task FaultingHandlerAsync(TestObservableEventArgs _)
+            {
+                try
+                {
+                    await allowFaultTaskCompletionSource.Task;
+                }
+                finally
+                {
+                    handlerFaultedTaskCompletionSource.TrySetResult();
+                }
+
+                throw new InvalidOperationException("late fault after completion timeout");
+            }
+
+            // The observer handler is a synchronous wrapper so the scenario can keep a reference to the
+            // handler's task and later poll its faulted state instead of racing a fixed delay.
+            EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+                e => faultingTask = FaultingHandlerAsync(e),
+                ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+            observer.StartCapturingTasks();
+            await testEventSource.RaiseTestEventAsync("myValue");
+
+            // The event is captured but the handler is still blocked, so the completion phase
+            // times out and the method returns false, abandoning the WhenAll wrapper.
+            Task<bool> completionTask = observer.WaitForCapturedTasksCompleteAsync(1, timeout, TestContext.Current.CancellationToken);
+            await timeProvider.AdvanceUntilCompletedAsync(completionTask, timeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
+            bool completed = await completionTask;
+            Assert.False(completed);
+
+            // Let the handler fault after the wait has been abandoned.
+            allowFaultTaskCompletionSource.TrySetResult();
+            await handlerFaultedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+            // handlerFaultedTaskCompletionSource fires from the finally block, which runs
+            // before the async state machine calls SetException to transition the task to
+            // Faulted. Wait (bounded) for that transition, which also runs the wrapper's
+            // ExecuteSynchronously fault continuation, rather than betting a fixed delay is long enough.
+            await WaitUntilFaultedAsync(faultingTask!, TestContext.Current.CancellationToken);
+            return new WeakReference<Task>(faultingTask!);
+        }
     }
 
     [Fact]
