@@ -232,7 +232,7 @@ This also applies to exceptions from handlers using `ObservableEventHandlerOptio
 
 > **Note:** With `Collect`, the errors are thrown only by `StopAsync()`. `DisposeAsync()` catches them, logs them at
 > `Warn` level, and discards them—so `await using var driver = ...` on its own never surfaces collected errors. Call
-> `StopAsync()` explicitly (as above) before disposal. The [BIDI012](advanced/analyzers.md#available-analyzers)
+> `StopAsync()` explicitly (as above) before disposal. The [BIDI043](advanced/analyzers.md#available-analyzers)
 > analyzer warns when it sees a `Collect` behavior set in a method that disposes the driver without stopping it.
 
 **The Solution - For Production: Handle Exceptions in Handlers:**

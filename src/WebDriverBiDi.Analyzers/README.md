@@ -15,7 +15,7 @@ your own package only if you ask it to.
 
 ## What it checks
 
-Thirty-nine rules, in four groups:
+Forty rules, in four groups:
 
 - **Lifecycle (Error).** Registering modules, events or type-info resolvers after `StartAsync()`; executing a
   command before `StartAsync()` or after `StopAsync()`; using a driver after `DisposeAsync()`; calling
@@ -34,7 +34,8 @@ Thirty-nine rules, in four groups:
   specification defines for a property; registering a library envelope type in a serializer context; a
   connection string that is not a WebSocket URL for a driver with the default transport; a received type's
   `[JsonPropertyName]` property that the serializer cannot set; a driver, transport or connection that is never
-  disposed; a custom command or event type that no serializer context names in an AOT or trimmed project.
+  disposed; a custom command or event type that no serializer context names in an AOT or trimmed project; disposing a driver without stopping it
+  when a `TransportErrorBehavior` is `Collect`, which discards the collected errors.
 - **Style and cost (Info/Warning).** Omitting a `CancellationToken`, on any command that accepts one and on
   the long-running operations in particular; using a parameterless constructor where a `Reset*` property
   exists; a string literal where `ObservableEvent.EventName` would do; disposing a driver without stopping it

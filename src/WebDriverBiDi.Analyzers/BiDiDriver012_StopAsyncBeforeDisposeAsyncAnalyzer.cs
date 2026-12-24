@@ -14,7 +14,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 /// <summary>
-/// Analyzer that suggests calling StopAsync before DisposeAsync on BiDiDriver.
+/// Analyzer that suggests calling StopAsync before DisposeAsync on BiDiDriver (BIDI012), and
+/// warns when a Collect error behavior makes the omission discard errors (BIDI043).
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnalyzer
@@ -24,13 +25,25 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
     /// </summary>
     public const string DiagnosticId = "BIDI012";
 
+    /// <summary>
+    /// The diagnostic ID reported instead of <see cref="DiagnosticId"/> when the method also sets a
+    /// <c>TransportErrorBehavior</c> to <c>Collect</c>.
+    /// </summary>
+    public const string CollectModeDiagnosticId = "BIDI043";
+
     private const string Category = "Design";
+
+    private const string CollectModeCategory = "Reliability";
 
     private static readonly LocalizableString Title = "Call StopAsync before DisposeAsync";
 
     private static readonly LocalizableString MessageFormat = "Consider calling StopAsync on '{0}' before calling DisposeAsync for cleaner shutdown";
 
-    private static readonly LocalizableString Description = "While DisposeAsync internally calls StopAsync, explicitly calling StopAsync before DisposeAsync provides better error handling and distinguishes intentional shutdown from disposal errors. When any TransportErrorBehavior is set to Collect, the collected errors are thrown only by StopAsync; DisposeAsync catches, logs, and discards them.";
+    private static readonly LocalizableString Description = "While DisposeAsync internally calls StopAsync, explicitly calling StopAsync before DisposeAsync provides better error handling and distinguishes intentional shutdown from disposal errors.";
+
+    private static readonly LocalizableString CollectModeTitle = "Call StopAsync before DisposeAsync when errors are collected";
+
+    private static readonly LocalizableString CollectModeDescription = "When any TransportErrorBehavior is set to Collect, the collected errors are thrown only by StopAsync; DisposeAsync catches, logs, and discards them.";
 
     private static readonly LocalizableString CollectModeMessageFormat = "Call StopAsync on '{0}' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them";
 
@@ -44,18 +57,15 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
         description: Description,
         helpLinkUri: "https://webdriverbidi-net.github.io/webdriverbidi-net/articles/advanced/analyzers.html#bidi012");
 
-    // Same ID, category, and default severity as Rule (so release tracking is unchanged), but a
-    // message that explains the concrete consequence. It is reported with an effective severity of
-    // Warning, because losing collected errors is a silent data loss rather than a style preference.
     private static readonly DiagnosticDescriptor CollectModeRule = new(
-        DiagnosticId,
-        Title,
+        CollectModeDiagnosticId,
+        CollectModeTitle,
         CollectModeMessageFormat,
-        Category,
-        DiagnosticSeverity.Info,
+        CollectModeCategory,
+        DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: Description,
-        helpLinkUri: "https://webdriverbidi-net.github.io/webdriverbidi-net/articles/advanced/analyzers.html#bidi012");
+        description: CollectModeDescription,
+        helpLinkUri: "https://webdriverbidi-net.github.io/webdriverbidi-net/articles/advanced/analyzers.html#bidi043");
 
     /// <summary>
     /// The key of the diagnostic property that marks a diagnostic reported on an <c>await using</c>
@@ -113,7 +123,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             {
                 hasCollectBehaviorAssignment ??= HasCollectBehaviorAssignment(context.Node, context.SemanticModel);
                 Diagnostic diagnostic = hasCollectBehaviorAssignment.Value
-                    ? Diagnostic.Create(CollectModeRule, disposeAsyncCall.GetLocation(), DiagnosticSeverity.Warning, additionalLocations: null, properties: null, driverVariableName)
+                    ? Diagnostic.Create(CollectModeRule, disposeAsyncCall.GetLocation(), driverVariableName)
                     : Diagnostic.Create(Rule, disposeAsyncCall.GetLocation(), driverVariableName);
                 context.ReportDiagnostic(diagnostic);
             }
@@ -129,7 +139,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
                 hasCollectBehaviorAssignment ??= HasCollectBehaviorAssignment(context.Node, context.SemanticModel);
                 ImmutableDictionary<string, string?> properties = ImmutableDictionary<string, string?>.Empty.Add(FormPropertyName, AwaitUsingFormValue);
                 Diagnostic diagnostic = hasCollectBehaviorAssignment.Value
-                    ? Diagnostic.Create(CollectModeRule, driver.Location, DiagnosticSeverity.Warning, additionalLocations: null, properties: properties, driver.VariableName)
+                    ? Diagnostic.Create(CollectModeRule, driver.Location, properties, driver.VariableName)
                     : Diagnostic.Create(Rule, driver.Location, properties, driver.VariableName);
                 context.ReportDiagnostic(diagnostic);
             }
