@@ -559,4 +559,21 @@ public class SetCookieHeaderTests
         Assert.Equal(expected, JObject.Parse(JsonSerializer.Serialize(fromUtc))["expiry"]?.Value<string>());
     }
 
+    [Theory]
+    [InlineData(DateTimeKind.Unspecified)]
+    [InlineData(DateTimeKind.Local)]
+    public void TestExpiresOfDateTimeMaxValueIsTheLastSecondOf9999InEveryTimeZone(DateTimeKind kind)
+    {
+        // DateTime.MaxValue is Unspecified, which converting to UTC treats as local time; east of UTC that would move
+        // the "never expires" sentinel earlier by the local offset. The sentinel is kept whatever the machine's zone,
+        // and whatever kind it carries, as it is for PartialCookie and CookieFilter. (Without that, this test fails
+        // only on a machine east of UTC.)
+        SetCookieHeader cookieHeader = new("cookieName", "cookieValue")
+        {
+            Expires = DateTime.SpecifyKind(DateTime.MaxValue, kind),
+        };
+
+        JObject serialized = JObject.Parse(JsonSerializer.Serialize(cookieHeader));
+        Assert.Equal("Fri, 31 Dec 9999 23:59:59 GMT", serialized["expiry"]?.Value<string>());
+    }
 }
