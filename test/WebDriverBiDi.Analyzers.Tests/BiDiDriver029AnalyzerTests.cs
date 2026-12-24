@@ -1589,4 +1589,70 @@ public class BiDiDriver029AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
     }
+
+    [Fact]
+    public async Task Use_OnSameNameForEachVariableAfterDisposedSiblingLocal_ReportsNothing()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, List<BiDiDriver> drivers)
+                    {
+                        {
+                            BiDiDriver driver = new BiDiDriver();
+                            await driver.DisposeAsync();
+                        }
+
+                        foreach (BiDiDriver driver in drivers)
+                        {
+                            await driver.StartAsync(url);
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task Use_OnSameNamePatternVariableAfterDisposedSiblingLocal_ReportsNothing()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, object candidate)
+                    {
+                        {
+                            BiDiDriver driver = new BiDiDriver();
+                            await driver.DisposeAsync();
+                        }
+
+                        {
+                            if (candidate is BiDiDriver driver)
+                            {
+                                await driver.StartAsync(url);
+                            }
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
+    }
 }

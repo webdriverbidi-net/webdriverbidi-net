@@ -34,6 +34,10 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
     private static readonly LocalizableString Description = "Commands cannot be executed before calling StartAsync() on the BiDiDriver. StartAsync() establishes the connection to the remote end, and all commands require an active connection. Attempting to execute commands before the driver has started will fail.";
 
+    private static readonly Func<InvocationExpressionSyntax, bool> ReportEverything = invocation => true;
+
+    private static readonly Func<InvocationExpressionSyntax, bool> ReportNothing = invocation => false;
+
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
         Title,
@@ -79,7 +83,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         {
             // ProcessNode registers driver declarations and checks driver method calls,
             // wherever in the statement's subtree they appear.
-            ProcessNode(statement, context, reportDiagnostics: true, semanticModel, driverStartedStatus, escapedNames);
+            ProcessNode(statement, context, reportDiagnostics: ReportEverything, semanticModel, driverStartedStatus, escapedNames);
         }
     }
 
@@ -91,17 +95,15 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     {
         foreach (VariableDeclaratorSyntax variable in declaration.Variables)
         {
-            if (variable.Initializer == null)
-            {
-                continue;
-            }
+            // A sibling scope may have declared a variable of the same name, whose state does not apply.
+            driverStartedStatus.Remove(variable.Identifier.ValueText);
 
             // Only a variable initialized directly with an object creation expression is
             // known to hold a driver that has not been started. A driver obtained any other
             // way (from a factory method call, an awaited task, a property, and so on) may
             // already have been started by the code that produced it, and the Error severity
             // of this rule demands certainty, so such variables are not tracked.
-            if (variable.Initializer.Value is not BaseObjectCreationExpressionSyntax)
+            if (variable.Initializer?.Value is not BaseObjectCreationExpressionSyntax)
             {
                 continue;
             }
@@ -170,6 +172,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     /// </remarks>
     private static void TrackDriverAssignment(
         AssignmentExpressionSyntax assignment,
+        SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus)
     {
         if (assignment.Left is not IdentifierNameSyntax identifier ||
@@ -178,7 +181,8 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             return;
         }
 
-        if (assignment.Right is BaseObjectCreationExpressionSyntax)
+        // A driver handed a Transport is started by connecting that transport, which this walk never sees.
+        if (assignment.Right is BaseObjectCreationExpressionSyntax && !AnalyzerSymbolHelpers.IsDriverConstructedFromTransport(semanticModel, assignment.Right))
         {
             driverStartedStatus[identifier.Identifier.ValueText] = false;
             return;
@@ -190,7 +194,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     private static void ProcessNode(
         SyntaxNode node,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames)
@@ -230,15 +234,16 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             }
             else if (descendant is ForStatementSyntax forStatement)
             {
-                ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Incrementors, forStatement.Statement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
+                ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Condition, forStatement.Incrementors, forStatement.Statement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
             }
             else if (descendant is CommonForEachStatementSyntax forEachStatement)
             {
-                ProcessLoop([forEachStatement.Expression], [], forEachStatement.Statement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
+                AnalyzerSymbolHelpers.ForgetForEachVariables(forEachStatement, driverStartedStatus);
+                ProcessLoop([forEachStatement.Expression], null, [], forEachStatement.Statement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
             }
             else if (descendant is WhileStatementSyntax whileStatement)
             {
-                ProcessLoop([whileStatement.Condition], [], whileStatement.Statement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
+                ProcessLoop([whileStatement.Condition], whileStatement.Condition, [], whileStatement.Statement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
             }
             else if (descendant is ConditionalExpressionSyntax conditional)
             {
@@ -267,7 +272,12 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             }
             else if (descendant is AssignmentExpressionSyntax assignment)
             {
-                TrackDriverAssignment(assignment, driverStartedStatus);
+                TrackDriverAssignment(assignment, semanticModel, driverStartedStatus);
+            }
+            else if (descendant is SingleVariableDesignationSyntax designation)
+            {
+                // A pattern, out-variable or deconstruction can reuse a sibling scope's name.
+                driverStartedStatus.Remove(designation.Identifier.ValueText);
             }
             else if (descendant is InvocationExpressionSyntax invocation)
             {
@@ -279,7 +289,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     private static void ProcessIfStatement(
         IfStatementSyntax ifStatement,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames)
@@ -297,11 +307,8 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         // A condition that tests IsStarted settles the driver's state inside each arm, as it does for
         // the walker-based lifecycle rules. Without this, a command written under the guard that makes
         // it safe -- `if (driver.IsStarted) { await driver.Session.StatusAsync(); }` -- is reported.
-        if (DriverStartStateWalker.TryGetStartedStateTest(ifStatement.Condition, driverStartedStatus, out string guardedDriverName, out bool startedWhenConditionHolds))
-        {
-            thenBranchStatus[guardedDriverName] = startedWhenConditionHolds;
-            elseBranchStatus[guardedDriverName] = !startedWhenConditionHolds;
-        }
+        DriverStartStateWalker.SeedGuardedPath(ifStatement.Condition, true, thenBranchStatus);
+        DriverStartStateWalker.SeedGuardedPath(ifStatement.Condition, false, elseBranchStatus);
 
         ProcessNode(ifStatement.Statement, context, reportDiagnostics, semanticModel, thenBranchStatus, escapedNames);
 
@@ -324,7 +331,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     private static void ProcessTryStatement(
         TryStatementSyntax tryStatement,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames)
@@ -396,14 +403,14 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             }
 
             ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, semanticModel, finallyEntryStatus, escapedNames);
-            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: false, semanticModel, driverStartedStatus, escapedNames);
+            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, semanticModel, driverStartedStatus, escapedNames);
         }
     }
 
     private static void ProcessConditionalExpression(
         ConditionalExpressionSyntax conditional,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames)
@@ -427,7 +434,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     private static void ProcessSwitchExpression(
         SwitchExpressionSyntax switchExpression,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames)
@@ -464,7 +471,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         ExpressionSyntax right,
         AssignmentExpressionSyntax? coalesceAssignment,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames)
@@ -478,7 +485,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         ProcessNode(right, context, reportDiagnostics, semanticModel, rightStatus, escapedNames);
         if (coalesceAssignment is not null)
         {
-            TrackDriverAssignment(coalesceAssignment, rightStatus);
+            TrackDriverAssignment(coalesceAssignment, semanticModel, rightStatus);
         }
 
         foreach (string driverName in DropDriversUntrackedOnAnyPath(driverStartedStatus, [rightStatus]))
@@ -489,10 +496,11 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
     private static void ProcessLoop(
         IEnumerable<SyntaxNode> preamble,
+        ExpressionSyntax? condition,
         IEnumerable<SyntaxNode> incrementors,
         StatementSyntax body,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames)
@@ -509,16 +517,50 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             ProcessNode(node, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
         }
 
+        // A command that runs on every iteration runs on the first, from the state on entry, and if it throws there no
+        // later iteration is reached, so it is judged against that state alone.
+        Dictionary<string, bool> firstIterationStatus = new(driverStartedStatus);
+        WalkLoopIteration(condition, incrementors, body, context, invocation => reportDiagnostics(invocation) && AnalyzerSymbolHelpers.RunsOnEveryIteration(invocation, body), semanticModel, firstIterationStatus, escapedNames);
+
+        // Any other command may first run on a later iteration, entered from the end of an earlier one, so a walk that
+        // reports nothing finds what one iteration can leave, and that joins the state on entry. One walk is enough:
+        // each driver's state after an iteration depends only on its own state before it.
+        Dictionary<string, bool> iterationStatus = new(driverStartedStatus);
+        WalkLoopIteration(condition, incrementors, body, context, reportDiagnostics: ReportNothing, semanticModel, iterationStatus, escapedNames);
+
         Dictionary<string, bool> bodyStatus = new(driverStartedStatus);
-        ProcessNode(body, context, reportDiagnostics, semanticModel, bodyStatus, escapedNames);
-        foreach (SyntaxNode incrementor in incrementors)
+        foreach (string driverName in DropDriversUntrackedOnAnyPath(bodyStatus, [iterationStatus]))
         {
-            ProcessNode(incrementor, context, reportDiagnostics, semanticModel, bodyStatus, escapedNames);
+            bodyStatus[driverName] = bodyStatus[driverName] || iterationStatus[driverName];
         }
+
+        WalkLoopIteration(condition, incrementors, body, context, invocation => reportDiagnostics(invocation) && !AnalyzerSymbolHelpers.RunsOnEveryIteration(invocation, body), semanticModel, bodyStatus, escapedNames);
 
         foreach (string driverName in DropDriversUntrackedOnAnyPath(driverStartedStatus, [bodyStatus]))
         {
             driverStartedStatus[driverName] = driverStartedStatus[driverName] || bodyStatus[driverName];
+        }
+    }
+
+    private static void WalkLoopIteration(
+        ExpressionSyntax? condition,
+        IEnumerable<SyntaxNode> incrementors,
+        StatementSyntax body,
+        SyntaxNodeAnalysisContext context,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
+        SemanticModel semanticModel,
+        Dictionary<string, bool> iterationStatus,
+        Lazy<HashSet<string>> escapedNames)
+    {
+        if (condition is not null)
+        {
+            DriverStartStateWalker.SeedGuardedPath(condition, true, iterationStatus);
+        }
+
+        ProcessNode(body, context, reportDiagnostics, semanticModel, iterationStatus, escapedNames);
+        foreach (SyntaxNode incrementor in incrementors)
+        {
+            ProcessNode(incrementor, context, reportDiagnostics, semanticModel, iterationStatus, escapedNames);
         }
     }
 
@@ -536,7 +578,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     private static void ProcessSwitchStatement(
         SwitchStatementSyntax switchStatement,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames)
@@ -571,7 +613,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     private static void CheckInvocation(
         InvocationExpressionSyntax invocation,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus)
     {
@@ -615,7 +657,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         }
 
         // If the driver hasn't been started yet, check if this is a command that requires a connection
-        if (reportDiagnostics && !driverStartedStatus[driverVariableName] && IsCommandMethod(methodSymbol))
+        if (reportDiagnostics(invocation) && !driverStartedStatus[driverVariableName] && IsCommandMethod(methodSymbol))
         {
             Diagnostic diagnostic = Diagnostic.Create(Rule, invocation.GetLocation(), methodName);
             context.ReportDiagnostic(diagnostic);

@@ -665,4 +665,79 @@ public class BiDiDriver021AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode);
     }
+
+    [Fact]
+    public async Task StartCapturingTasks_ReadEarlierInSameLoop_ReportsNothing()
+    {
+        // The read comes first in the loop body, so it reads the session the previous iteration started.
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(List<string> urls)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        bool first = true;
+                        foreach (string url in urls)
+                        {
+                            if (!first)
+                            {
+                                await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10));
+                            }
+
+                            observer.StartCapturingTasks();
+                            first = false;
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task StartCapturingTasks_InLoopReadOnlyBeforeLoop_ReportsWarning()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(List<string> urls)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        observer.GetCapturedTasks();
+                        foreach (string url in urls)
+                        {
+                            {|#0:observer.StartCapturingTasks()|};
+                        }
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(
+            BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode, expected);
+    }
 }

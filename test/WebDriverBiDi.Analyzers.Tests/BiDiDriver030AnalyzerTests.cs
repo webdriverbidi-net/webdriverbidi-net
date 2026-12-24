@@ -1213,4 +1213,73 @@ public class BiDiDriver030AnalyzerTests
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
     }
 
+    [Fact]
+    public async Task StartCapturingTasks_OnSameNameForEachVariableAfterCapturingSiblingLocal_ReportsNothing()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(List<EventObserver<EntryAddedEventArgs>> observers)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                            observer.StartCapturingTasks();
+                        }
+
+                        foreach (EventObserver<EntryAddedEventArgs> observer in observers)
+                        {
+                            observer.StartCapturingTasks();
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task StartCapturingTasks_OnSameNamePatternVariableAfterCapturingSiblingLocal_ReportsNothing()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(object candidate)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                            observer.StartCapturingTasks();
+                        }
+
+                        {
+                            if (candidate is EventObserver<EntryAddedEventArgs> observer)
+                            {
+                                observer.StartCapturingTasks();
+                            }
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
 }

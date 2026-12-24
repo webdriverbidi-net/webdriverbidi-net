@@ -36,6 +36,8 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
 
     private static readonly LocalizableString Description = "Starting a capture session without reading its results is likely a mistake. Call WaitForCapturedTasksAsync(), WaitForCapturedTasksCompleteAsync(), or GetCapturedTasks() to retrieve the captured handler tasks; otherwise the capture session serves no purpose and any handler task exceptions may go unobserved.";
 
+    private static readonly string[] ReadMethodNames = ["WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "GetCapturedTasks"];
+
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
         Title,
@@ -148,7 +150,7 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                 {
                     case "StartCapturingTasks" when !insideNestedFunction:
                         pendingStartCapturingTasks[receiverName] = invocation.GetLocation();
-                        hasRead[receiverName] = false;
+                        hasRead[receiverName] = IsReadInEnclosingLoop(invocation, statement, receiverName);
                         break;
 
                     case "WaitForCapturedTasksAsync":
@@ -178,5 +180,22 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                 context.ReportDiagnostic(Diagnostic.Create(Rule, startLocation, variableName));
             }
         }
+    }
+
+    /// <summary>
+    /// Determines whether a loop enclosing a <c>StartCapturingTasks</c> call also reads the session, wherever in the
+    /// loop the read is written, since a read before the start runs on the next iteration.
+    /// </summary>
+    /// <param name="startInvocation">The <c>StartCapturingTasks</c> call.</param>
+    /// <param name="statement">The top-level statement containing the call.</param>
+    /// <param name="observerName">The observer variable.</param>
+    /// <returns><see langword="true"/> if an enclosing loop reads the session; otherwise <see langword="false"/>.</returns>
+    private static bool IsReadInEnclosingLoop(InvocationExpressionSyntax startInvocation, StatementSyntax statement, string observerName)
+    {
+        return startInvocation.Ancestors()
+            .TakeWhile(ancestor => ancestor != statement)
+            .Append(statement)
+            .Any(ancestor => AnalyzerSymbolHelpers.IsLoop(ancestor)
+                && ReadMethodNames.Any(methodName => AnalyzerSymbolHelpers.ContainsCallOnVariable(ancestor, observerName, methodName)));
     }
 }
