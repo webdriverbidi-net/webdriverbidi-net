@@ -114,6 +114,10 @@ public abstract class Connection : IAsyncDisposable
     // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required
     private int receiveLoopEndedFlag;
 
+    // Completes when the current session's receive loop has ended and any end the loop failed to report has been
+    // reported on its behalf; see StartDataReceiveTask.
+    private Task receiveLoopCompletion = Task.CompletedTask;
+
     // Deliberately not exposed to derived classes. Reading the Token property of a disposed
     // CancellationTokenSource throws ObjectDisposedException, and the receive loop and any
     // in-flight send can outlive disposal, so subclasses are given the cached
@@ -150,12 +154,15 @@ public abstract class Connection : IAsyncDisposable
     /// <remarks>
     /// <para>
     /// A connection is active when <see cref="IsConnectionOpen"/> reports that the transport-specific connection
-    /// is open and its receive loop has not reported that it ended, by calling
-    /// <see cref="NotifyRemoteDisconnectedObserversAsync"/> or <see cref="NotifyConnectionErrorObserversAsync"/>.
-    /// The receive loop is the only reader a connection has, so a connection whose loop has ended cannot receive
-    /// the response to anything sent on it, even while the connection itself is still open. Such a connection
-    /// reports itself inactive from the moment its loop reports the end, before any observer is notified, until
-    /// the next <see cref="StartAsync"/> starts a new loop.
+    /// is open and its receive loop is still running. The receive loop is the only reader a connection has, so a
+    /// connection whose loop has ended cannot receive the response to anything sent on it, even while the
+    /// connection itself is still open. Such a connection reports itself inactive until the next
+    /// <see cref="StartAsync"/> starts a new loop: from the moment the loop reports its end, by calling
+    /// <see cref="NotifyRemoteDisconnectedObserversAsync"/> or <see cref="NotifyConnectionErrorObserversAsync"/>,
+    /// before any observer is notified; and in any case once the loop has returned or thrown, whether or not it
+    /// reported anything. A loop can return without reporting when a stop cancels it while the transport-specific
+    /// channel goes on reporting itself open, for example a socket whose close handshake the remote end never
+    /// answered.
     /// </para>
     /// <para>
     /// This matters most to <see cref="Transport.ConnectAsync"/>, which adopts an active connection rather than
@@ -163,7 +170,7 @@ public abstract class Connection : IAsyncDisposable
     /// by a reconnect, and no command sent on the new session would ever be answered.
     /// </para>
     /// </remarks>
-    public bool IsActive => this.IsConnectionOpen && !this.IsReceiveLoopEnded;
+    public bool IsActive => this.IsConnectionOpen && !this.IsReceiveLoopEnded && this.DataReceiveTask is not { IsCompleted: true };
 
     /// <summary>
     /// Gets a value indicating the kind of data transport used by this connection.
@@ -457,7 +464,7 @@ public abstract class Connection : IAsyncDisposable
         // session. Give a loop that is still unwinding a bounded chance to finish, and refuse to start
         // while it runs.
         await this.WaitForReceiveTaskCompletionAsync($"Timed out waiting for the receive loop of the previous {this.ConnectionKind} connection session to complete before starting a new one").ConfigureAwait(false);
-        if (this.DataReceiveTask is not null && !this.DataReceiveTask.IsCompleted)
+        if (!this.receiveLoopCompletion.IsCompleted)
         {
             throw new WebDriverBiDiConnectionException($"Cannot start the {this.ConnectionKind} connection: the receive loop from a previous session has not yet completed, most likely because it is blocked in a read that did not honor cancellation; the connection cannot be restarted until that read completes");
         }
@@ -800,6 +807,14 @@ public abstract class Connection : IAsyncDisposable
     /// Asynchronously receives data from the remote end of this connection.
     /// </summary>
     /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <remarks>
+    /// The loop runs until the connection is stopped, which cancels <see cref="ConnectionCancellationToken"/>, or
+    /// until the remote end closes the connection or the connection fails, which the loop reports as its last act
+    /// through <see cref="NotifyRemoteDisconnectedObserversAsync"/> or <see cref="NotifyConnectionErrorObserversAsync"/>.
+    /// An exception that escapes the loop outside a stop is reported through
+    /// <see cref="NotifyConnectionErrorObserversAsync"/> on the loop's behalf. Once the loop has ended, however it
+    /// ended, the connection is inactive (see <see cref="IsActive"/>).
+    /// </remarks>
     protected abstract Task ReceiveDataAsync();
 
     /// <summary>
@@ -978,8 +993,10 @@ public abstract class Connection : IAsyncDisposable
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <remarks>
     /// <para>
-    /// Call this from the receive loop, as its last act, when a failure ends the loop. It is the only way to raise
-    /// <see cref="OnConnectionError"/>. The connection reports itself inactive (see <see cref="IsActive"/>) before
+    /// Call this from the receive loop, as its last act, when a failure ends the loop. A loop that lets an exception
+    /// escape instead has the base class report the exception through this method on its behalf, unless the
+    /// exception is thrown during a stop of the connection or the loop had already reported its end; nothing else
+    /// raises <see cref="OnConnectionError"/>. The connection reports itself inactive (see <see cref="IsActive"/>) before
     /// the message is logged and before any observer is notified, so an observer reacting to the error, such as a
     /// <see cref="Transport"/> tearing its session down, already sees a connection that must be started again
     /// rather than adopted.
@@ -1107,18 +1124,25 @@ public abstract class Connection : IAsyncDisposable
     /// yields it for reporting. This does not prevent a shutdown path that does await the task
     /// from seeing the exception.
     /// </para>
+    /// <para>
+    /// A fault outside a stop means the loop ended without reporting it, so the continuation reports it as a
+    /// connection error on the loop's behalf. The bounded waits for the loop wait for that report as well, so a
+    /// report about one session can never reach observers after the next session has started.
+    /// </para>
     /// </remarks>
     private void StartDataReceiveTask()
     {
         // Start the receive loop
         this.DataReceiveTask = Task.Run(this.ReceiveDataAsync);
 
-        _ = this.DataReceiveTask.ContinueWith(
-            this.ReportReceiveLoopFault,
-            state: null,
+        // The token is this session's, taken now: a fault after this session's stop requested cancellation is
+        // part of that stop, and must not be reported as the connection failing.
+        this.receiveLoopCompletion = this.DataReceiveTask.ContinueWith(
+            this.ReportUnreportedReceiveLoopFaultAsync,
+            this.ConnectionCancellationToken,
             CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default).Unwrap();
     }
 
     /// <summary>
@@ -1201,11 +1225,12 @@ public abstract class Connection : IAsyncDisposable
     /// </remarks>
     private async Task WaitForReceiveTaskCompletionAsync(string timeoutLogMessage)
     {
-        if (this.DataReceiveTask is not null)
+        Task loopCompletion = this.receiveLoopCompletion;
+        if (!loopCompletion.IsCompleted)
         {
             using CancellationTokenSource shutdownDelayCancelTokenSource = new();
-            Task completedTask = await Task.WhenAny(this.DataReceiveTask, TimeoutUtilities.DelayAsync(this.TimeProvider, this.ShutdownTimeout, shutdownDelayCancelTokenSource.Token)).ConfigureAwait(false);
-            if (completedTask != this.DataReceiveTask)
+            Task completedTask = await Task.WhenAny(loopCompletion, TimeoutUtilities.DelayAsync(this.TimeProvider, this.ShutdownTimeout, shutdownDelayCancelTokenSource.Token)).ConfigureAwait(false);
+            if (completedTask != loopCompletion)
             {
                 await this.LogAsync(timeoutLogMessage, WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
             }
@@ -1254,16 +1279,32 @@ public abstract class Connection : IAsyncDisposable
         }
     }
 
-    private void ReportReceiveLoopFault(Task faultedTask, object? state)
+    private async Task ReportUnreportedReceiveLoopFaultAsync(Task receiveTask, object? state)
     {
-        // Reading Task.Exception observes the fault, which is the point of this continuation.
-        // The property is guaranteed non-null here because the continuation is scheduled with
-        // OnlyOnFaulted, so the null-forgiving operator is appropriate. AggregateException.Message
-        // already incorporates the messages of its inner exceptions, so no unwrapping is needed.
-        AggregateException aggregateException = faultedTask.Exception!;
+        if (!receiveTask.IsFaulted)
+        {
+            return;
+        }
 
-        // Use EventSource rather than LogAsync to keep this fire-and-forget fault handler
-        // synchronous; awaiting the log pipeline here would create another unobserved task.
+        // Reading Task.Exception observes the fault, so it can never surface as an unobserved task exception.
+        // The property is non-null for a faulted task. AggregateException.Message already incorporates the
+        // messages of its inner exceptions.
+        AggregateException aggregateException = receiveTask.Exception!;
         WebDriverBiDiEventSource.RaiseEvent.ConnectionError(this.Id, string.Empty, aggregateException.Message);
+
+        // A loop that escapes with an exception has ended without reporting it. Report the end on its behalf, as
+        // the loop itself would have, so that an owner such as a Transport tears its session down instead of
+        // waiting on a connection nothing reads. A fault during this session's stop is part of the stop, and a
+        // loop that reported its end before throwing has already been heard.
+        CancellationToken sessionToken = (CancellationToken)state!;
+        if (sessionToken.IsCancellationRequested || this.IsReceiveLoopEnded)
+        {
+            return;
+        }
+
+        // A loop that faults does so with one exception, unless it returns a combination of tasks; the event above
+        // carries the message of every exception in that case.
+        Exception exception = aggregateException.InnerExceptions[0];
+        await this.NotifyConnectionErrorObserversAsync($"The {this.ConnectionKind} connection receive loop ended with an unhandled exception: {exception.Message}", exception).ConfigureAwait(false);
     }
 }

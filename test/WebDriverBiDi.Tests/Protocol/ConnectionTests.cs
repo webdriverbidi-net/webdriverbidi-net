@@ -107,6 +107,121 @@ public class ConnectionTests
     }
 
     [Fact]
+    public async Task TestReceiveLoopFaultIsReportedAsConnectionErrorOnTheLoopsBehalf()
+    {
+        // A loop that lets an exception escape has ended without reporting it. The base class reports it, so the
+        // connection is inactive and its owner hears of the failure instead of waiting on a connection nothing reads.
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        await using TestReportingConnection connection = new();
+        InvalidOperationException fault = new("Simulated unhandled receive failure");
+        bool? isActiveWhenNotified = null;
+        TaskCompletionSource<Exception> notified = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        connection.OnConnectionError.AddObserver(e =>
+        {
+            isActiveWhenNotified = connection.IsActive;
+            notified.TrySetResult(e.Exception);
+        });
+
+        await connection.StartAsync(ConnectionString, testCancellationToken);
+        connection.EndReceiveLoopWithUnreportedFault(fault);
+
+        Assert.Same(fault, await notified.Task.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken));
+        Assert.False(isActiveWhenNotified);
+        Assert.False(connection.IsActive);
+        Assert.True(connection.IsOpen);
+    }
+
+    [Fact]
+    public async Task TestReceiveLoopFaultDuringStopIsNotReportedAsConnectionError()
+    {
+        // A loop that throws as it is canceled ends as part of the stop that canceled it; that is not the connection
+        // failing, and reporting it would tear down an owner that is already shutting down.
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        await using TestReportingConnection connection = new()
+        {
+            FaultWhenStopped = new ObjectDisposedException("Simulated read on a closed channel"),
+        };
+        int connectionErrorCount = 0;
+        connection.OnConnectionError.AddObserver(e =>
+        {
+            Interlocked.Increment(ref connectionErrorCount);
+        });
+
+        await connection.StartAsync(ConnectionString, testCancellationToken);
+        Task receiveLoopTask = connection.ReceiveLoopTask!;
+        await connection.StopAsync(testCancellationToken);
+
+        // The stop waits for the loop and for its report, so the count is settled.
+        Assert.True(receiveLoopTask.IsFaulted);
+        Assert.Equal(0, connectionErrorCount);
+        Assert.False(connection.IsActive);
+    }
+
+    [Fact]
+    public async Task TestReceiveLoopFaultAfterReportingItsEndIsNotReportedAgain()
+    {
+        // A loop that reports a connection error and then throws has already been heard; its owner is told once.
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        await using TestReportingConnection connection = new()
+        {
+            FaultWhenStopped = new ObjectDisposedException("Simulated read on a closed channel"),
+        };
+        int connectionErrorCount = 0;
+        connection.OnConnectionError.AddObserver(e =>
+        {
+            Interlocked.Increment(ref connectionErrorCount);
+            throw new InvalidOperationException("Simulated observer failure after the error was reported");
+        });
+
+        await connection.StartAsync(ConnectionString, testCancellationToken);
+        Task receiveLoopTask = connection.ReceiveLoopTask!;
+        connection.EndReceiveLoopWithConnectionError(new IOException("Simulated read failure"));
+        await connection.StopAsync(testCancellationToken);
+
+        Assert.True(receiveLoopTask.IsCompleted);
+        Assert.Equal(1, connectionErrorCount);
+    }
+
+    [Fact]
+    public async Task TestReceiveLoopThatEndsWithoutReportingMakesOpenConnectionInactive()
+    {
+        // The receive loop is the only reader; once it has returned, nothing can answer a send, whether or not
+        // the loop reported why it ended.
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        await using TestReportingConnection connection = new();
+        await connection.StartAsync(ConnectionString, testCancellationToken);
+        Task receiveLoopTask = connection.ReceiveLoopTask!;
+
+        connection.EndReceiveLoopWithoutReporting();
+        await receiveLoopTask.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken);
+
+        Assert.True(connection.IsOpen);
+        Assert.False(connection.IsActive);
+    }
+
+    [Fact]
+    public async Task TestConnectionWhoseChannelStaysOpenAfterStopIsInactive()
+    {
+        // A stop whose close handshake the remote end never answers can leave the channel reporting itself open
+        // after the receive loop has exited on the cancellation. The connection must report itself inactive, so
+        // that it is started again rather than adopted, and starting it again must succeed.
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        await using TestReportingConnection connection = new()
+        {
+            KeepOpenWhenStopped = true,
+        };
+        await connection.StartAsync(ConnectionString, testCancellationToken);
+        await connection.StopAsync(testCancellationToken);
+
+        Assert.True(connection.IsOpen);
+        Assert.False(connection.IsActive);
+
+        await connection.StartAsync(ConnectionString, testCancellationToken);
+        Assert.Equal(2, connection.StartConnectionCallCount);
+        Assert.True(connection.IsActive);
+    }
+
+    [Fact]
     public async Task TestThrowingLogObserverDoesNotDisruptTheConnectionLifecycle()
     {
         // A connection used without a transport reports a failing observer through its default reporter, which

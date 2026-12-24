@@ -84,7 +84,20 @@ public sealed class BenchmarkEchoConnection : Connection
     }
 
     /// <inheritdoc/>
-    protected override Task ReceiveDataAsync() => Task.CompletedTask;
+    /// <remarks>
+    /// Responses are delivered from the send, so the loop has nothing to read; it runs until the connection is
+    /// stopped only because a connection whose receive loop has ended is not active, and refuses to send.
+    /// </remarks>
+    protected override async Task ReceiveDataAsync()
+    {
+        try
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, this.ConnectionCancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
 
     /// <inheritdoc/>
     protected override ValueTask DisposeAsyncCore() => default;
