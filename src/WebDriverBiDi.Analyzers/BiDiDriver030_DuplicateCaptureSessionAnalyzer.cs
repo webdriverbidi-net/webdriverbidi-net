@@ -102,6 +102,9 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
     {
         foreach (VariableDeclaratorSyntax variable in declaration.Variables)
         {
+            // A sibling scope may have declared a variable of the same name, whose state does not apply.
+            capturingState.Remove(variable.Identifier.ValueText);
+
             // The type test comes first so that the escape walks are forced only by a declaration that
             // is actually an observer, rather than by any local the member happens to declare.
             ILocalSymbol localSymbol = (ILocalSymbol)semanticModel.GetDeclaredSymbol(variable)!;
@@ -149,6 +152,7 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
             }
             else if (descendant is CommonForEachStatementSyntax forEachStatement)
             {
+                AnalyzerSymbolHelpers.ForgetForEachVariables(forEachStatement, capturingState);
                 ProcessLoop([forEachStatement.Expression], [], forEachStatement.Statement, context, reportDiagnostics, capturingState, untrackableNames);
             }
             else if (descendant is WhileStatementSyntax whileStatement)
@@ -170,6 +174,11 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
             else if (descendant is AssignmentExpressionSyntax assignment)
             {
                 TrackObserverReassignment(assignment, capturingState);
+            }
+            else if (descendant is SingleVariableDesignationSyntax designation)
+            {
+                // A pattern, out-variable or deconstruction can reuse a sibling scope's name.
+                capturingState.Remove(designation.Identifier.ValueText);
             }
             else if (descendant is InvocationExpressionSyntax invocation)
             {
@@ -201,6 +210,7 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         // leaves a session active. This is the mirror image of the merge in BIDI020, and the polarity
         // follows from what is reported: a second start is a mistake only when a session is certainly
         // active already, so a conditional start must not condemn a later one.
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, [thenBranchState, elseBranchState]);
         foreach (string observerName in capturingState.Keys.ToList())
         {
             capturingState[observerName] = thenBranchState[observerName] && elseBranchState[observerName];
@@ -245,6 +255,7 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
             completionStates.Add(catchState);
         }
 
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, completionStates);
         foreach (string observerName in capturingState.Keys.ToList())
         {
             capturingState[observerName] = completionStates.All(completionState => completionState[observerName]);
@@ -297,6 +308,7 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
             ProcessNode(incrementor, context, reportDiagnostics, bodyState, untrackableNames);
         }
 
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, [bodyState]);
         foreach (string observerName in capturingState.Keys.ToList())
         {
             capturingState[observerName] = capturingState[observerName] && bodyState[observerName];
@@ -340,6 +352,7 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         // through it leaves a session active. The unchanged state at the switch is the path taken when
         // no section matches and participates in the merge; when a default section makes that path
         // impossible, including it can only suppress a report, never create a false positive.
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, sectionStates);
         foreach (string observerName in capturingState.Keys.ToList())
         {
             capturingState[observerName] = capturingState[observerName] && sectionStates.All(sectionState => sectionState[observerName]);

@@ -1701,4 +1701,184 @@ public class BiDiDriver020AnalyzerTests
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
     }
 
+    [Fact]
+    public async Task Wait_InLoopAfterStartOnEarlierIteration_ReportsNothing()
+    {
+        // The wait can only run on an iteration after the one that started the session.
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(List<string> urls)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        bool first = true;
+                        foreach (string url in urls)
+                        {
+                            if (!first)
+                            {
+                                await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10));
+                            }
+
+                            observer.StartCapturingTasks();
+                            first = false;
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task Wait_RunOnEveryLoopIterationBeforeStart_ReportsError()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(List<string> urls)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        foreach (string url in urls)
+                        {
+                            await {|#0:observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10))|};
+                            observer.StartCapturingTasks();
+                        }
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(
+            BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("WaitForCapturedTasksAsync", "observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode, expected);
+    }
+
+    [Fact]
+    public async Task Wait_OnSameNameForEachVariableAfterSiblingLocal_ReportsNothing()
+    {
+        // The loop variable reuses the name of an observer with no session in a sibling block, whose state does not
+        // apply to it.
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(List<EventObserver<EntryAddedEventArgs>> observers)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        }
+
+                        foreach (EventObserver<EntryAddedEventArgs> observer in observers)
+                        {
+                            await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10));
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task Wait_OnSameNamePatternVariableAfterSiblingLocal_ReportsNothing()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(object candidate)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        }
+
+                        {
+                            if (candidate is EventObserver<EntryAddedEventArgs> observer)
+                            {
+                                await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10));
+                            }
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task Wait_OnSameNameLocalDeclaredInsideBranchAfterSiblingLocal_ReportsNothing()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private static EventObserver<EntryAddedEventArgs> GetObserver() => throw new NotImplementedException();
+
+                    public async Task TestMethod(bool flag)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        }
+
+                        if (flag)
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = GetObserver();
+                            await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10));
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
+    }
 }

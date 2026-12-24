@@ -145,6 +145,9 @@ internal static class DisposalStateWalker
     {
         foreach (VariableDeclaratorSyntax variable in declaration.Variables)
         {
+            // A sibling scope may have declared a variable of the same name, whose state does not apply.
+            disposedStatus.Remove(variable.Identifier.ValueText);
+
             // The type test comes first so that the escape walk is forced only by a declaration that
             // is actually a driver, as the sibling capture-session rules do.
             ILocalSymbol localSymbol = (ILocalSymbol)semanticModel.GetDeclaredSymbol(variable)!;
@@ -196,6 +199,7 @@ internal static class DisposalStateWalker
             }
             else if (descendant is CommonForEachStatementSyntax forEachStatement)
             {
+                AnalyzerSymbolHelpers.ForgetForEachVariables(forEachStatement, disposedStatus);
                 ProcessLoop([forEachStatement.Expression], [], forEachStatement.Statement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler);
             }
             else if (descendant is WhileStatementSyntax whileStatement)
@@ -238,6 +242,11 @@ internal static class DisposalStateWalker
             {
                 CheckAssignment(assignment, disposedStatus);
             }
+            else if (descendant is SingleVariableDesignationSyntax designation)
+            {
+                // A pattern, out-variable or deconstruction can reuse a sibling scope's name.
+                disposedStatus.Remove(designation.Identifier.ValueText);
+            }
             else if (descendant is InvocationExpressionSyntax invocation)
             {
                 CheckInvocation(invocation, context, reportDiagnostics, semanticModel, disposedStatus, rules, handler);
@@ -271,6 +280,7 @@ internal static class DisposalStateWalker
         // driver. This is the mirror image of the merge in BIDI009, and the polarity follows from what
         // is reported: a use is an error only if the driver is certainly disposed on every path that
         // reaches it, so a conditional dispose must not condemn the code that follows.
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, [thenBranchStatus, elseBranchStatus]);
         foreach (string driverName in disposedStatus.Keys.ToList())
         {
             disposedStatus[driverName] = thenBranchStatus[driverName] && elseBranchStatus[driverName];
@@ -297,6 +307,7 @@ internal static class DisposalStateWalker
         Dictionary<string, bool> whenFalseStatus = new(disposedStatus);
         ProcessNode(conditional.WhenFalse, context, reportDiagnostics, semanticModel, whenFalseStatus, untrackableNames, rules, handler);
 
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, [whenTrueStatus, whenFalseStatus]);
         foreach (string driverName in disposedStatus.Keys.ToList())
         {
             disposedStatus[driverName] = whenTrueStatus[driverName] && whenFalseStatus[driverName];
@@ -333,6 +344,7 @@ internal static class DisposalStateWalker
 
         if (armStatuses.Count > 0)
         {
+            AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, armStatuses);
             foreach (string driverName in disposedStatus.Keys.ToList())
             {
                 disposedStatus[driverName] = armStatuses.All(armStatus => armStatus[driverName]);
@@ -364,6 +376,7 @@ internal static class DisposalStateWalker
             CheckAssignment(coalesceAssignment, rightStatus);
         }
 
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, [rightStatus]);
         foreach (string driverName in disposedStatus.Keys.ToList())
         {
             disposedStatus[driverName] = disposedStatus[driverName] && rightStatus[driverName];
@@ -402,6 +415,7 @@ internal static class DisposalStateWalker
             ProcessNode(incrementor, context, reportDiagnostics, semanticModel, bodyStatus, untrackableNames, rules, handler);
         }
 
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, [bodyStatus]);
         foreach (string driverName in disposedStatus.Keys.ToList())
         {
             disposedStatus[driverName] = disposedStatus[driverName] && bodyStatus[driverName];
@@ -448,6 +462,7 @@ internal static class DisposalStateWalker
         // through it disposed the driver. The unchanged state at the switch is the path taken when no
         // section matches, and it participates in the merge; when a default section makes that path
         // impossible, including it can only suppress a report, never create a false positive.
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, sectionStatuses);
         foreach (string driverName in disposedStatus.Keys.ToList())
         {
             disposedStatus[driverName] = disposedStatus[driverName] && sectionStatuses.All(sectionStatus => sectionStatus[driverName]);
@@ -496,6 +511,7 @@ internal static class DisposalStateWalker
             completionStatuses.Add(catchStatus);
         }
 
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, completionStatuses);
         foreach (string driverName in disposedStatus.Keys.ToList())
         {
             disposedStatus[driverName] = completionStatuses.All(completionStatus => completionStatus[driverName]);

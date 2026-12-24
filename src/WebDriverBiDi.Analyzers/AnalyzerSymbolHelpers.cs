@@ -20,6 +20,12 @@ using Microsoft.CodeAnalysis.Text;
 /// </summary>
 internal static class AnalyzerSymbolHelpers
 {
+    private static readonly SyntaxKind[] LoopKinds =
+        [SyntaxKind.ForStatement, SyntaxKind.ForEachStatement, SyntaxKind.ForEachVariableStatement, SyntaxKind.WhileStatement, SyntaxKind.DoStatement];
+
+    private static readonly SyntaxKind[] ConditionalConstructKinds =
+        [SyntaxKind.IfStatement, SyntaxKind.SwitchStatement, SyntaxKind.TryStatement, SyntaxKind.ConditionalExpression, SyntaxKind.SwitchExpression];
+
     /// <summary>
     /// The name of the diagnostic property that BIDI007 and BIDI023 set on a diagnostic for an operation that
     /// runs before an <c>async</c> handler's first <c>await</c>, telling their code fix that awaiting first is
@@ -490,6 +496,82 @@ internal static class AnalyzerSymbolHelpers
 
         TextSpan firstYieldSpan = firstYield.Span;
         return node => node.SpanStart < firstYieldPosition && !node.Span.Contains(firstYieldSpan);
+    }
+
+    /// <summary>
+    /// Determines whether a node in a loop's body runs on every iteration that is entered, because no branch inside the
+    /// body encloses it.
+    /// </summary>
+    /// <param name="node">The node.</param>
+    /// <param name="loopBody">The body of the loop.</param>
+    /// <returns><see langword="true"/> if the node runs on every iteration; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// Such a node runs on the first iteration, and if it throws there no later iteration is reached, so a rule judging
+    /// it needs only the state the first iteration reaches it with. A <c>continue</c> before it needs no special
+    /// treatment: the walks carry the state at a <c>continue</c> on to the code after its branch, as they do at the
+    /// end of any branch.
+    /// </remarks>
+    internal static bool RunsOnEveryIteration(SyntaxNode node, StatementSyntax loopBody)
+    {
+        return !node.Ancestors().TakeWhile(ancestor => ancestor != loopBody).Any(IsBranchingConstruct);
+    }
+
+    /// <summary>
+    /// Determines whether a node is a <c>for</c>, <c>foreach</c>, <c>while</c> or <c>do</c> statement.
+    /// </summary>
+    /// <param name="node">The node to inspect.</param>
+    /// <returns><see langword="true"/> if the node is a loop; otherwise <see langword="false"/>.</returns>
+    internal static bool IsLoop(SyntaxNode node)
+    {
+        return Array.IndexOf(LoopKinds, node.Kind()) >= 0;
+    }
+
+    private static bool IsBranchingConstruct(SyntaxNode node)
+    {
+        return IsLoop(node) || Array.IndexOf(ConditionalConstructKinds, node.Kind()) >= 0 || IsShortCircuitOperation(node);
+    }
+
+    /// <summary>
+    /// Stops tracking every name that at least one path through a branch no longer tracks.
+    /// </summary>
+    /// <param name="state">The state at the branch point, keyed by local variable name, updated in place.</param>
+    /// <param name="pathStates">The state at the end of each path through the branch.</param>
+    /// <remarks>
+    /// A path that declared a variable reusing a sibling scope's name forgot that name, so after the branch the name
+    /// may refer to either variable, and neither state applies.
+    /// </remarks>
+    internal static void ForgetNamesUntrackedOnAnyPath(Dictionary<string, bool> state, IEnumerable<Dictionary<string, bool>> pathStates)
+    {
+        foreach (Dictionary<string, bool> pathState in pathStates)
+        {
+            foreach (string name in state.Keys.Where(name => !pathState.ContainsKey(name)).ToList())
+            {
+                state.Remove(name);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Removes the loop variables a <c>foreach</c> statement declares from a walk's name-keyed state.
+    /// </summary>
+    /// <param name="forEachStatement">The <c>foreach</c> statement.</param>
+    /// <param name="state">The state, keyed by local variable name.</param>
+    /// <remarks>
+    /// A local cannot share its name with a local of an enclosing scope, so a loop variable can only reuse the name
+    /// of a sibling scope's variable, whose state says nothing about the loop variable.
+    /// </remarks>
+    internal static void ForgetForEachVariables(CommonForEachStatementSyntax forEachStatement, Dictionary<string, bool> state)
+    {
+        if (forEachStatement is ForEachStatementSyntax simpleForEach)
+        {
+            state.Remove(simpleForEach.Identifier.ValueText);
+            return;
+        }
+
+        foreach (SingleVariableDesignationSyntax designation in ((ForEachVariableStatementSyntax)forEachStatement).Variable.DescendantNodes().OfType<SingleVariableDesignationSyntax>())
+        {
+            state.Remove(designation.Identifier.ValueText);
+        }
     }
 
     /// <summary>
