@@ -687,29 +687,42 @@ public class TransportEventSourceIntegrationTests
         string eventJson = """{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""";
         await transport.ConnectAsync("ws://localhost", cancellationToken);
 
-        // The reader blocks in the handler for the first event, leaving two more unread on the first
-        // session's queue, and the reconnect gives up waiting for it.
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await firstHandlerBlockedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await connection.RaiseRemoteDisconnectedEventAsync();
+        // The handler blocks the reader until the test releases it, and the transport's shutdown waits run on a
+        // virtual clock. If anything below fails before the release, disposing the transport would wait forever
+        // for that reader on a clock nothing advances, hanging the run instead of reporting the failure, so the
+        // finally block releases the handler and elapses every timeout. After a run that succeeded, there is
+        // nothing left for either to affect.
+        try
+        {
+            // The reader blocks in the handler for the first event, leaving two more unread on the first
+            // session's queue, and the reconnect gives up waiting for it.
+            await connection.RaiseDataReceivedEventAsync(eventJson);
+            await firstHandlerBlockedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            await connection.RaiseDataReceivedEventAsync(eventJson);
+            await connection.RaiseDataReceivedEventAsync(eventJson);
+            await connection.RaiseRemoteDisconnectedEventAsync();
 
-        Task reconnectTask = transport.ConnectAsync("ws://localhost", cancellationToken);
-        await timeProvider.AdvanceUntilCompletedAsync(reconnectTask, transport.ShutdownTimeout + TimeSpan.FromMilliseconds(1), cancellationToken);
-        await reconnectTask;
+            Task reconnectTask = transport.ConnectAsync("ws://localhost", cancellationToken);
+            await timeProvider.AdvanceUntilCompletedAsync(reconnectTask, transport.ShutdownTimeout + TimeSpan.FromMilliseconds(1), cancellationToken);
+            await reconnectTask;
 
-        // The new session sends one command and receives its response.
-        Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
-        await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{command.CommandId}}, "result": { "value": "response value" } }""");
-        Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, cancellationToken));
+            // The new session sends one command and receives its response.
+            Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
+            await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{command.CommandId}}, "result": { "value": "response value" } }""");
+            Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, cancellationToken));
 
-        // Releasing the handler lets the previous session's reader process all three events.
-        releaseFirstHandlerTaskCompletionSource.SetResult();
-        await staleEventsProcessedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            // Releasing the handler lets the previous session's reader process all three events.
+            releaseFirstHandlerTaskCompletionSource.TrySetResult();
+            await staleEventsProcessedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
-        listener.ClearEvents();
-        await transport.DisconnectAsync(cancellationToken);
+            listener.ClearEvents();
+            await transport.DisconnectAsync(cancellationToken);
+        }
+        finally
+        {
+            releaseFirstHandlerTaskCompletionSource.TrySetResult();
+            timeProvider.Advance(TimeSpan.FromHours(1));
+        }
 
         EventWrittenEventArgs statisticsEvent = Assert.Single(listener.GetEventsForEventName("MessageStatistics"));
         ReadOnlyCollection<object?>? payload = statisticsEvent.Payload;
