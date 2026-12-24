@@ -8,10 +8,6 @@ using WebDriverBiDi.TestUtilities;
 [Collection("EventSourceTests")]
 public class EventObserverTests
 {
-    // A safety bound, not a timing expectation: the waits it guards end when the EventSource counter event
-    // is written, so this only turns a hang into a failure.
-    private static readonly TimeSpan CounterEventSafetyBound = TimeSpan.FromSeconds(30);
-
     [Fact]
     public async Task TestObserverCanHandleObservableEvent()
     {
@@ -255,9 +251,9 @@ public class EventObserverTests
         // Ensure both handlers have started so that whenAllTask is not yet complete
         // when WaitForCapturedTasksCompleteAsync enters the IsCompleted check, exercising
         // the Task.Delay / Task.WhenAny branch with whenAllTask completing first.
-        await bothStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await bothStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
-        bool fulfilled = await observer.WaitForCapturedTasksCompleteAsync(2, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        bool fulfilled = await observer.WaitForCapturedTasksCompleteAsync(2, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.True(fulfilled);
         Assert.False(observer.IsCapturing);
     }
@@ -306,7 +302,7 @@ public class EventObserverTests
         fakeTimeProvider.Advance(timeout + TimeSpan.FromMilliseconds(1));
 
         Assert.False(await waitTask);
-        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Same(fault, errorInfo.Exception);
         Assert.Equal(observer.Id, errorInfo.ObserverId);
         Assert.True(errorInfo.IsAsynchronousHandler);
@@ -340,7 +336,7 @@ public class EventObserverTests
         cancellationTokenSource.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await waitTask);
-        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Same(fault, errorInfo.Exception);
         observer.StopCapturingTasks();
     }
@@ -368,7 +364,7 @@ public class EventObserverTests
         observer.Dispose();
 
         await Assert.ThrowsAsync<ObjectDisposedException>(async () => await waitTask);
-        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Same(fault, errorInfo.Exception);
     }
 
@@ -392,7 +388,7 @@ public class EventObserverTests
 
         observer.StopCapturingTasks();
 
-        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Same(fault, errorInfo.Exception);
         Assert.Empty(observer.GetCapturedTasks());
     }
@@ -416,7 +412,7 @@ public class EventObserverTests
 
         observer.Dispose();
 
-        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Same(fault, errorInfo.Exception);
     }
 
@@ -448,7 +444,7 @@ public class EventObserverTests
         InvalidOperationException fault = new("Simulated late handler failure");
         handlerResult.SetException(fault);
 
-        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Same(fault, errorInfo.Exception);
     }
 
@@ -479,7 +475,7 @@ public class EventObserverTests
         InvalidOperationException fault = new("Simulated late handler failure");
         handlerResult.SetException(fault);
 
-        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Same(fault, errorInfo.Exception);
     }
 
@@ -601,7 +597,7 @@ public class EventObserverTests
         await testEventSource.RaiseTestEventAsync("myValue2");
 
         // Ensure both handlers have started before cancelling.
-        await bothStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await bothStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Task waitTask = observer.WaitForCapturedTasksCompleteAsync(2, TimeSpan.FromSeconds(1), cancellationTokenSource.Token);
         cancellationTokenSource.Cancel();
@@ -686,7 +682,7 @@ public class EventObserverTests
 
         // Ensure both handlers have started before waiting, so capture completes
         // immediately and the remaining timeout is spent waiting for slow execution.
-        await bothStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await bothStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Task<bool> waitTask = observer.WaitForCapturedTasksCompleteAsync(2, timeout, TestContext.Current.CancellationToken);
         await timeProvider.AdvanceUntilCompletedAsync(waitTask, timeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
@@ -749,7 +745,7 @@ public class EventObserverTests
 
         // Ensure both handlers have started before waiting, so capture completes
         // immediately and the remaining timeout is spent waiting for slow execution.
-        await bothStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await bothStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // With both tasks already buffered, the wait proceeds synchronously through the
         // capture phase and creates the completion-phase delay against the fake provider
@@ -809,12 +805,12 @@ public class EventObserverTests
 
         // Both tasks are buffered; the wait consumes the first and auto-closes, draining
         // the faulted second task as a surplus task.
-        Task[] capturedTasks = await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task[] capturedTasks = await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         _ = Assert.Single(capturedTasks);
 
         // The drain is the only route by which the surplus task's fault can surface, so it is
         // reported exactly once, attributed to the observer that produced it.
-        await errorReported.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await errorReported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         lock (reportedErrors)
         {
             EventObserverErrorInfo reportedError = Assert.Single(reportedErrors);
@@ -987,7 +983,7 @@ public class EventObserverTests
 
         // Both handlers are parked on the gate, so the captured tasks are incomplete when the wait
         // consults the budget.
-        await bothStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await bothStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         bool fulfilled = await observer.WaitForCapturedTasksCompleteAsync(2, timeout, TestContext.Current.CancellationToken);
 
@@ -997,7 +993,7 @@ public class EventObserverTests
         // Let the handlers finish, so the in-flight counter is settled before the next test in this
         // serialized collection runs.
         gateTaskCompletionSource.SetResult();
-        await bothFinishedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await bothFinishedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -1028,9 +1024,9 @@ public class EventObserverTests
         await testEventSource.RaiseTestEventAsync("myValue2");
 
         // Wait until both handlers are running so whenAllTask.IsCompleted is false.
-        await bothStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await bothStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
-        Task<bool> waitTask = observer.WaitForCapturedTasksCompleteAsync(2, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task<bool> waitTask = observer.WaitForCapturedTasksCompleteAsync(2, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Release the gate after WaitForCapturedTasksCompleteAsync is inside WhenAny, letting
         // whenAllTask win the race and take the else branch to cancel the delay task.
@@ -1084,14 +1080,14 @@ public class EventObserverTests
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue1");
         await testEventSource.RaiseTestEventAsync("myValue2");
-        await bothStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await bothStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Task<bool> waitTask = observer.WaitForCapturedTasksCompleteAsync(2, Timeout.InfiniteTimeSpan, TestContext.Current.CancellationToken);
         Assert.False(waitTask.IsCompleted);
 
         gateTaskCompletionSource.TrySetResult();
 
-        bool fulfilled = await waitTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        bool fulfilled = await waitTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.True(fulfilled);
         Assert.False(observer.IsCapturing);
     }
@@ -1141,12 +1137,12 @@ public class EventObserverTests
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue1");
         await testEventSource.RaiseTestEventAsync("myValue2");
-        await bothStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await bothStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Task<bool> waitTask = observer.WaitForCapturedTasksCompleteAsync(2, Timeout.InfiniteTimeSpan, cancellationTokenSource.Token);
         cancellationTokenSource.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await waitTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await waitTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
         Assert.False(observer.IsCapturing);
 
         await DrainHandlerTasksAsync(handlerCancellationTokenSource, handlerTasks, handlerTasksLock);
@@ -1261,7 +1257,7 @@ public class EventObserverTests
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue");
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Task[] tasks = observer.GetCapturedTasks();
         _ = Assert.Single(tasks);
         Assert.False(tasks[0].IsCompleted);
@@ -1356,8 +1352,8 @@ public class EventObserverTests
         await using EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(DistinctTaskHandler);
         observer.StartCapturingTasks();
 
-        Task<Task[]> waiter1 = observer.WaitForCapturedTasksAsync(3, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        Task<Task[]> waiter2 = observer.WaitForCapturedTasksAsync(3, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task<Task[]> waiter1 = observer.WaitForCapturedTasksAsync(3, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Task<Task[]> waiter2 = observer.WaitForCapturedTasksAsync(3, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         for (int i = 0; i < 6; i++)
         {
@@ -1416,7 +1412,7 @@ public class EventObserverTests
 
         // WaitForAsync(2) will collect both tasks and then try to auto-close.
         // StopCapturing() races with that auto-close from the calling thread.
-        Task<Task[]> waitTask = observer.WaitForCapturedTasksAsync(2, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task<Task[]> waitTask = observer.WaitForCapturedTasksAsync(2, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.True(waitTask.IsCompleted, "The wait should have completed synchronously from the buffered tasks.");
         Assert.False(observer.IsCapturing);
         observer.StopCapturingTasks();
@@ -1498,15 +1494,15 @@ public class EventObserverTests
 
             // Raise the raced event — its task will be in-flight when the channel closes.
             await testEventSource.RaiseTestEventAsync("raced");
-            await handlerStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await handlerStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
             // WaitForAsync collects 1 task, auto-closes the channel, and drains the raced task.
-            Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
             _ = Assert.Single(tasks);
 
             // Let the raced handler fault and wait for the finally block to run.
             allowFaultTaskCompletionSource.TrySetResult();
-            await handlerFaultedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await handlerFaultedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
             // handlerFaultedTaskCompletionSource fires from the finally block, which runs
             // before the async state machine calls SetException to transition the task to
@@ -1544,7 +1540,7 @@ public class EventObserverTests
         await testEventSource.RaiseTestEventAsync("raced");
 
         // WaitForAsync collects 1 task, auto-closes, and drains the already-faulted raced task.
-        Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         _ = Assert.Single(tasks);
 
         // Force garbage collection to trigger UnobservedTaskException
@@ -1606,7 +1602,7 @@ public class EventObserverTests
 
         // Let the handler fault after the wait has been abandoned.
         allowFaultTaskCompletionSource.TrySetResult();
-        await handlerFaultedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await handlerFaultedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // handlerFaultedTaskCompletionSource fires from the finally block, which runs
         // before the async state machine calls SetException to transition the task to
@@ -1640,8 +1636,8 @@ public class EventObserverTests
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(DistinctTaskHandler);
         observer.StartCapturingTasks();
 
-        Task<Task[]> waiter1 = observer.WaitForCapturedTasksAsync(2, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        Task<Task[]> waiter2 = observer.WaitForCapturedTasksAsync(2, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task<Task[]> waiter1 = observer.WaitForCapturedTasksAsync(2, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Task<Task[]> waiter2 = observer.WaitForCapturedTasksAsync(2, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         for (int i = 0; i < 4; i++)
         {
@@ -1672,7 +1668,7 @@ public class EventObserverTests
             await testEventSource.RaiseTestEventAsync($"value{i}");
         }
 
-        Task[] firstBatch = await observer.WaitForCapturedTasksAsync(2, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task[] firstBatch = await observer.WaitForCapturedTasksAsync(2, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Raise further events — these must not be captured because the channel is closed.
         for (int i = 3; i < 6; i++)
@@ -1836,7 +1832,7 @@ public class EventObserverTests
             // Wait for the handler to signal just before throwing, then wait (bounded) for its task to
             // reach the Faulted state — which also runs the ExecuteSynchronously fault continuation that
             // observes the exception — rather than betting a fixed delay is long enough.
-            await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
             await WaitUntilFaultedAsync(handlerTask!, TestContext.Current.CancellationToken);
             return new WeakReference<Task>(handlerTask!);
         }
@@ -1868,11 +1864,11 @@ public class EventObserverTests
 
         // handlerReachedAsyncTaskCompletionSource is set before the first real await, so the
         // handler has started but has not yet set handlerCompleted.
-        await handlerReachedAsyncTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await handlerReachedAsyncTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.False(handlerCompleted);
 
         resumeHandlerTaskCompletionSource.SetResult();
-        await handlerFinishedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await handlerFinishedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.True(handlerCompleted);
     }
 
@@ -1889,7 +1885,7 @@ public class EventObserverTests
         await testEventSource.RaiseTestEventAsync("myValue");
 
         // Wait for the increment event to land.
-        List<System.Diagnostics.Tracing.EventWrittenEventArgs> incrementEvents = listener.WaitForEventCount("AsyncHandlerTaskCount", 1, CounterEventSafetyBound);
+        List<System.Diagnostics.Tracing.EventWrittenEventArgs> incrementEvents = listener.WaitForEventCount("AsyncHandlerTaskCount", 1, TestTimeouts.SafetyBound);
         Assert.NotEmpty(incrementEvents);
         int? incrementPayload = incrementEvents[0].Payload is [int c] ? c : null;
         Assert.NotNull(incrementPayload);
@@ -1897,7 +1893,7 @@ public class EventObserverTests
         taskCompletionSource.TrySetResult();
 
         // Wait for the decrement event to land.
-        List<System.Diagnostics.Tracing.EventWrittenEventArgs> allEvents = listener.WaitForEventCount("AsyncHandlerTaskCount", 2, CounterEventSafetyBound);
+        List<System.Diagnostics.Tracing.EventWrittenEventArgs> allEvents = listener.WaitForEventCount("AsyncHandlerTaskCount", 2, TestTimeouts.SafetyBound);
         Assert.True(allEvents.Count >= 2);
 
         // The decrement value must be strictly less than the increment value, regardless
@@ -1927,7 +1923,7 @@ public class EventObserverTests
 
         await testEventSource.RaiseTestEventAsync("myValue");
 
-        List<System.Diagnostics.Tracing.EventWrittenEventArgs> allEvents = listener.WaitForEventCount("AsyncHandlerTaskCount", 2, CounterEventSafetyBound);
+        List<System.Diagnostics.Tracing.EventWrittenEventArgs> allEvents = listener.WaitForEventCount("AsyncHandlerTaskCount", 2, TestTimeouts.SafetyBound);
         Assert.True(allEvents.Count >= 2);
     }
 
@@ -1947,7 +1943,7 @@ public class EventObserverTests
 
         await testEventSource.RaiseTestEventAsync("myValue");
 
-        List<System.Diagnostics.Tracing.EventWrittenEventArgs> allEvents = listener.WaitForEventCount("AsyncHandlerTaskCount", 2, CounterEventSafetyBound);
+        List<System.Diagnostics.Tracing.EventWrittenEventArgs> allEvents = listener.WaitForEventCount("AsyncHandlerTaskCount", 2, TestTimeouts.SafetyBound);
         Assert.Equal(2, allEvents.Count);
         ReadOnlyCollection<object?>? firstPayload = allEvents[0].Payload;
         Assert.NotNull(firstPayload);
@@ -1984,7 +1980,7 @@ public class EventObserverTests
             "null task observer");
 
         await testEventSource.RaiseTestEventAsync("myValue");
-        await reporterInvokedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await reporterInvokedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.NotNull(reportedErrorInfo);
         Assert.Equal(observer.Id, reportedErrorInfo.ObserverId);
@@ -1999,7 +1995,7 @@ public class EventObserverTests
         // Before the guard, the increment happened and the decrement could not, because the
         // continuation carrying it cannot be attached to a null task. This class runs in a serialized
         // collection, so no other test's counter activity can appear here.
-        List<System.Diagnostics.Tracing.EventWrittenEventArgs> counterEvents = listener.WaitForEventCount("AsyncHandlerTaskCount", 2, CounterEventSafetyBound);
+        List<System.Diagnostics.Tracing.EventWrittenEventArgs> counterEvents = listener.WaitForEventCount("AsyncHandlerTaskCount", 2, TestTimeouts.SafetyBound);
         Assert.Equal(2, counterEvents.Count);
         int incrementedValue = Assert.IsType<int>(Assert.IsType<ReadOnlyCollection<object?>>(counterEvents[0].Payload)[0]);
         int decrementedValue = Assert.IsType<int>(Assert.IsType<ReadOnlyCollection<object?>>(counterEvents[1].Payload)[0]);
@@ -2125,8 +2121,8 @@ public class EventObserverTests
 
         await testEventSource.RaiseTestEventAsync("value");
 
-        await handlerFaultedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        await reporterInvokedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await handlerFaultedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        await reporterInvokedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.NotNull(reportedErrorInfo);
         Assert.Equal("testModule.testEvent", reportedErrorInfo.ObservableEventName);
@@ -2161,7 +2157,7 @@ public class EventObserverTests
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
 
         await testEventSource.RaiseTestEventAsync("value");
-        await reporterInvokedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await reporterInvokedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.NotNull(reportedErrorInfo);
         Assert.Equal(observer.Id, reportedErrorInfo.ObserverId);
@@ -2197,7 +2193,7 @@ public class EventObserverTests
         Task<Task[]> waitTask = observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         observer.Dispose();
 
-        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await waitTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await waitTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
         Assert.Equal(0, testEventSource.TestObservableEvent.CurrentObserverCount);
     }
 
@@ -2211,7 +2207,7 @@ public class EventObserverTests
         Task<bool> waitTask = observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         await observer.DisposeAsync();
 
-        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await waitTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await waitTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -2223,7 +2219,7 @@ public class EventObserverTests
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("value");
 
-        Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         observer.Dispose();
 
         _ = Assert.Single(tasks);
@@ -2283,7 +2279,7 @@ public class EventObserverTests
     private static async Task WaitUntilFaultedAsync(Task task, CancellationToken cancellationToken)
     {
         await task.ContinueWith(static _ => { }, TaskContinuationOptions.ExecuteSynchronously)
-            .WaitAsync(TimeSpan.FromSeconds(5), cancellationToken)
+            .WaitAsync(TestTimeouts.SafetyBound, cancellationToken)
             .ConfigureAwait(false);
 
         Assert.True(task.IsFaulted, "The handler task did not transition to Faulted within the timeout.");

@@ -20,7 +20,7 @@ public class BrowserModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowserModule module = driver.Browser;
 
@@ -45,7 +45,7 @@ public class BrowserModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowserModule module = driver.Browser;
 
@@ -72,7 +72,7 @@ public class BrowserModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowserModule module = driver.Browser;
 
@@ -100,7 +100,7 @@ public class BrowserModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowserModule module = driver.Browser;
 
@@ -147,7 +147,7 @@ public class BrowserModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowserModule module = driver.Browser;
 
@@ -209,7 +209,7 @@ public class BrowserModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowserModule module = driver.Browser;
 
@@ -259,7 +259,7 @@ public class BrowserModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowserModule module = driver.Browser;
 
@@ -297,7 +297,7 @@ public class BrowserModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowserModule module = driver.Browser;
 
@@ -326,7 +326,7 @@ public class BrowserModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowserModule module = driver.Browser;
 
@@ -359,7 +359,7 @@ public class BrowserModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowserModule module = driver.Browser;
 
@@ -399,7 +399,7 @@ public class BrowserModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowserModule module = driver.Browser;
 
@@ -424,7 +424,7 @@ public class BrowserModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowserModule module = driver.Browser;
 

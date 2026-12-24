@@ -33,7 +33,7 @@ public class ObservableEventExtensionsTests
 
         await testEventSource.RaiseTestEventAsync("value1");
         await testEventSource.RaiseTestEventAsync("value2");
-        await twoReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await twoReceived.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, received.Count);
         Assert.Equal("value1", received[0]);
@@ -63,7 +63,7 @@ public class ObservableEventExtensionsTests
             onCompleted: () => completed.TrySetResult(true)));
 
         subscription.Dispose();
-        await completed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await completed.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.True(completed.Task.IsCompletedSuccessfully);
     }
@@ -90,7 +90,7 @@ public class ObservableEventExtensionsTests
         // again; and disposing the subscription detaches the collector from the source,
         // so no later event can even be queued. Both facts are observable directly, with
         // no need to wait for a background task that could still be running.
-        await completed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await completed.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal(0, testEventSource.TestObservableEvent.CurrentObserverCount);
 
         int countAfterDispose = received.Count;
@@ -115,7 +115,7 @@ public class ObservableEventExtensionsTests
             onError: ex => errorReceived.TrySetResult(ex)));
 
         await testEventSource.RaiseTestEventAsync("value");
-        Exception received = await errorReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Exception received = await errorReceived.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Same(thrown, received);
     }
@@ -138,12 +138,12 @@ public class ObservableEventExtensionsTests
 
         // Disposing the subscription ends the delivery loop, which invokes OnCompleted.
         subscription.Dispose();
-        await completedInvoked.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await completedInvoked.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // The Rx grammar requires OnCompleted to be terminal: even though it threw, OnError must
         // not follow it. Once the delivery loop has ended no further observer call can be made, so
         // waiting for Completion makes the absence of OnError a deterministic fact.
-        await Assert.IsType<ObservableEventSubscription<TestObservableEventArgs>>(subscription).CompletionTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await Assert.IsType<ObservableEventSubscription<TestObservableEventArgs>>(subscription).CompletionTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.False(errorInvoked.Task.IsCompleted);
     }
 
@@ -182,7 +182,7 @@ public class ObservableEventExtensionsTests
 
             // Disposing the subscription ends the delivery loop, which invokes OnCompleted.
             subscription.Dispose();
-            await completedInvoked.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await completedInvoked.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
             // The signal above is raised from inside OnCompleted, so the delivery loop has not
             // necessarily finished unwinding yet. Wait for it to reach its final state before
@@ -191,7 +191,7 @@ public class ObservableEventExtensionsTests
             // does not itself observe a fault and cannot mask the very thing the test checks.
             Task completion = Assert.IsType<ObservableEventSubscription<TestObservableEventArgs>>(subscription).CompletionTask;
             await completion.ContinueWith(static _ => { }, TaskContinuationOptions.ExecuteSynchronously)
-                .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                .WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
             return new WeakReference<Task>(completion);
         }
     }
@@ -230,8 +230,8 @@ public class ObservableEventExtensionsTests
         await testEventSource.RaiseTestEventAsync("value1");
         await testEventSource.RaiseTestEventAsync("value2");
         await Task.WhenAll(
-            sub1Done.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken),
-            sub2Done.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            sub1Done.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken),
+            sub2Done.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
 
         Assert.Equal(2, received1.Count);
         Assert.Equal(2, received2.Count);
@@ -254,8 +254,8 @@ public class ObservableEventExtensionsTests
 
         await testEventSource.RaiseTestEventAsync("value");
         await Task.WhenAll(
-            result1.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken),
-            result2.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            result1.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken),
+            result2.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
 
         Assert.Equal("value", await result1.Task);
         Assert.Equal("value", await result2.Task);
@@ -279,7 +279,7 @@ public class ObservableEventExtensionsTests
         Assert.False(subscription.CompletionTask.IsCompleted);
 
         subscription.Dispose();
-        await subscription.CompletionTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await subscription.CompletionTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Completion follows OnCompleted, never precedes it.
         Assert.True(subscription.CompletionTask.IsCompletedSuccessfully);
@@ -301,7 +301,7 @@ public class ObservableEventExtensionsTests
         // OnNext threw, so the loop reported the error and ended on its own, without disposal;
         // the error handler's own exception is discarded rather than faulting the task.
         Task completion = Assert.IsType<ObservableEventSubscription<TestObservableEventArgs>>(subscription).CompletionTask;
-        await completion.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await completion.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.True(completion.IsCompletedSuccessfully);
 
         // Disposing after the loop already released the collector is harmless.

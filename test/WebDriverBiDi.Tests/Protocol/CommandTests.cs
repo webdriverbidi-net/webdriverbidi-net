@@ -353,7 +353,7 @@ public class CommandTests
         command.SetResult(new TestCommandResult());
         using CancellationTokenSource cts = new();
 
-        bool completed = await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), cts.Token);
+        bool completed = await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, cts.Token);
         Assert.True(completed);
     }
 
@@ -366,7 +366,7 @@ public class CommandTests
         using CancellationTokenSource cts = new();
         cts.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, cts.Token));
     }
 
     [Fact]
@@ -379,7 +379,7 @@ public class CommandTests
         using CancellationTokenSource cts = new(TimeSpan.FromMilliseconds(50), timeProvider);
         timeProvider.Advance(TimeSpan.FromSeconds(1));
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await command.WaitForCompletionAsync(TimeSpan.FromSeconds(30), cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, cts.Token));
     }
 
     [Fact]
@@ -390,7 +390,7 @@ public class CommandTests
         Command command = new(1, new TestCommandParameters("module.command"), new FakeTimeProvider());
         using CancellationTokenSource cts = new();
 
-        Task<bool> waitTask = command.WaitForCompletionAsync(TimeSpan.FromSeconds(30), cts.Token);
+        Task<bool> waitTask = command.WaitForCompletionAsync(TestTimeouts.SafetyBound, cts.Token);
         Assert.False(waitTask.IsCompleted);
         cts.Cancel();
 
@@ -415,7 +415,7 @@ public class CommandTests
             },
         };
 
-        Assert.True(await command.WaitForCompletionAsync(TimeSpan.FromSeconds(30), callerTokenSource.Token));
+        Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, callerTokenSource.Token));
         Assert.True(command.TryGetResult(out _));
     }
 
@@ -432,7 +432,7 @@ public class CommandTests
             },
         };
 
-        Assert.True(await command.WaitForCompletionAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
         Assert.True(command.TryGetResult(out _));
     }
 
@@ -445,7 +445,7 @@ public class CommandTests
         Command command = new(1, new TestCommandParameters("module.command"), new FakeTimeProvider());
         using CancellationTokenSource cts = new();
 
-        Task<bool> waitTask = command.WaitForCompletionAsync(TimeSpan.FromSeconds(30), cts.Token);
+        Task<bool> waitTask = command.WaitForCompletionAsync(TestTimeouts.SafetyBound, cts.Token);
         Assert.False(waitTask.IsCompleted);
         command.SetException(new WebDriverBiDiException("fault during wait"));
 
@@ -462,7 +462,7 @@ public class CommandTests
         Command command = new(1, new TestCommandParameters("module.command"), new FakeTimeProvider());
         using CancellationTokenSource cts = new();
 
-        Task<bool> waitTask = command.WaitForCompletionAsync(TimeSpan.FromSeconds(30), cts.Token);
+        Task<bool> waitTask = command.WaitForCompletionAsync(TestTimeouts.SafetyBound, cts.Token);
         Assert.False(waitTask.IsCompleted);
         command.Cancel();
 

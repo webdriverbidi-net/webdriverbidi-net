@@ -147,7 +147,7 @@ public class RealmCreatedEventArgsTests
     private async Task<RealmCreatedEventArgs?> GenerateEventArgs(string json)
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
         RealmCreatedEventArgs? eventArgs = null;
@@ -155,7 +155,7 @@ public class RealmCreatedEventArgsTests
 
         observer.StartCapturingTasks();
         await connection.RaiseDataReceivedEventAsync(json);
-        Assert.True(await observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        Assert.True(await observer.WaitForCapturedTasksCompleteAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
         return eventArgs;
     }
 }

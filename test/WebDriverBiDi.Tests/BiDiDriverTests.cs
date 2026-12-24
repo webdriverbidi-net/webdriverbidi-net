@@ -62,7 +62,7 @@ public class BiDiDriverTests
         });
 
         Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(1500), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         string commandName = "module.command";
@@ -90,7 +90,7 @@ public class BiDiDriverTests
         });
 
         Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(1500), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         string commandName = "module.command";
@@ -130,7 +130,7 @@ public class BiDiDriverTests
         });
 
         Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(1500), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         string commandName = "module.command";
@@ -149,7 +149,7 @@ public class BiDiDriverTests
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         await connection.RaiseRemoteDisconnectedEventAsync();
-        ConnectionLostEventArgs args = await lost.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        ConnectionLostEventArgs args = await lost.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         int forwarders = transport.OnConnectionLost.CurrentObserverCount;
         await driver.DisposeAsync();
 
@@ -184,7 +184,7 @@ public class BiDiDriverTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(errorJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.NotNull(response);
 
@@ -223,7 +223,7 @@ public class BiDiDriverTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal(eventName, receivedEvent);
         Assert.NotNull(receivedData);
@@ -296,11 +296,11 @@ public class BiDiDriverTests
 
         // The event is held inside the processing loop when the stop begins, so the stop must process
         // it before completing; releasing the gate afterwards lets that happen without a timed delay.
-        await processingReached.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await processingReached.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Task stopTask = driver.StopAsync(TestContext.Current.CancellationToken);
         gate.TrySetResult();
-        await stopTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await stopTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal(eventName, receivedEvent);
         Assert.NotNull(receivedData);
@@ -337,7 +337,7 @@ public class BiDiDriverTests
                             }
                             """;
         await connection.RaiseDataReceivedEventAsync(serialized);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal(serialized, receivedMessage);
     }
 
@@ -366,7 +366,7 @@ public class BiDiDriverTests
                             }
                             """;
         await connection.RaiseDataReceivedEventAsync(serialized);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal(serialized, receivedMessage);
     }
 
@@ -416,8 +416,8 @@ public class BiDiDriverTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await handlerFaultedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        await errorReportedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await handlerFaultedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        await errorReportedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.NotNull(errorInfo);
         Assert.Equal(browsingContextObserver.Id, errorInfo.ObserverId);
@@ -587,7 +587,7 @@ public class BiDiDriverTests
 
         string lateResponse = """{"type":"success","id":1,"result":{"parameterName":"parameterValue"}}""";
         await connection.RaiseDataReceivedEventAsync(lateResponse);
-        await discardedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await discardedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.False(unknownMessageReceived);
         Task secondCommandTask = driver.ExecuteCommandAsync(new TestCommandParameters("test.command"), cancellationToken: TestContext.Current.CancellationToken);
@@ -694,7 +694,7 @@ public class BiDiDriverTests
         await using BiDiDriver driver = new();
         Assert.False(driver.IsStarted);
         await driver.StartAsync($"ws://localhost:{server.Port}", TestContext.Current.CancellationToken);
-        await connectionTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await connectionTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.True(driver.IsStarted);
         await driver.StopAsync(TestContext.Current.CancellationToken);
         Assert.False(driver.IsStarted);
@@ -711,7 +711,7 @@ public class BiDiDriverTests
         // relays.
         TaskCompletionSource<EventObserverErrorInfo> errorReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         driver.OnEventHandlerErrorOccurred.AddObserver(e =>
         {
             errorReported.TrySetResult(e.ErrorInfo);
@@ -727,7 +727,7 @@ public class BiDiDriverTests
 
         await connection.RaiseDataReceivedEventAsync("""{ "type": "unknown" }""");
 
-        EventObserverErrorInfo errorInfo = await errorReported.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        EventObserverErrorInfo errorInfo = await errorReported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal("driver.unknownMessageReceived", errorInfo.ObservableEventName);
         Assert.Equal(failingObserver.Id, errorInfo.ObserverId);
         Assert.Equal("failing driver observer", errorInfo.ObserverDescription);
@@ -788,7 +788,7 @@ public class BiDiDriverTests
         };
 
         Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
 
         // Added after the transport is constructed, so the transport's own error observer, which tears the
         // session down, has run to completion before this one is notified.
@@ -800,16 +800,16 @@ public class BiDiDriverTests
 
         string connectionString = $"ws://127.0.0.1:{server.Port}";
         await driver.StartAsync(connectionString, testCancellationToken);
-        string firstConnectionId = await firstClientConnectedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken);
+        string firstConnectionId = await firstClientConnectedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
 
         await server.SendWebSocketDataAsync(firstConnectionId, """{"type":"event","method":"unregistered.event","params":{}}""");
-        await connectionErrorTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken);
+        await connectionErrorTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         Assert.False(driver.IsStarted);
         Assert.False(connection.IsActive);
 
         await driver.StopAsync(testCancellationToken);
         await driver.StartAsync(connectionString, testCancellationToken);
-        string secondConnectionId = await secondClientConnectedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken);
+        string secondConnectionId = await secondClientConnectedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         Assert.NotEqual(firstConnectionId, secondConnectionId);
 
         StatusCommandResult status = await driver.Session.StatusAsync(cancellationToken: testCancellationToken);
@@ -830,14 +830,14 @@ public class BiDiDriverTests
         Server server = new();
         server.OnClientConnected.AddObserver(ConnectionHandler);
         await server.StartAsync();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(30));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound);
         driver.TransportConfiguration.ProtocolErrorBehavior = TransportErrorBehavior.Collect;
         driver.TransportConfiguration.UnknownMessageBehavior = TransportErrorBehavior.Collect;
 
         try
         {
             await driver.StartAsync($"ws://localhost:{server.Port}", TestContext.Current.CancellationToken);
-            await connectionTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await connectionTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
             TaskCompletionSource logTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
             List<string> driverLog = [];
             driver.OnLogMessage.AddObserver(e =>
@@ -869,7 +869,7 @@ public class BiDiDriverTests
                                }
                                """;
             await server.SendWebSocketDataAsync(connectionId, eventJson);
-            await logTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await logTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
             Assert.Single(driverLog);
             Assert.Contains("Unexpected error parsing event JSON", driverLog[0]);
@@ -909,7 +909,7 @@ public class BiDiDriverTests
         try
         {
             await driver.StartAsync($"ws://localhost:{server.Port}", TestContext.Current.CancellationToken);
-            await connectionTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await connectionTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
             driver.BrowsingContext.OnLoad.AddObserver(e =>
             {
@@ -945,7 +945,7 @@ public class BiDiDriverTests
                           }
                           """;
             await server.SendWebSocketDataAsync(connectionId, json);
-            await logTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await logTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
             Assert.Single(driverLog);
             Assert.Contains("Unexpected error parsing error JSON", driverLog[0]);
@@ -983,7 +983,7 @@ public class BiDiDriverTests
         try
         {
             await driver.StartAsync($"ws://localhost:{server.Port}", TestContext.Current.CancellationToken);
-            await connectionTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await connectionTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
             TaskCompletionSource logTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
             List<string> driverLog = [];
@@ -1016,8 +1016,8 @@ public class BiDiDriverTests
                                """;
             await server.SendWebSocketDataAsync(connectionId, unparsableJson);
             await Task.WhenAll(
-                logTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken),
-                unknownMessageTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+                logTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken),
+                unknownMessageTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
 
             Assert.Single(driverLog);
             Assert.Contains("Unexpected error parsing JSON message", driverLog[0]);
@@ -1186,10 +1186,10 @@ public class BiDiDriverTests
             driver.ExecuteCommandAsync(command, cancellationToken: TestContext.Current.CancellationToken),
         ];
 
-        Task<TestCommandResult> firstFinished = await Task.WhenAny(parallelTasks).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task<TestCommandResult> firstFinished = await Task.WhenAny(parallelTasks).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         int indexOfFirstFinishedTask = Array.IndexOf(parallelTasks, firstFinished);
         delayResponseGateTaskCompletionSource.TrySetResult();
-        TestCommandResult[] results = await Task.WhenAll(parallelTasks).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        TestCommandResult[] results = await Task.WhenAll(parallelTasks).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal(1, indexOfFirstFinishedTask);
         Assert.Equal($"command result value for {delayCommandName}", results[0].Value);
@@ -1283,7 +1283,7 @@ public class BiDiDriverTests
             await connection.RaiseDataReceivedEventAsync(eventJson);
         });
 
-        await using (BiDiDriver driver = new(TimeSpan.FromMilliseconds(1500), transport))
+        await using (BiDiDriver driver = new(TestTimeouts.SafetyBound, transport))
         {
             await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
             TestCommandResult result = await driver.ExecuteCommandAsync(new TestCommandParameters("module.command"), cancellationToken: TestContext.Current.CancellationToken);
@@ -1509,7 +1509,7 @@ public class BiDiDriverTests
         });
 
         Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(1500), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         CommandParameters command = new TestCommandParameters("module.command");
@@ -1536,11 +1536,11 @@ public class BiDiDriverTests
         });
 
         Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(1500), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         CommandParameters command = new TestCommandParameters("module.command");
-        TestCommandResult result = await driver.ExecuteCommandAsync<TestCommandResult>(command, TimeSpan.FromMilliseconds(1500), TestContext.Current.CancellationToken);
+        TestCommandResult result = await driver.ExecuteCommandAsync<TestCommandResult>(command, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal("command result value", result.Value);
     }
 
@@ -1619,14 +1619,14 @@ public class BiDiDriverTests
             return Task.CompletedTask;
         });
         TestTransport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(30), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         using CancellationTokenSource cts = new();
         CommandParameters command = new TestCommandParameters("module.command");
 
-        Task<TestCommandResult> executeTask = driver.ExecuteCommandAsync<TestCommandResult>(command, TimeSpan.FromSeconds(30), cts.Token);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task<TestCommandResult> executeTask = driver.ExecuteCommandAsync<TestCommandResult>(command, TestTimeouts.SafetyBound, cts.Token);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await executeTask);
@@ -1637,7 +1637,7 @@ public class BiDiDriverTests
     {
         TestWebSocketConnection connection = new();
         TestTransport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(30), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await Assert.ThrowsAnyAsync<ArgumentNullException>(async () => await driver.ExecuteCommandAsync<TestCommandResult>(null!, cancellationToken: TestContext.Current.CancellationToken));
     }
 
@@ -1646,7 +1646,7 @@ public class BiDiDriverTests
     {
         TestWebSocketConnection connection = new();
         TestTransport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(30), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         CommandParameters command = new TestCommandParameters("module.command");
         await Assert.ThrowsAnyAsync<ArgumentOutOfRangeException>(async () => await driver.ExecuteCommandAsync<TestCommandResult>(command, TimeSpan.FromSeconds(-5), TestContext.Current.CancellationToken));
     }
@@ -1656,7 +1656,7 @@ public class BiDiDriverTests
     {
         TestWebSocketConnection connection = new();
         TestTransport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(30), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         CommandParameters command = new TestCommandParameters("module.command");
         ArgumentOutOfRangeException exception = await Assert.ThrowsAnyAsync<ArgumentOutOfRangeException>(async () => await driver.ExecuteCommandAsync<TestCommandResult>(command, TimeSpan.MaxValue, TestContext.Current.CancellationToken));
         Assert.Equal("commandTimeout", exception.ParamName);
@@ -1668,7 +1668,7 @@ public class BiDiDriverTests
     {
         TestWebSocketConnection connection = new();
         TestTransport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(30), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
         CommandParameters command = new TestCommandParameters("module.command");
         await Assert.ThrowsAnyAsync<WebDriverBiDiTimeoutException>(async () => await driver.ExecuteCommandAsync<TestCommandResult>(command, TimeSpan.Zero, TestContext.Current.CancellationToken));
@@ -1692,10 +1692,10 @@ public class BiDiDriverTests
             await connection.RaiseDataReceivedEventAsync(eventJson);
         });
         TestTransport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(30), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
         CommandParameters command = new TestCommandParameters("module.command");
-        TestCommandResult result = await driver.ExecuteCommandAsync<TestCommandResult>(command, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        TestCommandResult result = await driver.ExecuteCommandAsync<TestCommandResult>(command, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal("command result value", result.Value);
     }
 
@@ -1717,7 +1717,7 @@ public class BiDiDriverTests
             await connection.RaiseDataReceivedEventAsync(eventJson);
         });
         TestTransport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(30), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
         CommandParameters command = new TestCommandParameters("module.command");
         await driver.ExecuteCommandAsync<TestCommandResult>(command, Timeout.InfiniteTimeSpan, TestContext.Current.CancellationToken);
@@ -1743,7 +1743,7 @@ public class BiDiDriverTests
             await connection.RaiseDataReceivedEventAsync(eventJson);
         });
         TestTransport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(30), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
         CommandParameters command = new TestCommandParameters("module.command");
         await driver.ExecuteCommandAsync<TestCommandResult>(command, null, TestContext.Current.CancellationToken);
@@ -1916,7 +1916,7 @@ public class BiDiDriverTests
             string senderValue = $"sender-{i}";
             expectedValues[i] = senderValue;
             senderTasks[i] = Task.Run(async () => await driver.ExecuteCommandAsync(new TestCommandParameters("module.command", senderValue), cancellationToken: TestContext.Current.CancellationToken));
-            await sendCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await sendCompleted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         }
 
         Assert.Equal(callerCount, transport.PendingCommandCount);
@@ -1965,18 +1965,18 @@ public class BiDiDriverTests
 
         TestTimeProvider timeProvider = new();
         TestTransport transport = new(connection, timeProvider);
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(30), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         TestCommandParameters command = new("module.command");
         Task<TestCommandResult> executeTask = Task.Run(() => driver.ExecuteCommandAsync(command, cancellationToken: TestContext.Current.CancellationToken));
 
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         await connection.RaiseRemoteDisconnectedEventAsync();
 
         WebDriverBiDiConnectionException caught = await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(
-            () => executeTask.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+            () => executeTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
         Assert.Contains("Remote end closed the connection", caught.Message);
     }
 
@@ -2058,15 +2058,15 @@ public class BiDiDriverTests
         await connection.RaiseDataReceivedEventAsync(collectedEventJson);
         // Deliver the raced event — its handler starts and blocks.
         await connection.RaiseDataReceivedEventAsync(racedEventJson);
-        await handlerStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await handlerStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // WaitForAsync collects 1 task, auto-closes, drains the raced task.
-        Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         _ = Assert.Single(tasks);
 
         // Let the raced handler fault.
         allowFaultTaskCompletionSource.TrySetResult();
-        await errorReportedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await errorReportedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.NotNull(errorInfo);
         InvalidOperationException ex = Assert.IsType<InvalidOperationException>(errorInfo.Exception);
         Assert.Equal("raced task fault", ex.Message);
@@ -2156,14 +2156,14 @@ public class BiDiDriverTests
         });
 
         Task registrationTask = Task.Run(() => driver.RegisterModule(module), cancellationToken);
-        await registrationHoldsLock.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await registrationHoldsLock.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
         Task startTask = Task.Run(() => driver.StartAsync("ws://localhost:5555", cancellationToken), cancellationToken);
-        await connectReadyToPublish.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await connectReadyToPublish.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
         releaseRegistration.SetResult();
-        await registrationTask.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
-        await startTask.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await registrationTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        await startTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
         Assert.Equal(TransportState.Disconnected, stateObservedDuringRegistration);
 
@@ -2245,7 +2245,7 @@ public class BiDiDriverTests
                       }
                       """;
         await connection.RaiseDataReceivedEventAsync(json);
-        await eventReceivedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await eventReceivedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(() => driver.StopAsync(TestContext.Current.CancellationToken));
         Assert.IsType<WebDriverBiDiException>(exception.InnerException);
@@ -2307,7 +2307,7 @@ public class BiDiDriverTests
                       }
                       """;
         await connection.RaiseDataReceivedEventAsync(json);
-        await secondCaptureTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await secondCaptureTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal(1, Volatile.Read(ref errorObserverInvocationCount));
         Assert.Equal(2, Volatile.Read(ref capturedErrorCount));
 
@@ -2349,7 +2349,7 @@ public class BiDiDriverTests
 
         // The OnEventReceived observer completing proves the second dispatch stage ran even
         // though the module dispatch faulted.
-        await eventReceivedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await eventReceivedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(() => driver.StopAsync(TestContext.Current.CancellationToken));
         Assert.Contains(exception.Flatten().InnerExceptions, e => e.Message.Contains("module dispatch failure"));
@@ -2384,7 +2384,7 @@ public class BiDiDriverTests
                       }
                       """;
         await connection.RaiseDataReceivedEventAsync(json);
-        await eventReceivedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await eventReceivedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(() => driver.StopAsync(TestContext.Current.CancellationToken));
         AggregateException flattened = exception.Flatten();
@@ -2450,7 +2450,7 @@ public class BiDiDriverTests
         // a raw System.Text.Json exception, mirroring the handling of unreadable responses.
         TestWebSocketConnection connection = new();
         Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(1500), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         Input.PerformActionsCommandParameters parameters = new("myContext");
@@ -2476,7 +2476,7 @@ public class BiDiDriverTests
         });
 
         Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(1500), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         Input.ReleaseActionsCommandResult result = await driver.Input.ReleaseActionsAsync(new Input.ReleaseActionsCommandParameters("myContext"), cancellationToken: TestContext.Current.CancellationToken);
@@ -2495,7 +2495,7 @@ public class BiDiDriverTests
         });
 
         Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(1500), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         Input.ReleaseActionsCommandResult result = await driver.Input.ReleaseActionsAsync(new Input.ReleaseActionsCommandParameters("myContext"), cancellationToken: TestContext.Current.CancellationToken);
@@ -2516,7 +2516,7 @@ public class BiDiDriverTests
         });
 
         Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(1500), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         ResultWithOwnExtensionData result = await driver.ExecuteCommandAsync(new ResultShapeCommandParameters<ResultWithOwnExtensionData>(), cancellationToken: TestContext.Current.CancellationToken);
@@ -2538,7 +2538,7 @@ public class BiDiDriverTests
         });
 
         Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(1500), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         ResultWithIgnoredMembers result = await driver.ExecuteCommandAsync(new ResultShapeCommandParameters<ResultWithIgnoredMembers>(), cancellationToken: TestContext.Current.CancellationToken);
@@ -2560,7 +2560,7 @@ public class BiDiDriverTests
         });
 
         Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(1500), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         TestCommandResult result = await driver.ExecuteCommandAsync(new TestCommandParameters("module.command"), cancellationToken: TestContext.Current.CancellationToken);

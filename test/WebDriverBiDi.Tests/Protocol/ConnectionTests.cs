@@ -29,7 +29,7 @@ public class ConnectionTests
         Assert.True(connection.IsActive);
 
         connection.EndReceiveLoopWithConnectionError(new IOException("Simulated read failure"));
-        await notified.Task.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken);
+        await notified.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
 
         // The value captured inside the observer pins the ordering: the connection was already inactive when the
         // observer ran. The channel is still open, so the inactivity comes from the receive loop alone.
@@ -55,7 +55,7 @@ public class ConnectionTests
         Assert.True(connection.IsActive);
 
         connection.EndReceiveLoopWithRemoteDisconnect();
-        await notified.Task.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken);
+        await notified.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
 
         Assert.False(isActiveWhenNotified);
         Assert.False(connection.IsActive);
@@ -75,7 +75,7 @@ public class ConnectionTests
 
         await connection.StartAsync(ConnectionString, testCancellationToken);
         connection.EndReceiveLoopWithConnectionError(new IOException("Simulated read failure"));
-        await notified.Task.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken);
+        await notified.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
 
         // A send on a connection nothing reads could never be answered, so it is refused rather than written.
         WebDriverBiDiConnectionException exception = await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await connection.SendDataAsync("data"u8.ToArray(), testCancellationToken));
@@ -97,7 +97,7 @@ public class ConnectionTests
 
         await connection.StartAsync(ConnectionString, testCancellationToken);
         connection.EndReceiveLoopWithConnectionError(new IOException("Simulated read failure"));
-        await notified.Task.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken);
+        await notified.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         Assert.False(connection.IsActive);
 
         await connection.StartAsync(ConnectionString, testCancellationToken);
@@ -125,7 +125,7 @@ public class ConnectionTests
         await connection.StartAsync(ConnectionString, testCancellationToken);
         connection.EndReceiveLoopWithUnreportedFault(fault);
 
-        Assert.Same(fault, await notified.Task.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken));
+        Assert.Same(fault, await notified.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken));
         Assert.False(isActiveWhenNotified);
         Assert.False(connection.IsActive);
         Assert.True(connection.IsOpen);
@@ -193,7 +193,7 @@ public class ConnectionTests
         Task receiveLoopTask = connection.ReceiveLoopTask!;
 
         connection.EndReceiveLoopWithoutReporting();
-        await receiveLoopTask.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken);
+        await receiveLoopTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
 
         Assert.True(connection.IsOpen);
         Assert.False(connection.IsActive);
@@ -274,8 +274,8 @@ public class ConnectionTests
         Task receiveLoopTask = connection.ReceiveLoopTask!;
         connection.EndReceiveLoopWithConnectionError(new IOException("Simulated read failure"));
 
-        await notified.Task.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken);
-        await receiveLoopTask.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken);
+        await notified.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        await receiveLoopTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         Assert.False(connection.IsActive);
     }
 
@@ -294,7 +294,7 @@ public class ConnectionTests
 
         await connection.StartAsync(ConnectionString, testCancellationToken);
         connection.EndReceiveLoopWithConnectionError(new IOException("Simulated read failure"));
-        await notified.Task.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken);
+        await notified.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
 
         await connection.DisposeAsync();
 
