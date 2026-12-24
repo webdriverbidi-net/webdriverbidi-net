@@ -155,33 +155,25 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
 
     private static bool HasDisposalCall(IEnumerable<SyntaxNode> scopeNodes, string variableName)
     {
-        // Look for disposal invocations on the variable, spelled either observer.Dispose() or
-        // observer?.Dispose(). The conditional form binds its member through a
-        // MemberBindingExpression whose receiver is the enclosing ConditionalAccessExpression.
-        foreach (InvocationExpressionSyntax invocation in scopeNodes.OfType<InvocationExpressionSyntax>())
+        // A disposal method named on the handle counts when it is called (observer.Dispose(), observer?.Dispose(),
+        // observer!.Dispose(), ((IDisposable)observer).Dispose()), or when its method group is passed to code that
+        // takes over calling it (cancellationToken.Register(observer.Dispose)). A delegate merely kept in a local
+        // disposes nothing.
+        return scopeNodes.Any(node => node switch
         {
-            bool isDisposal = invocation.Expression switch
-            {
-                MemberAccessExpressionSyntax memberAccess => IsDisposalOf(memberAccess.Expression, memberAccess.Name, variableName),
-                MemberBindingExpressionSyntax memberBinding when invocation.Parent is ConditionalAccessExpressionSyntax conditionalAccess
-                    => IsDisposalOf(conditionalAccess.Expression, memberBinding.Name, variableName),
-                _ => false,
-            };
-
-            if (isDisposal)
-            {
-                return true;
-            }
-        }
-
-        return false;
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Parent is InvocationExpressionSyntax or ArgumentSyntax
+                && IsDisposalOf(memberAccess, memberAccess.Name, variableName),
+            MemberBindingExpressionSyntax memberBinding => IsDisposalOf(memberBinding, memberBinding.Name, variableName),
+            _ => false,
+        });
     }
 
-    private static bool IsDisposalOf(ExpressionSyntax receiver, SimpleNameSyntax methodName, string variableName)
+    private static bool IsDisposalOf(ExpressionSyntax member, SimpleNameSyntax methodName, string variableName)
     {
-        return receiver is IdentifierNameSyntax identifier
-            && identifier.Identifier.ValueText == variableName
-            && methodName.Identifier.ValueText is "Unobserve" or "Dispose" or "DisposeAsync";
+        return methodName.Identifier.ValueText is "Unobserve" or "Dispose" or "DisposeAsync"
+            && AnalyzerSymbolHelpers.GetMemberChainRoot(member, out int memberDepth) is { } receiver
+            && memberDepth == 1
+            && receiver.Identifier.ValueText == variableName;
     }
 
     private static bool IsDisposedByUsingStatement(IEnumerable<SyntaxNode> scopeNodes, string variableName)

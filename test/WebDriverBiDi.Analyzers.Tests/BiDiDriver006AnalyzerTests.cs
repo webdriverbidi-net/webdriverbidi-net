@@ -711,7 +711,7 @@ public class BiDiDriver006AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that invocation without member access in disposal detection is handled gracefully.
+    /// Tests that a disposal delegate kept in a local, which nothing is shown to invoke, does not count as disposal.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
@@ -730,7 +730,6 @@ public class BiDiDriver006AnalyzerTests
                     {
                         var {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(args => Task.CompletedTask);
                         Action disposeAction = observer.Dispose;
-                        // Dispose via delegate - analyzer doesn't detect this pattern
                     }
                 }
             }
@@ -2076,6 +2075,151 @@ public class BiDiDriver006AnalyzerTests
             TestState = { OutputKind = OutputKind.ConsoleApplication },
         };
         testState.ExpectedDiagnostics.Add(expected);
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task EventObserver_DisposedThroughNullForgivingReceiver_NoDiagnostic()
+    {
+        string test = """
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => Task.CompletedTask);
+                        observer!.Dispose();
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver006_ObserverDisposalAnalyzer> testState = new()
+        {
+            TestCode = test,
+        };
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task EventObserver_DisposedThroughCastReceiver_NoDiagnostic()
+    {
+        string test = """
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => Task.CompletedTask);
+                        ((IDisposable)observer).Dispose();
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver006_ObserverDisposalAnalyzer> testState = new()
+        {
+            TestCode = test,
+        };
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task EventObserver_DisposeMethodGroupRegistered_NoDiagnostic()
+    {
+        // The method group is called when the token is canceled, so the handle is disposed.
+        string test = """
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, CancellationToken cancellationToken)
+                    {
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => Task.CompletedTask);
+                        cancellationToken.Register(observer.Dispose);
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver006_ObserverDisposalAnalyzer> testState = new()
+        {
+            TestCode = test,
+        };
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task EventObserver_OtherReceiversDisposed_ReportsWarning()
+    {
+        // Disposing something reached another way does not dispose the handle.
+        string test = """
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public sealed class Holder
+                    {
+                        public IDisposable Resource { get; } = new MemoryStream();
+                    }
+
+                    private static IDisposable CreateResource() => new MemoryStream();
+
+                    public void TestMethod(BiDiDriver driver, Holder holder)
+                    {
+                        EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(args => Task.CompletedTask);
+                        holder.Resource.Dispose();
+                        CreateResource().Dispose();
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver006_ObserverDisposalAnalyzer> testState = new()
+        {
+            TestCode = test,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("EventObserver", "observer"));
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
