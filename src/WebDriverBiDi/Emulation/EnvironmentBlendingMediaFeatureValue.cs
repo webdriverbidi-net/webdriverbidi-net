@@ -12,7 +12,7 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "environment-blending" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<EnvironmentBlendingMediaFeatureValue>))]
-[StringEnumNullSentinelValue<EnvironmentBlendingMediaFeatureValue>(Reset)]
+[StringEnumNullSentinelValue(Reset)]
 public enum EnvironmentBlendingMediaFeatureValue
 {
     /// <summary>

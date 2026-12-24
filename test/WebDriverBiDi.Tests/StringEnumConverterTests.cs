@@ -120,6 +120,22 @@ public class StringEnumValueConverterTests
         Assert.ThrowsAny<ArgumentException>(() => converter.GetString(FlagEnum.FirstValue | FlagEnum.SecondValue));
     }
 
+    [Fact]
+    public void UnmatchedValueOfAnotherEnumTypeThrows()
+    {
+        InvalidCastException exception = Assert.Throws<InvalidCastException>(() => new StringEnumValueConverter<EnumWithMismatchedDefault>());
+        Assert.Contains("StringEnumUnmatchedValueAttribute", exception.Message);
+        Assert.Contains("'FirstValue'", exception.Message);
+    }
+
+    [Fact]
+    public void NullSentinelValueOfAnotherEnumTypeThrows()
+    {
+        InvalidCastException exception = Assert.Throws<InvalidCastException>(() => new StringEnumValueConverter<EnumWithMismatchedSentinelNullValue>());
+        Assert.Contains("StringEnumNullSentinelValueAttribute", exception.Message);
+        Assert.Contains("'FirstValue'", exception.Message);
+    }
+
     private enum BasicEnum
     {
         FirstValue,
@@ -128,7 +144,7 @@ public class StringEnumValueConverterTests
         SecondValue
     }
 
-    [StringEnumUnmatchedValue<EnumWithDefault>(DefaultValue)]
+    [StringEnumUnmatchedValue(DefaultValue)]
     private enum EnumWithDefault
     {
         [StringEnumValue("default-value")]
@@ -138,13 +154,25 @@ public class StringEnumValueConverterTests
         NonDefaultValue
     }
 
-    [StringEnumNullSentinelValue<EnumWithSentinelNullValue>(Reset)]
+    [StringEnumNullSentinelValue(Reset)]
     private enum EnumWithSentinelNullValue
     {
         [StringEnumValue("non-null-value")]
         NonNull,
 
         Reset
+    }
+
+    [StringEnumUnmatchedValue(BasicEnum.FirstValue)]
+    private enum EnumWithMismatchedDefault
+    {
+        Value
+    }
+
+    [StringEnumNullSentinelValue(BasicEnum.FirstValue)]
+    private enum EnumWithMismatchedSentinelNullValue
+    {
+        Value
     }
 
     [Flags]

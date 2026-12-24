@@ -9,18 +9,22 @@ namespace WebDriverBiDi;
 /// Marks an enumerated type with string values with the enumerated value to
 /// use to signal a null should be written to the JSON serialization.
 /// </summary>
-/// <typeparam name="T">The enumerated type to apply the null enumerated value to.</typeparam>
+/// <remarks>
+/// The attribute is not generic because .NET Framework cannot read a generic attribute, nor any other
+/// attribute of a type that carries one. The value must be a member of the enumerated type the
+/// attribute is applied to; <see cref="StringEnumValueConverter{T}"/> throws
+/// <see cref="InvalidCastException"/> otherwise.
+/// </remarks>
 [AttributeUsage(AttributeTargets.Enum, Inherited = false, AllowMultiple = false)]
-public sealed class StringEnumNullSentinelValueAttribute<T> : Attribute
-    where T : struct, Enum
+public sealed class StringEnumNullSentinelValueAttribute : Attribute
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="StringEnumNullSentinelValueAttribute{T}"/> class.
+    /// Initializes a new instance of the <see cref="StringEnumNullSentinelValueAttribute"/> class.
     /// </summary>
     /// <param name="nullSentinelValue">
     /// The enumerated value to indicate a null value should be serialized.
     /// </param>
-    public StringEnumNullSentinelValueAttribute(T nullSentinelValue)
+    public StringEnumNullSentinelValueAttribute(object nullSentinelValue)
     {
         this.NullSentinelValue = nullSentinelValue;
     }
@@ -29,5 +33,5 @@ public sealed class StringEnumNullSentinelValueAttribute<T> : Attribute
     /// Gets the enumerated value that is serialized as a JSON <see langword="null"/> rather
     /// than as a string, allowing an enum member to express a protocol "reset" value.
     /// </summary>
-    public T NullSentinelValue { get; }
+    public object NullSentinelValue { get; }
 }

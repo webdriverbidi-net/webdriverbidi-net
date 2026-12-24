@@ -20,7 +20,7 @@ using WebDriverBiDi.JsonConverters;
 /// documentation. An error code string that matches no value is reported as <see cref="UnsetErrorCode"/>.
 /// </remarks>
 [JsonConverter(typeof(EnumValueJsonConverter<ErrorCode>))]
-[StringEnumUnmatchedValue<ErrorCode>(UnsetErrorCode)]
+[StringEnumUnmatchedValue(UnsetErrorCode)]
 public enum ErrorCode
 {
     /// <summary>

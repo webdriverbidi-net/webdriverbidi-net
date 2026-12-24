@@ -12,7 +12,7 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "update" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<UpdateMediaFeatureValue>))]
-[StringEnumNullSentinelValue<UpdateMediaFeatureValue>(Reset)]
+[StringEnumNullSentinelValue(Reset)]
 public enum UpdateMediaFeatureValue
 {
     /// <summary>
