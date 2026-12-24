@@ -232,6 +232,37 @@ public class AnalyzerConventionTests
                 }
             }
             """),
+        new("non-generic RegisterEvent overload on a derived driver", """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            class ScriptedDriver : BiDiDriver
+            {
+                public void RegisterEvent(string eventName) => this.RegisterEvent<string>(eventName, info => Task.CompletedTask);
+            }
+
+            class C
+            {
+                void M() => new ScriptedDriver().RegisterEvent("custom.ping");
+            }
+            """),
+        new("JsonSerializable attribute with its argument not yet typed", """
+            using System;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+            using System.Text.Json.Serialization.Metadata;
+            using WebDriverBiDi;
+
+            record EditResult : CommandResult;
+
+            [JsonSerializable]
+            partial class EditContext : JsonSerializerContext
+            {
+                public EditContext() : base(null) { }
+                protected override JsonSerializerOptions? GeneratedSerializerOptions => null;
+                public override JsonTypeInfo? GetTypeInfo(Type type) => null;
+            }
+            """),
     ];
 
     /// <summary>
@@ -310,6 +341,11 @@ public class AnalyzerConventionTests
     /// well-formed code. Analyzers are discovered by reflection so a newly added one is covered the
     /// day it is written. Exceptions are collected from both routes they can take: the callback the
     /// host is given, and the AD0001 diagnostic a build would see.
+    /// <para>
+    /// The corpus is run twice: without analyzer options, and with the build property the SDK sets for
+    /// a native AOT or trimmed project. A rule that does its work only in such a project returns at once
+    /// without the property, so a corpus run without it would never reach that rule's code at all.
+    /// </para>
     /// </remarks>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
@@ -320,32 +356,37 @@ public class AnalyzerConventionTests
 
         List<string> failures = [];
         int totalDiagnostics = 0;
-        foreach ((string name, string source) in AnalyzerCorpus)
+        AnalyzerOptions aotOptions = new([], new GlobalAnalyzerConfigOptionsProvider(new Dictionary<string, string>() { ["build_property.EnableAotAnalyzer"] = "true" }));
+        CorpusOptions[] optionSets = [new("no options", null), new("AOT enabled", aotOptions)];
+        foreach (CorpusOptions optionSet in optionSets)
         {
-            List<string> thrown = [];
-            CSharpCompilation compilation = CSharpCompilation.Create(
-                "AnalyzerCorpus",
-                [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest), cancellationToken: TestContext.Current.CancellationToken)],
-                references,
-                new CSharpCompilationOptions(OutputKind.ConsoleApplication, nullableContextOptions: NullableContextOptions.Enable));
-
-            // Analysis runs single-threaded so that the collected list needs no synchronization and a
-            // failure names the same analyzer every time.
-            CompilationWithAnalyzers withAnalyzers = compilation.WithAnalyzers(
-                analyzers,
-                new CompilationWithAnalyzersOptions(
-                    options: null!,
-                    onAnalyzerException: (exception, analyzer, _) => thrown.Add($"{analyzer.GetType().Name} threw {exception.GetType().Name}: {exception.Message}"),
-                    concurrentAnalysis: false,
-                    logAnalyzerExecutionTime: false));
-
-            ImmutableArray<Diagnostic> diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
-            thrown.AddRange(diagnostics.Where(diagnostic => diagnostic.Id == "AD0001").Select(diagnostic => diagnostic.GetMessage()));
-            totalDiagnostics += diagnostics.Count(diagnostic => diagnostic.Id != "AD0001");
-
-            if (thrown.Count > 0)
+            foreach ((string name, string source) in AnalyzerCorpus)
             {
-                failures.Add($"[{name}] {string.Join("; ", thrown)}");
+                List<string> thrown = [];
+                CSharpCompilation compilation = CSharpCompilation.Create(
+                    "AnalyzerCorpus",
+                    [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest), cancellationToken: TestContext.Current.CancellationToken)],
+                    references,
+                    new CSharpCompilationOptions(OutputKind.ConsoleApplication, nullableContextOptions: NullableContextOptions.Enable));
+
+                // Analysis runs single-threaded so that the collected list needs no synchronization and a
+                // failure names the same analyzer every time.
+                CompilationWithAnalyzers withAnalyzers = compilation.WithAnalyzers(
+                    analyzers,
+                    new CompilationWithAnalyzersOptions(
+                        options: optionSet.Options!,
+                        onAnalyzerException: (exception, analyzer, _) => thrown.Add($"{analyzer.GetType().Name} threw {exception.GetType().Name}: {exception.Message}"),
+                        concurrentAnalysis: false,
+                        logAnalyzerExecutionTime: false));
+
+                ImmutableArray<Diagnostic> diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+                thrown.AddRange(diagnostics.Where(diagnostic => diagnostic.Id == "AD0001").Select(diagnostic => diagnostic.GetMessage()));
+                totalDiagnostics += diagnostics.Count(diagnostic => diagnostic.Id != "AD0001");
+
+                if (thrown.Count > 0)
+                {
+                    failures.Add($"[{name}, {optionSet.Name}] {string.Join("; ", thrown)}");
+                }
             }
         }
 
@@ -460,4 +501,26 @@ public class AnalyzerConventionTests
     }
 
     private sealed record CorpusEntry(string Name, string Source);
+
+    private sealed record CorpusOptions(string Name, AnalyzerOptions? Options);
+
+    /// <summary>
+    /// Supplies the given global analyzer options, as a project's build properties are supplied, and no options for
+    /// any individual file.
+    /// </summary>
+    private sealed class GlobalAnalyzerConfigOptionsProvider(Dictionary<string, string> globalOptions) : AnalyzerConfigOptionsProvider
+    {
+        private static readonly DictionaryAnalyzerConfigOptions NoOptions = new([]);
+
+        public override AnalyzerConfigOptions GlobalOptions { get; } = new DictionaryAnalyzerConfigOptions(globalOptions);
+
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => NoOptions;
+
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => NoOptions;
+    }
+
+    private sealed class DictionaryAnalyzerConfigOptions(Dictionary<string, string> options) : AnalyzerConfigOptions
+    {
+        public override bool TryGetValue(string key, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? value) => options.TryGetValue(key, out value);
+    }
 }
