@@ -91,4 +91,20 @@ internal static class DateTimeUtilities
     {
         return milliseconds > (MaxUnixEpochSeconds * 1000) + 999 ? MaxValueUtc : UnixEpoch.AddMilliseconds(milliseconds);
     }
+
+    /// <summary>
+    /// Converts an expiration time to UTC as <see cref="DateTime.ToUniversalTime"/> does, except that
+    /// <see cref="DateTime.MaxValue"/>, the usual way to say "never expires", is taken as UTC whatever its kind.
+    /// </summary>
+    /// <param name="value">The expiration time to convert.</param>
+    /// <returns>The expiration time in UTC.</returns>
+    /// <remarks>
+    /// <see cref="DateTime.MaxValue"/> has the kind <see cref="DateTimeKind.Unspecified"/>, which
+    /// <see cref="DateTime.ToUniversalTime"/> treats as local time: east of UTC the sentinel would move earlier by
+    /// the local offset, so the result would depend on the machine's time zone.
+    /// </remarks>
+    public static DateTime ToUtcExpiry(DateTime value)
+    {
+        return value.Ticks == DateTime.MaxValue.Ticks ? MaxValueUtc : value.ToUniversalTime();
+    }
 }
