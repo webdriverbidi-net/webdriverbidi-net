@@ -2328,4 +2328,68 @@ public class BiDiDriver001AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer>(testCode);
     }
+
+    [Fact]
+    public async Task RegisterModule_WhereStartedStateIsSettledOrUnknown_NoDiagnostic()
+    {
+        // A loop left once IsStarted is false, a wrapped IsStarted test, a StopAsync handed on as a method group, and
+        // a catch that may follow a wrapped StopAsync all leave the driver not started, or its state unknown.
+        string test = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        BiDiDriver drained = new BiDiDriver();
+                        await drained.StartAsync(url);
+                        while (drained.IsStarted)
+                        {
+                            await Task.Delay(500);
+                        }
+
+                        drained.RegisterModule(new CustomModule(drained));
+
+                        BiDiDriver forgiven = new BiDiDriver();
+                        await forgiven.StartAsync(url);
+                        if (!forgiven!.IsStarted)
+                        {
+                            forgiven.RegisterModule(new CustomModule(forgiven));
+                        }
+
+                        BiDiDriver delegated = new BiDiDriver();
+                        await delegated.StartAsync(url);
+                        Func<CancellationToken, Task> stop = delegated.StopAsync;
+                        await stop(CancellationToken.None);
+                        delegated.RegisterModule(new CustomModule(delegated));
+
+                        BiDiDriver caught = new BiDiDriver();
+                        await caught.StartAsync(url);
+                        try
+                        {
+                            await caught!.StopAsync();
+                            await caught.StartAsync(url);
+                        }
+                        catch
+                        {
+                            caught.RegisterModule(new CustomModule(caught));
+                        }
+                    }
+                }
+
+                public class CustomModule : Module
+                {
+                    public CustomModule(IBiDiModuleHost driver) : base(driver) { }
+                    public override string ModuleName => "custom";
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer>(test);
+    }
 }
