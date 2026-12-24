@@ -315,7 +315,7 @@ Before running your WebDriverBiDi.NET code, verify:
 - [ ] Event handlers use `RunHandlerAsynchronously` for I/O operations
 - [ ] You've called both `AddObserver()` AND `Session.SubscribeAsync()`
 - [ ] Modules, custom events, and type resolvers registered BEFORE `StartAsync()`; observers added BEFORE `Session.SubscribeAsync()`
-- [ ] Nullable collections (`Headers`/`Cookies` on the network continue/provide commands, and the `ClientHintsMetadata` brand and form-factor lists) checked for null before adding items; every other list populated with `.Add()` or a collection initializer
+- [ ] Nullable collections (`Headers`/`Cookies` on the network continue/provide commands, and the `ClientHintsMetadata` `Brands` and `FullVersionList` lists) checked for null before adding items; every other list populated with `.Add()` or a collection initializer
 - [ ] Timeout configured appropriately for your use case
 - [ ] Async handlers synchronized with capture API if needed
 - [ ] Transport error behavior set for development/production

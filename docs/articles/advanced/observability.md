@@ -114,7 +114,7 @@ sessions. `AsyncHandlerTaskCount` carries neither: it is a process-wide counter 
 
 | Event | ID | Level | Description | Payload |
 |-------|---:|-------|-------------|---------|
-| `UnknownMessageReceived` | 13 | Warning | Message that is not valid JSON, or not a command response, error response or registered event | `connectionId`, `sessionId`, `messageKind`, `messageLength` |
+| `UnknownMessageReceived` | 13 | Warning | Message that is not valid JSON, or not a command response, error response or registered event | `connectionId`, `sessionId`, `messageType`, `messageLength` |
 | `ProtocolError` | 14 | Error | Error response matching no pending command, or registered event, whose payload could not be deserialized, or a fault in the message processing loop | `connectionId`, `sessionId`, `errorMessage`, `messageSnippet` |
 
 ### Transport & Statistics

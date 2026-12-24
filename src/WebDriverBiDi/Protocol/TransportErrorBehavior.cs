@@ -26,8 +26,8 @@ public enum TransportErrorBehavior
     Collect,
 
     /// <summary>
-    /// Terminates the <see cref="Transport"/> connection immediately. This will have the effect of throwing
-    /// an exception upon execution of the next command.
+    /// Terminates the <see cref="Transport"/> connection at the next command sent, which disconnects and
+    /// throws the error from that call. Until then the connection stays open and events go on being dispatched.
     /// </summary>
     Terminate,
 }

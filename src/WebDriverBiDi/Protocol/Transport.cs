@@ -35,7 +35,7 @@ using WebDriverBiDi.JsonConverters;
 /// </para>
 /// <para>
 /// <strong>Performance Characteristics:</strong>
-/// The single-reader, single-writer queue design provides optimal throughput for the typical case where
+/// A single-writer queue, dequeued in order by one processing loop, provides optimal throughput for the typical case where
 /// messages arrive sequentially and are processed quickly. Event handlers that perform slow operations
 /// (I/O, CPU-intensive work) should use <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/>
 /// to avoid blocking the message processing thread.

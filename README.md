@@ -205,11 +205,8 @@ None of those steps may run twice, so each would need an `if:` guard on the matr
 guard is wrong, the CI jobs would fail silently without checking the additional things the `unit-tests`
 job checks.
 
-The jobs also build and test Dramaturge, so that a change to this library that breaks it fails the pull request.
-Those steps are switched by the reusable workflow's `include-dramaturge` input: on for pull requests and pushes
-to `main`, and off for a release, so a Dramaturge failure never blocks a release of this library. The `unit-tests`
-job also packs the solution and checks the packages with `scripts/check-release-packages.sh`, which the release
-runs too (see [Releasing](#releasing)).
+The `unit-tests` job also packs the solution and checks the packages with `scripts/check-release-packages.sh`,
+which the release runs too (see [Releasing](#releasing)).
 
 ## Benchmarks
 The library tracks performance across five suites covering command object
@@ -284,9 +281,10 @@ results and operate the baseline workflow.
 The second method makes the same call with a `CancellationToken`, which is the
 shape [BIDI004 and BIDI013](docs/articles/advanced/analyzers.md) ask callers to
 write. The difference between the two is what passing a token costs on a round
-trip: the connection builds a linked `CancellationTokenSource` per send only
-when a token is supplied, and the wait for the command's response registers a
-callback on the caller's token rather than none.
+trip: the wait for the command's response registers a callback on the caller's
+token rather than none. A linked `CancellationTokenSource` is built only when the
+send or the connection lock has to wait for another operation, with or without a
+token, so the uncontended round trip measured here builds none either way.
 
 To run the suite yourself:
 
@@ -338,8 +336,7 @@ suite, publishes the documentation site, and packs and pushes the NuGet packages
 Before pushing, it checks with `scripts/check-release-packages.sh` that the packages are exactly
 this repository's four, `WebDriverBiDi`, `WebDriverBiDi.Analyzers`, `WebDriverBiDi.Logging`, and
 `WebDriverBiDi.Extensions`, and fails without pushing anything otherwise; a new package is added
-to the script's list deliberately. Dramaturge is never released from this repository, and the
-release does not run its tests.
+to the script's list deliberately.
 Every version number the shipped assemblies and packages carry (`AssemblyVersion`,
 `FileVersion`, `InformationalVersion`, and `PackageVersion`) is derived from the
 tag at build time, so no file in the repository records them.
