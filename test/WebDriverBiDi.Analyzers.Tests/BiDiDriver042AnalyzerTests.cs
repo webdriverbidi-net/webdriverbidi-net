@@ -1,0 +1,385 @@
+// <copyright file="BiDiDriver042AnalyzerTests.cs" company="WebDriverBiDi.NET Committers">
+// Copyright (c) WebDriverBiDi.NET Committers. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+// </copyright>
+
+namespace WebDriverBiDi.Analyzers.Tests;
+
+using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Testing;
+using Microsoft.CodeAnalysis.Testing;
+
+/// <summary>
+/// Tests for the BiDiDriver042 analyzer.
+/// </summary>
+/// <remarks>
+/// The analyzer reads the trim and AOT analyzer properties the .NET SDK makes visible to analyzers, which these tests
+/// supply through a global analyzer configuration. The contexts are declared abstract because the source generator does
+/// not run here; the analyzer reads only their attributes.
+/// </remarks>
+public class BiDiDriver042AnalyzerTests
+{
+    [Fact]
+    public async Task NotAotOrTrimEnabled_NoDiagnostic()
+    {
+        // With reflection available, the serializer handles these types without any context.
+        string testCode = """
+            using System;
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record CustomResult : CommandResult;
+
+                public record CustomEventArgs : WebDriverBiDiEventArgs;
+
+                public class CustomParameters : CommandParameters<CustomResult>
+                {
+                    public override string MethodName => "custom.command";
+                }
+
+                public class CustomModule : Module
+                {
+                    private readonly ObservableEventSource<CustomEventArgs> onCustomEvent = new("custom.event");
+
+                    public CustomModule(IBiDiModuleHost driver)
+                        : base(driver)
+                    {
+                        this.RegisterObservableEvent(this.onCustomEvent);
+                    }
+
+                    public override string ModuleName => "custom";
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, null);
+    }
+
+    [Fact]
+    public async Task AotEnabled_UnregisteredTypes_ReportWarnings()
+    {
+        string testCode = """
+            using System;
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record {|#1:CustomResult|} : CommandResult;
+
+                public record {|#2:CustomEventArgs|} : WebDriverBiDiEventArgs;
+
+                public class {|#0:CustomParameters|} : CommandParameters<CustomResult>
+                {
+                    public override string MethodName => "custom.command";
+                }
+
+                public class CustomModule : Module
+                {
+                    private readonly ObservableEventSource<CustomEventArgs> onCustomEvent = new("custom.event");
+
+                    public CustomModule(IBiDiModuleHost driver)
+                        : base(driver)
+                    {
+                        this.RegisterObservableEvent(this.onCustomEvent);
+                    }
+
+                    public override string ModuleName => "custom";
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("CustomParameters", "command parameters type"), Expect("CustomResult", "command result type", 1), Expect("CustomEventArgs", "event payload type", 2));
+    }
+
+    [Fact]
+    public async Task TrimEnabled_TypeMissingFromContext_ReportsWarning()
+    {
+        string testCode = """
+            using System;
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record CustomResult : CommandResult;
+
+                public record {|#0:CustomEventArgs|} : WebDriverBiDiEventArgs;
+
+                public class CustomParameters : CommandParameters<CustomResult>
+                {
+                    public override string MethodName => "custom.command";
+                }
+
+                public class CustomModule : Module
+                {
+                    private readonly ObservableEventSource<CustomEventArgs> onCustomEvent = new("custom.event");
+
+                    public CustomModule(IBiDiModuleHost driver)
+                        : base(driver)
+                    {
+                        this.RegisterObservableEvent(this.onCustomEvent);
+                    }
+
+                    public override string ModuleName => "custom";
+                }
+
+                [JsonSerializable(typeof(CustomParameters))]
+                [JsonSerializable(typeof(CustomResult))]
+                public abstract partial class CustomContext : JsonSerializerContext
+                {
+                    protected CustomContext()
+                        : base(null)
+                    {
+                    }
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = false\nbuild_property.EnableTrimAnalyzer = true\n", Expect("CustomEventArgs", "event payload type"));
+    }
+
+    [Fact]
+    public async Task AotEnabled_AllTypesRegistered_NoDiagnostic()
+    {
+        // An attribute without a type, as while one is being typed, and an attribute of another kind are ignored.
+        string testCode = """
+            using System;
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record CustomResult : CommandResult;
+
+                public record CustomEventArgs : WebDriverBiDiEventArgs;
+
+                public class CustomParameters : CommandParameters<CustomResult>
+                {
+                    public override string MethodName => "custom.command";
+                }
+
+                public class CustomModule : Module
+                {
+                    private readonly ObservableEventSource<CustomEventArgs> onCustomEvent = new("custom.event");
+
+                    public CustomModule(IBiDiModuleHost driver)
+                        : base(driver)
+                    {
+                        this.RegisterObservableEvent(this.onCustomEvent);
+                    }
+
+                    public override string ModuleName => "custom";
+                }
+
+                [JsonSerializable(typeof(CustomParameters))]
+                [JsonSerializable(typeof(CustomResult))]
+                [JsonSerializable(typeof(CustomEventArgs))]
+                [JsonSerializable(null)]
+                [Obsolete]
+                public abstract partial class CustomContext : JsonSerializerContext
+                {
+                    protected CustomContext()
+                        : base(null)
+                    {
+                    }
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n");
+    }
+
+    [Fact]
+    public async Task AotEnabled_TypesThatNeedNoRegistration_NoDiagnostic()
+    {
+        // An abstract or open generic parameters type is never serialized itself, and a library result type is in the
+        // library's own context.
+        string testCode = """
+            using System;
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record CustomResult : CommandResult;
+
+                public abstract class CustomParametersBase<TResult> : CommandParameters<TResult>
+                    where TResult : CommandResult
+                {
+                }
+
+                public class GenericParameters<TResult> : CommandParameters<TResult>
+                    where TResult : CommandResult
+                {
+                    public override string MethodName => "custom.generic";
+                }
+
+                public class ConcreteParameters : CustomParametersBase<CustomResult>
+                {
+                    public override string MethodName => "custom.concrete";
+                }
+
+                public class EmptyResultParameters : CommandParameters<EmptyResult>
+                {
+                    public override string MethodName => "custom.empty";
+                }
+
+                [JsonSerializable(typeof(ConcreteParameters))]
+                [JsonSerializable(typeof(CustomResult))]
+                [JsonSerializable(typeof(EmptyResultParameters))]
+                public abstract partial class CustomContext : JsonSerializerContext
+                {
+                    protected CustomContext()
+                        : base(null)
+                    {
+                    }
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n");
+    }
+
+    [Fact]
+    public async Task AotEnabled_ParametersDerivedFromNonGenericBase_ReportsWarning()
+    {
+        string testCode = """
+            using System;
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public abstract class RawParameters : CommandParameters
+                {
+                    public override Type ResponseType => typeof(CommandResult);
+                }
+
+                public class {|#0:ConcreteRawParameters|} : RawParameters
+                {
+                    public override string MethodName => "custom.raw";
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("ConcreteRawParameters", "command parameters type"));
+    }
+
+    [Fact]
+    public async Task AotEnabled_EventPayloadTypes_ReportWarnings()
+    {
+        // The payload is the first type argument: the data a converter turns into event args, which need no
+        // registration of their own. A type parameter, a library payload type, and a method of the same name on an
+        // unrelated type are not judged.
+        string testCode = """
+            using System;
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class {|#0:CustomEventData|}
+                {
+                }
+
+                public record CustomEventArgs : WebDriverBiDiEventArgs;
+
+                public record {|#1:DriverEventData|};
+
+                public class Unrelated
+                {
+                    public void RegisterEvent<T>(string name)
+                    {
+                    }
+                }
+
+                public class CustomModule : Module
+                {
+                    private readonly ObservableEventSource<CustomEventArgs> onCustomEvent = new("custom.event");
+
+                    public CustomModule(IBiDiModuleHost driver)
+                        : base(driver)
+                    {
+                        this.RegisterObservableEvent<CustomEventData, CustomEventArgs>(this.onCustomEvent, data => new CustomEventArgs());
+                        driver.RegisterEvent<DriverEventData>("custom.driverEvent", info => Task.CompletedTask);
+                        new Unrelated().RegisterEvent<CustomEventArgs>("custom.unrelated");
+                        driver.RegisterEvent<WebDriverBiDi.Log.EntryAddedEventArgs>("custom.libraryPayload", info => Task.CompletedTask);
+                    }
+
+                    public override string ModuleName => "custom";
+
+                    public void Register<TArgs>(ObservableEventSource<TArgs> source)
+                        where TArgs : WebDriverBiDiEventArgs
+                    {
+                        this.RegisterObservableEvent(source);
+                    }
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("CustomEventData", "event payload type"), Expect("DriverEventData", "event payload type", 1));
+    }
+
+    [Fact]
+    public async Task AotEnabled_WithoutLibraryReference_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+
+            namespace TestApp
+            {
+                public class Parameters
+                {
+                }
+            }
+            """;
+
+        await VerifyWithoutLibraryAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n");
+    }
+
+    private static DiagnosticResult Expect(string typeName, string kind, int location = 0)
+    {
+        return new DiagnosticResult(BiDiDriver042_UnregisteredSerializableTypeAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(location)
+            .WithArguments(typeName, kind);
+    }
+
+    private static async Task VerifyAsync(string testCode, string? globalConfig, params DiagnosticResult[] expected)
+    {
+        RealAssemblyAnalyzerTest<BiDiDriver042_UnregisteredSerializableTypeAnalyzer> testState = new()
+        {
+            TestCode = testCode,
+        };
+        if (globalConfig is not null)
+        {
+            testState.TestState.AnalyzerConfigFiles.Add(("/.globalconfig", globalConfig));
+        }
+
+        testState.ExpectedDiagnostics.AddRange(expected);
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static async Task VerifyWithoutLibraryAsync(string testCode, string globalConfig)
+    {
+        CSharpAnalyzerTest<BiDiDriver042_UnregisteredSerializableTypeAnalyzer, DefaultVerifier> testState = new()
+        {
+            TestCode = testCode,
+            ReferenceAssemblies = ReferenceAssemblies.Net.Net100,
+        };
+        testState.TestState.AnalyzerConfigFiles.Add(("/.globalconfig", globalConfig));
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+}
