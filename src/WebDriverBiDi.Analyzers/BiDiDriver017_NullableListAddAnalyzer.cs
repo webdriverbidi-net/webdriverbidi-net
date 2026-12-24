@@ -8,6 +8,7 @@ namespace WebDriverBiDi.Analyzers;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -143,6 +144,15 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        // The list is already known to exist when the compiler's flow analysis proves it, or, where nullable analysis
+        // is off and gives no flow state, when an earlier statement of the block assigns it a list.
+        NullableFlowState flowState = semanticModel.GetTypeInfo(memberAccess.Expression).Nullability.FlowState;
+        if (flowState == NullableFlowState.NotNull
+            || (flowState == NullableFlowState.None && IsAssignedListEarlierInBlock(memberAccess.Expression, invocation)))
+        {
+            return;
+        }
+
         string propertyName = propertySymbol.Name;
         string elementTypeName = elementType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
 
@@ -165,6 +175,24 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
             propertyName);
 
         context.ReportDiagnostic(diagnostic);
+    }
+
+    /// <summary>
+    /// Determines whether an earlier statement of the block containing an invocation assigns the invocation's receiver
+    /// with <c>??=</c>, or with <c>=</c> and a new list.
+    /// </summary>
+    /// <param name="receiver">The receiver of the invocation.</param>
+    /// <param name="invocation">The invocation.</param>
+    /// <returns><see langword="true"/> if such an assignment precedes the invocation; otherwise <see langword="false"/>.</returns>
+    private static bool IsAssignedListEarlierInBlock(ExpressionSyntax receiver, InvocationExpressionSyntax invocation)
+    {
+        StatementSyntax? statement = invocation.FirstAncestorOrSelf<StatementSyntax>();
+        return statement?.Parent is BlockSyntax block
+            && block.Statements.TakeWhile(earlierStatement => earlierStatement != statement).Any(earlierStatement =>
+                earlierStatement is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment }
+                && SyntaxFactory.AreEquivalent(assignment.Left, receiver)
+                && (assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression)
+                    || assignment.Right is BaseObjectCreationExpressionSyntax or CollectionExpressionSyntax));
     }
 
     private static ITypeSymbol? GetNullableListElementType(ITypeSymbol? type)
