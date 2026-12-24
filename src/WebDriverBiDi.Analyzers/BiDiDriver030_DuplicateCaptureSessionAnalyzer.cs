@@ -86,7 +86,7 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         // for the result. A member that declares none never pays for them.
         Lazy<HashSet<string>> untrackableNames = new(() =>
         {
-            HashSet<string> names = AnalyzerSymbolHelpers.FindVariablesHandedToOtherCode(context.Node);
+            HashSet<string> names = AnalyzerSymbolHelpers.FindObserversHandedToOtherCode(context.Node);
             names.UnionWith(AnalyzerSymbolHelpers.FindVariablesChangedInsideNestedFunctions(context.Node, CaptureSessionMethodNames));
             return names;
         });

@@ -87,7 +87,7 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
         // cannot see, so it is never tracked and never reported on. A nested function needs no such
         // treatment here: a read inside one is recorded as deferred below. The walk covers the whole
         // body and only an observer declaration asks for its result, so it is deferred until one does.
-        Lazy<HashSet<string>> escapedNames = new(() => AnalyzerSymbolHelpers.FindVariablesHandedToOtherCode(context.Node));
+        Lazy<HashSet<string>> escapedNames = new(() => AnalyzerSymbolHelpers.FindObserversHandedToOtherCode(context.Node));
 
         foreach (StatementSyntax statement in AnalyzerSymbolHelpers.GetTopLevelStatements(context.Node))
         {
@@ -141,8 +141,9 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                 // textual position. A StartCapturingTasks there cannot be judged against the
                 // reads that follow it textually, so it is not tracked; a read there is recorded
                 // as deferred.
+                // The statement itself may be a local function.
                 bool insideNestedFunction = invocation.Ancestors()
-                    .TakeWhile(ancestor => ancestor != statement)
+                    .TakeWhile(ancestor => ancestor != statement.Parent)
                     .Any(ancestor => !AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(ancestor));
 
                 string methodName = memberAccess.Name.Identifier.ValueText;

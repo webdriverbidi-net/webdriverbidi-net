@@ -79,7 +79,7 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
         // for the result. A member that declares none never pays for them.
         Lazy<HashSet<string>> untrackableNames = new(() =>
         {
-            HashSet<string> names = AnalyzerSymbolHelpers.FindVariablesHandedToOtherCode(context.Node);
+            HashSet<string> names = AnalyzerSymbolHelpers.FindObserversHandedToOtherCode(context.Node);
             names.UnionWith(AnalyzerSymbolHelpers.FindVariablesChangedInsideNestedFunctions(context.Node, CaptureSessionMethodNames));
             return names;
         });
@@ -148,7 +148,8 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
             child is not TryStatementSyntax &&
             child is not ForStatementSyntax &&
             child is not CommonForEachStatementSyntax &&
-            child is not WhileStatementSyntax))
+            child is not WhileStatementSyntax &&
+            child is not DoStatementSyntax))
         {
             if (descendant is IfStatementSyntax ifStatement)
             {
@@ -164,16 +165,20 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
             }
             else if (descendant is ForStatementSyntax forStatement)
             {
-                ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Incrementors, forStatement.Statement, context, reportDiagnostics, capturingState, untrackableNames);
+                ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Incrementors, forStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, capturingState, untrackableNames);
             }
             else if (descendant is CommonForEachStatementSyntax forEachStatement)
             {
                 AnalyzerSymbolHelpers.ForgetForEachVariables(forEachStatement, capturingState);
-                ProcessLoop([forEachStatement.Expression], [], forEachStatement.Statement, context, reportDiagnostics, capturingState, untrackableNames);
+                ProcessLoop([forEachStatement.Expression], [], forEachStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, capturingState, untrackableNames);
             }
             else if (descendant is WhileStatementSyntax whileStatement)
             {
-                ProcessLoop([whileStatement.Condition], [], whileStatement.Statement, context, reportDiagnostics, capturingState, untrackableNames);
+                ProcessLoop([whileStatement.Condition], [], whileStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, capturingState, untrackableNames);
+            }
+            else if (descendant is DoStatementSyntax doStatement)
+            {
+                ProcessLoop([], [doStatement.Condition], doStatement.Statement, bodyAlwaysRuns: true, context, reportDiagnostics, capturingState, untrackableNames);
             }
             else if (descendant is VariableDeclarationSyntax declaration)
             {
@@ -336,6 +341,7 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
         IEnumerable<SyntaxNode> preamble,
         IEnumerable<SyntaxNode> incrementors,
         StatementSyntax body,
+        bool bodyAlwaysRuns,
         SyntaxNodeAnalysisContext context,
         Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         Dictionary<string, bool> capturingState,
@@ -346,7 +352,8 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
         // stands. The body may never run, so it (and a for loop's incrementors, which run only after it) is
         // walked as one path and the state at loop entry kept as the other, exactly as an if statement without
         // an else is: a StopCapturingTasks inside the loop does not certainly end a session for the code after
-        // it. A do…while loop runs its body at least once and is walked straight through.
+        // it. A do…while loop runs its body at least once, and its condition after it, so the state at entry is
+        // not a way out of it.
         foreach (SyntaxNode node in preamble)
         {
             ProcessNode(node, context, reportDiagnostics, capturingState, untrackableNames);
@@ -375,7 +382,7 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
         AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, [bodyState]);
         foreach (string observerName in capturingState.Keys.ToList())
         {
-            capturingState[observerName] = capturingState[observerName] || bodyState[observerName];
+            capturingState[observerName] = (!bodyAlwaysRuns && capturingState[observerName]) || bodyState[observerName];
         }
     }
 
