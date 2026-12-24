@@ -671,6 +671,9 @@ public class BiDiDriver014AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters
                 {
                     [JsonIgnore]
@@ -869,6 +872,9 @@ public class BiDiDriver014AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters { }
 
                 public class TestParams : CommandParameters
@@ -933,6 +939,9 @@ public class BiDiDriver014AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters
                 {
                     public abstract string MethodName { get; }

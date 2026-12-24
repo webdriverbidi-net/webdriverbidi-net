@@ -803,6 +803,9 @@ public class BiDiDriver004AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public delegate Task ScriptRunnerModule(string script, CancellationToken cancellationToken = default);
             }
 

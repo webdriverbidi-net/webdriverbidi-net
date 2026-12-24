@@ -172,6 +172,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class TestClass
                 {
                     public List<string>? Items { get; set; }
@@ -212,6 +215,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class TestClass
                 {
                     public List<string>? Items { get; set; }
@@ -252,6 +258,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class TestClass
                 {
                     public List<string>? Items { get; set; }
@@ -292,6 +301,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class TestClass
                 {
                     public IList<string>? Items { get; set; }
@@ -332,6 +344,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class TestClass
                 {
                     public ICollection<string>? Items { get; set; }
@@ -1190,6 +1205,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters { }
 
                 public class TestCommandParameters : CommandParameters
@@ -1283,6 +1301,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters { }
 
                 public class TestCommandParameters : CommandParameters
@@ -1336,6 +1357,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class Parameters
                 {
                     public ICollection<string>? Contexts { get; set; }
@@ -1501,6 +1525,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class ListOwner
                 {
                     public List<string>? InitOnlyItems { get; init; }
@@ -1580,6 +1607,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi.TestApp
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class TestClass
                 {
                     public IList? Items { get; set; }
@@ -1832,5 +1862,32 @@ public class BiDiDriver017AnalyzerTests
             .WithArguments("Header", "Headers");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode, expected);
+    }
+
+    [Fact]
+    public async Task ConsumerTypeInNamespaceUnderLibraryName_ReportsNothing()
+    {
+        // A consumer's own assembly may use a namespace under WebDriverBiDi; its types are not the library's.
+        string test = """
+            #nullable enable
+            using System.Collections.Generic;
+
+            namespace WebDriverBiDi.Contrib
+            {
+                public class Batch
+                {
+                    public List<string>? Items { get; set; }
+
+                    public void Fill()
+                    {
+            #nullable disable
+                        Items.Add("item");
+            #nullable restore
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(test);
     }
 }

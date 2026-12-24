@@ -370,6 +370,9 @@ public class BiDiDriver022AnalyzerTests
 
             namespace WebDriverBiDi.Fakes
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class MyClass
                 {
                     public Dictionary<string, string> AdditionalData { get; } = new Dictionary<string, string>();
@@ -445,6 +448,9 @@ public class BiDiDriver022AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters
                 {
                     // AdditionalData returning an array — not an INamedTypeSymbol path
@@ -518,6 +524,9 @@ public class BiDiDriver022AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters
                 {
                     // AdditionalData returning List, not Dictionary — IsDictionaryStringObject returns false.
@@ -559,6 +568,9 @@ public class BiDiDriver022AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters
                 {
                     public Dictionary<string, object?> AdditionalData { get; } = new();
@@ -1048,6 +1060,9 @@ public class BiDiDriver022AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters
                 {
                     [JsonExtensionData]
@@ -1069,6 +1084,35 @@ public class BiDiDriver022AnalyzerTests
                     {
                         GetTreeCommandParameters cmd = new GetTreeCommandParameters();
                         cmd.AdditionalData["ext"] = "value";
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task ConsumerTypeInNamespaceUnderLibraryName_ReportsNothing()
+    {
+        // A consumer's own extension data in a namespace under WebDriverBiDi is nothing the library sends.
+        string testCode = """
+            using System.Collections.Generic;
+            using System.Text.Json.Serialization;
+
+            namespace WebDriverBiDi.Contrib
+            {
+                public class Envelope
+                {
+                    [JsonExtensionData]
+                    public Dictionary<string, object?> AdditionalData { get; } = new();
+                }
+
+                public class TestClass
+                {
+                    public void TestMethod(Envelope envelope)
+                    {
+                        envelope.AdditionalData["key"] = 1;
                     }
                 }
             }

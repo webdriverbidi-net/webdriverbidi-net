@@ -1892,4 +1892,81 @@ public class BiDiDriver023AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task ConsumerModuleTypeOrAddObserverOverload_ReportsNothing()
+    {
+        // A consumer's own Module base class in a namespace under WebDriverBiDi is not the library's, and a consumer's
+        // AddObserver extension overload that offloads its handler is not the library's AddObserver.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+            using WebDriverBiDi.Log;
+
+            namespace WebDriverBiDi.Contrib
+            {
+                public abstract class Module
+                {
+                }
+
+                public class ReportModule : Module
+                {
+                    public Task<int> BuildAsync() => Task.FromResult(1);
+                }
+
+                public static class ObservableEventExtensions
+                {
+                    public static EventObserver<T> AddObserver<T>(this ObservableEvent<T> observableEvent, Func<T, Task> handler, bool offload)
+                        where T : WebDriverBiDiEventArgs
+                    {
+                        return observableEvent.AddObserver(args => offload ? Task.Run(() => handler(args)) : handler(args));
+                    }
+                }
+
+                public class TestClass
+                {
+                    private readonly ReportModule report = new();
+
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        driver.Log.OnEntryAdded.AddObserver(async e =>
+                        {
+                            int built = await this.report.BuildAsync();
+                        });
+
+                        driver.Log.OnEntryAdded.AddObserver(async e =>
+                        {
+                            await driver.BrowsingContext.NavigateAsync(new NavigateCommandParameters("context", "https://example.com"));
+                        }, offload: true);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task AddDataCollector_WithoutFilter_NoDiagnostic()
+    {
+        string testCode = """
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        using EventDataCollector<EntryAddedEventArgs> collector = driver.Log.OnEntryAdded.AddDataCollector();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(testCode);
+    }
 }

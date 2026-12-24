@@ -868,7 +868,22 @@ internal static class AnalyzerSymbolHelpers
             containingNamespace = containingNamespace.ContainingNamespace;
         }
 
-        return containingNamespace.Name == "WebDriverBiDi";
+        return containingNamespace.Name == "WebDriverBiDi" && IsLibraryAssembly(type.ContainingAssembly);
+    }
+
+    /// <summary>
+    /// Determines whether an assembly is the library's: one of its shipped assemblies, or one that declares the
+    /// library's driver itself, as a compilation standing in for the library does.
+    /// </summary>
+    /// <param name="assembly">The assembly.</param>
+    /// <returns><see langword="true"/> if the assembly is the library's; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// A consumer's own types in a namespace under <c>WebDriverBiDi</c> are not the library's.
+    /// </remarks>
+    private static bool IsLibraryAssembly(IAssemblySymbol assembly)
+    {
+        return assembly.Name is "WebDriverBiDi" or "WebDriverBiDi.Extensions"
+            || assembly.GetTypeByMetadataName("WebDriverBiDi.BiDiDriver") is not null;
     }
 
     /// <summary>
@@ -890,6 +905,17 @@ internal static class AnalyzerSymbolHelpers
         return type is INamedTypeSymbol named
             && named.Name == name
             && IsInWebDriverBiDiNamespace(named);
+    }
+
+    /// <summary>
+    /// Determines whether a method is one the library's <c>ObservableEvent&lt;T&gt;</c> declares, such as its
+    /// <c>AddObserver</c> and <c>AddDataCollector</c>, rather than a consumer's extension method of the same name.
+    /// </summary>
+    /// <param name="method">The method.</param>
+    /// <returns><see langword="true"/> if <c>ObservableEvent&lt;T&gt;</c> declares the method; otherwise <see langword="false"/>.</returns>
+    internal static bool IsObservableEventMethod(IMethodSymbol method)
+    {
+        return IsLibraryTypeNamed(method.ContainingType, "ObservableEvent");
     }
 
     /// <summary>
@@ -1316,12 +1342,12 @@ internal static class AnalyzerSymbolHelpers
             return null;
         }
 
-        if (method.Name == "AddObserver" && IsLibraryTypeNamed(method.ReturnType, "EventObserver"))
+        if (method.Name == "AddObserver" && IsObservableEventMethod(method) && IsLibraryTypeNamed(method.ReturnType, "EventObserver"))
         {
             return new EventSubscriptionHandle("EventObserver", method.Name);
         }
 
-        if (method.Name == "AddDataCollector" && IsLibraryTypeNamed(method.ReturnType, "EventDataCollector"))
+        if (method.Name == "AddDataCollector" && IsObservableEventMethod(method) && IsLibraryTypeNamed(method.ReturnType, "EventDataCollector"))
         {
             return new EventSubscriptionHandle("EventDataCollector", method.Name);
         }

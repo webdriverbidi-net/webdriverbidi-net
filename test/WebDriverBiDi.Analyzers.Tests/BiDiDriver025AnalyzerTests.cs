@@ -346,8 +346,7 @@ public class BiDiDriver025AnalyzerTests
     [Fact]
     public async Task AddObserverNoArguments_NoDiagnostic()
     {
-        // A same-named AddObserver returning EventObserver but taking no arguments has no handler
-        // argument to inspect. Cannot be reproduced against the real API.
+        // A same-named AddObserver on another type is not the library's.
         string testCode = """
             using WebDriverBiDi;
             using WebDriverBiDi.Log;

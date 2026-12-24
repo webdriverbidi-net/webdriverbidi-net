@@ -71,23 +71,13 @@ public class BiDiDriver025_AsyncVoidEventHandlerAnalyzer : DiagnosticAnalyzer
         }
 
         IMethodSymbol? methodSymbol = context.SemanticModel.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
-        if (methodSymbol == null)
+        if (methodSymbol == null || !AnalyzerSymbolHelpers.IsObservableEventMethod(methodSymbol))
         {
             return;
         }
 
-        // Only the library's AddObserver, which returns EventObserver<T>, is of interest; a same-named
-        // method on an unrelated type is not.
-        if (!AnalyzerSymbolHelpers.IsLibraryTypeNamed(methodSymbol.ReturnType, "EventObserver"))
-        {
-            return;
-        }
-
-        ArgumentSyntax? handlerArgument = AnalyzerSymbolHelpers.GetArgumentForParameter(invocation, methodSymbol, "handler");
-        if (handlerArgument == null)
-        {
-            return;
-        }
+        // The library's AddObserver requires its handler.
+        ArgumentSyntax handlerArgument = AnalyzerSymbolHelpers.GetArgumentForParameter(invocation, methodSymbol, "handler")!;
 
         // An 'async void' handler resolves to an IMethodSymbol that is async and returns void: it bound
         // to the Action<T> overload. An 'async Task' lambda or method group binds to Func<T, Task>
