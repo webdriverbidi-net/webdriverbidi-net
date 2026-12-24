@@ -63,7 +63,6 @@ public class LogEntry
     /// Gets the stack trace of the log entry.
     /// </summary>
     [JsonPropertyName("stackTrace")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
     public StackTrace? StackTrace { get; internal set; }
 
