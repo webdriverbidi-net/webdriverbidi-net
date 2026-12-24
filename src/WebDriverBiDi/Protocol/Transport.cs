@@ -804,14 +804,19 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             //
             // The session records the loop as it schedules it, on this thread and under the connection
             // lock, so a later connect cannot mistake this session's queue for one nothing will read and
-            // drain it out from under this reader.
-            Task messageQueueProcessingTask = this.session.StartMessageQueueProcessing(this.ProcessSessionMessagesAsync);
+            // drain it out from under this reader. The reader is bound to the session here, as it is
+            // scheduled, rather than reading the field when it first runs: a reader that has not started
+            // by the time a later connect replaces the session would otherwise read the new session, and
+            // two readers would dispatch one queue's messages concurrently while this one went unread.
+            TransportSession connectedSession = this.session;
+            Task messageQueueProcessingTask = connectedSession.StartMessageQueueProcessing(() => this.ProcessSessionMessagesAsync(connectedSession));
 
             // Defence-in-depth: ReadIncomingMessagesAsync catches per-message exceptions in
-            // its inner loop, so under normal operation this continuation never fires. It
-            // exists to observe a fault on the outer `await WaitToReadAsync()` path so that
-            // the fault is logged and captured on the unhandled-error pipeline rather than
-            // sitting unobserved on the task until DisconnectAsync awaits it. Accessing
+            // its inner loop, so under normal operation this continuation never fires. The loop
+            // faults only if reporting a per-message failure itself throws, which an override of
+            // CaptureUnhandledError can do; the fault is then logged and captured on the
+            // unhandled-error pipeline rather than sitting unobserved on the task until
+            // DisconnectAsync awaits it. Accessing
             // Task.Exception inside the continuation both observes the fault (preventing
             // UnobservedTaskException on GC) and yields it for reporting.
             _ = messageQueueProcessingTask.ContinueWith(
@@ -1552,59 +1557,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
-    /// Reads and processes messages from the incoming message queue until the queue is
-    /// closed. This method is the body of the task started by <see cref="ConnectAsync"/>.
-    /// </summary>
-    /// <remarks>
-    /// This method is <see langword="protected virtual"/> to allow test doubles to
-    /// substitute the message-processing loop — for example, to simulate an
-    /// unrecoverable fault on the outer await so that the fault continuation attached
-    /// in <see cref="ConnectAsync"/> can be exercised.
-    /// </remarks>
-    /// <returns>A task representing the asynchronous message-processing loop.</returns>
-    protected virtual async Task ReadIncomingMessagesAsync()
-    {
-        // Capture the session this reader is bound to, and read, count, and resolve responses
-        // against that capture for the life of the loop. Reading the field directly in the code
-        // below would address the wrong session in the reconnect-after-disconnect scenario: a
-        // reconnect that gives up waiting for this loop replaces it while the loop is still draining
-        // the queue it started on, so a depth adjustment or a message count would be applied to the
-        // new session for a message that was never on its connection, and a response would be
-        // matched against the new session's pending commands and complete one of them with the
-        // previous session's result.
-        TransportSession session = this.session;
-
-        // Mark everything this loop runs or starts as belonging to its session, so that an error it
-        // gives rise to, even one surfacing after a reconnect, is attributed to this session. The
-        // value is scoped to this method's flow, and is restored when the method returns.
-        this.sessionId.Value = session.Id;
-
-        // Dequeuing goes through the session rather than over the channel directly, so an
-        // `await foreach` on ChannelReader.ReadAllAsync() is not available here: the pair of methods
-        // this loop calls is what keeps the session's queued-message count accurate, and reading the
-        // channel behind them would leave the count reporting messages that have already been handled.
-        while (await session.WaitToDequeueMessageAsync().ConfigureAwait(false))
-        {
-            while (session.TryDequeueMessageForProcessing(out IncomingMessage? packet))
-            {
-                try
-                {
-                    await this.ProcessMessageAsync(packet, session.PendingCommands).ConfigureAwait(false);
-
-                    // The message is disposed by now, but its kind was determined while it was
-                    // processed and is retained, so it can still be read.
-                    session.IncrementMessageReceivedCount(packet.MessageKind);
-                }
-                catch (Exception ex)
-                {
-                    await this.LogAsync($"Unexpected error in message processing loop: {ex.Message}", WebDriverBiDiLogLevel.Error).ConfigureAwait(false);
-                    await this.CaptureSessionErrorAsync(UnhandledErrorKind.ProtocolError, ex, "Unexpected error in message processing loop").ConfigureAwait(false);
-                }
-            }
-        }
-    }
-
-    /// <summary>
     /// Processes a single incoming message read from the connection.
     /// </summary>
     /// <param name="packet">The incoming message to process.</param>
@@ -1939,13 +1891,55 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         await this.HandleConnectionDisconnectionAsync(() => new WebDriverBiDiConnectionException($"Unexpected connection error: {connectionError.Message}", connectionError), logMessage, WebDriverBiDiLogLevel.Error, $"Connection error: {connectionError.Message}").ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Reads and processes the messages of a session's incoming message queue until the queue is closed.
+    /// </summary>
+    /// <param name="session">
+    /// The session this reader is bound to, by the connect that scheduled it. Messages are read, counted, and
+    /// resolved against this session for the life of the loop, never against whichever session is current: a
+    /// reconnect that gives up waiting for this loop replaces the session while the loop is still draining the
+    /// queue it started on, and a response must not complete one of the new session's commands with the
+    /// previous session's result.
+    /// </param>
+    /// <returns>A task representing the asynchronous message-processing loop.</returns>
+    private async Task ReadIncomingMessagesAsync(TransportSession session)
+    {
+        // Mark everything this loop runs or starts as belonging to its session, so that an error it
+        // gives rise to, even one surfacing after a reconnect, is attributed to this session. The
+        // value is scoped to this method's flow, and is restored when the method returns.
+        this.sessionId.Value = session.Id;
+
+        // Dequeuing goes through the session rather than over the channel directly, so an
+        // `await foreach` on ChannelReader.ReadAllAsync() is not available here: the pair of methods
+        // this loop calls is what keeps the session's queued-message count accurate, and reading the
+        // channel behind them would leave the count reporting messages that have already been handled.
+        while (await session.WaitToDequeueMessageAsync().ConfigureAwait(false))
+        {
+            while (session.TryDequeueMessageForProcessing(out IncomingMessage? packet))
+            {
+                try
+                {
+                    await this.ProcessMessageAsync(packet, session.PendingCommands).ConfigureAwait(false);
+
+                    // The message is disposed by now, but its kind was determined while it was
+                    // processed and is retained, so it can still be read.
+                    session.IncrementMessageReceivedCount(packet.MessageKind);
+                }
+                catch (Exception ex)
+                {
+                    await this.LogAsync($"Unexpected error in message processing loop: {ex.Message}", WebDriverBiDiLogLevel.Error).ConfigureAwait(false);
+                    await this.CaptureSessionErrorAsync(UnhandledErrorKind.ProtocolError, ex, "Unexpected error in message processing loop").ConfigureAwait(false);
+                }
+            }
+        }
+    }
+
     // Reads the session's messages and then, for a session that ended because its connection was lost, reports
     // the loss, so that it follows every message received before it without holding up whoever reported the loss.
     // A reader that faults is returned as it is, with every exception, for the fault to be captured.
-    private Task ProcessSessionMessagesAsync()
+    private Task ProcessSessionMessagesAsync(TransportSession session)
     {
-        TransportSession session = this.session;
-        return this.ReadIncomingMessagesAsync().ContinueWith(
+        return this.ReadIncomingMessagesAsync(session).ContinueWith(
             reading => reading.Status == TaskStatus.RanToCompletion && session.LostConnection is WebDriverBiDiConnectionException lostConnection ? this.ReportConnectionLostAsync(session, lostConnection) : reading,
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
@@ -2112,9 +2106,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private void LogMessageProcessingFault(Task faultedTask, object? state)
     {
         // Task.Exception is guaranteed non-null here because this continuation is
-        // scheduled with OnlyOnFaulted; the null-forgiving operator is appropriate.
-        AggregateException aggregate = faultedTask.Exception!;
-        Exception exception = aggregate.InnerExceptions.Count == 1 ? aggregate.InnerExceptions[0] : aggregate;
+        // scheduled with OnlyOnFaulted; the null-forgiving operator is appropriate. The
+        // reader is an async method, which faults with a single exception.
+        Exception exception = faultedTask.Exception!.InnerExceptions[0];
 
         // Use EventSource rather than LogAsync to avoid the async path on this
         // fire-and-forget fault handler. Capture onto the unhandled-error pipeline
