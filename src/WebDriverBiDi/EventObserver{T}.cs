@@ -209,7 +209,9 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
 
             this.capturedTaskQueue = Channel.CreateUnbounded<CapturedTask>(new UnboundedChannelOptions()
             {
-                SingleReader = true,
+                // Closing the session drains what is left in the buffer, and it can do so while a wait still holds
+                // the read semaphore, so the channel must allow more than one reader.
+                SingleReader = false,
                 SingleWriter = true,
                 AllowSynchronousContinuations = false,
             });
@@ -225,19 +227,21 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// This method is thread-safe and is idempotent: calling it when no capture is active does nothing.
     /// </para>
     /// <para>
-    /// If captured tasks that have not yet been retrieved may fault, call <see cref="GetCapturedTasks"/>
-    /// before calling this method to transfer ownership to the caller. A fault in an unretrieved,
-    /// still-buffered task is always observed (no <see cref="System.Threading.Tasks.TaskScheduler.UnobservedTaskException"/>
-    /// is ever raised), but it is not reported through the observer-error pipeline either — it is
-    /// silently dropped, so retrieving the tasks first is the only way to see such failures.
+    /// Tasks still in the buffer were never handed to a caller, so a fault of any of them is reported
+    /// through the observer-error pipeline, exactly as it would be for an observer with no capture
+    /// session. To handle such faults yourself instead, retrieve the tasks with <see cref="GetCapturedTasks"/>
+    /// before calling this method. Disposing the observer ends the session in the same way.
     /// </para>
     /// </remarks>
     public void StopCapturingTasks()
     {
+        CapturedTask[] unretrievedTasks;
         lock (this.captureLock)
         {
-            this.CloseCaptureChannel();
+            unretrievedTasks = this.CloseCaptureChannel();
         }
+
+        this.ReportUnreturnedTasks(unretrievedTasks, unretrievedTasks.Length);
     }
 
     /// <summary>
@@ -277,6 +281,12 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <exception cref="InvalidOperationException">Thrown when no capture session is active.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when the observer has been disposed, or is disposed while this method is waiting.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
+    /// <remarks>
+    /// A wait that ends by cancellation or by disposal of the observer returns no tasks, so the tasks it had already
+    /// taken from the capture buffer are not the caller's: a fault of any of them is reported through the
+    /// observer-error pipeline, exactly as it would be for an observer with no capture session. A later wait
+    /// collects only invocations captured after this one.
+    /// </remarks>
     /// <example>
     /// <code>
     /// observer.StartCapturingTasks();
@@ -288,152 +298,23 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// </example>
     public async Task<Task[]> WaitForCapturedTasksAsync(uint count, TimeSpan timeout, CancellationToken cancellationToken = default)
     {
-        if (count < 1)
+        CapturedTask[] capturedTasks = await this.WaitForCapturedTasksCoreAsync(count, timeout, cancellationToken).ConfigureAwait(false);
+        Task[] tasks = new Task[capturedTasks.Length];
+        for (int i = 0; i < capturedTasks.Length; i++)
         {
-            throw new ArgumentOutOfRangeException(nameof(count), "Count must be greater than 0.");
+            tasks[i] = capturedTasks[i].Task;
         }
 
-        if (!TimeoutUtilities.IsValidTimeout(timeout))
-        {
-            throw new ArgumentOutOfRangeException(nameof(timeout), TimeoutUtilities.GetInvalidTimeoutMessage("Timeout"));
-        }
-
-        // Allocate everything that can throw (the result array and the cancellation token
-        // sources) before taking the lock that increments waitingReaderCount.
-        Task[] collectedTasks = new Task[count];
-        int currentCaptureCount = 0;
-
-        using CancellationTokenSource timeoutCancellationTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.timeProvider, timeout);
-        using CancellationTokenSource linkedCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCancellationTokenSource.Token);
-
-        Channel<CapturedTask> channel;
-        lock (this.captureLock)
-        {
-            this.ThrowIfDisposed();
-            if (this.capturedTaskQueue is null)
-            {
-                throw new InvalidOperationException("No capture session is active. Call StartCapturingTasks before calling WaitForCapturedTasksAsync or WaitForCapturedTasksCompleteAsync.");
-            }
-
-            channel = this.capturedTaskQueue;
-            this.waitingReaderCount++;
-        }
-
-        try
-        {
-            // Taking thesemaphore without waiting, and draining the buffer before waiting on it,
-            // makes the zero-timeout case return what is already in the buffer; a caller who
-            // requests a cancel is still honored, because the token is tested before the fast
-            // path and by every wait after it.
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!this.captureReadSemaphore.Wait(0))
-            {
-                await this.captureReadSemaphore.WaitAsync(linkedCancellationTokenSource.Token).ConfigureAwait(false);
-            }
-
-            try
-            {
-                while (currentCaptureCount < count)
-                {
-                    while (currentCaptureCount < count && channel.Reader.TryRead(out CapturedTask capturedTask))
-                    {
-                        collectedTasks[currentCaptureCount] = capturedTask.Task;
-                        currentCaptureCount++;
-                    }
-
-                    if (currentCaptureCount == count)
-                    {
-                        break;
-                    }
-
-                    bool hasData = await channel.Reader.WaitToReadAsync(linkedCancellationTokenSource.Token).ConfigureAwait(false);
-                    if (!hasData)
-                    {
-                        // Channel was completed externally (StopCapturingTasks called while we were
-                        // blocked waiting). WaitToReadAsync returns false only when the buffer is
-                        // empty AND the writer is completed, so there is nothing left to remove.
-                        break;
-                    }
-                }
-
-                // If we collected the requested number of tasks and are the sole active reader,
-                // auto-close the channel so that subsequent handler invocations are not queued
-                // into it. When another waiter is active (readerCount > 1), leave the channel
-                // open so that waiter can continue receiving tasks.
-                if (currentCaptureCount == count)
-                {
-                    int readerCount = 0;
-                    lock (this.captureLock)
-                    {
-                        readerCount = this.waitingReaderCount;
-
-                        // Only close if we are the sole active reader and the channel is still
-                        // the one we started with (StopCapturingTasks might have already closed it).
-                        if (readerCount == 1 && ReferenceEquals(this.capturedTaskQueue, channel))
-                        {
-                            this.CloseCaptureChannel();
-                        }
-                    }
-
-                    // Remove tasks that were added into the buffer in the window between the last
-                    // TryRead and TryComplete. These tasks are not returned to the caller. A
-                    // captured task got a fault continuation with ShouldReportAsyncFault = false
-                    // (because capture transfers ownership of the fault to the consumer), so a new
-                    // reporting continuation is attached here — attributed to the event that
-                    // produced the invocation — so any fault surfaces through the normal error
-                    // pipeline instead of being silently swallowed. This is the only route by
-                    // which such a fault is reported, so it can never record the same failure
-                    // twice.
-                    // Only do this when we are the sole active reader: if another WaitForCapturedTasksAsync
-                    // caller is queued behind the semaphore, those tasks are legitimately theirs to consume.
-                    if (readerCount == 1)
-                    {
-                        while (channel.Reader.TryRead(out CapturedTask racedTask))
-                        {
-                            this.AttachCompletionContinuation(racedTask.Task, racedTask.ReportedEventName, true, decrementInFlightCount: false);
-                        }
-                    }
-                }
-            }
-            finally
-            {
-                this.captureReadSemaphore.Release();
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw new OperationCanceledException("Wait cancelled waiting for captured event handler tasks.", cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            // Timeout — fall through and return however many tasks arrived before the timeout
-        }
-        finally
-        {
-            lock (this.captureLock)
-            {
-                this.waitingReaderCount--;
-            }
-        }
-
-        if (currentCaptureCount < count)
-        {
-            // Disposal closes the capture channel, which wakes this method exactly as
-            // StopCapturingTasks does. A caller whose wait was ended by disposal, rather than
-            // fulfilled, is told so instead of receiving a partial result to inspect.
-            this.ThrowIfDisposed();
-            Array.Resize(ref collectedTasks, currentCaptureCount);
-        }
-
-        return collectedTasks;
+        return tasks;
     }
 
     /// <summary>
     /// Asynchronously waits until the specified number of handler tasks have been captured and all of them have
     /// completed execution. This method discards the tasks after completion. If you need to inspect the tasks,
     /// use either <see cref="WaitForCapturedTasksAsync"/> or <see cref="GetCapturedTasks"/> instead.
-    /// Exceptions from captured handler tasks remain owned by the caller and are propagated by this method
-    /// through the returned task rather than being re-surfaced through transport-level event handler error behavior.
+    /// When the wait is fulfilled, exceptions from the captured handler tasks are owned by the caller and are
+    /// propagated by this method through the returned task rather than being re-surfaced through transport-level
+    /// event handler error behavior; when it is not, they are reported through that behavior instead (see the remarks).
     /// </summary>
     /// <param name="count">The number of handler tasks to wait for. Must be at least 1.</param>
     /// <param name="timeout">
@@ -461,14 +342,17 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <item><description>
     /// Fewer than <paramref name="count"/> events arrived before the timeout expired (the capture
     /// phase timed out). The capture session remains active; subsequent handler invocations continue
-    /// to be buffered.
+    /// to be buffered. The tasks captured before the timeout are not handed to the caller, so a fault
+    /// of any of them is reported through the observer-error pipeline, exactly as it would be for an
+    /// observer with no capture session, and a later wait counts only invocations captured after this one.
     /// </description></item>
     /// <item><description>
     /// All <paramref name="count"/> events arrived but one or more handlers had not finished executing
     /// before the remaining timeout budget was exhausted (the completion phase timed out). The capture
-    /// session is automatically ended in this case, and a handler fault occurring after the timeout is
-    /// observed and discarded rather than surfacing as
-    /// <see cref="TaskScheduler.UnobservedTaskException"/>.
+    /// session is automatically ended in this case. The caller never receives the tasks, so a handler
+    /// fault, whether it occurred before the timeout or occurs after it, is reported through the
+    /// observer-error pipeline. The same holds when <paramref name="cancellationToken"/> is cancelled
+    /// while the handlers are running.
     /// </description></item>
     /// </list>
     /// <para>
@@ -492,48 +376,62 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     public async Task<bool> WaitForCapturedTasksCompleteAsync(uint count, TimeSpan timeout, CancellationToken cancellationToken = default)
     {
         long startTimestamp = this.timeProvider.GetTimestamp();
-        Task[] tasksToWait = await this.WaitForCapturedTasksAsync(count, timeout, cancellationToken).ConfigureAwait(false);
-        if (tasksToWait.Length == count)
+        CapturedTask[] capturedTasks = await this.WaitForCapturedTasksCoreAsync(count, timeout, cancellationToken).ConfigureAwait(false);
+        if (capturedTasks.Length < count)
         {
-            // Whether the handlers have already finished is settled before the budget is consulted;
-            // zero timeout behaves as it does elsewhere, reporting what is already true.
-            Task whenAllTask = Task.WhenAll(tasksToWait);
-            if (!whenAllTask.IsCompleted)
-            {
-                bool isInfiniteTimeout = timeout == Timeout.InfiniteTimeSpan;
-                TimeSpan remainingTime = isInfiniteTimeout ? Timeout.InfiniteTimeSpan : timeout - this.timeProvider.GetElapsedTime(startTimestamp);
-                if (!isInfiniteTimeout && remainingTime <= TimeSpan.Zero)
-                {
-                    // Abandoning an incomplete wrapper leaves its aggregate unobserved, exactly as the
-                    // timeout branch below does, so it is observed on the way out here too.
-                    ObserveFaultOf(whenAllTask);
-                    return false;
-                }
-
-                using CancellationTokenSource linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-
-                // The delay must be created against this observer's TimeProvider, matching the
-                // capture phase above, so that both phases of the wait are controllable with
-                // virtual time (for example, by a test using a fake provider).
-                Task cancellationTask = TimeoutUtilities.DelayAsync(this.timeProvider, remainingTime, linkedTokenSource.Token);
-                Task completedTask = await Task.WhenAny(whenAllTask, cancellationTask).ConfigureAwait(false);
-                if (completedTask == cancellationTask)
-                {
-                    ObserveFaultOf(whenAllTask);
-                    cancellationToken.ThrowIfCancellationRequested();
-                    return false;
-                }
-                else
-                {
-                    linkedTokenSource.Cancel();
-                }
-            }
-
-            // Propagate exceptions in event handlers.
-            await whenAllTask.ConfigureAwait(false);
+            // The capture phase timed out. The tasks it took are not handed to the caller, who learns only that the
+            // wait failed, so they are given back to the observer-error pipeline.
+            this.ReportUnreturnedTasks(capturedTasks, capturedTasks.Length);
+            return false;
         }
 
-        return tasksToWait.Length == count;
+        Task[] tasksToWait = new Task[capturedTasks.Length];
+        for (int i = 0; i < capturedTasks.Length; i++)
+        {
+            tasksToWait[i] = capturedTasks[i].Task;
+        }
+
+        // Whether the handlers have already finished is settled before the budget is consulted;
+        // zero timeout behaves as it does elsewhere, reporting what is already true.
+        Task whenAllTask = Task.WhenAll(tasksToWait);
+        if (!whenAllTask.IsCompleted)
+        {
+            bool isInfiniteTimeout = timeout == Timeout.InfiniteTimeSpan;
+            TimeSpan remainingTime = isInfiniteTimeout ? Timeout.InfiniteTimeSpan : timeout - this.timeProvider.GetElapsedTime(startTimestamp);
+            if (!isInfiniteTimeout && remainingTime <= TimeSpan.Zero)
+            {
+                // Abandoning an incomplete wrapper leaves its aggregate unobserved, exactly as the
+                // timeout branch below does, so it is observed on the way out here too. The caller never
+                // receives the tasks, so they are given back to the observer-error pipeline.
+                ObserveFaultOf(whenAllTask);
+                this.ReportUnreturnedTasks(capturedTasks, capturedTasks.Length);
+                return false;
+            }
+
+            using CancellationTokenSource linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+            // The delay must be created against this observer's TimeProvider, matching the
+            // capture phase above, so that both phases of the wait are controllable with
+            // virtual time (for example, by a test using a fake provider).
+            Task cancellationTask = TimeoutUtilities.DelayAsync(this.timeProvider, remainingTime, linkedTokenSource.Token);
+            Task completedTask = await Task.WhenAny(whenAllTask, cancellationTask).ConfigureAwait(false);
+            if (completedTask == cancellationTask)
+            {
+                ObserveFaultOf(whenAllTask);
+                this.ReportUnreturnedTasks(capturedTasks, capturedTasks.Length);
+                cancellationToken.ThrowIfCancellationRequested();
+                return false;
+            }
+            else
+            {
+                linkedTokenSource.Cancel();
+            }
+        }
+
+        // Propagate exceptions in event handlers.
+        await whenAllTask.ConfigureAwait(false);
+
+        return true;
     }
 
     /// <summary>
@@ -743,24 +641,216 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         return observableEventName;
     }
 
+    /// <summary>
+    /// Waits as <see cref="WaitForCapturedTasksAsync"/> describes, returning each captured task with the event name a
+    /// fault of it is attributed to.
+    /// </summary>
+    /// <param name="count">The number of handler tasks to wait for.</param>
+    /// <param name="timeout">How long to wait before giving up.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that can be used to cancel the wait.</param>
+    /// <returns>The captured tasks, fewer than <paramref name="count"/> when the wait timed out.</returns>
+    /// <remarks>
+    /// Taking a task from the capture buffer takes ownership of it, and that ownership passes on only to a caller
+    /// who receives the task. A wait that ends by cancellation or disposal returns nothing, so every task it took is
+    /// given back to the observer-error pipeline, exactly as a task that raced into the buffer after a full batch
+    /// is: otherwise a fault of such a task would reach no one.
+    /// </remarks>
+    private async Task<CapturedTask[]> WaitForCapturedTasksCoreAsync(uint count, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        if (count < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(count), "Count must be greater than 0.");
+        }
+
+        if (!TimeoutUtilities.IsValidTimeout(timeout))
+        {
+            throw new ArgumentOutOfRangeException(nameof(timeout), TimeoutUtilities.GetInvalidTimeoutMessage("Timeout"));
+        }
+
+        // Allocate everything that can throw (the result array and the cancellation token
+        // sources) before taking the lock that increments waitingReaderCount.
+        CapturedTask[] collectedTasks = new CapturedTask[count];
+        int currentCaptureCount = 0;
+
+        using CancellationTokenSource timeoutCancellationTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.timeProvider, timeout);
+        using CancellationTokenSource linkedCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCancellationTokenSource.Token);
+
+        Channel<CapturedTask> channel;
+        lock (this.captureLock)
+        {
+            this.ThrowIfDisposed();
+            if (this.capturedTaskQueue is null)
+            {
+                throw new InvalidOperationException("No capture session is active. Call StartCapturingTasks before calling WaitForCapturedTasksAsync or WaitForCapturedTasksCompleteAsync.");
+            }
+
+            channel = this.capturedTaskQueue;
+            this.waitingReaderCount++;
+        }
+
+        try
+        {
+            // Taking thesemaphore without waiting, and draining the buffer before waiting on it,
+            // makes the zero-timeout case return what is already in the buffer; a caller who
+            // requests a cancel is still honored, because the token is tested before the fast
+            // path and by every wait after it.
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!this.captureReadSemaphore.Wait(0))
+            {
+                await this.captureReadSemaphore.WaitAsync(linkedCancellationTokenSource.Token).ConfigureAwait(false);
+            }
+
+            try
+            {
+                while (currentCaptureCount < count)
+                {
+                    while (currentCaptureCount < count && channel.Reader.TryRead(out CapturedTask capturedTask))
+                    {
+                        collectedTasks[currentCaptureCount] = capturedTask;
+                        currentCaptureCount++;
+                    }
+
+                    if (currentCaptureCount == count)
+                    {
+                        break;
+                    }
+
+                    bool hasData = await channel.Reader.WaitToReadAsync(linkedCancellationTokenSource.Token).ConfigureAwait(false);
+                    if (!hasData)
+                    {
+                        // Channel was completed externally (StopCapturingTasks called while we were
+                        // blocked waiting). WaitToReadAsync returns false only when the buffer is
+                        // empty AND the writer is completed, so there is nothing left to remove.
+                        break;
+                    }
+                }
+
+                // If we collected the requested number of tasks and are the sole active reader,
+                // auto-close the channel so that subsequent handler invocations are not queued
+                // into it. When another waiter is active (readerCount > 1), leave the channel
+                // open so that waiter can continue receiving tasks.
+                if (currentCaptureCount == count)
+                {
+                    // Closing the channel takes the tasks that raced into the buffer after the last read; they
+                    // are not returned to the caller, so they are given back to the observer-error pipeline.
+                    CapturedTask[] racedTasks = [];
+                    lock (this.captureLock)
+                    {
+                        // Only close if we are the sole active reader and the channel is still
+                        // the one we started with (StopCapturingTasks might have already closed it).
+                        // A waiter queued behind the semaphore is entitled to what remains.
+                        if (this.waitingReaderCount == 1 && ReferenceEquals(this.capturedTaskQueue, channel))
+                        {
+                            racedTasks = this.CloseCaptureChannel();
+                        }
+                    }
+
+                    this.ReportUnreturnedTasks(racedTasks, racedTasks.Length);
+                }
+            }
+            finally
+            {
+                this.captureReadSemaphore.Release();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            this.ReportUnreturnedTasks(collectedTasks, currentCaptureCount);
+            throw new OperationCanceledException("Wait cancelled waiting for captured event handler tasks.", cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // Timeout — fall through and return however many tasks arrived before the timeout
+        }
+        finally
+        {
+            lock (this.captureLock)
+            {
+                this.waitingReaderCount--;
+            }
+        }
+
+        if (currentCaptureCount < count)
+        {
+            // Disposal closes the capture channel, which wakes this method exactly as
+            // StopCapturingTasks does. A caller whose wait was ended by disposal, rather than
+            // fulfilled, is told so instead of receiving a partial result to inspect.
+            if (Interlocked.CompareExchange(ref this.isDisposedFlag, 0, 0) == 1)
+            {
+                this.ReportUnreturnedTasks(collectedTasks, currentCaptureCount);
+                throw new ObjectDisposedException(this.GetType().FullName);
+            }
+
+            Array.Resize(ref collectedTasks, currentCaptureCount);
+        }
+
+        return collectedTasks;
+    }
+
+    /// <summary>
+    /// Gives tasks taken from the capture buffer, but never handed to a caller, back to the observer-error pipeline.
+    /// </summary>
+    /// <param name="capturedTasks">The tasks taken.</param>
+    /// <param name="capturedCount">The number of entries of <paramref name="capturedTasks"/> that hold a task.</param>
+    /// <remarks>
+    /// A captured task was given a continuation that does not report its fault, because capture transfers ownership
+    /// of the fault to whoever retrieves the task. A task that no caller retrieved is reported by the continuation
+    /// attached here instead, attributed to the event that produced the invocation. This is the only route by which
+    /// its fault is reported, so the same failure is never recorded twice.
+    /// </remarks>
+    private void ReportUnreturnedTasks(CapturedTask[] capturedTasks, int capturedCount)
+    {
+        for (int i = 0; i < capturedCount; i++)
+        {
+            this.AttachCompletionContinuation(capturedTasks[i].Task, capturedTasks[i].ReportedEventName, true, decrementInFlightCount: false);
+        }
+    }
+
     private bool SetDisposed()
     {
         return Interlocked.Exchange(ref this.isDisposedFlag, 1) == 0;
     }
 
-    private void CloseCaptureChannel()
+    /// <summary>
+    /// Ends the active capture session, if any, and takes the tasks still in its buffer. Called under the capture lock.
+    /// </summary>
+    /// <returns>
+    /// The tasks no caller retrieved, which the caller gives back to the observer-error pipeline after releasing the
+    /// lock, so that no reporter runs while the lock is held.
+    /// </returns>
+    /// <remarks>
+    /// Every write to the buffer is made under the capture lock, so once the channel is completed here nothing more
+    /// can arrive, and the drain is complete.
+    /// </remarks>
+    private CapturedTask[] CloseCaptureChannel()
     {
-        this.capturedTaskQueue?.Writer.TryComplete();
+        Channel<CapturedTask>? channel = this.capturedTaskQueue;
+        if (channel is null)
+        {
+            return [];
+        }
+
+        channel.Writer.TryComplete();
         this.capturedTaskQueue = null;
+        List<CapturedTask> unretrievedTasks = [];
+        while (channel.Reader.TryRead(out CapturedTask capturedTask))
+        {
+            unretrievedTasks.Add(capturedTask);
+        }
+
+        return [.. unretrievedTasks];
     }
 
     private void DisposeObserver()
     {
         this.Unobserve();
+        CapturedTask[] unretrievedTasks;
         lock (this.captureLock)
         {
-            this.CloseCaptureChannel();
+            unretrievedTasks = this.CloseCaptureChannel();
         }
+
+        this.ReportUnreturnedTasks(unretrievedTasks, unretrievedTasks.Length);
 
         // The capture-read semaphore is deliberately not disposed. Closing the capture channel
         // above wakes any WaitForCapturedTasksAsync call still waiting, and that call must be

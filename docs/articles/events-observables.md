@@ -553,6 +553,8 @@ not finished before the budget was exhausted; if you need to tell these apart, u
 
 **Important**: When you use `WaitForCapturedTasksCompleteAsync()`, exceptions from the captured async handler tasks are propagated through this method. Those exceptions are considered owned by the caller and are not surfaced again through transport-level `EventHandlerExceptionBehavior`.
 
+Ownership passes to you only with tasks you receive. A captured task that never reaches you is handed back, and its failure is reported through `EventHandlerExceptionBehavior` as if no capture session existed. That covers every way a task can miss you: a wait that returns no tasks (`WaitForCapturedTasksCompleteAsync` returning `false`, whether too few events arrived or the handlers did not finish in time, or either method ending because it was cancelled or the observer was disposed), and tasks still in the buffer when you call `StopCapturingTasks()` or dispose the observer. A later wait counts only invocations captured after the one that gave up.
+
 #### Manual Synchronization (For Fine-Grained Control)
 
 For scenarios where you need to inspect or manipulate tasks before waiting:

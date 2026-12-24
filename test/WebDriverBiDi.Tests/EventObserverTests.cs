@@ -282,6 +282,266 @@ public class EventObserverTests
     }
 
     [Fact]
+    public async Task TestFaultOfTaskTakenByCompleteWaitThatTimesOutIsReported()
+    {
+        // The capture phase took one failed handler task before it timed out. The caller receives only false, so the
+        // task is not the caller's, and its fault must reach the observer-error pipeline rather than no one.
+        TimeSpan timeout = TimeSpan.FromSeconds(1);
+        FakeTimeProvider fakeTimeProvider = new();
+        TestWebDriverBiDiEventSource testEventSource = new(fakeTimeProvider);
+        TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reported.TrySetResult(errorInfo);
+            return Task.CompletedTask;
+        });
+        InvalidOperationException fault = new("Simulated handler failure");
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+            e => Task.FromException(fault),
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+        await testEventSource.RaiseTestEventAsync("myValue1");
+
+        Task<bool> waitTask = observer.WaitForCapturedTasksCompleteAsync(2, timeout, TestContext.Current.CancellationToken);
+        fakeTimeProvider.Advance(timeout + TimeSpan.FromMilliseconds(1));
+
+        Assert.False(await waitTask);
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Same(fault, errorInfo.Exception);
+        Assert.Equal(observer.Id, errorInfo.ObserverId);
+        Assert.True(errorInfo.IsAsynchronousHandler);
+        Assert.True(observer.IsCapturing);
+        observer.StopCapturingTasks();
+    }
+
+    [Fact]
+    public async Task TestFaultOfTaskTakenByWaitThatIsCancelledIsReported()
+    {
+        // A cancelled wait returns no tasks, so a failed handler task it had already taken from the buffer must be
+        // reported rather than dropped.
+        using CancellationTokenSource cancellationTokenSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
+        TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reported.TrySetResult(errorInfo);
+            return Task.CompletedTask;
+        });
+        InvalidOperationException fault = new("Simulated handler failure");
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+            e => Task.FromException(fault),
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+        await testEventSource.RaiseTestEventAsync("myValue1");
+
+        // The wait takes the buffered task synchronously, before it first yields, so the task is in hand when the
+        // token is cancelled.
+        Task<Task[]> waitTask = observer.WaitForCapturedTasksAsync(2, Timeout.InfiniteTimeSpan, cancellationTokenSource.Token);
+        cancellationTokenSource.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await waitTask);
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Same(fault, errorInfo.Exception);
+        observer.StopCapturingTasks();
+    }
+
+    [Fact]
+    public async Task TestFaultOfTaskTakenByWaitThatIsEndedByDisposalIsReported()
+    {
+        // Disposal ends a waiting wait with ObjectDisposedException and no tasks, so a failed handler task it had
+        // already taken from the buffer must be reported rather than dropped.
+        TestWebDriverBiDiEventSource testEventSource = new();
+        TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reported.TrySetResult(errorInfo);
+            return Task.CompletedTask;
+        });
+        InvalidOperationException fault = new("Simulated handler failure");
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+            e => Task.FromException(fault),
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+        await testEventSource.RaiseTestEventAsync("myValue1");
+
+        Task<Task[]> waitTask = observer.WaitForCapturedTasksAsync(2, Timeout.InfiniteTimeSpan, TestContext.Current.CancellationToken);
+        observer.Dispose();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await waitTask);
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Same(fault, errorInfo.Exception);
+    }
+
+    [Fact]
+    public async Task TestFaultOfTaskLeftInBufferByStopCapturingTasksIsReported()
+    {
+        // Stopping the session discards what is still buffered; those tasks were never handed to a caller.
+        TestWebDriverBiDiEventSource testEventSource = new();
+        TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reported.TrySetResult(errorInfo);
+            return Task.CompletedTask;
+        });
+        InvalidOperationException fault = new("Simulated handler failure");
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+            e => Task.FromException(fault),
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+        await testEventSource.RaiseTestEventAsync("myValue1");
+
+        observer.StopCapturingTasks();
+
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Same(fault, errorInfo.Exception);
+        Assert.Empty(observer.GetCapturedTasks());
+    }
+
+    [Fact]
+    public async Task TestFaultOfTaskLeftInBufferByDisposalIsReported()
+    {
+        TestWebDriverBiDiEventSource testEventSource = new();
+        TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reported.TrySetResult(errorInfo);
+            return Task.CompletedTask;
+        });
+        InvalidOperationException fault = new("Simulated handler failure");
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+            e => Task.FromException(fault),
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+        await testEventSource.RaiseTestEventAsync("myValue1");
+
+        observer.Dispose();
+
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Same(fault, errorInfo.Exception);
+    }
+
+    [Fact]
+    public async Task TestFaultOfHandlerStillRunningWhenCompleteWaitTimesOutIsReported()
+    {
+        // The full batch was captured, but the completion phase timed out while the handler was still running. The
+        // caller receives only false, so the handler's later fault must be reported rather than discarded.
+        TimeSpan timeout = TimeSpan.FromSeconds(1);
+        FakeTimeProvider fakeTimeProvider = new();
+        TestWebDriverBiDiEventSource testEventSource = new(fakeTimeProvider);
+        TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reported.TrySetResult(errorInfo);
+            return Task.CompletedTask;
+        });
+        TaskCompletionSource handlerResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+            e => handlerResult.Task,
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+        await testEventSource.RaiseTestEventAsync("myValue1");
+
+        Task<bool> waitTask = observer.WaitForCapturedTasksCompleteAsync(1, timeout, TestContext.Current.CancellationToken);
+        fakeTimeProvider.Advance(timeout + TimeSpan.FromMilliseconds(1));
+        Assert.False(await waitTask);
+
+        InvalidOperationException fault = new("Simulated late handler failure");
+        handlerResult.SetException(fault);
+
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Same(fault, errorInfo.Exception);
+    }
+
+    [Fact]
+    public async Task TestFaultOfHandlerStillRunningWhenCompleteWaitIsCancelledIsReported()
+    {
+        using CancellationTokenSource cancellationTokenSource = new();
+        TestWebDriverBiDiEventSource testEventSource = new();
+        TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reported.TrySetResult(errorInfo);
+            return Task.CompletedTask;
+        });
+        TaskCompletionSource handlerResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+            e => handlerResult.Task,
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+        await testEventSource.RaiseTestEventAsync("myValue1");
+
+        // The capture phase completes synchronously with the buffered task, so the wait is in its completion phase
+        // when the token is cancelled.
+        Task<bool> waitTask = observer.WaitForCapturedTasksCompleteAsync(1, Timeout.InfiniteTimeSpan, cancellationTokenSource.Token);
+        cancellationTokenSource.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await waitTask);
+
+        InvalidOperationException fault = new("Simulated late handler failure");
+        handlerResult.SetException(fault);
+
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Same(fault, errorInfo.Exception);
+    }
+
+    [Fact]
+    public async Task TestFaultOfHandlerAwaitedByFulfilledCompleteWaitIsNotReported()
+    {
+        // A fulfilled wait hands its tasks to the caller by awaiting them; the fault surfaces through the wait, and
+        // is not reported to the observer-error pipeline as well.
+        TestWebDriverBiDiEventSource testEventSource = new();
+        int reportCount = 0;
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            Interlocked.Increment(ref reportCount);
+            return Task.CompletedTask;
+        });
+        InvalidOperationException fault = new("Simulated handler failure");
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+            e => Task.FromException(fault),
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+        await testEventSource.RaiseTestEventAsync("myValue1");
+
+        InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () => await observer.WaitForCapturedTasksCompleteAsync(1, Timeout.InfiniteTimeSpan, TestContext.Current.CancellationToken));
+
+        // The task was already faulted when it was captured, so every continuation of it has run.
+        Assert.Same(fault, thrown);
+        Assert.Equal(0, reportCount);
+    }
+
+    [Fact]
+    public async Task TestFaultOfTaskReturnedByWaitThatTimesOutIsNotReported()
+    {
+        // A wait that times out returns the tasks it took, so they are the caller's, and their faults are not
+        // reported to the observer-error pipeline as well.
+        TimeSpan timeout = TimeSpan.FromSeconds(1);
+        FakeTimeProvider fakeTimeProvider = new();
+        TestWebDriverBiDiEventSource testEventSource = new(fakeTimeProvider);
+        int reportCount = 0;
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            Interlocked.Increment(ref reportCount);
+            return Task.CompletedTask;
+        });
+        InvalidOperationException fault = new("Simulated handler failure");
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+            e => Task.FromException(fault),
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+        await testEventSource.RaiseTestEventAsync("myValue1");
+
+        Task<Task[]> waitTask = observer.WaitForCapturedTasksAsync(2, timeout, TestContext.Current.CancellationToken);
+        fakeTimeProvider.Advance(timeout + TimeSpan.FromMilliseconds(1));
+        Task[] tasks = await waitTask;
+
+        // The task is already faulted and its continuation ran when it was captured, so the count is settled.
+        Task returned = Assert.Single(tasks);
+        Assert.Same(fault, (await Assert.ThrowsAsync<InvalidOperationException>(async () => await returned)));
+        Assert.Equal(0, reportCount);
+        observer.StopCapturingTasks();
+    }
+
+    [Fact]
     public async Task TestWaitForCapturedTasksCompleteAsyncCanBeCancelledWaitingForTaskCapture()
     {
         CancellationTokenSource cancellationTokenSource = new();
