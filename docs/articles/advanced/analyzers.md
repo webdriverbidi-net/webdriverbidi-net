@@ -67,6 +67,7 @@ When an analyzer fires, your IDE will show a diagnostic with a suggestion or cod
 | **BIDI039** | Error | `GetCollectedEventData()` is called on an `EventDataCollector<T>` after the collector has been disposed, by `Dispose()`, `DisposeAsync()` or the implicit disposal of an `await using`, and throws `ObjectDisposedException`. The companion of BIDI038 for the handle `AddDataCollector` returns. `ToString()` and a second disposal are not reported, because neither throws on a disposed collector, and neither is the `Events` property, which is not a call and whose sequence ends rather than throwing. Tracked per local variable through the same branches, loops and handlers as BIDI029, and reported only when the collector is disposed on every path that reaches the use |
 | **BIDI040** | Error | A `Transport` member that throws once the transport is disposed (`ConnectAsync`, `SendCommandAsync` or `RegisterTypeInfoResolverAsync`), or a `Connection` member that does (`StartAsync` or `SendDataAsync`), is called after `DisposeAsync()`, including the implicit disposal of an `await using`. The companion of BIDI029 for the transport and connection a driver is built on; it shares that rule's walk, and judges only a call on the variable itself that binds to the library's own member, not an override |
 | **BIDI041** | Warning | A `BiDiDriver`, `Transport` or `Connection` (or a type derived from one) is created with `new` into a local that is never disposed: no `await using` declaration or statement, no `DisposeAsync()` call or method group, and not returned, stored, or passed on. Passing a driver to a module's constructor, as `driver.RegisterModule(new CustomModule(driver))` does, is not passing it on, since a module does not dispose the driver. These types implement only `IAsyncDisposable`, which CA2000 does not consider |
+| **BIDI042** | Warning | In a project published with native AOT or trimming (`PublishAot`, `IsAotCompatible`, `PublishTrimmed` or `IsTrimmable`), a type the project declares that the transport must serialize — a concrete `CommandParameters` type, the result type it names through `CommandParameters<TResult>`, or the payload type a module registers with `RegisterObservableEvent` or `RegisterEvent` — is named by no `[JsonSerializable]` attribute in the project. Reported when the compilation ends, so it appears in a build rather than as you type. The inverse of BIDI034 |
 
 The numbering has three gaps, because three rules were removed: BIDI018 in 0.0.48, and BIDI011 and BIDI019 in 0.0.51. None of the three is reported by the current package. The Removed Rules section of `AnalyzerReleases.Shipped.md`, in the analyzer project in the repository, records what each of them checked.
 
@@ -569,6 +570,26 @@ await using BiDiDriver custom = new BiDiDriver(TimeSpan.FromSeconds(30), transpo
 
 Only an instance the method creates with `new` is judged, since one from a factory or a parameter may be owned elsewhere. Handing the instance to anything else, by returning it, storing it, placing it in a collection, or passing it as an argument other than to a module's constructor, counts as passing on its disposal. The local's whole scope is searched, nested functions included, so a `DisposeAsync()` in a `finally` block or a lambda counts.
 
+### BIDI042
+
+**Warning.** A custom protocol type is missing from every serializer context in a project published with native AOT or trimming. Without reflection, the transport serializes a custom module's command parameters, and deserializes its command results and event payloads, only through metadata from a registered source-generated `JsonSerializerContext`. A type that no context names fails at run time, on the first command or event that uses it. Add a `[JsonSerializable]` attribute for it to the project's context, and register the context with `RegisterTypeInfoResolverAsync` (see [AOT Compatibility](aot-compatibility.md#custom-modules-in-aot)).
+
+<!-- inline-csharp: written to trip the analyzer under discussion, so it cannot compile in the snippets project -->
+```csharp
+// Flagged in an AOT project: no context names the result type.
+public record CustomResult : CommandResult;
+
+public class CustomParameters : CommandParameters<CustomResult>
+{
+    public override string MethodName => "custom.command";
+}
+
+[JsonSerializable(typeof(CustomParameters))]
+public partial class CustomContext : JsonSerializerContext;
+```
+
+The rule runs only where the .NET SDK enables its own trim or AOT analysis, since elsewhere the serializer falls back to reflection. It judges only types the project declares: an abstract or open generic parameters type is never serialized itself, and a library type such as `EmptyResult` is in the library's own context. For an event registered through a converter, the payload is the data the converter receives, and the event args it builds need no registration. A context in another project is not seen, so keep the context in the project that declares the types, as the AOT guide recommends.
+
 ## Related Documentation
 
 | Analyzer Topic | See Also |
@@ -587,13 +608,13 @@ Only an instance the method creates with `new` is judged, since one from a facto
 | AdditionalData and AOT (BIDI022) | [API Design Guide - Protocol Extensions via AdditionalData](api-design.md#protocol-extensions-via-additionaldata), [AOT Compatibility](aot-compatibility.md) |
 | Extension data names (BIDI033) | [API Design Guide - Protocol Extensions via AdditionalData](api-design.md#protocol-extensions-via-additionaldata) |
 | Connection data observers and URLs (BIDI032, BIDI036) | [Connection Management - Inspecting Protocol Traffic](connection-management.md#inspecting-protocol-traffic), [Connection Management - URL Requirements](connection-management.md#url-requirements) |
-| Serializer contexts (BIDI034) | [AOT Compatibility - Create a Source-Generated Serializer Context](aot-compatibility.md#step-2-create-a-source-generated-serializer-context) |
+| Serializer contexts (BIDI034, BIDI042) | [AOT Compatibility - Create a Source-Generated Serializer Context](aot-compatibility.md#step-2-create-a-source-generated-serializer-context) |
 | Custom module events (BIDI035) | [Custom Modules - What the invoker receives](custom-modules.md#what-the-invoker-receives) |
 | Custom result and event args members (BIDI037) | [Custom Modules - Command Results](custom-modules.md#command-results) |
 
 ## Known Limitations
 
-No analyzer performs whole-program flow analysis; none of them correlate data across files, classes, or — for most of them — across method boundaries. Each rule falls into one of the scopes below. Understanding which scope a given rule uses helps explain why it may not fire in a particular situation.
+No analyzer performs whole-program flow analysis. Apart from BIDI042, which compares types across the whole project, none of them correlate data across files, classes, or — for most of them — across method boundaries. Each rule falls into one of the scopes below. Understanding which scope a given rule uses helps explain why it may not fire in a particular situation.
 
 ### Analyzer scope by rule
 
@@ -603,6 +624,7 @@ No analyzer performs whole-program flow analysis; none of them correlate data ac
 | **Per-invocation** — single call site | The analyzer examines each matching invocation in isolation (argument list, surrounding expression). There is no correlation with other statements in the method. | BIDI004, BIDI010, BIDI013, BIDI017, BIDI022, BIDI025, BIDI026, BIDI027, BIDI031, BIDI033, BIDI035 |
 | **Per-expression** — single expression | The analyzer examines each matching syntactic expression (e.g., a cast, an assignment) in isolation. | BIDI008, BIDI022, BIDI028, BIDI033, BIDI034 |
 | **Per-declaration** — single property | The analyzer reads one property declaration together with the attributes, base types and constructors of the type that declares it. It sees no call site and no method body, so it cannot tell whether the type is ever deserialized. | BIDI037 |
+| **Compilation-wide** — the whole project | The analyzer collects the types every file of the project declares, uses, and names in `[JsonSerializable]` attributes, and compares them when the compilation ends, so its diagnostics appear in a build and in full-solution analysis rather than as a single file is edited. | BIDI042 |
 | **Per-invocation with handler-body descent** — call site plus the callback it passes | The analyzer inspects each matching `AddObserver(...)` call — and, for BIDI007 and BIDI023, each `AddDataCollector(...)` call — and also walks into the callback body to look for patterns. When the handler is an inline lambda, the body is right there. When the handler is passed as a method reference (e.g., `AddObserver(this.HandleEvent)`), BIDI007 and BIDI023 resolve the reference and walk that method body too, in whichever file it is declared (for a partial method, its implementing declaration), and they walk a handler held in a local initialized with a lambda as that lambda; BIDI016 inspects only inline `async` lambda handlers and does not follow method references. None of them continue transitively into further methods that the handler body calls. | BIDI007, BIDI016, BIDI023 |
 
 The five lifecycle rules that track a driver's started state — BIDI001, BIDI002, BIDI003, BIDI009 and BIDI024 — all read a test of `driver.IsStarted` on a tracked local as settling that state on each path the test guards: the `if` arms, and the body of a `while` or `for` loop whose condition it is. The test may be negated, compared with `true` or `false`, or matched with `is` or `is not` against one. Any other condition that reads the driver's `IsStarted`, a compound condition among them, may establish either state, so the rules stop tracking that driver rather than guess. A value captured into another variable first (`bool started = driver.IsStarted; if (!started) { ... }`) is not seen as a test at all, and the state before it is carried into both arms, so BIDI024 can report a start that such a guard protects; test `driver.IsStarted` directly.
@@ -695,6 +717,7 @@ BIDI020, BIDI021 and BIDI030 stop tracking an observer on the same terms: one th
 - **Adding an observer for an event that is never subscribed (BIDI005):** throws nothing. The remote end never sends the event, so the observer is never called.
 - **A capture session that is never read (BIDI021):** throws nothing. The session stays active and the tasks it captures are never awaited, so a handler failure among them goes unobserved.
 - **A driver, transport or connection that is never disposed (BIDI041):** throws nothing. Its connection and the task reading from it stay open until the process ends.
+- **A custom protocol type that no serializer context names, under native AOT or trimming (BIDI042):** the command that uses it fails with `WebDriverBiDiSerializationException`, and an event whose payload it is fails to deserialize and is handled as a protocol error, as `ProtocolErrorBehavior` directs.
 
 ## See Also
 

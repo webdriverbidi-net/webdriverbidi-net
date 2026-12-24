@@ -1,0 +1,202 @@
+// <copyright file="BiDiDriver042_UnregisteredSerializableTypeAnalyzer.cs" company="WebDriverBiDi.NET Committers">
+// Copyright (c) WebDriverBiDi.NET Committers. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+// </copyright>
+
+namespace WebDriverBiDi.Analyzers;
+
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
+
+/// <summary>
+/// Analyzer that detects, in a project published with native AOT or trimming, a custom command parameters, command
+/// result or event payload type that no <c>[JsonSerializable]</c> attribute in the project names.
+/// </summary>
+/// <remarks>
+/// Without reflection, the transport serializes and deserializes a custom module's types only through metadata a
+/// registered source-generated context supplies. A type missing from every context fails at run time, on the first
+/// command or event that uses it. BIDI034 reports the inverse mistake, a library envelope type named in a context.
+/// </remarks>
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
+public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnalyzer
+{
+    /// <summary>
+    /// The diagnostic ID for this analyzer.
+    /// </summary>
+    public const string DiagnosticId = "BIDI042";
+
+    private const string Category = "Reliability";
+
+    private static readonly string[] EventRegistrationMethodNames = ["RegisterObservableEvent", "RegisterEvent"];
+
+    private static readonly LocalizableString Title = "Custom protocol type missing from a serializer context";
+
+    private static readonly LocalizableString MessageFormat = "'{0}' is a {1} that no [JsonSerializable] attribute in this project names, so it cannot be serialized under native AOT or trimming. Add it to a JsonSerializerContext and register that context with RegisterTypeInfoResolverAsync.";
+
+    private static readonly LocalizableString Description = "Under native AOT or trimming, the transport serializes a custom module's command parameters, and deserializes its command results and event payloads, only through metadata from a registered source-generated JsonSerializerContext. A type that no context names fails at run time, on the first command or event that uses it.";
+
+    private static readonly DiagnosticDescriptor Rule = new(
+        DiagnosticId,
+        Title,
+        MessageFormat,
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: Description,
+        helpLinkUri: "https://webdriverbidi-net.github.io/webdriverbidi-net/articles/advanced/analyzers.html#bidi042",
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
+    /// <inheritdoc/>
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
+
+    /// <inheritdoc/>
+    public override void Initialize(AnalysisContext context)
+    {
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        context.EnableConcurrentExecution();
+
+        context.RegisterCompilationStartAction(compilationStart =>
+        {
+            // The .NET SDK sets these for PublishAot and IsAotCompatible, and for PublishTrimmed and IsTrimmable. With
+            // reflection available, the serializer handles these types without any context.
+            if (!IsEnabled(compilationStart.Options.AnalyzerConfigOptionsProvider.GlobalOptions, "build_property.EnableAotAnalyzer")
+                && !IsEnabled(compilationStart.Options.AnalyzerConfigOptionsProvider.GlobalOptions, "build_property.EnableTrimAnalyzer"))
+            {
+                return;
+            }
+
+            Compilation compilation = compilationStart.Compilation;
+            if (compilation.GetTypeByMetadataName("WebDriverBiDi.CommandParameters") is not { } commandParametersType)
+            {
+                return;
+            }
+
+            // The library depends on System.Text.Json, so a compilation that references the library references it too.
+            LibraryTypes types = new(
+                commandParametersType,
+                compilation.GetTypeByMetadataName("WebDriverBiDi.CommandParameters`1")!,
+                compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonSerializerContext")!,
+                compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonSerializableAttribute")!);
+
+            // Each type the project must register, with the kind of type it is, and each type a context names.
+            ConcurrentDictionary<INamedTypeSymbol, string> requiredTypes = new(SymbolEqualityComparer.Default);
+            ConcurrentDictionary<ITypeSymbol, byte> registeredTypes = new(SymbolEqualityComparer.Default);
+
+            compilationStart.RegisterSymbolAction(
+                symbolContext => CollectFromType((INamedTypeSymbol)symbolContext.Symbol, compilation, types, requiredTypes, registeredTypes),
+                SymbolKind.NamedType);
+            compilationStart.RegisterOperationAction(
+                operationContext => CollectEventPayloadType((IInvocationOperation)operationContext.Operation, compilation, requiredTypes),
+                OperationKind.Invocation);
+            compilationStart.RegisterCompilationEndAction(endContext =>
+            {
+                foreach (KeyValuePair<INamedTypeSymbol, string> required in requiredTypes.Where(required => !registeredTypes.ContainsKey(required.Key)))
+                {
+                    endContext.ReportDiagnostic(Diagnostic.Create(Rule, required.Key.Locations[0], required.Key.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat), required.Value));
+                }
+            });
+        });
+    }
+
+    private static bool IsEnabled(AnalyzerConfigOptions options, string propertyName)
+    {
+        return options.TryGetValue(propertyName, out string? value) && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void CollectFromType(
+        INamedTypeSymbol type,
+        Compilation compilation,
+        LibraryTypes types,
+        ConcurrentDictionary<INamedTypeSymbol, string> requiredTypes,
+        ConcurrentDictionary<ITypeSymbol, byte> registeredTypes)
+    {
+        if (DerivesFrom(type, types.SerializerContext))
+        {
+            // The attribute's only constructor takes the type, which code under edit may leave null.
+            foreach (AttributeData attribute in type.GetAttributes())
+            {
+                if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, types.SerializableAttribute)
+                    && attribute.ConstructorArguments[0].Value is ITypeSymbol registeredType)
+                {
+                    registeredTypes.TryAdd(registeredType, 0);
+                }
+            }
+
+            return;
+        }
+
+        // An abstract or open generic type is never itself serialized; its concrete closed types are.
+        if (type.IsAbstract || type.IsGenericType || !DerivesFrom(type, types.CommandParameters))
+        {
+            return;
+        }
+
+        requiredTypes.TryAdd(type, "command parameters type");
+        for (INamedTypeSymbol? current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            // CommandParameters<TResult> constrains its argument to a class deriving from CommandResult.
+            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, types.CommandParametersOfResult)
+                && IsDeclaredIn((INamedTypeSymbol)current.TypeArguments[0], compilation))
+            {
+                requiredTypes.TryAdd((INamedTypeSymbol)current.TypeArguments[0], "command result type");
+            }
+        }
+    }
+
+    private static void CollectEventPayloadType(IInvocationOperation invocation, Compilation compilation, ConcurrentDictionary<INamedTypeSymbol, string> requiredTypes)
+    {
+        // The first type argument is the payload the transport deserializes: the event args type itself, or the data
+        // a converter turns into event args. Every library method of these names is generic.
+        IMethodSymbol method = invocation.TargetMethod;
+        if (EventRegistrationMethodNames.Contains(method.Name)
+            && (AnalyzerSymbolHelpers.IsLibraryTypeNamed(method.ContainingType, "Module") || AnalyzerSymbolHelpers.HasTypeOrBaseOrInterface(method.ContainingType, "IBiDiModuleHost"))
+            && method.TypeArguments[0] is INamedTypeSymbol payloadType
+            && IsDeclaredIn(payloadType, compilation))
+        {
+            requiredTypes.TryAdd(payloadType, "event payload type");
+        }
+    }
+
+    private static bool DerivesFrom(INamedTypeSymbol type, INamedTypeSymbol baseType)
+    {
+        for (INamedTypeSymbol? current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current, baseType))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsDeclaredIn(INamedTypeSymbol type, Compilation compilation)
+    {
+        return SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly);
+    }
+
+    private sealed class LibraryTypes
+    {
+        public LibraryTypes(INamedTypeSymbol commandParameters, INamedTypeSymbol commandParametersOfResult, INamedTypeSymbol serializerContext, INamedTypeSymbol serializableAttribute)
+        {
+            this.CommandParameters = commandParameters;
+            this.CommandParametersOfResult = commandParametersOfResult;
+            this.SerializerContext = serializerContext;
+            this.SerializableAttribute = serializableAttribute;
+        }
+
+        public INamedTypeSymbol CommandParameters { get; }
+
+        public INamedTypeSymbol CommandParametersOfResult { get; }
+
+        public INamedTypeSymbol SerializerContext { get; }
+
+        public INamedTypeSymbol SerializableAttribute { get; }
+    }
+}
