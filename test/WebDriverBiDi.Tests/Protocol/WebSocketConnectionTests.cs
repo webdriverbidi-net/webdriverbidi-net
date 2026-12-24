@@ -109,6 +109,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
         WebDriverBiDiTimeoutException exception = await Assert.ThrowsAnyAsync<WebDriverBiDiTimeoutException>(async () => await startTask);
 
         Assert.Contains($"{0.2} seconds", exception.Message);
+        Assert.Null(exception.InnerException);
         Assert.False(connection.IsActive);
 
         // A connect that failed leaves nothing behind. StartAsync publishes the connection string
@@ -116,6 +117,32 @@ public class WebSocketConnectionTests : IAsyncDisposable
         // takes it back when the attempt does not succeed; a connection that never connected must not
         // report itself as connected to anything.
         Assert.Equal(string.Empty, connection.ConnectionString);
+    }
+
+    [Fact]
+    public async Task TestConnectionStartupTimeoutReportsEarlierFailureWhenLastAttemptHangs()
+    {
+        // The last attempt never failed, so the failure reported is the earlier refusal.
+        int attemptCount = 0;
+        WebSocketException refusal = new("Simulated refusal");
+        TestTimeProvider timeProvider = new();
+        TestWebSocketConnection connection = new(timeProvider)
+        {
+            BypassStart = false,
+            StartupTimeout = TimeSpan.FromSeconds(2),
+            ConnectWebSocketOverride = (uri, token) => Interlocked.Increment(ref attemptCount) == 1
+                ? Task.FromException(refusal)
+                : Task.Delay(Timeout.InfiniteTimeSpan, token),
+        };
+
+        Task startTask = connection.StartAsync("ws://127.0.0.1:1", TestContext.Current.CancellationToken);
+        // Each advance elapses the pause after the refusal, then the rest of the budget the second attempt is armed with.
+        await timeProvider.AdvanceUntilCompletedAsync(startTask, TimeSpan.FromMilliseconds(1500), TestContext.Current.CancellationToken);
+        WebDriverBiDiTimeoutException exception = await Assert.ThrowsAnyAsync<WebDriverBiDiTimeoutException>(async () => await startTask);
+
+        Assert.Equal(2, attemptCount);
+        Assert.Same(refusal, exception.InnerException);
+        Assert.EndsWith("the last attempt failed: Simulated refusal", exception.Message);
     }
 
     [Fact]
@@ -200,6 +227,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
             async () => await connection.StartAsync("ws://127.0.0.1:1", TestContext.Current.CancellationToken));
 
         Assert.Contains($"{0.1} seconds", exception.Message);
+        Assert.Contains("the last attempt failed: Simulated connection failure after the startup budget elapsed", exception.Message);
+        Assert.IsType<WebSocketException>(exception.InnerException);
         Assert.Equal(1, attemptCount);
 
         // Assert the decision, not its duration: no pause was attempted at all. The attempt's deadline is
@@ -229,6 +258,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
             async () => await connection.StartAsync("ws://127.0.0.1:1", TestContext.Current.CancellationToken));
 
         Assert.Contains("within 0 seconds", exception.Message);
+        Assert.Null(exception.InnerException);
         Assert.Equal(0, attemptCount);
         Assert.False(connection.IsActive);
     }

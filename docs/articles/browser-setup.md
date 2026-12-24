@@ -289,12 +289,13 @@ Error: Port 9515 already in use
 ### StartAsync Cannot Connect
 
 ```
-WebDriverBiDiTimeoutException: Could not connect to remote WebSocket server within 10 seconds
+WebDriverBiDiTimeoutException: Could not connect to remote WebSocket server within 10 seconds; the last attempt failed: Unable to connect to the remote server
 ```
 
 A connection that is refused, or fails for any other reason, is retried every 500 milliseconds until the
 connection's `StartupTimeout` (10 seconds by default) runs out, so an endpoint that is not listening surfaces as this
-timeout rather than as a refusal.
+timeout rather than as a refusal. The last failure is the exception's `InnerException`, and its message ends the
+timeout's own.
 
 **Solutions:**
 - Verify the driver (or Firefox with `--remote-debugging-port`) is running
