@@ -1655,4 +1655,249 @@ public class BiDiDriver029AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
     }
+
+    [Fact]
+    public async Task UseOfVariableSharingNameOfEarlierDisposedLocal_ReportsNothing()
+    {
+        // A field, a case pattern variable, a switch expression arm variable and a query range variable are each a
+        // different variable from the disposed local that shared the name.
+        string testCode = """
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private BiDiDriver driver = new BiDiDriver();
+
+                    public async Task TestMethod(string url, object candidate, List<BiDiDriver> drivers)
+                    {
+                        {
+                            BiDiDriver driver = new BiDiDriver();
+                            await driver.DisposeAsync();
+                        }
+
+                        await driver.StartAsync(url);
+
+                        switch (candidate)
+                        {
+                            case BiDiDriver driver:
+                                await driver.StartAsync(url);
+                                break;
+                        }
+
+                        Task started = candidate switch
+                        {
+                            BiDiDriver driver => driver.StartAsync(url),
+                            _ => Task.CompletedTask,
+                        };
+
+                        IEnumerable<Task> starts = from driver in drivers select driver.StartAsync(url);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task UseAfterRebindingTheWalkCouldNotSee_ReportsOnlyCertainUses()
+    {
+        // A use reached only on a later iteration follows the rebinding at the end of the earlier one; a use that runs
+        // on every iteration fails on the first. A deconstruction rebinds its targets, and an alias read before the
+        // driver variable was rebound keeps the old driver's module.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, bool flag)
+                    {
+                        BiDiDriver later = new BiDiDriver();
+                        await later.DisposeAsync();
+                        for (int i = 0; i < 2; i++)
+                        {
+                            if (i > 0)
+                            {
+                                await later.StartAsync(url);
+                            }
+
+                            later = new BiDiDriver();
+                        }
+
+                        BiDiDriver every = new BiDiDriver();
+                        await every.DisposeAsync();
+                        for (int i = 0; i < 2; i++)
+                        {
+                            await {|#0:every.StartAsync(url)|};
+                            every = new BiDiDriver();
+                        }
+
+                        BiDiDriver repeated = new BiDiDriver();
+                        await repeated.DisposeAsync();
+                        do
+                        {
+                            if (flag)
+                            {
+                                await repeated.StartAsync(url);
+                            }
+
+                            repeated = new BiDiDriver();
+                        }
+                        while (flag);
+
+                        BiDiDriver once = new BiDiDriver();
+                        do
+                        {
+                            await once.DisposeAsync();
+                        }
+                        while (flag);
+
+                        await {|#1:once.StartAsync(url)|};
+
+                        BiDiDriver first = new BiDiDriver();
+                        BiDiDriver second = new BiDiDriver();
+                        await first.DisposeAsync();
+                        (first, second) = (second, first);
+                        await first.StartAsync(url);
+
+                        BiDiDriver aliased = new BiDiDriver();
+                        SessionModule session = aliased.Session;
+                        aliased = new BiDiDriver();
+                        await aliased.DisposeAsync();
+                        await session.StatusAsync();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "every"),
+            new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("StartAsync", "once"));
+    }
+
+    [Fact]
+    public async Task UseOfMemberTheLibraryDoesNotImplement_ReportsNothing()
+    {
+        // A consumer's own host, and a derived driver's override, need not reach the library's disposal guard. A derived
+        // driver that does not override the member still runs the library's.
+        string testCode = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        CustomHost host = new CustomHost();
+                        await host.DisposeAsync();
+                        await host.StartAsync(url);
+
+                        IBiDiModuleHost hostInterface = new CustomHost();
+                        await ((IAsyncDisposable)hostInterface).DisposeAsync();
+                        hostInterface.RegisterEvent<string>("custom.event", info => Task.CompletedTask);
+
+                        OverridingDriver overriding = new OverridingDriver();
+                        await overriding.DisposeAsync();
+                        await overriding.StartAsync(url);
+
+                        BiDiDriver overridingBase = new OverridingDriver();
+                        await overridingBase.DisposeAsync();
+                        await overridingBase.StartAsync(url);
+
+                        BiDiDriver leaf = new LeafDriver();
+                        await leaf.DisposeAsync();
+                        await leaf.StartAsync(url);
+
+                        BiDiDriver plain = new PlainDriver();
+                        await plain.DisposeAsync();
+                        await {|#0:plain.StartAsync(url)|};
+                    }
+                }
+
+                public sealed class CustomHost : IBiDiModuleHost, IAsyncDisposable
+                {
+                    public Task StartAsync(string url) => Task.CompletedTask;
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters<T> commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default)
+                        where T : CommandResult => throw new NotSupportedException();
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default)
+                        where T : CommandResult => throw new NotSupportedException();
+
+                    public void RegisterEvent<T>(string eventName, Func<EventInfo<T>, Task> eventInvoker)
+                    {
+                    }
+
+                    public ValueTask DisposeAsync() => default;
+                }
+
+                public class OverridingDriver : BiDiDriver
+                {
+                    public override Task StartAsync(string connectionString, CancellationToken cancellationToken = default) => Task.CompletedTask;
+                }
+
+                public class LeafDriver : OverridingDriver
+                {
+                    public override Task StartAsync(string connectionString, CancellationToken cancellationToken = default) => Task.CompletedTask;
+                }
+
+                public class PlainDriver : BiDiDriver
+                {
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "plain"));
+    }
+
+    [Fact]
+    public async Task UseAfterSwitchWhoseEverySectionDisposes_WithDefault_ReportsError()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, int value)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        switch (value)
+                        {
+                            case 1:
+                                await driver.DisposeAsync();
+                                break;
+                            default:
+                                await driver.DisposeAsync();
+                                break;
+                        }
+
+                        await {|#0:driver.StartAsync(url)|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "driver"));
+    }
 }

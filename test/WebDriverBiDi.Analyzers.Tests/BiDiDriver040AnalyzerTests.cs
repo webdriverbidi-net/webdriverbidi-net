@@ -314,6 +314,42 @@ public class BiDiDriver040AnalyzerTests
         await VerifyAsync(testCode);
     }
 
+    [Fact]
+    public async Task UseOfTransportConstructedAsOverridingType_ReportsNothing()
+    {
+        // The derived type's override need not reach the library's guard, however the local is declared.
+        string testCode = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi.Protocol;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(Connection connection, string url)
+                    {
+                        Transport transport = new LoopbackTransport(connection);
+                        await transport.DisposeAsync();
+                        await transport.ConnectAsync(url);
+                    }
+                }
+
+                public class LoopbackTransport : Transport
+                {
+                    public LoopbackTransport(Connection connection)
+                        : base(connection)
+                    {
+                    }
+
+                    public override Task ConnectAsync(string connectionString, CancellationToken cancellationToken = default) => Task.CompletedTask;
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode);
+    }
+
     private static DiagnosticResult Expect(string methodName, string variableName, string typeName, int location = 0)
     {
         return new DiagnosticResult(BiDiDriver040_TransportOrConnectionUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
