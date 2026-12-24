@@ -32,6 +32,8 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
 
     private static readonly LocalizableString Description = "The handle returned by AddObserver, AddDataCollector, or Subscribe on a ToObservable() sequence keeps the subscription alive, and a handle that is never disposed keeps receiving and queueing events, which is a memory leak. Use a 'using' statement or explicitly dispose the handle when it is no longer needed; an observer also accepts Unobserve().";
 
+    private static readonly string[] HandleDisposalMethodNames = ["Unobserve", "Dispose", "DisposeAsync"];
+
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
         Title,
@@ -143,47 +145,11 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
 
     private static bool IsObserverHandled(IEnumerable<SyntaxNode> scopeNodes, string variableName)
     {
-        // The observer is not leaked when it is disposed directly, disposed by a classic
-        // using (observer) { ... } statement, released through
-        // ObservableEvent.RemoveObserver(observer.Id), returned to the caller, or stored elsewhere
-        // (for example assigned to a field) so another owner disposes it later.
-        return HasDisposalCall(scopeNodes, variableName)
-            || IsDisposedByUsingStatement(scopeNodes, variableName)
+        // The observer is not leaked when it is disposed, released through
+        // ObservableEvent.RemoveObserver(observer.Id), or handed to another owner: returned, stored, or passed on.
+        return LocalOwnership.IsDisposed(scopeNodes, variableName, HandleDisposalMethodNames)
             || IsReleasedViaRemoveObserver(scopeNodes, variableName)
-            || IsReturnedOrStored(scopeNodes, variableName);
-    }
-
-    private static bool HasDisposalCall(IEnumerable<SyntaxNode> scopeNodes, string variableName)
-    {
-        // A disposal method named on the handle counts when it is called (observer.Dispose(), observer?.Dispose(),
-        // observer!.Dispose(), ((IDisposable)observer).Dispose()), or when its method group is passed to code that
-        // takes over calling it (cancellationToken.Register(observer.Dispose)). A delegate merely kept in a local
-        // disposes nothing.
-        return scopeNodes.Any(node => node switch
-        {
-            MemberAccessExpressionSyntax memberAccess => memberAccess.Parent is InvocationExpressionSyntax or ArgumentSyntax
-                && IsDisposalOf(memberAccess, memberAccess.Name, variableName),
-            MemberBindingExpressionSyntax memberBinding => IsDisposalOf(memberBinding, memberBinding.Name, variableName),
-            _ => false,
-        });
-    }
-
-    private static bool IsDisposalOf(ExpressionSyntax member, SimpleNameSyntax methodName, string variableName)
-    {
-        return methodName.Identifier.ValueText is "Unobserve" or "Dispose" or "DisposeAsync"
-            && AnalyzerSymbolHelpers.GetMemberChainRoot(member, out int memberDepth) is { } receiver
-            && memberDepth == 1
-            && receiver.Identifier.ValueText == variableName;
-    }
-
-    private static bool IsDisposedByUsingStatement(IEnumerable<SyntaxNode> scopeNodes, string variableName)
-    {
-        // using (observer) { ... } and await using (observer) { ... } dispose the observer when the
-        // statement completes; the observer is the statement's expression, not a declaration.
-        return scopeNodes
-            .OfType<UsingStatementSyntax>()
-            .Any(usingStatement => usingStatement.Expression is IdentifierNameSyntax identifier
-                && identifier.Identifier.ValueText == variableName);
+            || LocalOwnership.IsHandedOff(scopeNodes, variableName, argument => true);
     }
 
     private static bool IsReleasedViaRemoveObserver(IEnumerable<SyntaxNode> scopeNodes, string variableName)
@@ -211,72 +177,5 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
         }
 
         return false;
-    }
-
-    private static bool IsReturnedOrStored(IEnumerable<SyntaxNode> scopeNodes, string variableName)
-    {
-        // The observer escapes this method — so its disposal is no longer this method's business —
-        // whenever the variable appears in a position that hands it to something else. One walk over
-        // the body finds every mention of the name and classifies it by the syntax that encloses it;
-        // a mention that merely *uses* the observer (observer.Dispose(), a null test, a using
-        // statement) has a parent that is not in the list below and is correctly not treated as an
-        // escape.
-        foreach (IdentifierNameSyntax identifier in scopeNodes.OfType<IdentifierNameSyntax>())
-        {
-            if (identifier.Identifier.ValueText != variableName)
-            {
-                continue;
-            }
-
-            if (IsEscapingPosition(identifier))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Determines whether a mention of the observer variable hands it to something else.
-    /// </summary>
-    /// <param name="identifier">The mention of the variable.</param>
-    /// <returns><see langword="true"/> if the observer escapes at this position; otherwise <see langword="false"/>.</returns>
-    private static bool IsEscapingPosition(IdentifierNameSyntax identifier)
-    {
-        // A mention is often wrapped before it reaches the construct that decides the observer's
-        // fate. "return (observer);", "return observer!;", "return (IDisposable)observer;" and
-        // "return keep ? observer : null;" all hand the observer to the caller exactly as
-        // "return observer;" does, so the wrappers are peeled off before the position is classified;
-        // without that, each of them reads as a mere use and the observer is reported as undisposed.
-        // Any postfix operator qualifies: the null-forgiving operator is the only one an observer
-        // can carry, since IDisposable has no increment or decrement.
-        SyntaxNode current = AnalyzerSymbolHelpers.PeelExpressionWrappers(identifier);
-
-        return current.Parent switch
-        {
-            // Returned to the caller: return observer; or yield return observer;
-            ReturnStatementSyntax or YieldStatementSyntax => true,
-
-            // Assigned to another target, for example a field: this.observer = observer;
-            AssignmentExpressionSyntax assignment => assignment.Right == current,
-
-            // Handed to a method that takes ownership (disposables.Add(observer)), passed to a
-            // constructor, or placed in a tuple — all of which reach here as an argument.
-            ArgumentSyntax => true,
-
-            // Placed in a collection expression: List<IDisposable> owned = [observer];
-            ExpressionElementSyntax => true,
-
-            // Placed in an array, object or collection initializer:
-            // List<IDisposable> owned = new() { observer };
-            InitializerExpressionSyntax => true,
-
-            // Used to initialize another variable, which may itself be disposed:
-            // IDisposable owned = observer;
-            EqualsValueClauseSyntax => true,
-
-            _ => false,
-        };
     }
 }

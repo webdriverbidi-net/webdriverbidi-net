@@ -169,7 +169,7 @@ internal sealed class DriverStartStateWalker
             AssignmentExpressionSyntax assignment => assignment.Right == mention,
 
             // Passed to a method or constructor that may start it: await StartHelperAsync(driver);
-            ArgumentSyntax argument => !IsModuleConstructionArgument(argument, semanticModel),
+            ArgumentSyntax argument => !AnalyzerSymbolHelpers.IsModuleConstructionArgument(argument, semanticModel),
 
             // Placed in a collection expression, an initializer, or used to initialize another
             // variable that may itself be started.
@@ -235,26 +235,6 @@ internal sealed class DriverStartStateWalker
         }
 
         return false;
-    }
-
-    /// <summary>
-    /// Determines whether an argument hands the driver to the constructor of a module.
-    /// </summary>
-    /// <param name="argument">The argument mentioning the driver.</param>
-    /// <param name="semanticModel">The semantic model for the member.</param>
-    /// <returns><see langword="true"/> if the argument constructs a module; otherwise <see langword="false"/>.</returns>
-    /// <remarks>
-    /// The documented way to add a custom module is <c>driver.RegisterModule(new CustomModule(driver))</c>:
-    /// the driver is passed to the module's constructor, which hands it to the <c>Module</c> base class
-    /// so the module can issue commands through it later. A module holds the driver; it does not start
-    /// it. Treating that argument as an escape would switch this rule off for every method that
-    /// registers a custom module, which is precisely the set-up code the rule exists to check.
-    /// </remarks>
-    private static bool IsModuleConstructionArgument(ArgumentSyntax argument, SemanticModel semanticModel)
-    {
-        return argument.Parent is ArgumentListSyntax { Parent: BaseObjectCreationExpressionSyntax creation }
-            && semanticModel.GetTypeInfo(creation).Type is INamedTypeSymbol createdType
-            && AnalyzerSymbolHelpers.IsModuleSubclass(createdType);
     }
 
     /// <summary>

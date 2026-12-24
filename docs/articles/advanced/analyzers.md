@@ -66,6 +66,7 @@ When an analyzer fires, your IDE will show a diagnostic with a suggestion or cod
 | **BIDI038** | Error | A capture member of an `EventObserver<T>` (`StartCapturingTasks`, `WaitForCapturedTasksAsync`, `WaitForCapturedTasksCompleteAsync`, `GetCapturedTasks`) is called after the observer has been disposed, by `Dispose()`, `DisposeAsync()` or the implicit disposal of `using (observer) { ... }`, and throws `ObjectDisposedException`. `Unobserve()`, `StopCapturingTasks()` and a second disposal are not reported, because none of them throws on a disposed observer. Tracked per local variable through the same branches, loops and handlers as BIDI029, and reported only when the observer is disposed on every path that reaches the use |
 | **BIDI039** | Error | `GetCollectedEventData()` is called on an `EventDataCollector<T>` after the collector has been disposed, by `Dispose()`, `DisposeAsync()` or the implicit disposal of an `await using`, and throws `ObjectDisposedException`. The companion of BIDI038 for the handle `AddDataCollector` returns. `ToString()` and a second disposal are not reported, because neither throws on a disposed collector, and neither is the `Events` property, which is not a call and whose sequence ends rather than throwing. Tracked per local variable through the same branches, loops and handlers as BIDI029, and reported only when the collector is disposed on every path that reaches the use |
 | **BIDI040** | Error | A `Transport` member that throws once the transport is disposed (`ConnectAsync`, `SendCommandAsync` or `RegisterTypeInfoResolverAsync`), or a `Connection` member that does (`StartAsync` or `SendDataAsync`), is called after `DisposeAsync()`, including the implicit disposal of an `await using`. The companion of BIDI029 for the transport and connection a driver is built on; it shares that rule's walk, and judges only a call on the variable itself that binds to the library's own member, not an override |
+| **BIDI041** | Warning | A `BiDiDriver`, `Transport` or `Connection` (or a type derived from one) is created with `new` into a local that is never disposed: no `await using` declaration or statement, no `DisposeAsync()` call or method group, and not returned, stored, or passed on. Passing a driver to a module's constructor, as `driver.RegisterModule(new CustomModule(driver))` does, is not passing it on, since a module does not dispose the driver. These types implement only `IAsyncDisposable`, which CA2000 does not consider |
 
 The numbering has three gaps, because three rules were removed: BIDI018 in 0.0.48, and BIDI011 and BIDI019 in 0.0.51. None of the three is reported by the current package. The Removed Rules section of `AnalyzerReleases.Shipped.md`, in the analyzer project in the repository, records what each of them checked.
 
@@ -547,6 +548,27 @@ await transport.DisposeAsync();
 
 Only the members listed above are reported, since only they throw. A call is judged only when it binds to the library's own `Transport` or `Connection` member: a derived type that overrides one need not call the base member, so whether it throws is unknown. The rule shares BIDI029's walk, so the disposal must be certain on every path that reaches the use, a variable disposed or rebound inside a lambda or local function is not tracked, and handing the variable to other code does not stop the tracking, because nothing can undo a disposal.
 
+### BIDI041
+
+**Warning.** A `BiDiDriver`, `Transport` or `Connection` is created into a local and never disposed. Each holds a connection to the remote end and the task that reads from it, and releases them only when disposed. The usual remedy is an `await using` declaration; BIDI012 then suggests stopping a driver before its disposal.
+
+<!-- inline-csharp: written to trip the analyzer under discussion, so it cannot compile in the snippets project -->
+```csharp
+// Flagged: the driver is never disposed.
+BiDiDriver driver = new BiDiDriver();
+await driver.StartAsync(url);
+
+// Not flagged: disposed at the end of the scope.
+await using BiDiDriver owned = new BiDiDriver();
+
+// Not flagged: the driver owns the transport, which owns the connection.
+WebSocketConnection connection = new WebSocketConnection();
+Transport transport = new Transport(connection);
+await using BiDiDriver custom = new BiDiDriver(TimeSpan.FromSeconds(30), transport);
+```
+
+Only an instance the method creates with `new` is judged, since one from a factory or a parameter may be owned elsewhere. Handing the instance to anything else, by returning it, storing it, placing it in a collection, or passing it as an argument other than to a module's constructor, counts as passing on its disposal. The local's whole scope is searched, nested functions included, so a `DisposeAsync()` in a `finally` block or a lambda counts.
+
 ## Related Documentation
 
 | Analyzer Topic | See Also |
@@ -555,6 +577,7 @@ Only the members listed above are reported, since only they throw. A call is jud
 | Event subscription (BIDI005) | [Common Pitfalls - Event Subscription](../common-pitfalls.md#event-subscription) |
 | Blocking handlers (BIDI007, BIDI016) | [Common Pitfalls - Blocking the Transport Thread](../common-pitfalls.md#pitfall-blocking-the-transport-thread-with-synchronous-handlers) |
 | Module commands in event handlers (BIDI023) | [Common Pitfalls - Blocking the Transport Thread](../common-pitfalls.md#pitfall-blocking-the-transport-thread-with-synchronous-handlers) |
+| Driver, transport and connection disposal (BIDI041) | [Core Concepts - Proper Disposal](../core-concepts.md#proper-disposal) |
 | Observer disposal (BIDI006, BIDI031) | [Common Pitfalls - Resource Cleanup](../common-pitfalls.md#resource-cleanup) |
 | Driver lifecycle and disposal (BIDI012) | [Error Handling - Collect Mode](error-handling.md#collect-mode) |
 | Use after disposal (BIDI029, BIDI038, BIDI039, BIDI040) | [Core Concepts - Proper Disposal](../core-concepts.md#proper-disposal) |
@@ -576,7 +599,7 @@ No analyzer performs whole-program flow analysis; none of them correlate data ac
 
 | Scope | What the analyzer sees | Rules |
 |-------|------------------------|-------|
-| **Intra-procedural** — single method body | The analyzer walks one method at a time and correlates statements within that method (e.g., "was `StartAsync` called before this line?"). It cannot see into other methods. | BIDI001, BIDI002, BIDI003, BIDI005, BIDI006, BIDI009, BIDI012, BIDI014, BIDI015, BIDI020, BIDI021, BIDI024, BIDI029, BIDI030, BIDI032, BIDI036, BIDI038, BIDI039, BIDI040 |
+| **Intra-procedural** — single method body | The analyzer walks one method at a time and correlates statements within that method (e.g., "was `StartAsync` called before this line?"). It cannot see into other methods. | BIDI001, BIDI002, BIDI003, BIDI005, BIDI006, BIDI009, BIDI012, BIDI014, BIDI015, BIDI020, BIDI021, BIDI024, BIDI029, BIDI030, BIDI032, BIDI036, BIDI038, BIDI039, BIDI040, BIDI041 |
 | **Per-invocation** — single call site | The analyzer examines each matching invocation in isolation (argument list, surrounding expression). There is no correlation with other statements in the method. | BIDI004, BIDI010, BIDI013, BIDI017, BIDI022, BIDI025, BIDI026, BIDI027, BIDI031, BIDI033, BIDI035 |
 | **Per-expression** — single expression | The analyzer examines each matching syntactic expression (e.g., a cast, an assignment) in isolation. | BIDI008, BIDI022, BIDI028, BIDI033, BIDI034 |
 | **Per-declaration** — single property | The analyzer reads one property declaration together with the attributes, base types and constructors of the type that declares it. It sees no call site and no method body, so it cannot tell whether the type is ever deserialized. | BIDI037 |
@@ -644,7 +667,7 @@ The rules that track a driver (BIDI001, BIDI002, BIDI003, BIDI009, BIDI024 and B
 
 BIDI020 and BIDI030 have no need to: `StartCapturingTasks()` and `StopCapturingTasks()` return nothing, so neither can be an operand of those expressions.
 
-The remaining intra-procedural rules do not track order, so they search the whole body and do descend into nested functions. BIDI005, BIDI006, BIDI014, BIDI015 and BIDI012's `await using` detection all work this way, which is why an observer declared inside a lambda and never disposed is still reported by BIDI006. BIDI006 narrows the search for a local handle's disposal to the block that declares it, nested functions written in that block included, so a same-named handle in a sibling block neither hides nor causes a report.
+The remaining intra-procedural rules do not track order, so they search the whole body and do descend into nested functions. BIDI005, BIDI006, BIDI014, BIDI015, BIDI041 and BIDI012's `await using` detection all work this way, which is why an observer declared inside a lambda and never disposed is still reported by BIDI006. BIDI006 narrows the search for a local handle's disposal to the block that declares it, nested functions written in that block included, so a same-named handle in a sibling block neither hides nor causes a report.
 
 BIDI021 sits between the two groups. It tracks order like the state-tracking rules — the read has to follow the `StartCapturingTasks()` call — but it also looks inside nested functions, because handing the read to `Task.Run` is an ordinary way to write one. A read written inside a lambda, an anonymous method or a local function cannot be placed in the textual order, so it is treated as deferred and satisfies every `StartCapturingTasks()` call on that observer in the member, wherever the nested function is written. A `StartCapturingTasks()` call inside a nested function is not tracked at all, for the same reason. A read anywhere in a loop that encloses the `StartCapturingTasks()` call also counts, even one written before the call, because it reads the session on the next iteration.
 
@@ -671,6 +694,7 @@ BIDI020, BIDI021 and BIDI030 stop tracking an observer on the same terms: one th
 - **Starting a capture session while one is active (BIDI030):** throws `WebDriverBiDiException`.
 - **Adding an observer for an event that is never subscribed (BIDI005):** throws nothing. The remote end never sends the event, so the observer is never called.
 - **A capture session that is never read (BIDI021):** throws nothing. The session stays active and the tasks it captures are never awaited, so a handler failure among them goes unobserved.
+- **A driver, transport or connection that is never disposed (BIDI041):** throws nothing. Its connection and the task reading from it stay open until the process ends.
 
 ## See Also
 

@@ -499,6 +499,26 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Determines whether an argument hands the driver to the constructor of a module.
+    /// </summary>
+    /// <param name="argument">The argument mentioning the driver.</param>
+    /// <param name="semanticModel">The semantic model for the member.</param>
+    /// <returns><see langword="true"/> if the argument constructs a module; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// The documented way to add a custom module is <c>driver.RegisterModule(new CustomModule(driver))</c>:
+    /// the driver is passed to the module's constructor, which hands it to the <c>Module</c> base class
+    /// so the module can issue commands through it later. A module holds the driver; it neither starts it nor
+    /// disposes it. Treating that argument as a hand-off would switch the lifecycle rules off for every method
+    /// that registers a custom module, which is precisely the set-up code they exist to check.
+    /// </remarks>
+    internal static bool IsModuleConstructionArgument(ArgumentSyntax argument, SemanticModel semanticModel)
+    {
+        return argument.Parent is ArgumentListSyntax { Parent: BaseObjectCreationExpressionSyntax creation }
+            && semanticModel.GetTypeInfo(creation).Type is INamedTypeSymbol createdType
+            && IsModuleSubclass(createdType);
+    }
+
+    /// <summary>
     /// Determines whether a node in a loop's body runs on every iteration that is entered, because no branch inside the
     /// body encloses it.
     /// </summary>
