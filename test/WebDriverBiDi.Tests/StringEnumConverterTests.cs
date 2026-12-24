@@ -1,6 +1,7 @@
 namespace WebDriverBiDi;
 
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using WebDriverBiDi.JsonConverters;
 
@@ -136,6 +137,22 @@ public class StringEnumValueConverterTests
         Assert.Contains("'FirstValue'", exception.Message);
     }
 
+    [Fact]
+    public void SerializingEnumWithMismatchedUnmatchedValueThrowsInvalidCastException()
+    {
+        // A converter reached through EnumValueJsonConverter, as every command reaches it, reports the misconfiguration
+        // with the exception the attribute documents, not wrapped in a TargetInvocationException.
+        InvalidCastException exception = Assert.Throws<InvalidCastException>(() => JsonSerializer.Serialize(SerializedEnumWithMismatchedDefault.Value));
+        Assert.Contains("StringEnumUnmatchedValueAttribute", exception.Message);
+    }
+
+    [Fact]
+    public void DeserializingEnumWithMismatchedNullSentinelValueThrowsInvalidCastException()
+    {
+        InvalidCastException exception = Assert.Throws<InvalidCastException>(() => JsonSerializer.Deserialize<SerializedEnumWithMismatchedSentinelNullValue>("\"value\""));
+        Assert.Contains("StringEnumNullSentinelValueAttribute", exception.Message);
+    }
+
     private enum BasicEnum
     {
         FirstValue,
@@ -171,6 +188,20 @@ public class StringEnumValueConverterTests
 
     [StringEnumNullSentinelValue(BasicEnum.FirstValue)]
     private enum EnumWithMismatchedSentinelNullValue
+    {
+        Value
+    }
+
+    [JsonConverter(typeof(EnumValueJsonConverter<SerializedEnumWithMismatchedDefault>))]
+    [StringEnumUnmatchedValue(BasicEnum.FirstValue)]
+    private enum SerializedEnumWithMismatchedDefault
+    {
+        Value
+    }
+
+    [JsonConverter(typeof(EnumValueJsonConverter<SerializedEnumWithMismatchedSentinelNullValue>))]
+    [StringEnumNullSentinelValue(BasicEnum.FirstValue)]
+    private enum SerializedEnumWithMismatchedSentinelNullValue
     {
         Value
     }

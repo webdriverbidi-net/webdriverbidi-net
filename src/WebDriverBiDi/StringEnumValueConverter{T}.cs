@@ -19,7 +19,9 @@ using System.Reflection;
 public class StringEnumValueConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>
     where T : struct, Enum
 {
-    private static readonly Lazy<StringEnumValueConverter<T>> SharedInstance = new();
+    // Built through a factory rather than Lazy<T>'s parameterless constructor, which activates the type by
+    // reflection and so would wrap the InvalidCastException the constructor documents in a TargetInvocationException.
+    private static readonly Lazy<StringEnumValueConverter<T>> SharedInstance = new(static () => new StringEnumValueConverter<T>());
 
     private readonly T? defaultValue;
     private readonly Dictionary<T, string> enumValuesToStrings = [];

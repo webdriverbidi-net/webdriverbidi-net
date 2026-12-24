@@ -47,6 +47,28 @@ public class ScriptModuleTests
     }
 
     [Fact]
+    public async Task TestCallFunctionWithMapArgumentWhoseKeyBecameInvalidThrowsSerializationException()
+    {
+        // LocalValue.Map validates the keys it is given, but keeps the caller's dictionary, which can be changed before
+        // the command is sent. The failure must arrive as the documented serialization exception naming the command.
+        TestWebSocketConnection connection = new();
+        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
+
+        Dictionary<object, LocalValue> mapEntries = [];
+        LocalValue map = LocalValue.Map(mapEntries);
+        mapEntries[1] = LocalValue.String("hello");
+        CallFunctionCommandParameters parameters = new("myFunction() {}", new ContextTarget("myContextId"), true);
+        parameters.Arguments.Add(map);
+
+        WebDriverBiDiSerializationException exception = await Assert.ThrowsAsync<WebDriverBiDiSerializationException>(
+            async () => await driver.Script.CallFunctionAsync(parameters, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Contains("script.callFunction", exception.Message);
+        Assert.IsType<WebDriverBiDiSerializationException>(exception.InnerException);
+        Assert.Contains("Map/object keys must be either a string or a LocalValue", exception.InnerException.Message);
+    }
+
+    [Fact]
     public async Task TestExecuteCallFunctionCommandReturningError()
     {
         TestWebSocketConnection connection = new();
