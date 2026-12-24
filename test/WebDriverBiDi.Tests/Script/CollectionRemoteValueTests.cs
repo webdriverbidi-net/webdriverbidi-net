@@ -178,6 +178,35 @@ public class CollectionRemoteValueTests
     }
 
     [Fact]
+    public void TestCanConvertNodeListContainingNodeWithHandleButNoSharedIdToLocalValue()
+    {
+        // Converting a collection converts each element, so one node referable only by its handle must not make the
+        // whole conversion fail.
+        string json = """
+                      {
+                        "type": "nodelist",
+                        "value": [
+                          {
+                            "type": "node",
+                            "handle": "myHandle",
+                            "value": {
+                              "nodeType": 1,
+                              "childNodeCount": 0
+                            }
+                          }
+                        ]
+                      }
+                      """;
+
+        CollectionRemoteValue? result = JsonSerializer.Deserialize<CollectionRemoteValue>(json);
+
+        Assert.NotNull(result);
+        LocalArgumentValue argumentLocalValue = Assert.IsType<LocalArgumentValue>(result.ToLocalValue());
+        LocalValue element = Assert.Single((IEnumerable<LocalValue>)argumentLocalValue.Value!);
+        Assert.Equal("myHandle", Assert.IsType<RemoteObjectReference>(element).Handle);
+    }
+
+    [Fact]
     public void TestCanConvertNodeListToLocalValue()
     {
         string json = """

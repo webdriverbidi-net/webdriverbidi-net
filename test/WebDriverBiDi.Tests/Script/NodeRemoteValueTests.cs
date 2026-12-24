@@ -256,7 +256,54 @@ public class NodeRemoteValueTests
     }
 
     [Fact]
-    public void TestConvertingToLocalValueWithoutSharedIdThrows()
+    public void TestCanConvertToLocalValueWithSharedIdAndHandle()
+    {
+        string json = """
+                      {
+                        "type": "node",
+                        "sharedId": "mySharedId",
+                        "handle": "myHandle",
+                        "value": {
+                          "nodeType": 1,
+                          "childNodeCount": 0
+                        }
+                      }
+                      """;
+
+        NodeRemoteValue? result = JsonSerializer.Deserialize<NodeRemoteValue>(json);
+
+        Assert.NotNull(result);
+        SharedReference sharedReference = Assert.IsType<SharedReference>(result.ToLocalValue());
+        Assert.Equal("mySharedId", sharedReference.SharedId);
+        Assert.Equal("myHandle", sharedReference.Handle);
+    }
+
+    [Fact]
+    public void TestCanConvertToLocalValueWithHandleButNoSharedId()
+    {
+        // A node whose document has no browsing context, such as one created by DOMParser, has no shared ID; serialized
+        // with ownership it still has a handle, by which it can be referred to.
+        string json = """
+                      {
+                        "type": "node",
+                        "handle": "myHandle",
+                        "value": {
+                          "nodeType": 1,
+                          "childNodeCount": 0
+                        }
+                      }
+                      """;
+
+        NodeRemoteValue? result = JsonSerializer.Deserialize<NodeRemoteValue>(json);
+
+        Assert.NotNull(result);
+        RemoteObjectReference remoteObjectReference = Assert.IsType<RemoteObjectReference>(result.ToLocalValue());
+        Assert.Equal("myHandle", remoteObjectReference.Handle);
+        Assert.Null(remoteObjectReference.SharedId);
+    }
+
+    [Fact]
+    public void TestConvertingToLocalValueWithoutSharedIdOrHandleThrows()
     {
         string json = """
                       {
@@ -271,7 +318,8 @@ public class NodeRemoteValueTests
         NodeRemoteValue? result = JsonSerializer.Deserialize<NodeRemoteValue>(json);
 
         Assert.NotNull(result);
-        Assert.ThrowsAny<WebDriverBiDiException>(() => result.ToLocalValue());
+        WebDriverBiDiException exception = Assert.Throws<WebDriverBiDiException>(() => result.ToLocalValue());
+        Assert.Contains("shared ID or a handle", exception.Message);
     }
 
     [Fact]

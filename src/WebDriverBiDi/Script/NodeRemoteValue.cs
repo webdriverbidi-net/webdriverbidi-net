@@ -77,10 +77,29 @@ public record NodeRemoteValue : RemoteValue, IObjectReferenceRemoteValue, ITypeS
     /// <summary>
     /// Converts this remote value to a local value for use as an argument for script execution on the remote end.
     /// </summary>
-    /// <returns>A LocalValue representing the DOM node.</returns>
+    /// <returns>
+    /// A <see cref="SharedReference"/> when this node has a shared ID; otherwise a <see cref="RemoteObjectReference"/>
+    /// to its handle.
+    /// </returns>
+    /// <exception cref="WebDriverBiDiException">Thrown when this node has neither a shared ID nor a handle.</exception>
+    /// <remarks>
+    /// The protocol makes both identifiers optional. A node whose document has no browsing context, such as one
+    /// created by <c>DOMParser</c>, has no shared ID, but can still be referred to by its handle when it was serialized
+    /// with ownership.
+    /// </remarks>
     public override LocalValue ToLocalValue()
     {
-        return this.ToSharedReference();
+        if (this.SharedId is not null)
+        {
+            return this.ToSharedReference();
+        }
+
+        if (this.Handle is not null)
+        {
+            return this.ToRemoteObjectReference();
+        }
+
+        throw new WebDriverBiDiException("Node remote values must have a shared ID or a handle to be converted to a local value");
     }
 
     /// <summary>
