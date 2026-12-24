@@ -69,9 +69,10 @@ public interface ITransportConfiguration
     /// that is <em>already</em> faulted by the time the handler returns it — one from
     /// <see cref="System.Threading.Tasks.Task.FromException(System.Exception)"/>, say, or from an
     /// <c>async</c> handler that throws before its first <c>await</c> — is captured like any other, and
-    /// its failure belongs to the caller in the same way. A handler that throws <em>before returning a
-    /// task at all</em> leaves nothing to capture; that exception reaches the code raising the event
-    /// directly, and is governed by this property.
+    /// its failure belongs to the caller in the same way. So does a handler that throws <em>before returning
+    /// a task at all</em>, which is treated as having returned a faulted task. A synchronously-run handler's
+    /// exception is never thrown at the code raising the event either: it is reported, and governed by this
+    /// property.
     /// </remarks>
     TransportErrorBehavior EventHandlerExceptionBehavior { get; set; }
 

@@ -189,7 +189,7 @@ The `ErrorInfo` property is an `EventObserverErrorInfo` record with the followin
 
 | Property | Description |
 |---|---|
-| `ObservableEventName` | The name of the event the faulted observer was added to (e.g., `"log.entryAdded"`, `"driver.unknownMessageReceived"`) |
+| `ObservableEventName` | The name of the event the faulted observer was added to (e.g., `"log.entryAdded"`, `"driver.unknownMessageReceived"`); for an observer of `OnEventReceived`, the name of the protocol event it was notified of |
 | `ObserverId` | The `Id` of the observer that faulted, as returned by `AddObserver` |
 | `ObserverDescription` | The `Description` of the observer that faulted |
 | `Exception` | The exception thrown by the observer; each failing observer is reported separately |

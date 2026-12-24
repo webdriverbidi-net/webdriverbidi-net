@@ -92,6 +92,7 @@ The following analyzers have code fix providers:
 - **BIDI020** — Inserts `observer.StartCapturingTasks()` before the offending `WaitForCapturedTasksAsync` or `WaitForCapturedTasksCompleteAsync` call, adding braces around both statements when the call is the unbraced embedded statement of an `if` or a loop
 - **BIDI023** — Same fix as BIDI007: adds `ObservableEventHandlerOptions.RunHandlerAsynchronously` to the `AddObserver` call, converting a non-`async` `Task`-returning lambda to an `async` one first; no fix for method-group handlers, nor for a handler held in a local rather than written in the call
 - **BIDI026** — Two fixes: changes the `ExecuteCommandAsync<T>` type argument to the command's result type, or removes the explicit type argument so it is inferred
+- **BIDI037** — Adds `[JsonInclude]` to the property, so deserialization can assign it through its non-public setter. The attribute is written as a simple name when the property's `[JsonPropertyName]` is, and fully qualified otherwise
 
 ## Configuration and Suppression
 
@@ -209,9 +210,10 @@ or `Connection`'s `ConnectAsync`, `DisconnectAsync`, `StartAsync`, `StopAsync`,
 `SendCommandAsync`, `SendDataAsync` and `DisposeAsync`, a `Transport`'s own
 `RegisterTypeInfoResolverAsync`, an `EventObserver<T>`'s `WaitForCapturedTasksAsync`,
 `WaitForCapturedTasksCompleteAsync` and `DisposeAsync`, and an `EventDataCollector<T>`'s
-`DisposeAsync`. Discarding one of these leaves an observer subscribed, a collector's channel
-open, or a connection and its receive loop running, and a wait whose task is discarded returns
-nothing the caller can act on. What decides is the type that *declares* the operation: an override of one of them
+`DisposeAsync`. Discarding a transport's or a connection's `DisposeAsync` leaves the connection and
+its receive loop running while the caller moves on; an observer's or a collector's `DisposeAsync`
+completes synchronously today, so discarding it loses nothing yet, but it is reported because its
+contract allows it to become asynchronous. A wait whose task is discarded returns nothing the caller can act on. What decides is the type that *declares* the operation: an override of one of them
 on your own `Connection` subclass is judged, while an asynchronous method that subclass adds of its
 own is not.
 

@@ -26,9 +26,9 @@ namespace WebDriverBiDi;
 /// <see cref="System.Threading.Tasks.TaskScheduler.UnobservedTaskException"/> — and then discarded.
 /// </para>
 /// <para>
-/// The reporter is read at the moment a failure is reported rather than captured when an observer is
-/// added, so an implementation may return a different callback over time. It should not throw; a
-/// failure of the reporter itself has nowhere further to go.
+/// <see cref="Module"/> reads the reporter once for each event, when it registers the event, so a callback
+/// returned later is not used for events already registered. It should not throw; a failure of the
+/// reporter itself has nowhere further to go.
 /// </para>
 /// </remarks>
 public interface IEventObserverErrorReporter
