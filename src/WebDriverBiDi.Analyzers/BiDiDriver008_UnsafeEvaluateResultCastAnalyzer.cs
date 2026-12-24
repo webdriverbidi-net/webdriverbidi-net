@@ -58,8 +58,9 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
     {
         CastExpressionSyntax castExpression = (CastExpressionSyntax)context.Node;
 
-        ITypeSymbol targetType = context.SemanticModel.GetTypeInfo(castExpression.Type).Type!;
-        if (!IsEvaluateResultDerivedType(targetType))
+        // A type name that does not bind, as while a qualified cast is being typed, has no symbol.
+        ITypeSymbol? targetType = context.SemanticModel.GetTypeInfo(castExpression.Type).Type;
+        if (targetType is null || !IsEvaluateResultDerivedType(targetType))
         {
             return;
         }
@@ -71,7 +72,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
         {
             // A cast that cannot fail is not unsafe: one whose failure is caught, or one that runs
             // only after the operand's type has been established.
-            if (IsInProtectedTryBlock(context, castExpression) || IsGuardedByTypeTest(context, castExpression))
+            if (IsInProtectedTryBlock(context, castExpression) || IsGuardedByTypeTest(context, castExpression, targetType))
             {
                 return;
             }
@@ -85,6 +86,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
     {
         BinaryExpressionSyntax asExpression = (BinaryExpressionSyntax)context.Node;
 
+        // The right operand of 'as' binds as a type in any state of editing, to an error type if need be.
         ITypeSymbol targetType = context.SemanticModel.GetTypeInfo(asExpression.Right).Type!;
         if (!IsEvaluateResultDerivedType(targetType))
         {
@@ -110,12 +112,9 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
         return type is not null && type.Name == "EvaluateResult" && type.ContainingNamespace!.ToString() == "WebDriverBiDi.Script";
     }
 
-    private static bool IsEvaluateResultDerivedType(ITypeSymbol? type)
+    private static bool IsEvaluateResultDerivedType(ITypeSymbol type)
     {
-        // Unlike the cast/'as' operand handled by IsEvaluateResultBaseType, the target type passed
-        // here comes from a type-name syntax and always resolves to a (possibly error) symbol, so no
-        // null guard is required.
-        if (type!.Name is "EvaluateResultSuccess" or "EvaluateResultException")
+        if (type.Name is "EvaluateResultSuccess" or "EvaluateResultException")
         {
             return type.ContainingNamespace!.ToString() == "WebDriverBiDi.Script";
         }
@@ -203,6 +202,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
     /// </summary>
     /// <param name="context">The analysis context.</param>
     /// <param name="castExpression">The cast.</param>
+    /// <param name="targetType">The type the cast converts to.</param>
     /// <returns><see langword="true"/> if a type test guards the cast; otherwise <see langword="false"/>.</returns>
     /// <remarks>
     /// Two tests establish the type: the discriminator the library exposes for exactly this purpose,
@@ -216,10 +216,9 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
     /// section's statements or the arm's expression but not the clause itself. Only a syntactically identical operand counts:
     /// the test and the cast must name the same expression.
     /// </remarks>
-    private static bool IsGuardedByTypeTest(SyntaxNodeAnalysisContext context, CastExpressionSyntax castExpression)
+    private static bool IsGuardedByTypeTest(SyntaxNodeAnalysisContext context, CastExpressionSyntax castExpression, ITypeSymbol targetType)
     {
-        // The target type resolved when the cast was classified as an EvaluateResult-derived cast.
-        TypeTest test = new(context.SemanticModel, castExpression.Expression, context.SemanticModel.GetTypeInfo(castExpression.Type).Type!);
+        TypeTest test = new(context.SemanticModel, castExpression.Expression, targetType);
 
         SyntaxNode child = castExpression;
         for (SyntaxNode? current = castExpression.Parent; current is not null; child = current, current = current.Parent)
