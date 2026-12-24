@@ -1282,4 +1282,118 @@ public class BiDiDriver030AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
     }
+
+    [Fact]
+    public async Task StartAfterCallThatMayHaveEndedSession_ReportsNothing()
+    {
+        // A wait in the try may end the session before its exception reaches the catch; a wrapped stop, a wait inside a
+        // local function, and a disposal all end it.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new();
+                        EventObserver<NavigationEventArgs> waited = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        waited.StartCapturingTasks();
+                        try
+                        {
+                            await waited.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                        }
+                        catch (Exception)
+                        {
+                            waited.StartCapturingTasks();
+                        }
+
+                        EventObserver<NavigationEventArgs> forgiven = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        forgiven.StartCapturingTasks();
+                        forgiven!.StopCapturingTasks();
+                        forgiven.StartCapturingTasks();
+
+                        EventObserver<NavigationEventArgs> conditional = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        conditional.StartCapturingTasks();
+                        conditional?.StopCapturingTasks();
+                        conditional.StartCapturingTasks();
+
+                        EventObserver<NavigationEventArgs> nested = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        nested.StartCapturingTasks();
+                        async Task WaitAsync() => await nested.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                        await WaitAsync();
+                        nested.StartCapturingTasks();
+
+                        EventObserver<NavigationEventArgs> disposed = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        disposed.StartCapturingTasks();
+                        disposed.Dispose();
+                        disposed.StartCapturingTasks();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task StartOnVariableSharingNameOfEarlierLocal_ReportsNothing()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private EventObserver<NavigationEventArgs>? observer;
+
+                    public void TestMethod(BiDiDriver driver, object candidate, ObserverHolder holder)
+                    {
+                        holder.Observer!.StartCapturingTasks();
+                        this.observer?.StopCapturingTasks();
+
+                        {
+                            EventObserver<NavigationEventArgs> observer = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                            observer.StartCapturingTasks();
+                        }
+
+                        observer!.StartCapturingTasks();
+
+                        {
+                            EventObserver<NavigationEventArgs> other = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                            other.StartCapturingTasks();
+                        }
+
+                        switch (candidate)
+                        {
+                            case EventObserver<NavigationEventArgs> other:
+                                other.StartCapturingTasks();
+                                break;
+                        }
+
+                        EventObserver<NavigationEventArgs> first = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        EventObserver<NavigationEventArgs> second = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        first.StartCapturingTasks();
+                        (first, second) = (second, first);
+                        first.StartCapturingTasks();
+                    }
+                }
+
+                public class ObserverHolder
+                {
+                    public EventObserver<NavigationEventArgs>? Observer { get; set; }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
 }

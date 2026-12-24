@@ -310,15 +310,30 @@ internal static class AnalyzerSymbolHelpers
     /// </remarks>
     internal static bool ContainsRebinding(SyntaxNode block, string variableName)
     {
-        foreach (SyntaxNode node in block.DescendantNodes(DoesNotBeginNestedFunction))
-        {
-            if (node is AssignmentExpressionSyntax { Left: IdentifierNameSyntax assigned } && assigned.Identifier.ValueText == variableName)
-            {
-                return true;
-            }
-        }
+        return block.DescendantNodes(DoesNotBeginNestedFunction)
+            .OfType<AssignmentExpressionSyntax>()
+            .Any(assignment => GetAssignedIdentifiers(assignment).Any(assigned => assigned.Identifier.ValueText == variableName));
+    }
 
-        return false;
+    /// <summary>
+    /// Gets the variables an assignment rebinds: its target, or each target of a deconstruction
+    /// (<c>(first, second) = (second, first)</c>).
+    /// </summary>
+    /// <param name="assignment">The assignment.</param>
+    /// <returns>The identifiers assigned to.</returns>
+    internal static IEnumerable<IdentifierNameSyntax> GetAssignedIdentifiers(AssignmentExpressionSyntax assignment)
+    {
+        return GetAssignedIdentifiers(assignment.Left);
+    }
+
+    private static IEnumerable<IdentifierNameSyntax> GetAssignedIdentifiers(ExpressionSyntax target)
+    {
+        return target switch
+        {
+            IdentifierNameSyntax identifier => [identifier],
+            TupleExpressionSyntax tuple => tuple.Arguments.SelectMany(argument => GetAssignedIdentifiers(argument.Expression)),
+            _ => [],
+        };
     }
 
     /// <summary>
@@ -1063,7 +1078,8 @@ internal static class AnalyzerSymbolHelpers
     /// <c>BrowsingContextModule context = driver.BrowsingContext;</c> and never assigned again. An
     /// alias that is rebound may hold a different driver's module by the time it is used, and the
     /// rules that call this report at Error severity, so an alias that is ever assigned is left
-    /// unresolved rather than guessed at. The driver name this returns is looked up in the caller's
+    /// unresolved rather than guessed at, as is one whose driver variable is ever assigned, since the
+    /// alias keeps the module of the driver it was read from. The driver name this returns is looked up in the caller's
     /// own per-position state, so the alias decides <em>which</em> driver a call belongs to while that
     /// driver's lifecycle state is still judged where the call appears.
     /// </remarks>
@@ -1086,12 +1102,15 @@ internal static class AnalyzerSymbolHelpers
             return null;
         }
 
+        // Rebinding either the alias or the driver variable separates the two.
         string aliasName = receiver.Identifier.ValueText;
+        string driverName = driverIdentifier.Identifier.ValueText;
         bool isRebound = GetBodyDescendantNodes(body)
             .OfType<AssignmentExpressionSyntax>()
-            .Any(assignment => assignment.Left is IdentifierNameSyntax target && target.Identifier.ValueText == aliasName);
+            .SelectMany(GetAssignedIdentifiers)
+            .Any(target => target.Identifier.ValueText == aliasName || target.Identifier.ValueText == driverName);
 
-        return isRebound ? null : driverIdentifier.Identifier.ValueText;
+        return isRebound ? null : driverName;
     }
 
     /// <summary>

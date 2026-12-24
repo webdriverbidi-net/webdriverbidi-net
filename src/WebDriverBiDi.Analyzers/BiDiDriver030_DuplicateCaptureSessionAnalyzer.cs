@@ -49,7 +49,10 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         description: Description,
         helpLinkUri: "https://webdriverbidi-net.github.io/webdriverbidi-net/articles/advanced/analyzers.html#bidi030");
 
-    private static readonly string[] CaptureSessionMethodNames = ["StartCapturingTasks", "StopCapturingTasks"];
+    // Every method that opens or may end a session: a wait that collects its batch ends it, and disposal ends it.
+    private static readonly string[] CaptureSessionMethodNames = ["StartCapturingTasks", "StopCapturingTasks", "WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "Dispose", "DisposeAsync"];
+
+    private static readonly string[] SessionEndingMethodNames = ["StopCapturingTasks", "WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "Dispose", "DisposeAsync"];
 
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
@@ -230,12 +233,13 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         // A catch clause may begin after any prefix of the try block has run, so inside one a session counts
         // as certainly active only when every partial execution of the try leaves it active: the conjunction
         // of the state at try entry and the state after the whole try block. A StartCapturingTasks in the try
-        // may not have run yet, and a StopCapturingTasks in it may already have run. This is the mirror image
-        // of the same walk in BIDI020, as the if merge is.
+        // may not have run yet, and a call that ends the session may already have run, a wait among them: one
+        // that ends the session and then rethrows a handler's exception enters the catch. This is the mirror
+        // image of the same walk in BIDI020, as the if merge is.
         Dictionary<string, bool> partialTryState = [];
         foreach (string observerName in capturingState.Keys)
         {
-            bool everNotCapturing = AnalyzerSymbolHelpers.ContainsCallOnVariable(tryStatement.Block, observerName, "StopCapturingTasks")
+            bool everNotCapturing = SessionEndingMethodNames.Any(methodName => AnalyzerSymbolHelpers.ContainsCallOnVariable(tryStatement.Block, observerName, methodName))
                 || AnalyzerSymbolHelpers.ContainsRebinding(tryStatement.Block, observerName);
             partialTryState[observerName] = capturingState[observerName] && !everNotCapturing;
         }
@@ -340,6 +344,13 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         foreach (SwitchSectionSyntax section in switchStatement.Sections)
         {
             Dictionary<string, bool> sectionState = new(capturingState);
+
+            // A label's pattern may declare a variable, and its when clause runs code.
+            foreach (SwitchLabelSyntax label in section.Labels)
+            {
+                ProcessNode(label, context, reportDiagnostics, sectionState, untrackableNames);
+            }
+
             foreach (StatementSyntax sectionStatement in section.Statements)
             {
                 ProcessNode(sectionStatement, context, reportDiagnostics, sectionState, untrackableNames);
@@ -365,9 +376,12 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         // longer belongs to the name. The new observer's session is unknown unless it is created here, and
         // unknown is enough: a start after the assignment is no longer certain to be a duplicate, and this
         // rule reports only certain misuse.
-        if (assignment.Left is IdentifierNameSyntax target && capturingState.ContainsKey(target.Identifier.ValueText))
+        foreach (IdentifierNameSyntax target in AnalyzerSymbolHelpers.GetAssignedIdentifiers(assignment))
         {
-            capturingState[target.Identifier.ValueText] = false;
+            if (capturingState.ContainsKey(target.Identifier.ValueText))
+            {
+                capturingState[target.Identifier.ValueText] = false;
+            }
         }
     }
 
@@ -377,44 +391,45 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         bool reportDiagnostics,
         Dictionary<string, bool> capturingState)
     {
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
+        // The receiver may be wrapped: observer!.StopCapturingTasks() or observer?.StopCapturingTasks().
+        string? methodName = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name.Identifier.ValueText,
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Name.Identifier.ValueText,
+            _ => null,
+        };
+
+        if (methodName != "StartCapturingTasks" && !SessionEndingMethodNames.Contains(methodName))
         {
             return;
         }
 
-        if (memberAccess.Expression is not IdentifierNameSyntax receiverIdentifier)
+        IdentifierNameSyntax? receiverIdentifier = AnalyzerSymbolHelpers.GetMemberChainRoot(invocation.Expression, out int memberDepth);
+        if (receiverIdentifier is null || memberDepth != 1 || !capturingState.ContainsKey(receiverIdentifier.Identifier.ValueText))
+        {
+            return;
+        }
+
+        // State is keyed by name, and once a local's scope ends the name can bind to a field.
+        if (context.SemanticModel.GetSymbolInfo(receiverIdentifier).Symbol is not ILocalSymbol)
         {
             return;
         }
 
         string receiverName = receiverIdentifier.Identifier.ValueText;
-        if (!capturingState.ContainsKey(receiverName))
+        if (methodName == "StartCapturingTasks")
         {
+            if (reportDiagnostics && capturingState[receiverName])
+            {
+                context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), receiverName));
+            }
+
+            capturingState[receiverName] = true;
             return;
         }
 
-        switch (memberAccess.Name.Identifier.ValueText)
-        {
-            case "StartCapturingTasks":
-                if (reportDiagnostics && capturingState[receiverName])
-                {
-                    context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), receiverName));
-                }
-
-                capturingState[receiverName] = true;
-                break;
-
-            case "StopCapturingTasks":
-                capturingState[receiverName] = false;
-                break;
-
-            case "WaitForCapturedTasksAsync":
-            case "WaitForCapturedTasksCompleteAsync":
-                // A wait that collects its full batch ends the session itself, and one that times out
-                // leaves it open. Which of the two happened is a runtime outcome, so the session is no
-                // longer certainly active and a later start is not reported.
-                capturingState[receiverName] = false;
-                break;
-        }
+        // A stop or a disposal ends the session. A wait that collects its full batch ends it too, and one that times
+        // out leaves it open; which happened is a runtime outcome, so the session is no longer certainly active.
+        capturingState[receiverName] = false;
     }
 }

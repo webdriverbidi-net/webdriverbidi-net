@@ -125,7 +125,8 @@ public class BiDiDriver040_TransportOrConnectionUseAfterDisposalAnalyzer : Diagn
             return null;
         }
 
-        if (!IsTransportOrConnectionType(semanticModel.GetTypeInfo(receiver).Type))
+        // State is keyed by name, so a field or a range variable sharing a tracked local's name is not that local.
+        if (semanticModel.GetSymbolInfo(receiver).Symbol is not ILocalSymbol local || !IsTransportOrConnectionType(local.Type))
         {
             return null;
         }

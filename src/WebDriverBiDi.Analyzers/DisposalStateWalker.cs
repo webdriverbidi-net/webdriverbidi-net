@@ -26,6 +26,10 @@ using Microsoft.CodeAnalysis.Diagnostics;
 /// </remarks>
 internal static class DisposalStateWalker
 {
+    private static readonly Func<InvocationExpressionSyntax, bool> ReportEverything = invocation => true;
+
+    private static readonly Func<InvocationExpressionSyntax, bool> ReportNothing = invocation => false;
+
     /// <summary>
     /// Receives a call made on an instance that is disposed at that point.
     /// </summary>
@@ -56,7 +60,7 @@ internal static class DisposalStateWalker
 
         foreach (StatementSyntax statement in AnalyzerSymbolHelpers.GetTopLevelStatements(context.Node))
         {
-            ProcessNode(statement, context, reportDiagnostics: true, semanticModel, disposedStatus, untrackableNames, rules, handler);
+            ProcessNode(statement, context, ReportEverything, semanticModel, disposedStatus, untrackableNames, rules, handler);
         }
     }
 
@@ -162,7 +166,7 @@ internal static class DisposalStateWalker
     private static void ProcessNode(
         SyntaxNode node,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
         Lazy<HashSet<string>> untrackableNames,
@@ -187,7 +191,8 @@ internal static class DisposalStateWalker
             child is not UsingStatementSyntax &&
             child is not ForStatementSyntax &&
             child is not CommonForEachStatementSyntax &&
-            child is not WhileStatementSyntax))
+            child is not WhileStatementSyntax &&
+            child is not DoStatementSyntax))
         {
             if (descendant is IfStatementSyntax ifStatement)
             {
@@ -195,16 +200,20 @@ internal static class DisposalStateWalker
             }
             else if (descendant is ForStatementSyntax forStatement)
             {
-                ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Incrementors, forStatement.Statement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler);
+                ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Incrementors, forStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler);
             }
             else if (descendant is CommonForEachStatementSyntax forEachStatement)
             {
                 AnalyzerSymbolHelpers.ForgetForEachVariables(forEachStatement, disposedStatus);
-                ProcessLoop([forEachStatement.Expression], [], forEachStatement.Statement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler);
+                ProcessLoop([forEachStatement.Expression], [], forEachStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler);
             }
             else if (descendant is WhileStatementSyntax whileStatement)
             {
-                ProcessLoop([whileStatement.Condition], [], whileStatement.Statement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler);
+                ProcessLoop([whileStatement.Condition], [], whileStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler);
+            }
+            else if (descendant is DoStatementSyntax doStatement)
+            {
+                ProcessLoop([], [doStatement.Condition], doStatement.Statement, bodyAlwaysRuns: true, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler);
             }
             else if (descendant is SwitchStatementSyntax switchStatement)
             {
@@ -257,7 +266,7 @@ internal static class DisposalStateWalker
     private static void ProcessIfStatement(
         IfStatementSyntax ifStatement,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
         Lazy<HashSet<string>> untrackableNames,
@@ -290,7 +299,7 @@ internal static class DisposalStateWalker
     private static void ProcessConditionalExpression(
         ConditionalExpressionSyntax conditional,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
         Lazy<HashSet<string>> untrackableNames,
@@ -317,7 +326,7 @@ internal static class DisposalStateWalker
     private static void ProcessSwitchExpression(
         SwitchExpressionSyntax switchExpression,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
         Lazy<HashSet<string>> untrackableNames,
@@ -333,6 +342,7 @@ internal static class DisposalStateWalker
         foreach (SwitchExpressionArmSyntax arm in switchExpression.Arms)
         {
             Dictionary<string, bool> armStatus = new(disposedStatus);
+            ProcessNode(arm.Pattern, context, reportDiagnostics, semanticModel, armStatus, untrackableNames, rules, handler);
             if (arm.WhenClause is not null)
             {
                 ProcessNode(arm.WhenClause.Condition, context, reportDiagnostics, semanticModel, armStatus, untrackableNames, rules, handler);
@@ -357,7 +367,7 @@ internal static class DisposalStateWalker
         ExpressionSyntax right,
         AssignmentExpressionSyntax? coalesceAssignment,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
         Lazy<HashSet<string>> untrackableNames,
@@ -387,8 +397,9 @@ internal static class DisposalStateWalker
         IEnumerable<SyntaxNode> preamble,
         IEnumerable<SyntaxNode> incrementors,
         StatementSyntax body,
+        bool bodyAlwaysRuns,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
         Lazy<HashSet<string>> untrackableNames,
@@ -397,28 +408,61 @@ internal static class DisposalStateWalker
     {
         // A for loop's declaration or initializers, a foreach loop's collection expression, and the
         // loop condition all run before the first test of the condition, so they are walked against the
-        // state as it stands. The body may never run — a false condition at once, an empty collection —
-        // so it (and a for loop's incrementors, which run only after it) is walked as one path and the
-        // state at loop entry kept as the other, exactly as an if statement without an else is:
-        // a DisposeAsync inside the loop does not make the driver
-        // certainly disposed after it. A do…while loop runs its body at least once and is walked
-        // straight through.
+        // state as it stands. The body of a for, foreach or while loop may never run, so the state at loop
+        // entry is one path out of it; a do…while body runs at least once, and its condition after it.
         foreach (SyntaxNode node in preamble)
         {
             ProcessNode(node, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler);
         }
 
+        // A use that runs on every iteration runs on the first, from the state on entry, and if it throws there no
+        // later iteration is reached, so it is judged against that state alone.
+        Dictionary<string, bool> firstIterationStatus = new(disposedStatus);
+        WalkLoopIteration(incrementors, body, context, invocation => reportDiagnostics(invocation) && AnalyzerSymbolHelpers.RunsOnEveryIteration(invocation, body), semanticModel, firstIterationStatus, untrackableNames, rules, handler);
+
+        // Any other use may first run on a later iteration, entered from the end of an earlier one, which may have
+        // rebound the variable, so a walk that reports nothing finds what one iteration leaves, and that joins the
+        // state on entry.
+        Dictionary<string, bool> iterationStatus = new(disposedStatus);
+        WalkLoopIteration(incrementors, body, context, ReportNothing, semanticModel, iterationStatus, untrackableNames, rules, handler);
+
         Dictionary<string, bool> bodyStatus = new(disposedStatus);
-        ProcessNode(body, context, reportDiagnostics, semanticModel, bodyStatus, untrackableNames, rules, handler);
+        MergeAllPaths(bodyStatus, [bodyStatus, iterationStatus]);
+        WalkLoopIteration(incrementors, body, context, invocation => reportDiagnostics(invocation) && !AnalyzerSymbolHelpers.RunsOnEveryIteration(invocation, body), semanticModel, bodyStatus, untrackableNames, rules, handler);
+
+        MergeAllPaths(disposedStatus, bodyAlwaysRuns ? [bodyStatus] : [new Dictionary<string, bool>(disposedStatus), bodyStatus]);
+    }
+
+    private static void WalkLoopIteration(
+        IEnumerable<SyntaxNode> incrementors,
+        StatementSyntax body,
+        SyntaxNodeAnalysisContext context,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
+        SemanticModel semanticModel,
+        Dictionary<string, bool> iterationStatus,
+        Lazy<HashSet<string>> untrackableNames,
+        DisposalRules rules,
+        DisposedUseHandler handler)
+    {
+        ProcessNode(body, context, reportDiagnostics, semanticModel, iterationStatus, untrackableNames, rules, handler);
         foreach (SyntaxNode incrementor in incrementors)
         {
-            ProcessNode(incrementor, context, reportDiagnostics, semanticModel, bodyStatus, untrackableNames, rules, handler);
+            ProcessNode(incrementor, context, reportDiagnostics, semanticModel, iterationStatus, untrackableNames, rules, handler);
         }
+    }
 
-        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, [bodyStatus]);
-        foreach (string driverName in disposedStatus.Keys.ToList())
+    /// <summary>
+    /// Sets each tracked variable's state after a branch: disposed only when every path disposed it, and no longer
+    /// tracked when any path stopped tracking it.
+    /// </summary>
+    /// <param name="disposedStatus">The state at the branch point, updated in place.</param>
+    /// <param name="pathStatuses">The state at the end of each path.</param>
+    private static void MergeAllPaths(Dictionary<string, bool> disposedStatus, List<Dictionary<string, bool>> pathStatuses)
+    {
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, pathStatuses);
+        foreach (string variableName in disposedStatus.Keys.ToList())
         {
-            disposedStatus[driverName] = disposedStatus[driverName] && bodyStatus[driverName];
+            disposedStatus[variableName] = pathStatuses.All(pathStatus => pathStatus[variableName]);
         }
     }
 
@@ -436,7 +480,7 @@ internal static class DisposalStateWalker
     private static void ProcessSwitchStatement(
         SwitchStatementSyntax switchStatement,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
         Lazy<HashSet<string>> untrackableNames,
@@ -446,10 +490,24 @@ internal static class DisposalStateWalker
         // The governing expression executes unconditionally, before any section.
         ProcessNode(switchStatement.Expression, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler);
 
+        // As for if statements, a driver counts as disposed after the switch only when every path
+        // through it disposed the driver. Without a default section, matching no section is one of them.
         List<Dictionary<string, bool>> sectionStatuses = [];
+        if (!switchStatement.Sections.Any(section => section.Labels.Any(label => label is DefaultSwitchLabelSyntax)))
+        {
+            sectionStatuses.Add(new Dictionary<string, bool>(disposedStatus));
+        }
+
         foreach (SwitchSectionSyntax section in switchStatement.Sections)
         {
             Dictionary<string, bool> sectionStatus = new(disposedStatus);
+
+            // A label's pattern may declare a variable, and its when clause runs code.
+            foreach (SwitchLabelSyntax label in section.Labels)
+            {
+                ProcessNode(label, context, reportDiagnostics, semanticModel, sectionStatus, untrackableNames, rules, handler);
+            }
+
             foreach (StatementSyntax sectionStatement in section.Statements)
             {
                 ProcessNode(sectionStatement, context, reportDiagnostics, semanticModel, sectionStatus, untrackableNames, rules, handler);
@@ -458,21 +516,13 @@ internal static class DisposalStateWalker
             sectionStatuses.Add(sectionStatus);
         }
 
-        // As for if statements, a driver counts as disposed after the switch only when every path
-        // through it disposed the driver. The unchanged state at the switch is the path taken when no
-        // section matches, and it participates in the merge; when a default section makes that path
-        // impossible, including it can only suppress a report, never create a false positive.
-        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, sectionStatuses);
-        foreach (string driverName in disposedStatus.Keys.ToList())
-        {
-            disposedStatus[driverName] = disposedStatus[driverName] && sectionStatuses.All(sectionStatus => sectionStatus[driverName]);
-        }
+        MergeAllPaths(disposedStatus, sectionStatuses);
     }
 
     private static void ProcessTryStatement(
         TryStatementSyntax tryStatement,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
         Lazy<HashSet<string>> untrackableNames,
@@ -531,14 +581,14 @@ internal static class DisposalStateWalker
             }
 
             ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, semanticModel, finallyEntryStatus, untrackableNames, rules, handler);
-            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: false, semanticModel, disposedStatus, untrackableNames, rules, handler);
+            ProcessNode(tryStatement.Finally.Block, context, ReportNothing, semanticModel, disposedStatus, untrackableNames, rules, handler);
         }
     }
 
     private static void ProcessUsingStatement(
         UsingStatementSyntax usingStatement,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
         Lazy<HashSet<string>> untrackableNames,
@@ -572,16 +622,19 @@ internal static class DisposalStateWalker
         // longer what the name refers to. The new driver's own state is unknown unless it is constructed
         // here, and treating it as not disposed is the conservative choice either way: this rule reports
         // only certain misuse.
-        if (assignment.Left is IdentifierNameSyntax target && disposedStatus.ContainsKey(target.Identifier.ValueText))
+        foreach (IdentifierNameSyntax target in AnalyzerSymbolHelpers.GetAssignedIdentifiers(assignment))
         {
-            disposedStatus[target.Identifier.ValueText] = false;
+            if (disposedStatus.ContainsKey(target.Identifier.ValueText))
+            {
+                disposedStatus[target.Identifier.ValueText] = false;
+            }
         }
     }
 
     private static void CheckInvocation(
         InvocationExpressionSyntax invocation,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
         DisposalRules rules,
@@ -618,9 +671,67 @@ internal static class DisposalStateWalker
             return;
         }
 
-        if (reportDiagnostics && disposedStatus[variableName] && rules.ThrowsAfterDisposal(methodSymbol))
+        if (reportDiagnostics(invocation)
+            && disposedStatus[variableName]
+            && rules.ThrowsAfterDisposal(methodSymbol)
+            && !IsImplementedByConstructedType(variableName, methodSymbol, context.Node, semanticModel))
         {
             handler(invocation, methodSymbol, variableName);
         }
+    }
+
+    /// <summary>
+    /// Determines whether the variable is ever assigned an instance whose implementation of the method is not the
+    /// library's: an override, or a consumer's implementation of a library interface. Neither need reach the library's
+    /// disposal guard.
+    /// </summary>
+    /// <param name="variableName">The variable the call is made through.</param>
+    /// <param name="method">The method the call binds to.</param>
+    /// <param name="body">The member body being walked.</param>
+    /// <param name="semanticModel">The semantic model for the member.</param>
+    /// <returns><see langword="true"/> if a constructed type implements the method itself; otherwise <see langword="false"/>.</returns>
+    private static bool IsImplementedByConstructedType(string variableName, IMethodSymbol method, SyntaxNode body, SemanticModel semanticModel)
+    {
+        IEnumerable<ExpressionSyntax> assignedValues = AnalyzerSymbolHelpers.GetBodyDescendantNodes(body)
+            .Select(node => node switch
+            {
+                VariableDeclaratorSyntax declarator when declarator.Identifier.ValueText == variableName => declarator.Initializer?.Value,
+                AssignmentExpressionSyntax { Left: IdentifierNameSyntax target } assignment when target.Identifier.ValueText == variableName => assignment.Right,
+                _ => null,
+            })
+            .OfType<BaseObjectCreationExpressionSyntax>();
+
+        foreach (ExpressionSyntax value in assignedValues)
+        {
+            ITypeSymbol constructedType = semanticModel.GetTypeInfo(value).Type!;
+            IMethodSymbol? implementation = method.ContainingType.TypeKind == TypeKind.Interface
+                ? constructedType.FindImplementationForInterfaceMember(method.OriginalDefinition) as IMethodSymbol
+                : FindOverride(constructedType, method);
+            if (implementation is not null && !AnalyzerSymbolHelpers.IsInWebDriverBiDiNamespace(implementation.ContainingType))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static IMethodSymbol? FindOverride(ITypeSymbol type, IMethodSymbol method)
+    {
+        for (ITypeSymbol? current = type; current is not null; current = current.BaseType)
+        {
+            foreach (IMethodSymbol member in current.GetMembers(method.Name).OfType<IMethodSymbol>())
+            {
+                for (IMethodSymbol? overridden = member.OverriddenMethod; overridden is not null; overridden = overridden.OverriddenMethod)
+                {
+                    if (SymbolEqualityComparer.Default.Equals(overridden.OriginalDefinition, method.OriginalDefinition))
+                    {
+                        return member;
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 }
