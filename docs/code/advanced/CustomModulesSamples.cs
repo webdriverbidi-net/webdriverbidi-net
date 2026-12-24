@@ -557,8 +557,8 @@ public class CustomModulesNamespacedCommandParameters : CommandParameters<MyComm
 /// </summary>
 #region CustomEnumWireValues
 [JsonConverter(typeof(EnumValueJsonConverter<WidgetMode>))]
-[StringEnumUnmatchedValue<WidgetMode>(Unknown)]
-[StringEnumNullSentinelValue<WidgetMode>(Reset)]
+[StringEnumUnmatchedValue(Unknown)]
+[StringEnumNullSentinelValue(Reset)]
 public enum WidgetMode
 {
     // Serializes as "enabled": the member name lowercased.

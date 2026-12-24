@@ -12,7 +12,7 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "inverted-colors" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<InvertedColorsMediaFeatureValue>))]
-[StringEnumNullSentinelValue<InvertedColorsMediaFeatureValue>(Reset)]
+[StringEnumNullSentinelValue(Reset)]
 public enum InvertedColorsMediaFeatureValue
 {
     /// <summary>

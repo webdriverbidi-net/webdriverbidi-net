@@ -12,7 +12,7 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "pointer" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<PointerMediaFeatureValue>))]
-[StringEnumNullSentinelValue<PointerMediaFeatureValue>(Reset)]
+[StringEnumNullSentinelValue(Reset)]
 public enum PointerMediaFeatureValue
 {
     /// <summary>

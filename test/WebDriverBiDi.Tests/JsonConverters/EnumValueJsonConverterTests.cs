@@ -75,7 +75,7 @@ public class EnumValueJsonConverterTests
     }
 
     [JsonConverter(typeof(EnumValueJsonConverter<EnumWithDefault>))]
-    [StringEnumUnmatchedValue<EnumWithDefault>(DefaultValue)]
+    [StringEnumUnmatchedValue(DefaultValue)]
     private enum EnumWithDefault
     {
         [StringEnumValue("default-value")]
@@ -86,7 +86,7 @@ public class EnumValueJsonConverterTests
     }
 
     [JsonConverter(typeof(EnumValueJsonConverter<EnumWithSentinelNullValue>))]
-    [StringEnumNullSentinelValue<EnumWithSentinelNullValue>(Reset)]
+    [StringEnumNullSentinelValue(Reset)]
     private enum EnumWithSentinelNullValue
     {
         [StringEnumValue("non-null-value")]

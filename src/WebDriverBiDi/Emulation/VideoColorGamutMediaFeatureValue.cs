@@ -12,7 +12,7 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "video-color-gamut" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<VideoColorGamutMediaFeatureValue>))]
-[StringEnumNullSentinelValue<VideoColorGamutMediaFeatureValue>(Reset)]
+[StringEnumNullSentinelValue(Reset)]
 public enum VideoColorGamutMediaFeatureValue
 {
     /// <summary>

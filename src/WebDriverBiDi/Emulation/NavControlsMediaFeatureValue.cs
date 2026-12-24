@@ -12,7 +12,7 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "nav-controls" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<NavControlsMediaFeatureValue>))]
-[StringEnumNullSentinelValue<NavControlsMediaFeatureValue>(Reset)]
+[StringEnumNullSentinelValue(Reset)]
 public enum NavControlsMediaFeatureValue
 {
     /// <summary>

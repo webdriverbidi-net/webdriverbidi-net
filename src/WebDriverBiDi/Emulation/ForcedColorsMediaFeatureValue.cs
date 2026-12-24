@@ -12,7 +12,7 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "forced-colors" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<ForcedColorsMediaFeatureValue>))]
-[StringEnumNullSentinelValue<ForcedColorsMediaFeatureValue>(Reset)]
+[StringEnumNullSentinelValue(Reset)]
 public enum ForcedColorsMediaFeatureValue
 {
     /// <summary>

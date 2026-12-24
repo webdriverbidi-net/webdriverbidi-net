@@ -12,7 +12,7 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "prefers-reduced-transparency" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<PrefersReducedTransparencyMediaFeatureValue>))]
-[StringEnumNullSentinelValue<PrefersReducedTransparencyMediaFeatureValue>(Reset)]
+[StringEnumNullSentinelValue(Reset)]
 public enum PrefersReducedTransparencyMediaFeatureValue
 {
     /// <summary>
