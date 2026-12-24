@@ -339,14 +339,14 @@ public class ObservableEventTests
 
         // Notification completes while the handler is still parked on the reset event; the
         // captured handler task is therefore still running when the wait returns.
-        await notifyTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        await handlerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        Task[] capturedTasks = await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await notifyTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        await handlerStarted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Task[] capturedTasks = await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Task capturedTask = Assert.Single(capturedTasks);
         Assert.False(capturedTask.IsCompleted);
 
         releaseHandler.Set();
-        await capturedTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await capturedTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.True(capturedTask.IsCompletedSuccessfully);
     }
 
@@ -374,7 +374,7 @@ public class ObservableEventTests
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
 
         await testEventSource.RaiseTestEventAsync("myValue");
-        await reporterInvoked.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await reporterInvoked.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.NotNull(reportedErrorInfo);
         Assert.Equal(observer.Id, reportedErrorInfo.ObserverId);
@@ -446,7 +446,7 @@ public class ObservableEventTests
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(throwingHandler, ObservableEventHandlerOptions.RunHandlerAsynchronously);
 
         await testEventSource.RaiseTestEventAsync("myValue");
-        await reporterInvoked.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await reporterInvoked.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.NotNull(reportedErrorInfo);
         Assert.Equal(observer.Id, reportedErrorInfo.ObserverId);

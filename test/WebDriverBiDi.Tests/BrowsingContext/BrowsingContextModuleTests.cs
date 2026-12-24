@@ -20,7 +20,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -47,7 +47,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -73,7 +73,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -100,7 +100,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -137,7 +137,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -171,7 +171,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -197,7 +197,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -234,7 +234,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -262,7 +262,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -292,7 +292,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -321,7 +321,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -349,7 +349,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -374,7 +374,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -402,7 +402,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -432,7 +432,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -459,7 +459,7 @@ public class BrowsingContextModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -472,7 +472,7 @@ public class BrowsingContextModuleTests
     public async Task TestCanReceiveContextCreatedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -506,7 +506,7 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -515,7 +515,7 @@ public class BrowsingContextModuleTests
         // Every conforming browsingContext.contextCreated event carries "children": null, because the
         // specification emits it with a max depth of 0. The event must be delivered, not dropped.
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -548,14 +548,14 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveContextDestroyedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -586,14 +586,14 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveDomContentLoadedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -623,14 +623,14 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveDownloadWillBeginEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -664,14 +664,14 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveDownloadEndEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -709,14 +709,14 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveDownloadEndEventForCanceledDownload()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -742,7 +742,7 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        DownloadEndEventArgs eventArgs = await eventReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        DownloadEndEventArgs eventArgs = await eventReceived.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.IsType<DownloadCanceledEventArgs>(eventArgs);
         Assert.Equal(DownloadEndStatus.Canceled, eventArgs.Status);
@@ -758,7 +758,7 @@ public class BrowsingContextModuleTests
         // DownloadCanceledEventArgs. Extension data is collected against the deserialized variant's own
         // properties, so it is reported there rather than dropped or rejected.
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -785,7 +785,7 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        DownloadEndEventArgs eventArgs = await eventReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        DownloadEndEventArgs eventArgs = await eventReceived.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.IsType<DownloadCanceledEventArgs>(eventArgs);
         Assert.Single(eventArgs.AdditionalData);
@@ -796,7 +796,7 @@ public class BrowsingContextModuleTests
     public async Task TestCanReceiveFragmentNavigatedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -826,14 +826,14 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveLoadEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -863,14 +863,14 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveNavigationAbortedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -900,14 +900,14 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveNavigationCommittedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -937,14 +937,14 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveNavigationFailedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -974,14 +974,14 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveNavigationStartedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -1011,14 +1011,14 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveHistoryUpdatedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -1043,14 +1043,14 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveUserPromptClosedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -1078,14 +1078,14 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveUserPromptOpenedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
@@ -1112,6 +1112,6 @@ public class BrowsingContextModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 }

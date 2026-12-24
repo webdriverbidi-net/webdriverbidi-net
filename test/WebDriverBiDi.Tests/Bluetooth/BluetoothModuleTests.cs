@@ -20,7 +20,7 @@ public class BluetoothModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -46,7 +46,7 @@ public class BluetoothModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -71,7 +71,7 @@ public class BluetoothModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -96,7 +96,7 @@ public class BluetoothModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -120,7 +120,7 @@ public class BluetoothModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -145,7 +145,7 @@ public class BluetoothModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -170,7 +170,7 @@ public class BluetoothModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -195,7 +195,7 @@ public class BluetoothModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -220,7 +220,7 @@ public class BluetoothModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -245,7 +245,7 @@ public class BluetoothModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -270,7 +270,7 @@ public class BluetoothModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -295,7 +295,7 @@ public class BluetoothModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -320,7 +320,7 @@ public class BluetoothModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -333,7 +333,7 @@ public class BluetoothModuleTests
     public async Task TestCanReceiveCharacteristicEventGeneratedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -364,14 +364,14 @@ public class BluetoothModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveDescriptorEventGeneratedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -404,14 +404,14 @@ public class BluetoothModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestGattConnectionAttemptedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -435,14 +435,14 @@ public class BluetoothModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveRequestDevicePromptUpdatedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
@@ -475,6 +475,6 @@ public class BluetoothModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 }

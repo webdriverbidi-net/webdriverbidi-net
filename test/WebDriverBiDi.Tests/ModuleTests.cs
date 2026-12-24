@@ -50,7 +50,7 @@ public class ModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Single(driverLog);
         Assert.Contains("Unexpected error parsing event JSON", driverLog[0]);
@@ -89,7 +89,7 @@ public class ModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        bool eventSet = syncEvent.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        bool eventSet = syncEvent.Wait(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.True(eventSet);
 
         handler.Unobserve();
@@ -108,7 +108,7 @@ public class ModuleTests
         });
 
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        bool replacementEventSet = replacementSyncEvent.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        bool replacementEventSet = replacementSyncEvent.Wait(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.True(replacementEventSet);
         Assert.False(syncEvent.IsSet);
     }
@@ -155,16 +155,16 @@ public class ModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await handlerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await handlerStarted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // While the asynchronous handler is still blocked, a second event is dispatched
         // and observed: message processing did not wait for the handler to complete.
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await secondEventDispatched.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await secondEventDispatched.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.False(handlerFinished.Task.IsCompleted);
 
         handlerGate.TrySetResult();
-        await handlerFinished.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await handlerFinished.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal(2, synchronousInvocationCount);
     }
 
@@ -202,8 +202,8 @@ public class ModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await handlerCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        bool errorPropagated = await transport.WaitForCollectedEventHandlerExceptionAsync(TimeSpan.FromSeconds(5), TransportErrorBehavior.Collect);
+        await handlerCompleted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        bool errorPropagated = await transport.WaitForCollectedEventHandlerExceptionAsync(TestTimeouts.SafetyBound, TransportErrorBehavior.Collect);
         Assert.True(errorPropagated);
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(async () => await driver.StopAsync(TestContext.Current.CancellationToken));
         Assert.IsType<WebDriverBiDiException>(exception.InnerException);
@@ -240,7 +240,7 @@ public class ModuleTests
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
 
-        Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         _ = Assert.Single(tasks);
         Assert.Contains("Async module handler exception", (await Assert.ThrowsAnyAsync<WebDriverBiDiException>(async () => await Task.WhenAll(tasks))).Message);
         await driver.StopAsync(TestContext.Current.CancellationToken);
@@ -296,8 +296,8 @@ public class ModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await handlerCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        bool errorPropagated = await transport.WaitForCollectedEventHandlerExceptionAsync(TimeSpan.FromSeconds(5), TransportErrorBehavior.Collect);
+        await handlerCompleted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        bool errorPropagated = await transport.WaitForCollectedEventHandlerExceptionAsync(TestTimeouts.SafetyBound, TransportErrorBehavior.Collect);
         Assert.True(errorPropagated);
 
         AggregateException exception = await Assert.ThrowsAsync<AggregateException>(async () => await driver.StopAsync(TestContext.Current.CancellationToken));
@@ -310,7 +310,7 @@ public class ModuleTests
         Assert.Single(innerAggregateException.InnerExceptions.OfType<WebDriverBiDiException>(), e => e.Message == "Second aggregate failure");
 
         // Awaited so that a failure inside the handler's producer is reported as itself.
-        Task producerTask = await faultingTaskSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task producerTask = await faultingTaskSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await producerTask;
     }
 
@@ -348,8 +348,8 @@ public class ModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await handlerCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        bool errorPropagated = await transport.WaitForCollectedEventHandlerExceptionAsync(TimeSpan.FromSeconds(5), TransportErrorBehavior.Terminate);
+        await handlerCompleted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        bool errorPropagated = await transport.WaitForCollectedEventHandlerExceptionAsync(TestTimeouts.SafetyBound, TransportErrorBehavior.Terminate);
         Assert.True(errorPropagated);
         WebDriverBiDiException exception = await Assert.ThrowsAnyAsync<WebDriverBiDiException>(async () => await driver.Session.StatusAsync(cancellationToken: TestContext.Current.CancellationToken));
         Assert.Contains("Unhandled exception in user event handler", exception.Message);
@@ -386,7 +386,7 @@ public class ModuleTests
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
 
-        Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         _ = Assert.Single(tasks);
         Assert.Contains("Async module handler exception", (await Assert.ThrowsAnyAsync<WebDriverBiDiException>(async () => await Task.WhenAll(tasks))).Message);
         await driver.StopAsync(TestContext.Current.CancellationToken);
@@ -442,8 +442,8 @@ public class ModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await handlerCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        bool errorPropagated = await transport.WaitForCollectedEventHandlerExceptionAsync(TimeSpan.FromSeconds(5), TransportErrorBehavior.Terminate);
+        await handlerCompleted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        bool errorPropagated = await transport.WaitForCollectedEventHandlerExceptionAsync(TestTimeouts.SafetyBound, TransportErrorBehavior.Terminate);
         Assert.True(errorPropagated);
 
         WebDriverBiDiException exception = await Assert.ThrowsAsync<WebDriverBiDiException>(async () => await driver.Session.StatusAsync(cancellationToken: TestContext.Current.CancellationToken));
@@ -456,7 +456,7 @@ public class ModuleTests
         Assert.Single(innerAggregateException.InnerExceptions.OfType<WebDriverBiDiException>(), e => e.Message == "Second aggregate failure");
 
         // Awaited so that a failure inside the handler's producer is reported as itself.
-        Task producerTask = await faultingTaskSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task producerTask = await faultingTaskSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await producerTask;
     }
 
@@ -527,7 +527,7 @@ public class ModuleTests
 
         await driver.RaiseRegisteredEventAsync("protocol.event", new TestEventArgs());
 
-        EventObserverErrorInfo errorInfo = await driver.ReportedFault.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        EventObserverErrorInfo errorInfo = await driver.ReportedFault.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal("protocol.event", errorInfo.ObservableEventName);
         Assert.True(errorInfo.IsAsynchronousHandler);
         Assert.True(errorInfo.FaultOccurredAfterHandlerReturned);
@@ -596,7 +596,7 @@ public class ModuleTests
 
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync("""{"type":"event","method":"protocol.event","goog:channel":"channel value","params":{"paramName":"paramValue","goog:extra":"payload value"}}""");
-        TestEventArgs eventArgs = await received.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        TestEventArgs eventArgs = await received.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal("paramValue", eventArgs.ParamName);
         Assert.Single(eventArgs.AdditionalData);

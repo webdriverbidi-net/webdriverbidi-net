@@ -164,7 +164,7 @@ public class EventInvokerTests
 
         EventInvoker<TestEventArgs> invoker = new(action);
         Task invocationTask = invoker.InvokeEventAsync(new TestEventArgs(), ReceivedDataDictionary.EmptyDictionary, ReceivedDataDictionary.EmptyDictionary);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.False(delegateCompleted);
 

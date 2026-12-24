@@ -57,12 +57,12 @@ public sealed class TestTimeProvider : FakeTimeProvider
         {
             // A timer registered between the previous advance and this check counts too, so the
             // signal is keyed on the count rather than on "the next" creation.
-            Task timerCreated = this.WaitForTimerCreatedAsync(accountedFor).WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+            Task timerCreated = this.WaitForTimerCreatedAsync(accountedFor).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
             Task completed = await Task.WhenAny(operation, timerCreated);
             if (completed == operation)
             {
                 // The bounded wait is abandoned here, and its guard would fault it with a
-                // TimeoutException five seconds later. Observe that fault so it cannot surface as an
+                // TimeoutException once the bound elapses. Observe that fault so it cannot surface as an
                 // UnobservedTaskException in whichever test happens to force a collection next.
                 _ = timerCreated.ContinueWith(
                     static abandonedWait => _ = abandonedWait.Exception,
