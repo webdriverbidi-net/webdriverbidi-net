@@ -323,44 +323,24 @@ public class TestTransport : Transport
     }
 
     /// <summary>
-    /// Gets or sets one or more exceptions that should fault the message-processing
-    /// loop immediately. Used to exercise the fault continuation attached in
-    /// Transport.ConnectAsync, including both its single-inner and multi-inner
-    /// AggregateException branches.
+    /// Gets or sets an exception that faults the message-processing loop the next time it reports a failure to
+    /// process a message. Used to exercise the fault continuation attached in Transport.ConnectAsync.
     /// </summary>
     /// <remarks>
-    /// When a single exception is provided, the processing task is faulted via
-    /// <see cref="Task.FromException(Exception)"/>, producing an AggregateException
-    /// with a single inner exception. When two or more exceptions are provided,
-    /// a <see cref="TaskCompletionSource"/> is faulted with the full set, producing
-    /// an AggregateException whose InnerExceptions contains every supplied
-    /// exception, which triggers the aggregate-unwrapping branch in
-    /// Transport.LogMessageProcessingFault.
+    /// The loop catches every exception a message throws, and faults only if reporting that failure throws. The
+    /// override of <see cref="CaptureUnhandledError"/> below throws this exception when asked to capture such a
+    /// failure, and captures normally otherwise, so the continuation's own capture of the fault succeeds. Combine
+    /// it with <see cref="DeserializeThrowCount"/> and deliver a message to make a message fail.
     /// </remarks>
-    public Exception[]? ReadLoopOuterFault { get; set; }
-
-    protected override Task ReadIncomingMessagesAsync()
-    {
-        if (this.ReadLoopOuterFault is { Length: > 0 })
-        {
-            if (this.ReadLoopOuterFault.Length == 1)
-            {
-                return Task.FromException(this.ReadLoopOuterFault[0]);
-            }
-
-            // TaskCompletionSource.SetException(IEnumerable<Exception>) produces a
-            // faulted task whose Exception.InnerExceptions contains every supplied
-            // exception, which is what we need to drive the Count != 1 branch.
-            TaskCompletionSource taskCompletionSource = new();
-            taskCompletionSource.SetException(this.ReadLoopOuterFault);
-            return taskCompletionSource.Task;
-        }
-
-        return base.ReadIncomingMessagesAsync();
-    }
+    public Exception? ReaderFault { get; set; }
 
     protected override void CaptureUnhandledError(UnhandledErrorKind errorType, Exception ex, string terminalReason)
     {
+        if (terminalReason == "Unexpected error in message processing loop" && this.ReaderFault is Exception readerFault)
+        {
+            throw readerFault;
+        }
+
         base.CaptureUnhandledError(errorType, ex, terminalReason);
 
         // Release anyone waiting on the previous signal and arm a fresh one, so a later capture can be

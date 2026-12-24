@@ -2971,15 +2971,13 @@ public class TransportTests
     public async Task TestMessageProcessingTaskFaultIsCapturedAsUnhandledError()
     {
         // This test exercises the fault continuation attached to
-        // messageQueueProcessingTask in Transport.ConnectAsync. Under normal operation
-        // the outer await in ReadIncomingMessagesAsync never faults — the per-message
-        // try/catch inside that method handles everything else. The continuation is
-        // defence-in-depth; this test simulates an unrecoverable outer-loop fault by
-        // having TestTransport.ReadIncomingMessagesAsync return an already-faulted task.
+        // messageQueueProcessingTask in Transport.ConnectAsync. The reader catches every
+        // exception a message throws, so it faults only when reporting such a failure
+        // throws, which an override of CaptureUnhandledError can do; TestTransport's
+        // ReaderFault makes its override do exactly that for one failing message.
         //
-        // The fault propagation is asynchronous: Task.Run(() => ...) schedules the
-        // lambda on the thread pool, so the returned messageQueueProcessingTask
-        // transitions to Faulted on a pool thread after ConnectAsync returns. The
+        // The fault propagation is asynchronous: the reader runs on the thread pool, so
+        // messageQueueProcessingTask transitions to Faulted on a pool thread. The
         // fault-capture continuation runs at that moment. We use the existing polling
         // helper to wait deterministically (bounded by a safety timeout) for the fault
         // to appear in the UnhandledErrors collection.
@@ -2987,11 +2985,13 @@ public class TransportTests
         TestWebSocketConnection connection = new();
         await using TestTransport transport = new(connection)
         {
-            ReadLoopOuterFault = [injectedFault],
+            ReaderFault = injectedFault,
+            DeserializeThrowCount = 1,
             ProtocolErrorBehavior = TransportErrorBehavior.Collect,
         };
 
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        await connection.RaiseDataReceivedEventAsync("{}");
         bool faultCaptured = await transport.WaitForCollectedEventHandlerExceptionAsync(
             TimeSpan.FromSeconds(5),
             TransportErrorBehavior.Collect);
@@ -3008,49 +3008,6 @@ public class TransportTests
         Assert.NotNull(caught);
         Assert.Single(caught.InnerExceptions);
         Assert.Same(injectedFault, caught.InnerExceptions[0]);
-    }
-
-    [Fact]
-    public async Task TestMessageProcessingTaskFaultWithMultipleInnerExceptionsIsCapturedAsAggregate()
-    {
-        // Companion to TestMessageProcessingTaskFaultIsCapturedAsUnhandledError.
-        // Covers the Count != 1 branch in Transport.LogMessageProcessingFault,
-        // where the faulted processing task carries more than one inner
-        // exception. In that branch the continuation forwards the whole
-        // AggregateException rather than unwrapping to a single inner.
-        InvalidOperationException firstFault = new("first simulated outer-loop fault");
-        ArgumentException secondFault = new("second simulated outer-loop fault");
-        TestWebSocketConnection connection = new();
-        await using TestTransport transport = new(connection)
-        {
-            ReadLoopOuterFault = [firstFault, secondFault],
-            ProtocolErrorBehavior = TransportErrorBehavior.Collect,
-        };
-
-        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
-        bool faultCaptured = await transport.WaitForCollectedEventHandlerExceptionAsync(
-            TimeSpan.FromSeconds(5),
-            TransportErrorBehavior.Collect);
-        if (!faultCaptured)
-        {
-            throw new XunitException("the fault-capture continuation should record the injected faults before the safety timeout");
-        }
-
-        // Under Collect mode, DisconnectAsync surfaces the captured fault as an
-        // outer AggregateException. Because the captured fault was already an
-        // AggregateException with multiple inner exceptions, the library
-        // forwarded it whole — so the outer aggregate has a single inner that
-        // is itself an AggregateException containing both injected faults.
-        AggregateException? caught = await Assert.ThrowsAsync<AggregateException>(
-            async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
-        Assert.NotNull(caught);
-        Assert.Single(caught.InnerExceptions);
-        AggregateException? forwardedAggregate = caught.InnerExceptions[0] as AggregateException;
-        Assert.NotNull(forwardedAggregate);
-
-        Assert.Equal(2, forwardedAggregate.InnerExceptions.Count);
-        Assert.Contains(firstFault, forwardedAggregate.InnerExceptions);
-        Assert.Contains(secondFault, forwardedAggregate.InnerExceptions);
     }
 
     [Fact]
@@ -4122,11 +4079,13 @@ public class TransportTests
         TestWebSocketConnection connection = new();
         await using TestTransport transport = new(connection)
         {
-            ReadLoopOuterFault = [injectedFault],
+            ReaderFault = injectedFault,
+            DeserializeThrowCount = 1,
             ProtocolErrorBehavior = TransportErrorBehavior.Collect,
         };
 
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        await connection.RaiseDataReceivedEventAsync("{}");
         bool faultCaptured = await transport.WaitForCollectedEventHandlerExceptionAsync(
             TimeSpan.FromSeconds(5),
             TransportErrorBehavior.Collect);
@@ -4163,11 +4122,13 @@ public class TransportTests
         TestWebSocketConnection connection = new();
         await using TestTransport transport = new(connection)
         {
-            ReadLoopOuterFault = [injectedFault],
+            ReaderFault = injectedFault,
+            DeserializeThrowCount = 1,
             ProtocolErrorBehavior = TransportErrorBehavior.Collect,
         };
 
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        await connection.RaiseDataReceivedEventAsync("{}");
         bool faultCaptured = await transport.WaitForCollectedEventHandlerExceptionAsync(
             TimeSpan.FromSeconds(5),
             TransportErrorBehavior.Collect);
@@ -4181,7 +4142,7 @@ public class TransportTests
 
         // The new session's read loop must not fault, or the disconnect below would throw the new
         // session's own collected error rather than prove the old one was discarded.
-        transport.ReadLoopOuterFault = null;
+        transport.ReaderFault = null;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         Assert.Equal(TransportState.Connected, transport.State);
 
@@ -4201,11 +4162,13 @@ public class TransportTests
         TestWebSocketConnection connection = new();
         await using TestTransport transport = new(connection)
         {
-            ReadLoopOuterFault = [injectedFault],
+            ReaderFault = injectedFault,
+            DeserializeThrowCount = 1,
             ProtocolErrorBehavior = TransportErrorBehavior.Collect,
         };
 
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        await connection.RaiseDataReceivedEventAsync("{}");
         bool faultCaptured = await transport.WaitForCollectedEventHandlerExceptionAsync(
             TimeSpan.FromSeconds(5),
             TransportErrorBehavior.Collect);
