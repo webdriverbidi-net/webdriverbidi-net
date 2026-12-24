@@ -126,7 +126,7 @@ ready for interaction, with its browser launcher and command-line tool, is devel
 | `test/WebDriverBiDi.Analyzers.Tests` | Tests for the analyzers and code fix providers |
 | `test/WebDriverBiDi.Logging.Tests` | Tests for the logging library |
 | `test/WebDriverBiDi.Extensions.Tests` | Unit tests for the extensions library |
-| `test/WebDriverBiDi.NetFramework.Tests` | Runs the extensions library's netstandard2.0 build on .NET Framework; runs on Windows only |
+| `test/WebDriverBiDi.NetFramework.Tests` | Runs the netstandard2.0 builds of the library and the extensions library on .NET Framework, for behavior only that runtime has; runs on Windows only |
 | `test/WebDriverBiDi.Integration.Tests` | Integration tests that run the main library against real browsers |
 | `test/WebDriverBiDi.Compatibility.Tests` | Checks that the main library works when consumed from each build configuration |
 | `test/WebDriverBiDi.AotTestApplication` | Smoke test for JSON serialization under ahead-of-time (AOT) compilation |
