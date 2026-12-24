@@ -332,6 +332,92 @@ public class BiDiDriver042AnalyzerTests
     }
 
     [Fact]
+    public async Task AotEnabled_NonGenericRegisterEventOverload_NoDiagnosticAndNoException()
+    {
+        // A consumer's own overload of RegisterEvent, on a derived driver or on its own module host, need not be
+        // generic. It has no payload type argument to judge, and must not be read as though it had one.
+        string testCode = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class ScriptedDriver : BiDiDriver
+                {
+                    public void RegisterEvent(string eventName)
+                    {
+                        this.RegisterEvent<string>(eventName, info => Task.CompletedTask);
+                    }
+                }
+
+                public class RecordingHost : IBiDiModuleHost
+                {
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters<T> commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default)
+                        where T : CommandResult => Task.FromResult<T>(null!);
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default)
+                        where T : CommandResult => Task.FromResult<T>(null!);
+
+                    public void RegisterEvent<T>(string eventName, Func<EventInfo<T>, Task> eventInvoker)
+                    {
+                    }
+
+                    public void RegisterEvent(string eventName)
+                    {
+                    }
+                }
+
+                public static class Use
+                {
+                    public static void Run()
+                    {
+                        new ScriptedDriver().RegisterEvent("custom.ping");
+                        new RecordingHost().RegisterEvent("custom.pong");
+                    }
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n");
+    }
+
+    [Fact]
+    public async Task AotEnabled_SerializableAttributeWithoutArgument_NoException()
+    {
+        // While the attribute's argument is still being typed, the attribute has no constructor argument at all.
+        string testCode = """
+            using System;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+            using System.Text.Json.Serialization.Metadata;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record EditResult : CommandResult;
+
+                [{|CS7036:JsonSerializable|}]
+                [JsonSerializable(typeof(EditResult))]
+                internal partial class EditContext : JsonSerializerContext
+                {
+                    public EditContext()
+                        : base(null)
+                    {
+                    }
+
+                    protected override JsonSerializerOptions? GeneratedSerializerOptions => null;
+
+                    public override JsonTypeInfo? GetTypeInfo(Type type) => null;
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n");
+    }
+
+    [Fact]
     public async Task AotEnabled_WithoutLibraryReference_NoDiagnostic()
     {
         string testCode = """
