@@ -2040,4 +2040,36 @@ public class BiDiDriver008AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a cast whose type name does not bind to a type, as while a qualified cast is being typed, is not
+    /// reported and does not fail the analyzer.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CastToUnboundTypeName_NoDiagnostic()
+    {
+        string test = """
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result)
+                    {
+                        object value = ({|#0:System|})result;
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer> testState = new()
+        {
+            TestCode = test,
+        };
+        testState.ExpectedDiagnostics.Add(DiagnosticResult.CompilerError("CS0118").WithLocation(0));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
 }
