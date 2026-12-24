@@ -218,7 +218,8 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             child is not TryStatementSyntax &&
             child is not ForStatementSyntax &&
             child is not CommonForEachStatementSyntax &&
-            child is not WhileStatementSyntax))
+            child is not WhileStatementSyntax &&
+            child is not DoStatementSyntax))
         {
             if (descendant is IfStatementSyntax ifStatement)
             {
@@ -245,6 +246,13 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             {
                 ProcessLoop([whileStatement.Condition], whileStatement.Condition, [], whileStatement.Statement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
             }
+            else if (descendant is DoStatementSyntax doStatement)
+            {
+                // The body runs at least once, and then the condition.
+                ProcessNode(doStatement.Statement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
+                ProcessNode(doStatement.Condition, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
+                MergeLoopExits(doStatement.Condition, doStatement.Statement, driverStartedStatus);
+            }
             else if (descendant is ConditionalExpressionSyntax conditional)
             {
                 ProcessConditionalExpression(conditional, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
@@ -255,11 +263,11 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             }
             else if (descendant is BinaryExpressionSyntax shortCircuit && AnalyzerSymbolHelpers.IsShortCircuitOperation(shortCircuit))
             {
-                ProcessShortCircuit(shortCircuit.Left, shortCircuit.Right, null, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
+                ProcessShortCircuit(shortCircuit, shortCircuit.Left, shortCircuit.Right, null, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
             }
             else if (descendant is AssignmentExpressionSyntax coalesceAssignment && AnalyzerSymbolHelpers.IsShortCircuitOperation(coalesceAssignment))
             {
-                ProcessShortCircuit(coalesceAssignment.Left, coalesceAssignment.Right, coalesceAssignment, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
+                ProcessShortCircuit(coalesceAssignment, coalesceAssignment.Left, coalesceAssignment.Right, coalesceAssignment, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
             }
             else if (descendant is VariableDeclarationSyntax declaration)
             {
@@ -377,6 +385,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             if (catchClause.Filter is not null)
             {
                 ProcessNode(catchClause.Filter.FilterExpression, context, reportDiagnostics, semanticModel, catchStatus, escapedNames);
+                DriverStartStateWalker.SeedGuardedPath(catchClause.Filter.FilterExpression, true, catchStatus);
             }
 
             ProcessNode(catchClause.Block, context, reportDiagnostics, semanticModel, catchStatus, escapedNames);
@@ -420,9 +429,11 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         ProcessNode(conditional.Condition, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
 
         Dictionary<string, bool> whenTrueStatus = new(driverStartedStatus);
+        DriverStartStateWalker.SeedGuardedPath(conditional.Condition, true, whenTrueStatus);
         ProcessNode(conditional.WhenTrue, context, reportDiagnostics, semanticModel, whenTrueStatus, escapedNames);
 
         Dictionary<string, bool> whenFalseStatus = new(driverStartedStatus);
+        DriverStartStateWalker.SeedGuardedPath(conditional.Condition, false, whenFalseStatus);
         ProcessNode(conditional.WhenFalse, context, reportDiagnostics, semanticModel, whenFalseStatus, escapedNames);
 
         foreach (string driverName in DropDriversUntrackedOnAnyPath(driverStartedStatus, [whenTrueStatus, whenFalseStatus]))
@@ -443,14 +454,17 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         // throws rather than continuing after the expression, so the arms are the only paths out; with no arms at
         // all nothing after the expression is reached, and the state is left alone.
         ProcessNode(switchExpression.GoverningExpression, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
+        DriverStartStateWalker.ForgetDriversReadByCondition(switchExpression.GoverningExpression, driverStartedStatus);
 
         List<Dictionary<string, bool>> armStatuses = [];
         foreach (SwitchExpressionArmSyntax arm in switchExpression.Arms)
         {
             Dictionary<string, bool> armStatus = new(driverStartedStatus);
+            ProcessNode(arm.Pattern, context, reportDiagnostics, semanticModel, armStatus, escapedNames);
             if (arm.WhenClause is not null)
             {
                 ProcessNode(arm.WhenClause.Condition, context, reportDiagnostics, semanticModel, armStatus, escapedNames);
+                DriverStartStateWalker.SeedGuardedPath(arm.WhenClause.Condition, true, armStatus);
             }
 
             ProcessNode(arm.Expression, context, reportDiagnostics, semanticModel, armStatus, escapedNames);
@@ -467,6 +481,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     }
 
     private static void ProcessShortCircuit(
+        SyntaxNode operation,
         ExpressionSyntax left,
         ExpressionSyntax right,
         AssignmentExpressionSyntax? coalesceAssignment,
@@ -482,6 +497,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         ProcessNode(left, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
 
         Dictionary<string, bool> rightStatus = new(driverStartedStatus);
+        DriverStartStateWalker.SeedShortCircuitRightOperand(operation, left, rightStatus);
         ProcessNode(right, context, reportDiagnostics, semanticModel, rightStatus, escapedNames);
         if (coalesceAssignment is not null)
         {
@@ -512,6 +528,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         // an else is: a StopAsync inside the loop does not certainly stop the driver for the code after it,
         // and since this rule reports only a driver that is not started on every path, a StartAsync inside
         // the loop still counts. A do…while loop runs its body at least once and is walked straight through.
+        // Leaving through the condition settles what the condition tests.
         foreach (SyntaxNode node in preamble)
         {
             ProcessNode(node, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
@@ -539,6 +556,21 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         foreach (string driverName in DropDriversUntrackedOnAnyPath(driverStartedStatus, [bodyStatus]))
         {
             driverStartedStatus[driverName] = driverStartedStatus[driverName] || bodyStatus[driverName];
+        }
+
+        if (condition is not null)
+        {
+            MergeLoopExits(condition, body, driverStartedStatus);
+        }
+    }
+
+    private static void MergeLoopExits(ExpressionSyntax condition, StatementSyntax body, Dictionary<string, bool> driverStartedStatus)
+    {
+        // Leaving through the condition settles what the condition tests.
+        List<Dictionary<string, bool>> exitStatuses = DriverStartStateWalker.GetLoopExitStatuses(condition, body, driverStartedStatus);
+        foreach (string driverName in DropDriversUntrackedOnAnyPath(driverStartedStatus, exitStatuses))
+        {
+            driverStartedStatus[driverName] = exitStatuses.Any(exitStatus => exitStatus[driverName]);
         }
     }
 
@@ -585,12 +617,24 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     {
         // The governing expression executes unconditionally, before any section.
         ProcessNode(switchStatement.Expression, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
+        DriverStartStateWalker.ForgetDriversReadByCondition(switchStatement.Expression, driverStartedStatus);
 
         // Sections are mutually exclusive in the same way if/else branches are.
         List<Dictionary<string, bool>> sectionStatuses = [];
         foreach (SwitchSectionSyntax section in switchStatement.Sections)
         {
             Dictionary<string, bool> sectionStatus = new(driverStartedStatus);
+
+            // A label's pattern may declare a variable, and its when clause runs code and may read IsStarted.
+            foreach (SwitchLabelSyntax label in section.Labels)
+            {
+                ProcessNode(label, context, reportDiagnostics, semanticModel, sectionStatus, escapedNames);
+                if (label is CasePatternSwitchLabelSyntax { WhenClause: { } whenClause })
+                {
+                    DriverStartStateWalker.ForgetDriversReadByCondition(whenClause.Condition, sectionStatus);
+                }
+            }
+
             foreach (StatementSyntax sectionStatement in section.Statements)
             {
                 ProcessNode(sectionStatement, context, reportDiagnostics, semanticModel, sectionStatus, escapedNames);
@@ -675,7 +719,8 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             return null;
         }
 
-        if (AnalyzerSymbolHelpers.IsCommandExecutorType(semanticModel.GetTypeInfo(identifier).Type))
+        // State is keyed by name, and once a local's scope ends the name can bind to a field.
+        if (semanticModel.GetSymbolInfo(identifier).Symbol is ILocalSymbol local && AnalyzerSymbolHelpers.IsCommandExecutorType(local.Type))
         {
             return identifier.Identifier.ValueText;
         }

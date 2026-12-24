@@ -262,7 +262,8 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Determines whether a block contains a call of the given name made directly on the given variable.
+    /// Determines whether a block contains a call of the given name made directly on the given variable, through
+    /// whatever wrappers the receiver carries (<c>driver!.StopAsync()</c>, <c>driver?.StopAsync()</c>).
     /// </summary>
     /// <param name="block">The block to scan.</param>
     /// <param name="variableName">The variable the call must be made on.</param>
@@ -279,9 +280,16 @@ internal static class AnalyzerSymbolHelpers
     {
         foreach (InvocationExpressionSyntax invocation in block.DescendantNodes(DoesNotBeginNestedFunction).OfType<InvocationExpressionSyntax>())
         {
-            if (invocation.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax receiver } memberAccess
-                && receiver.Identifier.ValueText == variableName
-                && memberAccess.Name.Identifier.ValueText == methodName)
+            string? invokedName = invocation.Expression switch
+            {
+                MemberAccessExpressionSyntax memberAccess => memberAccess.Name.Identifier.ValueText,
+                MemberBindingExpressionSyntax memberBinding => memberBinding.Name.Identifier.ValueText,
+                _ => null,
+            };
+
+            if (invokedName == methodName
+                && GetMemberChainRoot(invocation.Expression, out int memberDepth)?.Identifier.ValueText == variableName
+                && memberDepth == 1)
             {
                 return true;
             }
@@ -534,6 +542,22 @@ internal static class AnalyzerSymbolHelpers
     internal static bool RunsOnEveryIteration(SyntaxNode node, StatementSyntax loopBody)
     {
         return !node.Ancestors().TakeWhile(ancestor => ancestor != loopBody).Any(IsBranchingConstruct);
+    }
+
+    /// <summary>
+    /// Determines whether a loop body can leave the loop without its condition being tested false: through a
+    /// <c>break</c> of its own, or a <c>goto</c>.
+    /// </summary>
+    /// <param name="loopBody">The body of the loop.</param>
+    /// <returns><see langword="true"/> if the body can leave the loop that way; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// A <c>break</c> inside a nested loop or <c>switch</c> statement leaves only that construct. A <c>return</c> or a
+    /// <c>throw</c> leaves the loop but never reaches the code after it.
+    /// </remarks>
+    internal static bool CanLeaveLoopWithoutTestingCondition(StatementSyntax loopBody)
+    {
+        return loopBody.DescendantNodesAndSelf(DoesNotBeginNestedFunction).Any(node => node.IsKind(SyntaxKind.GotoStatement)
+            || (node is BreakStatementSyntax && node.Ancestors().First(ancestor => IsLoop(ancestor) || ancestor is SwitchStatementSyntax) == loopBody.Parent));
     }
 
     /// <summary>

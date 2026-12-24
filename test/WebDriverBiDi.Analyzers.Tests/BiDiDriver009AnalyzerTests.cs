@@ -3749,4 +3749,233 @@ public class BiDiDriver009AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode, expected);
     }
+
+    [Fact]
+    public async Task Command_GuardedByIsStartedInExpressionsSwitchesAndFilters_ReportsNothing()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(int value, Func<Task> operation)
+                    {
+                        BiDiDriver conditional = new BiDiDriver();
+                        _ = conditional.IsStarted ? conditional.Session.StatusAsync() : null;
+
+                        BiDiDriver logicalAnd = new BiDiDriver();
+                        _ = logicalAnd.IsStarted && logicalAnd.Session.StatusAsync().IsCompleted;
+
+                        BiDiDriver logicalOr = new BiDiDriver();
+                        _ = !logicalOr.IsStarted || logicalOr.Session.StatusAsync().IsCompleted;
+
+                        BiDiDriver switched = new BiDiDriver();
+                        switch (switched.IsStarted)
+                        {
+                            case true:
+                                await switched.Session.StatusAsync();
+                                break;
+                        }
+
+                        BiDiDriver labeled = new BiDiDriver();
+                        switch (value)
+                        {
+                            case 1 when labeled.IsStarted:
+                                await labeled.Session.StatusAsync();
+                                break;
+                        }
+
+                        BiDiDriver arm = new BiDiDriver();
+                        _ = value switch
+                        {
+                            1 when arm.IsStarted => arm.Session.StatusAsync(),
+                            _ => null,
+                        };
+
+                        BiDiDriver governed = new BiDiDriver();
+                        _ = governed.IsStarted switch
+                        {
+                            true => governed.Session.StatusAsync(),
+                            _ => null,
+                        };
+
+                        BiDiDriver filtered = new BiDiDriver();
+                        try
+                        {
+                            await operation();
+                        }
+                        catch (Exception) when (filtered.IsStarted)
+                        {
+                            await filtered.Session.StatusAsync();
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task Command_AfterLoop_JudgedByLoopCondition()
+    {
+        // A loop left when its condition is false settles what the condition tests, unless the body can leave early.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, bool flag)
+                    {
+                        BiDiDriver waited = new BiDiDriver();
+                        while (!waited.IsStarted)
+                        {
+                            await Task.Delay(500);
+                        }
+
+                        await waited.Session.StatusAsync();
+
+                        BiDiDriver repeated = new BiDiDriver();
+                        do
+                        {
+                            await Task.Delay(500);
+                        }
+                        while (!repeated.IsStarted);
+
+                        await repeated.Session.StatusAsync();
+
+                        BiDiDriver drained = new BiDiDriver();
+                        await drained.StartAsync(url);
+                        while (drained.IsStarted)
+                        {
+                            await Task.Delay(500);
+                        }
+
+                        await {|#0:drained.Session.StatusAsync()|};
+
+                        BiDiDriver broken = new BiDiDriver();
+                        await broken.StartAsync(url);
+                        while (broken.IsStarted)
+                        {
+                            if (flag)
+                            {
+                                break;
+                            }
+                        }
+
+                        await broken.Session.StatusAsync();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StatusAsync"));
+    }
+
+    [Fact]
+    public async Task Command_InCatchAfterWrappedStartAsyncInTry_ReportsNothing()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        try
+                        {
+                            await driver!.StartAsync(url);
+                            await driver.StopAsync();
+                        }
+                        catch
+                        {
+                            await driver.Session.StatusAsync();
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task Command_AfterStartAsyncPassedAsMethodGroup_ReportsNothing()
+    {
+        string testCode = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await RetryAsync(driver.StartAsync, url);
+                        await driver.Session.StatusAsync();
+                    }
+
+                    private static Task RetryAsync(Func<string, CancellationToken, Task> operation, string url) => operation(url, CancellationToken.None);
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task Command_OnFieldOrPatternVariableSharingNameOfEarlierLocal_ReportsNothing()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private BiDiDriver driver = new BiDiDriver();
+
+                    public async Task TestMethod(object candidate)
+                    {
+                        {
+                            BiDiDriver driver = new BiDiDriver();
+                        }
+
+                        await driver.Session.StatusAsync();
+
+                        {
+                            BiDiDriver other = new BiDiDriver();
+                        }
+
+                        switch (candidate)
+                        {
+                            case BiDiDriver other:
+                                await other.Session.StatusAsync();
+                                break;
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode);
+    }
 }
