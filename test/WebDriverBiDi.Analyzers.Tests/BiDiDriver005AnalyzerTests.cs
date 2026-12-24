@@ -870,6 +870,9 @@ public class BiDiDriver005AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class WebDriverBiDiEventArgs { }
                 public class EntryAddedEventArgs : WebDriverBiDiEventArgs { }
 
@@ -2644,6 +2647,9 @@ public class BiDiDriver005AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public interface IBiDiModuleHost { }
 
                 public class WebDriverBiDiEventArgs { }

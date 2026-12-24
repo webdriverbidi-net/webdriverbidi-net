@@ -116,18 +116,14 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
         }
 
         IMethodSymbol? methodSymbol = context.SemanticModel.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
-        if (methodSymbol == null)
+        if (methodSymbol == null || !AnalyzerSymbolHelpers.IsObservableEventMethod(methodSymbol))
         {
             return;
         }
 
         // A collector's filter runs on the dispatching thread exactly as a synchronous handler does: the
         // collector registers it through an observer of its own with RunHandlerSynchronously.
-        bool collectorFilter = AnalyzerSymbolHelpers.IsLibraryTypeNamed(methodSymbol.ReturnType, "EventDataCollector");
-        if (!collectorFilter && !AnalyzerSymbolHelpers.IsLibraryTypeNamed(methodSymbol.ReturnType, "EventObserver"))
-        {
-            return;
-        }
+        bool collectorFilter = methodSymbol.Name == "AddDataCollector";
 
         // With RunHandlerAsynchronously, a module command is safe where it is issued off the dispatching
         // thread. The library queues an Action<T> handler to the thread pool whole, so nothing in it is

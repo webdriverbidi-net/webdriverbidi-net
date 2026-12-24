@@ -540,6 +540,9 @@ public class BiDiDriver013AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public delegate Task PageActionModule(string url);
             }
 

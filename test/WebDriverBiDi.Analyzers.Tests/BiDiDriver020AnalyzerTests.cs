@@ -2005,4 +2005,45 @@ public class BiDiDriver020AnalyzerTests
             new DiagnosticResult(BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("WaitForCapturedTasksAsync", "every"),
             new DiagnosticResult(BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("WaitForCapturedTasksAsync", "stopped"));
     }
+
+    [Fact]
+    public async Task WaitOnObserverFromConsumerAddObserverOverload_ReportsNothing()
+    {
+        // A consumer's AddObserver extension overload may hand back an observer whose session it has started.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        EventObserver<NavigationEventArgs> observer = driver.BrowsingContext.OnLoad.AddObserver(args => { }, capture: true);
+                        await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10));
+                    }
+                }
+
+                public static class ObservableEventExtensions
+                {
+                    public static EventObserver<T> AddObserver<T>(this ObservableEvent<T> observableEvent, Action<T> handler, bool capture)
+                        where T : WebDriverBiDiEventArgs
+                    {
+                        EventObserver<T> observer = observableEvent.AddObserver(handler);
+                        if (capture)
+                        {
+                            observer.StartCapturingTasks();
+                        }
+
+                        return observer;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
+    }
 }
