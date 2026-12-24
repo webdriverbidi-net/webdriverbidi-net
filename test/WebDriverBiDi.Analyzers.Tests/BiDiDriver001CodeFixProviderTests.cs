@@ -5,7 +5,10 @@
 
 namespace WebDriverBiDi.Analyzers.Tests;
 
+using System.Collections.Generic;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.Testing;
 
 /// <summary>
@@ -1038,5 +1041,111 @@ public class BiDiDriver001CodeFixProviderTests
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered, and the provider does not throw, when the registration is reported because
+    /// an IsStarted test proves the driver started and the method has no StartAsync to move it before.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task NoFixWhenRegistrationIsGuardedByIsStartedWithoutStartAsync()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(Module module)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        if (driver.IsStarted)
+                        {
+                            driver.RegisterModule(module);
+                        }
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        Assert.Empty(actions);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered when the registration reads an out variable declared after the start, which
+    /// moving the registration alone would leave behind it (CS0841).
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task NoFixWhenRegistrationReadsOutVariableDeclaredAfterStart()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, Dictionary<string, Module> modules)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.StartAsync(url);
+                        modules.TryGetValue("key", out Module module);
+                        driver.RegisterModule(module);
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        Assert.Empty(actions);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered when the out variable the registration reads is declared inside a local
+    /// declaration the registration does not otherwise reference.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task NoFixWhenRegistrationReadsOutVariableOfUnreferencedDeclaration()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, Dictionary<string, Module> modules)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.StartAsync(url);
+                        bool found = modules.TryGetValue("key", out Module module);
+                        driver.RegisterModule(module);
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        Assert.Empty(actions);
     }
 }

@@ -1249,4 +1249,54 @@ public class BiDiDriver007CodeFixProviderTests
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>
+    /// Tests that the option the fix adds compiles in a file that has no using of the library's namespace.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task EventHandler_InFileWithoutLibraryUsing_CodeFixQualifiesTheOption()
+    {
+        string testCode = """
+            using System.Threading;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(WebDriverBiDi.BiDiDriver driver)
+                    {
+                        driver.Log.OnEntryAdded.AddObserver(args => {|#0:Thread.Sleep(10)|});
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System.Threading;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(WebDriverBiDi.BiDiDriver driver)
+                    {
+                        driver.Log.OnEntryAdded.AddObserver(args => Thread.Sleep(10), WebDriverBiDi.ObservableEventHandlerOptions.RunHandlerAsynchronously);
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("Sleep()");
+
+        RealAssemblyCodeFixTest<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(expected);
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
 }

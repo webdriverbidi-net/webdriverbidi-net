@@ -5,8 +5,10 @@
 
 namespace WebDriverBiDi.Analyzers.Tests;
 
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CSharp.Testing;
 using Microsoft.CodeAnalysis.Testing;
 
@@ -1217,5 +1219,43 @@ public class BiDiDriver009CodeFixProviderTests
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered for a command after StopAsync: the only StartAsync comes before it, and
+    /// moving the command there would put it ahead of the locals it reads (CS0841) and of the session's other
+    /// work.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task NoFixWhenCommandFollowsStopAsync()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, CancellationToken cancellationToken)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.StartAsync(url, cancellationToken);
+                        GetTreeCommandResult tree = await driver.BrowsingContext.GetTreeAsync(cancellationToken: cancellationToken);
+                        string contextId = tree.ContextTree[0].BrowsingContextId;
+                        await driver.StopAsync(cancellationToken);
+                        await driver.BrowsingContext.CloseAsync(new CloseCommandParameters(contextId), cancellationToken: cancellationToken);
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        Assert.Empty(actions);
     }
 }
