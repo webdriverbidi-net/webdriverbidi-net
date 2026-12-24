@@ -740,4 +740,46 @@ public class BiDiDriver021AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode, expected);
     }
+
+    [Fact]
+    public async Task StartWithReadByExtensionOrInLocalFunction_ReportsNothing()
+    {
+        // A consumer's extension method may read the session; a local function declared directly in the body runs when
+        // it is called, so a read in it is deferred and a start in it is not tracked.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        EventObserver<NavigationEventArgs> extended = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        extended.StartCapturingTasks();
+                        await extended.ReadAsync();
+
+                        EventObserver<NavigationEventArgs> deferred = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        async Task ReadDeferredAsync() => await deferred.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10));
+                        deferred.StartCapturingTasks();
+                        await ReadDeferredAsync();
+
+                        EventObserver<NavigationEventArgs> begun = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        void Begin() => begun.StartCapturingTasks();
+                        Begin();
+                    }
+                }
+
+                public static class ObserverExtensions
+                {
+                    public static Task<Task[]> ReadAsync<T>(this EventObserver<T> observer) where T : WebDriverBiDiEventArgs => observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10));
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode);
+    }
 }

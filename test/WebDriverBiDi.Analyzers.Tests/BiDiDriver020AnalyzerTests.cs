@@ -1881,4 +1881,128 @@ public class BiDiDriver020AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
     }
+
+    [Fact]
+    public async Task WaitAfterObserverHandedOn_ReportsNothing()
+    {
+        // A consumer's extension method, a capture method taken as a method group, and a pattern alias may each start
+        // the session out of sight.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, string[]? names)
+                    {
+                        EventObserver<NavigationEventArgs> extended = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        extended.BeginCapture();
+                        await extended.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10));
+
+                        EventObserver<NavigationEventArgs> conditional = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        conditional?.BeginCapture();
+                        await conditional!.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10));
+                        string? id = conditional?.Id;
+                        string? firstName = names?[0];
+
+                        EventObserver<NavigationEventArgs> grouped = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        Prepare(grouped.StartCapturingTasks);
+                        await grouped.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10));
+
+                        EventObserver<NavigationEventArgs> aliased = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        if (aliased is EventObserver<NavigationEventArgs> alias)
+                        {
+                            alias.StartCapturingTasks();
+                        }
+
+                        await aliased.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10));
+                    }
+
+                    private static void Prepare(Action action) => action();
+                }
+
+                public static class ObserverExtensions
+                {
+                    public static void BeginCapture<T>(this EventObserver<T> observer) where T : WebDriverBiDiEventArgs => observer.StartCapturingTasks();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task WaitInDoLoopOrUnbracedBranchingLoopBody_JudgedByIteration()
+    {
+        // A wait under a branch may first run on a later iteration, after an earlier one started the session, whether
+        // the loop is a do loop or its body is itself an if statement. A wait every iteration makes is judged on the
+        // first, and a do loop's body always runs.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, bool flag)
+                    {
+                        EventObserver<NavigationEventArgs> repeated = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        bool capturing = false;
+                        do
+                        {
+                            if (capturing)
+                            {
+                                await repeated.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10));
+                            }
+
+                            repeated.StartCapturingTasks();
+                            capturing = true;
+                        }
+                        while (flag);
+
+                        EventObserver<NavigationEventArgs> unbraced = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        bool started = false;
+                        while (flag)
+                            if (started)
+                                await unbraced.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10));
+                            else
+                            {
+                                unbraced.StartCapturingTasks();
+                                started = true;
+                            }
+
+                        EventObserver<NavigationEventArgs> every = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        do
+                        {
+                            await {|#0:every.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10))|};
+                            every.StartCapturingTasks();
+                        }
+                        while (flag);
+
+                        EventObserver<NavigationEventArgs> stopped = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        stopped.StartCapturingTasks();
+                        do
+                        {
+                            stopped.StopCapturingTasks();
+                        }
+                        while (flag);
+
+                        await {|#1:stopped.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10))|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("WaitForCapturedTasksAsync", "every"),
+            new DiagnosticResult(BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("WaitForCapturedTasksAsync", "stopped"));
+    }
 }

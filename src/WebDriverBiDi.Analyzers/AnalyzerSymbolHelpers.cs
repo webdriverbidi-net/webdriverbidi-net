@@ -23,6 +23,13 @@ internal static class AnalyzerSymbolHelpers
     private static readonly SyntaxKind[] LoopKinds =
         [SyntaxKind.ForStatement, SyntaxKind.ForEachStatement, SyntaxKind.ForEachVariableStatement, SyntaxKind.WhileStatement, SyntaxKind.DoStatement];
 
+    // The methods an EventObserver<T> declares or inherits from object.
+    private static readonly string[] ObserverMemberNames =
+        ["StartCapturingTasks", "StopCapturingTasks", "WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "GetCapturedTasks", "Unobserve", "Dispose", "DisposeAsync", "ToString", "Equals", "GetHashCode", "GetType"];
+
+    private static readonly string[] CaptureMethodNames =
+        ["StartCapturingTasks", "StopCapturingTasks", "WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "GetCapturedTasks"];
+
     private static readonly SyntaxKind[] ConditionalConstructKinds =
         [SyntaxKind.IfStatement, SyntaxKind.SwitchStatement, SyntaxKind.TryStatement, SyntaxKind.ConditionalExpression, SyntaxKind.SwitchExpression];
 
@@ -556,7 +563,8 @@ internal static class AnalyzerSymbolHelpers
     /// </remarks>
     internal static bool RunsOnEveryIteration(SyntaxNode node, StatementSyntax loopBody)
     {
-        return !node.Ancestors().TakeWhile(ancestor => ancestor != loopBody).Any(IsBranchingConstruct);
+        // The body itself may be a branch: while (...) if (...) ... else ...;
+        return !node.Ancestors().TakeWhile(ancestor => ancestor != loopBody.Parent).Any(IsBranchingConstruct);
     }
 
     /// <summary>
@@ -1143,6 +1151,51 @@ internal static class AnalyzerSymbolHelpers
         }
 
         return escapedNames;
+    }
+
+    /// <summary>
+    /// Collects the names of observer variables that the given body hands to other code: every variable
+    /// <see cref="FindVariablesHandedToOtherCode"/> finds, and an observer that receives a method the library does not
+    /// declare on it (a consumer's extension method), whose capture method is taken as a method group, or that a
+    /// pattern aliases.
+    /// </summary>
+    /// <param name="body">The member body being analyzed.</param>
+    /// <returns>The set of names whose capture session cannot be known from this member alone.</returns>
+    /// <remarks>
+    /// The test is by name, so that it needs no bind: a method named as none of the observer's own members is one the
+    /// library does not declare on it.
+    /// </remarks>
+    internal static HashSet<string> FindObserversHandedToOtherCode(SyntaxNode body)
+    {
+        HashSet<string> escapedNames = [];
+        foreach (IdentifierNameSyntax identifier in GetBodyDescendantNodes(body).OfType<IdentifierNameSyntax>())
+        {
+            if (IsHandedToOtherCode(identifier) || IsObserverHandedOn(PeelExpressionWrappers(identifier)))
+            {
+                escapedNames.Add(identifier.Identifier.ValueText);
+            }
+        }
+
+        return escapedNames;
+    }
+
+    private static bool IsObserverHandedOn(SyntaxNode mention)
+    {
+        return mention.Parent switch
+        {
+            // observer.BeginCapture(), or Prepare(observer.StartCapturingTasks).
+            MemberAccessExpressionSyntax memberAccess when memberAccess.Expression == mention => memberAccess.Parent is InvocationExpressionSyntax
+                ? !ObserverMemberNames.Contains(memberAccess.Name.Identifier.ValueText)
+                : CaptureMethodNames.Contains(memberAccess.Name.Identifier.ValueText),
+
+            // observer?.BeginCapture()
+            ConditionalAccessExpressionSyntax conditionalAccess => GetReceiverMemberBinding(conditionalAccess) is { Parent: InvocationExpressionSyntax } binding
+                && !ObserverMemberNames.Contains(binding.Name.Identifier.ValueText),
+
+            // observer is EventObserver<T> alias
+            IsPatternExpressionSyntax patternMatch => patternMatch.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any(),
+            _ => false,
+        };
     }
 
     /// <summary>
