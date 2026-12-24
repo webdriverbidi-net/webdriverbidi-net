@@ -118,10 +118,12 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
     {
         if (DerivesFrom(type, types.SerializerContext))
         {
-            // The attribute's only constructor takes the type, which code under edit may leave null.
+            // The attribute's only constructor takes the type, which code under edit may leave null, or leave out
+            // altogether while the argument is still being typed.
             foreach (AttributeData attribute in type.GetAttributes())
             {
                 if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, types.SerializableAttribute)
+                    && attribute.ConstructorArguments.Length > 0
                     && attribute.ConstructorArguments[0].Value is ITypeSymbol registeredType)
                 {
                     registeredTypes.TryAdd(registeredType, 0);
@@ -152,9 +154,11 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
     private static void CollectEventPayloadType(IInvocationOperation invocation, Compilation compilation, ConcurrentDictionary<INamedTypeSymbol, string> requiredTypes)
     {
         // The first type argument is the payload the transport deserializes: the event args type itself, or the data
-        // a converter turns into event args. Every library method of these names is generic.
+        // a converter turns into event args. Every library method of these names is generic, but a consumer's own
+        // overload on a derived driver or module host need not be, and has no payload to judge.
         IMethodSymbol method = invocation.TargetMethod;
         if (EventRegistrationMethodNames.Contains(method.Name)
+            && method.TypeArguments.Length > 0
             && (AnalyzerSymbolHelpers.IsLibraryTypeNamed(method.ContainingType, "Module") || AnalyzerSymbolHelpers.HasTypeOrBaseOrInterface(method.ContainingType, "IBiDiModuleHost"))
             && method.TypeArguments[0] is INamedTypeSymbol payloadType
             && IsDeclaredIn(payloadType, compilation))
