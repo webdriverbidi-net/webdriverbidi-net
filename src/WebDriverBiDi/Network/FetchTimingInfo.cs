@@ -6,7 +6,6 @@
 namespace WebDriverBiDi.Network;
 
 using System.Text.Json.Serialization;
-using WebDriverBiDi.JsonConverters;
 
 /// <summary>
 /// The timings for a fetch operation.
@@ -27,7 +26,6 @@ public record FetchTimingInfo
     [JsonPropertyName("timeOrigin")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(FixedDoubleJsonConverter))]
     public double TimeOrigin { get; internal set; } = 0;
 
     /// <summary>
@@ -36,7 +34,6 @@ public record FetchTimingInfo
     [JsonPropertyName("requestTime")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(FixedDoubleJsonConverter))]
     public double RequestTime { get; internal set; } = 0;
 
     /// <summary>
@@ -45,7 +42,6 @@ public record FetchTimingInfo
     [JsonPropertyName("redirectStart")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(FixedDoubleJsonConverter))]
     public double RedirectStart { get; internal set; } = 0;
 
     /// <summary>
@@ -54,7 +50,6 @@ public record FetchTimingInfo
     [JsonPropertyName("redirectEnd")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(FixedDoubleJsonConverter))]
     public double RedirectEnd { get; internal set; } = 0;
 
     /// <summary>
@@ -63,7 +58,6 @@ public record FetchTimingInfo
     [JsonPropertyName("fetchStart")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(FixedDoubleJsonConverter))]
     public double FetchStart { get; internal set; } = 0;
 
     /// <summary>
@@ -72,7 +66,6 @@ public record FetchTimingInfo
     [JsonPropertyName("dnsStart")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(FixedDoubleJsonConverter))]
     public double DnsStart { get; internal set; } = 0;
 
     /// <summary>
@@ -81,7 +74,6 @@ public record FetchTimingInfo
     [JsonPropertyName("dnsEnd")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(FixedDoubleJsonConverter))]
     public double DnsEnd { get; internal set; } = 0;
 
     /// <summary>
@@ -90,7 +82,6 @@ public record FetchTimingInfo
     [JsonPropertyName("connectStart")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(FixedDoubleJsonConverter))]
     public double ConnectStart { get; internal set; } = 0;
 
     /// <summary>
@@ -99,7 +90,6 @@ public record FetchTimingInfo
     [JsonPropertyName("connectEnd")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(FixedDoubleJsonConverter))]
     public double ConnectEnd { get; internal set; } = 0;
 
     /// <summary>
@@ -108,7 +98,6 @@ public record FetchTimingInfo
     [JsonPropertyName("tlsStart")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(FixedDoubleJsonConverter))]
     public double TlsStart { get; internal set; } = 0;
 
     /// <summary>
@@ -117,7 +106,6 @@ public record FetchTimingInfo
     [JsonPropertyName("requestStart")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(FixedDoubleJsonConverter))]
     public double RequestStart { get; internal set; } = 0;
 
     /// <summary>
@@ -126,7 +114,6 @@ public record FetchTimingInfo
     [JsonPropertyName("responseStart")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(FixedDoubleJsonConverter))]
     public double ResponseStart { get; internal set; } = 0;
 
     /// <summary>
@@ -135,7 +122,6 @@ public record FetchTimingInfo
     [JsonPropertyName("responseEnd")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(FixedDoubleJsonConverter))]
     public double ResponseEnd { get; internal set; } = 0;
 
     /// <summary>

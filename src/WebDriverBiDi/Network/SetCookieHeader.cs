@@ -52,14 +52,12 @@ public class SetCookieHeader
     /// Gets or sets the name of the cookie.
     /// </summary>
     [JsonPropertyName("name")]
-    [JsonRequired]
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the value of the cookie.
     /// </summary>
     [JsonPropertyName("value")]
-    [JsonRequired]
     public BytesValue Value { get; set; } = BytesValue.Empty;
 
     /// <summary>
