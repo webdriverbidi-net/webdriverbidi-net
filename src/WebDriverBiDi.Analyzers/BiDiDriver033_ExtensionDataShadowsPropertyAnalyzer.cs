@@ -131,13 +131,15 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
         // owner.AdditionalData.Add("name", value) or owner.AdditionalData.TryAdd("name", value)
         if (invocation.Expression is not MemberAccessExpressionSyntax call
             || !EntryAddingMethodNames.Contains(call.Name.Identifier.ValueText)
-            || invocation.ArgumentList.Arguments.Count == 0
-            || GetExtensionDataOwnerType(context.SemanticModel, call.Expression, attributes) is not { } ownerType)
+            || GetExtensionDataOwnerType(context.SemanticModel, call.Expression, attributes) is not { } ownerType
+            || context.SemanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method
+            || AnalyzerSymbolHelpers.GetArgumentForParameter(invocation, method, "key") is not { } keyArgument)
         {
             return;
         }
 
-        ReportIfShadowing(context, invocation.ArgumentList.Arguments[0].Expression, ownerType, attributes);
+        // The key need not be written first: Add(value: value, key: "name") is the same call.
+        ReportIfShadowing(context, keyArgument.Expression, ownerType, attributes);
     }
 
     /// <summary>

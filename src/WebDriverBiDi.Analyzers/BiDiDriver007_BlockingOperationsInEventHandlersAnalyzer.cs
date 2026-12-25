@@ -60,7 +60,7 @@ public class BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer : Diagnosti
         description: Description,
         helpLinkUri: HelpLinkUri);
 
-    private static readonly LocalizableString BeforeFirstAwaitMessageFormat = "Blocking operation '{0}' runs before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') or move the work into Task.Run.";
+    private static readonly LocalizableString BeforeFirstAwaitMessageFormat = "Blocking operation '{0}' can run before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') or move the work into Task.Run.";
 
     // Same ID, category, and severity as Rule; used when the RunHandlerAsynchronously option is present and
     // the handler is async, for a blocking operation that runs before the handler's first await and so is
@@ -105,12 +105,8 @@ public class BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer : Diagnosti
     {
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
 
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
-        {
-            return;
-        }
-
-        if (memberAccess.Name.Identifier.ValueText is not ("AddObserver" or "AddDataCollector"))
+        // The receiver may be reached through a conditional access: observable?.AddObserver(handler).
+        if (AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText is not ("AddObserver" or "AddDataCollector"))
         {
             return;
         }
@@ -146,9 +142,11 @@ public class BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer : Diagnosti
             return;
         }
 
-        bool asyncHandler = AnalyzerSymbolHelpers.IsAsyncHandler(context, handlerArgument.Expression);
+        // A handler written under a cast or in parentheses is the same handler.
+        ExpressionSyntax handler = AnalyzerSymbolHelpers.PeelParenthesesAndCasts(handlerArgument.Expression);
+        bool asyncHandler = AnalyzerSymbolHelpers.IsAsyncHandler(context, handler);
 
-        SyntaxNode? handlerBody = AnalyzerSymbolHelpers.GetHandlerBody(context, handlerArgument.Expression);
+        SyntaxNode? handlerBody = AnalyzerSymbolHelpers.GetHandlerBody(context, handler);
         if (handlerBody == null)
         {
             return;
@@ -158,7 +156,7 @@ public class BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer : Diagnosti
         // dispatching thread of a non-async handler just as Thread.Sleep does. In an async lambda
         // they are BIDI016's deadlock-prone patterns instead, so they are left to that rule there
         // rather than reported twice on the same line.
-        bool includeSynchronizationPrimitives = handlerArgument.Expression is not AnonymousFunctionExpressionSyntax anonymousFunction
+        bool includeSynchronizationPrimitives = handler is not AnonymousFunctionExpressionSyntax anonymousFunction
             || !anonymousFunction.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
 
         // A method-group handler may be declared in another file. Its body is then queried through the

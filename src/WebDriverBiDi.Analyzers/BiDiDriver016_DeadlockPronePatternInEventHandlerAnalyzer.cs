@@ -33,7 +33,7 @@ public class BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer : Diagnost
 
     private static readonly LocalizableString Description = "Synchronization primitives like lock statements, Monitor.Enter, SemaphoreSlim.Wait(), WaitHandle.WaitOne(), or SynchronizationContext.Send() in async event handlers can cause deadlocks. Use async alternatives (SemaphoreSlim.WaitAsync, async/await patterns) or configure the handler to run asynchronously with RunHandlerAsynchronously option.";
 
-    private static readonly LocalizableString BeforeFirstAwaitMessageFormat = "Deadlock-prone pattern '{0}' runs before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') or move the work into Task.Run.";
+    private static readonly LocalizableString BeforeFirstAwaitMessageFormat = "Deadlock-prone pattern '{0}' can run before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') or move the work into Task.Run.";
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
@@ -73,12 +73,8 @@ public class BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer : Diagnost
     {
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
 
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
-        {
-            return;
-        }
-
-        if (memberAccess.Name.Identifier.ValueText != "AddObserver")
+        // The receiver may be reached through a conditional access: observable?.AddObserver(handler).
+        if (AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText != "AddObserver")
         {
             return;
         }
@@ -108,7 +104,9 @@ public class BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer : Diagnost
             return;
         }
 
-        bool isAsyncHandler = IsAsyncHandler(handlerArgument.Expression);
+        // A handler written under a cast or in parentheses is the same handler.
+        ExpressionSyntax handler = AnalyzerSymbolHelpers.PeelParenthesesAndCasts(handlerArgument.Expression);
+        bool isAsyncHandler = IsAsyncHandler(handler);
         if (!isAsyncHandler)
         {
             return;
@@ -116,7 +114,7 @@ public class BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer : Diagnost
 
         // IsAsyncHandler above only returns true for async lambdas, whose Body is
         // always non-null, so GetHandlerBody is guaranteed to return a non-null body here.
-        SyntaxNode handlerBody = AnalyzerSymbolHelpers.GetHandlerBody(context, handlerArgument.Expression)!;
+        SyntaxNode handlerBody = AnalyzerSymbolHelpers.GetHandlerBody(context, handler)!;
 
         Func<SyntaxNode, bool> runsBeforeFirstYield = AnalyzerSymbolHelpers.GetRunsBeforeFirstYield(handlerBody);
         IEnumerable<HandlerOperation> deadlockPatterns = FindDeadlockPronePatterns(context, handlerBody);

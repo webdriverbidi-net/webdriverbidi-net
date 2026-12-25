@@ -370,6 +370,7 @@ public static class NetworkInterceptionSamples
         // Add delay to image requests
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (e.IsBlocked)
             {
                 if (e.Request.Destination == "image")

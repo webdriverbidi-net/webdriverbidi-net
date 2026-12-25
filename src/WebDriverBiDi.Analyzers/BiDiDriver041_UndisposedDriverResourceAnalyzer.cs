@@ -61,6 +61,20 @@ public class BiDiDriver041_UndisposedDriverResourceAnalyzer : DiagnosticAnalyzer
         context.EnableConcurrentExecution();
 
         context.RegisterSyntaxNodeAction(AnalyzeLocalDeclaration, SyntaxKind.LocalDeclarationStatement);
+        context.RegisterSyntaxNodeAction(AnalyzeAssignment, SyntaxKind.SimpleAssignmentExpression);
+    }
+
+    private static void AnalyzeAssignment(SyntaxNodeAnalysisContext context)
+    {
+        // A local given its instance after its declaration: BiDiDriver driver; driver = new BiDiDriver(...);
+        AssignmentExpressionSyntax assignment = (AssignmentExpressionSyntax)context.Node;
+        if (assignment.Left is IdentifierNameSyntax target
+            && assignment.Right is BaseObjectCreationExpressionSyntax creation
+            && context.SemanticModel.GetSymbolInfo(target).Symbol is ILocalSymbol local
+            && local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax variable)
+        {
+            ReportIfNeverDisposed(context, variable, creation, target.GetLocation());
+        }
     }
 
     private static void AnalyzeLocalDeclaration(SyntaxNodeAnalysisContext context)
@@ -77,24 +91,31 @@ public class BiDiDriver041_UndisposedDriverResourceAnalyzer : DiagnosticAnalyzer
         {
             // Only an instance this method creates is its to dispose; one from a factory or a parameter may be owned
             // elsewhere.
-            if (variable.Initializer?.Value is not BaseObjectCreationExpressionSyntax creation
-                || GetResourceTypeName(context.SemanticModel.GetTypeInfo(creation).Type) is not { } resourceTypeName)
+            if (variable.Initializer?.Value is BaseObjectCreationExpressionSyntax creation)
             {
-                continue;
+                ReportIfNeverDisposed(context, variable, creation, variable.Identifier.GetLocation());
             }
-
-            string variableName = variable.Identifier.ValueText;
-            SyntaxNode[] scopeNodes = AnalyzerSymbolHelpers.GetLocalScopeDescendantNodes(variable).ToArray();
-            if (LocalOwnership.IsDisposed(scopeNodes, variableName, DisposalMethodNames)
-                || IsDisposedThroughConfigureAwait(scopeNodes, variableName)
-                || LocalOwnership.IsHandedOff(scopeNodes, variableName, argument => !AnalyzerSymbolHelpers.IsModuleConstructionArgument(argument, context.SemanticModel))
-                || IsReceiverOfNonLibraryMethod(scopeNodes, variableName, context.SemanticModel))
-            {
-                continue;
-            }
-
-            context.ReportDiagnostic(Diagnostic.Create(Rule, variable.Identifier.GetLocation(), resourceTypeName, variableName));
         }
+    }
+
+    private static void ReportIfNeverDisposed(SyntaxNodeAnalysisContext context, VariableDeclaratorSyntax variable, BaseObjectCreationExpressionSyntax creation, Location location)
+    {
+        if (GetResourceTypeName(context.SemanticModel.GetTypeInfo(creation).Type) is not { } resourceTypeName)
+        {
+            return;
+        }
+
+        string variableName = variable.Identifier.ValueText;
+        SyntaxNode[] scopeNodes = AnalyzerSymbolHelpers.GetLocalScopeDescendantNodes(variable).ToArray();
+        if (LocalOwnership.IsDisposed(scopeNodes, variableName, DisposalMethodNames)
+            || IsDisposedThroughConfigureAwait(scopeNodes, variableName)
+            || LocalOwnership.IsHandedOff(scopeNodes, variableName, argument => !AnalyzerSymbolHelpers.IsModuleConstructionArgument(argument, context.SemanticModel))
+            || IsReceiverOfNonLibraryMethod(scopeNodes, variableName, context.SemanticModel))
+        {
+            return;
+        }
+
+        context.ReportDiagnostic(Diagnostic.Create(Rule, location, resourceTypeName, variableName));
     }
 
     /// <summary>

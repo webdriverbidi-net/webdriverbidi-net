@@ -426,4 +426,67 @@ public class BiDiDriver041AnalyzerTests
             new DiagnosticResult(BiDiDriver041_UndisposedDriverResourceAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("BiDiDriver", "printed"),
             new DiagnosticResult(BiDiDriver041_UndisposedDriverResourceAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(1).WithArguments("BiDiDriver", "configured"));
     }
+
+    /// <summary>
+    /// Tests that a local given its instance by an assignment after its declaration is reported at the assignment.
+    /// </summary>
+    /// <param name="statements">The statements, with the reported local marked.</param>
+    /// <param name="typeName">The name of the resource type.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("BiDiDriver driver; {|#0:driver|} = new BiDiDriver(TimeSpan.FromSeconds(5)); await driver.StartAsync(\"ws://localhost\");", "BiDiDriver")]
+    [InlineData("Transport? driver = null; if (flag) { {|#0:driver|} = new(); }", "Transport")]
+    public async Task LocalAssignedAfterDeclaration_NeverDisposed_ReportsWarning(string statements, string typeName)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver041_UndisposedDriverResourceAnalyzer>(
+            CreateLaterAssignmentTestCode(statements),
+            new DiagnosticResult(BiDiDriver041_UndisposedDriverResourceAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments(typeName, "driver"));
+    }
+
+    /// <summary>
+    /// Tests that an assignment is not reported when the local is disposed or handed on, when its target is not a
+    /// local declared by a declarator, or when it creates something else.
+    /// </summary>
+    /// <param name="statements">The statements.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("BiDiDriver? driver = null; try { driver = new BiDiDriver(TimeSpan.FromSeconds(5)); } finally { if (driver is not null) { await driver.DisposeAsync(); } }")]
+    [InlineData("BiDiDriver driver; driver = new BiDiDriver(TimeSpan.FromSeconds(5)); this.field = driver;")]
+    [InlineData("field = new BiDiDriver(TimeSpan.FromSeconds(5));")]
+    [InlineData("parameter = new BiDiDriver(TimeSpan.FromSeconds(5));")]
+    [InlineData("Create(out BiDiDriver created); created = new BiDiDriver(TimeSpan.FromSeconds(5));")]
+    [InlineData("object other; other = new object();")]
+    [InlineData("BiDiDriver driver; driver = Make(); this.field.Session.ToString();")]
+    public async Task LocalAssignedAfterDeclaration_OwnedElsewhereOrNotAResource_NoDiagnostic(string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver041_UndisposedDriverResourceAnalyzer>(CreateLaterAssignmentTestCode(statements));
+    }
+
+    private static string CreateLaterAssignmentTestCode(string statements)
+    {
+        return $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Protocol;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private BiDiDriver field = new BiDiDriver(TimeSpan.FromSeconds(5));
+
+                    public async Task TestMethod(BiDiDriver parameter, bool flag)
+                    {
+                        {{statements}}
+                        await Task.Yield();
+                    }
+
+                    private static BiDiDriver Make() => new BiDiDriver(TimeSpan.FromSeconds(5));
+
+                    private static void Create(out BiDiDriver created) => created = Make();
+                }
+            }
+            """;
+    }
 }

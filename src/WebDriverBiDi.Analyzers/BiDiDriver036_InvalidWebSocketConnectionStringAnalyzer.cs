@@ -60,17 +60,25 @@ public class BiDiDriver036_InvalidWebSocketConnectionStringAnalyzer : Diagnostic
     {
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
 
-        // A cheap filter before the bind: only a StartAsync call made on a receiver can start a driver.
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess || memberAccess.Name.Identifier.ValueText != "StartAsync")
+        // A cheap filter before the bind. The driver is the receiver of driver.StartAsync(url) or of
+        // driver?.StartAsync(url); a call on the implicit this has no construction to find.
+        if (AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText != "StartAsync")
         {
             return;
         }
+
+        ExpressionSyntax? receiver = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Expression,
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Ancestors().OfType<ConditionalAccessExpressionSyntax>().First(conditionalAccess => conditionalAccess.WhenNotNull.Span.Contains(memberBinding.Span)).Expression,
+            _ => null,
+        };
 
         // Which driver is started decides whether the string matters at all, so it is settled before the
         // arguments are read: every other StartAsync in the compilation leaves here.
         if (context.SemanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method
             || !AnalyzerSymbolHelpers.IsCommandExecutorType(method.ContainingType)
-            || GetDriverCreation(context.SemanticModel, memberAccess.Expression) is not { } creation
+            || GetDriverCreation(context.SemanticModel, receiver) is not { } creation
             || !AnalyzerSymbolHelpers.IsDefaultTransportConstruction(context.SemanticModel, creation))
         {
             return;
@@ -101,9 +109,9 @@ public class BiDiDriver036_InvalidWebSocketConnectionStringAnalyzer : Diagnostic
     /// <param name="semanticModel">The semantic model.</param>
     /// <param name="receiver">The receiver of the <c>StartAsync</c> call.</param>
     /// <returns>The construction, or <see langword="null"/> when the driver's construction cannot be seen here.</returns>
-    private static BaseObjectCreationExpressionSyntax? GetDriverCreation(SemanticModel semanticModel, ExpressionSyntax receiver)
+    private static BaseObjectCreationExpressionSyntax? GetDriverCreation(SemanticModel semanticModel, ExpressionSyntax? receiver)
     {
-        ExpressionSyntax current = receiver;
+        ExpressionSyntax? current = receiver;
         while (current is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax)
         {
             current = current is ParenthesizedExpressionSyntax parenthesized
