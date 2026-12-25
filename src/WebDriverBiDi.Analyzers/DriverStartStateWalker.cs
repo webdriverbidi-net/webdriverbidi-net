@@ -57,6 +57,10 @@ internal sealed class DriverStartStateWalker
 {
     private const string StartedPropertyName = "IsStarted";
 
+    private static readonly Func<SyntaxNode, bool> ReportEverything = node => true;
+
+    private static readonly Func<SyntaxNode, bool> ReportNothing = node => false;
+
     private readonly SyntaxNodeAnalysisContext context;
     private readonly Func<ITypeSymbol?, bool> isDriverType;
     private readonly DriverInvocationHandler handler;
@@ -68,10 +72,10 @@ internal sealed class DriverStartStateWalker
     // which most bodies in a compilation do not.
     private HashSet<string>? untrackableDriverNames;
 
-    // Whether invocations are handed to the handler. Cleared while a finally block is walked a second time
-    // to find the state it leaves for the code after its try statement, a walk whose invocations have already
-    // been handed over by the first.
-    private bool reportInvocations = true;
+    // Which invocations are handed to the handler. Nothing is while a finally block is walked a second time, to find
+    // the state it leaves for the code after its try statement, and a loop body is walked once for the calls that
+    // every iteration makes and once for the rest.
+    private Func<SyntaxNode, bool> reportFilter = ReportEverything;
 
     private DriverStartStateWalker(SyntaxNodeAnalysisContext context, Func<ITypeSymbol?, bool> isDriverType, DriverInvocationHandler handler)
     {
@@ -322,20 +326,20 @@ internal sealed class DriverStartStateWalker
                     break;
 
                 case ForStatementSyntax forStatement:
-                    this.ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Condition, forStatement.Incrementors, forStatement.Statement, driverStartedStatus);
+                    this.ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Condition, forStatement.Incrementors, forStatement.Statement, bodyAlwaysRuns: false, driverStartedStatus);
                     break;
 
                 case CommonForEachStatementSyntax forEachStatement:
                     AnalyzerSymbolHelpers.ForgetForEachVariables(forEachStatement, driverStartedStatus);
-                    this.ProcessLoop([forEachStatement.Expression], null, [], forEachStatement.Statement, driverStartedStatus);
+                    this.ProcessLoop([forEachStatement.Expression], null, [], forEachStatement.Statement, bodyAlwaysRuns: false, driverStartedStatus);
                     break;
 
                 case WhileStatementSyntax whileStatement:
-                    this.ProcessLoop([whileStatement.Condition], whileStatement.Condition, [], whileStatement.Statement, driverStartedStatus);
+                    this.ProcessLoop([whileStatement.Condition], whileStatement.Condition, [], whileStatement.Statement, bodyAlwaysRuns: false, driverStartedStatus);
                     break;
 
                 case DoStatementSyntax doStatement:
-                    this.ProcessDoLoop(doStatement, driverStartedStatus);
+                    this.ProcessLoop([], doStatement.Condition, [doStatement.Condition], doStatement.Statement, bodyAlwaysRuns: true, driverStartedStatus);
                     break;
 
                 case SwitchStatementSyntax switchStatement:
@@ -648,53 +652,88 @@ internal sealed class DriverStartStateWalker
     private void ProcessLoop(
         IEnumerable<SyntaxNode> preamble,
         ExpressionSyntax? condition,
-        IEnumerable<SyntaxNode> incrementors,
+        IEnumerable<SyntaxNode> afterBody,
         StatementSyntax body,
+        bool bodyAlwaysRuns,
         Dictionary<string, bool> driverStartedStatus)
     {
         // What runs before the first test of the loop condition runs unconditionally: a for loop's
         // declaration or initializers, a foreach loop's collection expression, and the condition
         // itself, which is evaluated at least once. The body is another matter: a for or while loop
-        // whose condition is false at once, or a foreach over an empty collection, never enters it.
-        // The body (and a for loop's incrementors, which run only after it) is therefore walked as one
-        // path and the state at loop entry kept as the other, exactly as an if statement without an
-        // else is, so that a StartAsync inside the loop does not count as having certainly run for the
-        // code after it. A do…while loop runs its body at least once and goes to ProcessDoLoop instead.
-        // Leaving through the condition settles what the condition tests, and a break is another way out.
+        // whose condition is false at once, or a foreach over an empty collection, never enters it, so
+        // the state at loop entry is one path out of it and a StartAsync inside the loop does not count
+        // as having certainly run for the code after it. A do…while body runs at least once, and its
+        // condition after it. Entering an iteration through the condition, or leaving through it, settles
+        // what the condition tests, and a break is another way out.
         foreach (SyntaxNode node in preamble)
         {
             this.ProcessNode(node, driverStartedStatus);
         }
 
-        Dictionary<string, bool> bodyStatus = new(driverStartedStatus);
+        // With nothing tracked coming in, a driver the body declares is declared afresh on every iteration, so one walk
+        // finds everything the two below would.
+        if (driverStartedStatus.Count == 0)
+        {
+            this.WalkLoopIteration(afterBody, body, this.reportFilter, []);
+            this.tracker.TakeBreakStates(body.Parent!);
+            return;
+        }
+
+        // The loop is a branch of any loop around it, so either everything in it is reported or nothing is. What it
+        // leaves when nothing is depends only on the state it is entered with, so it is walked once for each such state,
+        // which keeps nested loops linear.
+        bool reports = this.reportFilter(body);
+        string entryKey = StateWalkTracker.GetLoopEntryKey(body, driverStartedStatus);
+        if (!reports && this.tracker.TryRestoreLoopExit(entryKey, driverStartedStatus))
+        {
+            return;
+        }
+
+        Dictionary<string, bool> entryStatus = new(driverStartedStatus);
+        if (!bodyAlwaysRuns && condition is not null)
+        {
+            SeedGuardedPath(condition, true, entryStatus);
+        }
+
+        // A call that runs on every iteration runs on the first, from the state on entry, and if it throws there no
+        // later iteration is reached, so it is judged against that state alone.
+        Dictionary<string, bool> iterationStatus = new(entryStatus);
+        this.WalkLoopIteration(afterBody, body, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, iterationStatus);
+
+        // Any other call may first run on a later iteration, entered from the end of an earlier one, so what that walk
+        // leaves joins the state on entry for the walk that hands those over.
         if (condition is not null)
         {
-            SeedGuardedPath(condition, true, bodyStatus);
+            SeedGuardedPath(condition, true, iterationStatus);
         }
 
-        this.ProcessLoopBody(body, bodyStatus);
-        foreach (SyntaxNode incrementor in incrementors)
-        {
-            this.ProcessNode(incrementor, bodyStatus);
-        }
+        Dictionary<string, bool> bodyStatus = new(entryStatus);
+        MergeAllPaths(bodyStatus, [bodyStatus, iterationStatus]);
+        this.WalkLoopIteration(afterBody, body, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, bodyStatus);
 
-        MergeAllPaths(driverStartedStatus, [bodyStatus, new Dictionary<string, bool>(driverStartedStatus)]);
+        MergeAllPaths(driverStartedStatus, bodyAlwaysRuns ? [bodyStatus] : [bodyStatus, driverStartedStatus]);
         MergeAllPaths(driverStartedStatus, GetLoopExitStatuses(condition, driverStartedStatus, this.tracker.TakeBreakStates(body.Parent!)));
+        this.tracker.SaveLoopExit(entryKey, driverStartedStatus);
     }
 
-    private void ProcessDoLoop(DoStatementSyntax doStatement, Dictionary<string, bool> driverStartedStatus)
+    private void WalkLoopIteration(IEnumerable<SyntaxNode> afterBody, StatementSyntax body, Func<SyntaxNode, bool> filter, Dictionary<string, bool> iterationStatus)
     {
-        // The body runs at least once, and then the condition.
-        this.ProcessLoopBody(doStatement.Statement, driverStartedStatus);
-        this.ProcessNode(doStatement.Condition, driverStartedStatus);
-        MergeAllPaths(driverStartedStatus, GetLoopExitStatuses(doStatement.Condition, driverStartedStatus, this.tracker.TakeBreakStates(doStatement)));
-    }
-
-    private void ProcessLoopBody(StatementSyntax body, Dictionary<string, bool> bodyStatus)
-    {
-        // A continue goes on from the end of the body: to a for loop's incrementors, or a do…while loop's condition.
-        this.ProcessNode(body, bodyStatus);
-        MergeAllPaths(bodyStatus, [new Dictionary<string, bool>(bodyStatus), .. this.tracker.TakeContinueStates(body.Parent!)]);
+        Func<SyntaxNode, bool> filterOnEntry = this.reportFilter;
+        this.reportFilter = filter;
+        try
+        {
+            // A continue goes on from the end of the body: to a for loop's incrementors, or a do…while loop's condition.
+            this.ProcessNode(body, iterationStatus);
+            MergeAllPaths(iterationStatus, [iterationStatus, .. this.tracker.TakeContinueStates(body.Parent!)]);
+            foreach (SyntaxNode node in afterBody)
+            {
+                this.ProcessNode(node, iterationStatus);
+            }
+        }
+        finally
+        {
+            this.reportFilter = filterOnEntry;
+        }
     }
 
     /// <summary>
@@ -889,15 +928,15 @@ internal sealed class DriverStartStateWalker
             MergeAllPaths(finallyEntryStatus, [new Dictionary<string, bool>(driverStartedStatus), conservativeStatus]);
             this.ProcessNode(tryStatement.Finally.Block, finallyEntryStatus);
 
-            bool reportInvocationsOnEntry = this.reportInvocations;
-            this.reportInvocations = false;
+            Func<SyntaxNode, bool> filterOnEntry = this.reportFilter;
+            this.reportFilter = ReportNothing;
             try
             {
                 this.ProcessNode(tryStatement.Finally.Block, driverStartedStatus);
             }
             finally
             {
-                this.reportInvocations = reportInvocationsOnEntry;
+                this.reportFilter = filterOnEntry;
             }
         }
     }
@@ -936,7 +975,7 @@ internal sealed class DriverStartStateWalker
         // driver.Session.SubscribeAsync() and driver.Tracing.StartAsync() both do.
         bool isDirectDriverCall = memberDepth == 1;
 
-        if (this.reportInvocations)
+        if (this.reportFilter(invocation))
         {
             this.handler(invocation, method, driverVariableName, started, isDirectDriverCall);
         }
