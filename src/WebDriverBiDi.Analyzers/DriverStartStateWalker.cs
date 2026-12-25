@@ -139,7 +139,9 @@ internal sealed class DriverStartStateWalker
             // by the rebind test.
             if (IsStartedStoppedOrReboundInsideNestedFunction(identifier, body) || IsEscapingPosition(identifier, semanticModel))
             {
+                // A local given the driver is another name for it, and no easier to follow.
                 escapedNames.Add(identifier.Identifier.ValueText);
+                escapedNames.UnionWith(AnalyzerSymbolHelpers.GetLocalsGivenValueOf(AnalyzerSymbolHelpers.PeelExpressionWrappers(identifier)));
             }
         }
 
@@ -154,29 +156,21 @@ internal sealed class DriverStartStateWalker
     /// <param name="semanticModel">The semantic model for the member.</param>
     /// <returns><see langword="true"/> if the variable escapes at this position; otherwise <see langword="false"/>.</returns>
     /// <remarks>
-    /// This mirrors the escape classification in BIDI006. A mention that merely uses the driver
-    /// (<c>driver.Session.StatusAsync()</c>, a null test, a using statement) has a parent that is not in
-    /// the list below and is correctly not treated as an escape.
+    /// A mention that merely uses the driver (<c>driver.Session.StatusAsync()</c>, a null test, a using
+    /// statement) is not an escape. Any other is: returned, stored, placed in a collection, or given another
+    /// name (<c>driver as IBiDiDriverLifecycleManager</c>, <c>other ?? driver</c>, a pattern variable, a lambda
+    /// that returns it), since <see cref="AnalyzerSymbolHelpers.IsHandedOffOrAliased"/> lists the uses rather
+    /// than the escapes.
     /// </remarks>
     private static bool IsEscapingPosition(IdentifierNameSyntax identifier, SemanticModel semanticModel)
     {
-        // As in BIDI006, the mention may be wrapped (parenthesized, cast to an interface, null-forgiven,
-        // or one arm of a conditional) before it reaches the construct that hands the driver out.
+        // The mention may be wrapped (parenthesized, cast to an interface, null-forgiven, or one arm of a
+        // conditional) before it reaches the construct that decides what happens to the driver.
         SyntaxNode mention = AnalyzerSymbolHelpers.PeelExpressionWrappers(identifier);
         return mention.Parent switch
         {
-            // Returned to the caller: return driver; or yield return driver;
-            ReturnStatementSyntax or YieldStatementSyntax => true,
-
-            // Assigned to another target, for example a field: this.driver = driver;
-            AssignmentExpressionSyntax assignment => assignment.Right == mention,
-
             // Passed to a method or constructor that may start it: await StartHelperAsync(driver);
             ArgumentSyntax argument => !AnalyzerSymbolHelpers.IsModuleConstructionArgument(argument, semanticModel),
-
-            // Placed in a collection expression, an initializer, or used to initialize another
-            // variable that may itself be started.
-            ExpressionElementSyntax or InitializerExpressionSyntax or EqualsValueClauseSyntax => true,
 
             // The receiver of a method the library does not define: `await driver.StartWithRetryAsync(url);`.
             MemberAccessExpressionSyntax memberAccess when memberAccess.Expression == mention
@@ -192,7 +186,7 @@ internal sealed class DriverStartStateWalker
             ConditionalAccessExpressionSyntax conditionalAccess when conditionalAccess.Expression == mention
                 && AnalyzerSymbolHelpers.GetReceiverMemberBinding(conditionalAccess)?.Parent is InvocationExpressionSyntax conditionalInvocation => InvokesMethodUnknownToLibrary(conditionalInvocation, semanticModel),
 
-            _ => false,
+            _ => AnalyzerSymbolHelpers.IsHandedOffOrAliased(mention),
         };
     }
 

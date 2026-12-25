@@ -2503,4 +2503,32 @@ public class BiDiDriver024AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(testCode, expected);
     }
+
+    [Fact]
+    public async Task StartAsync_OnAliasOfDriverStoppedThroughItsOtherName_ReportsNothing()
+    {
+        // What is done through either name of a driver happens to both, so the name a driver is given is not tracked
+        // either.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, BiDiDriver? preferred)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        BiDiDriver chosen = preferred ?? driver;
+                        await chosen.StartAsync(url);
+                        await driver.StopAsync();
+                        await chosen.StartAsync(url);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(testCode);
+    }
 }

@@ -121,21 +121,20 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                     continue;
                 }
 
-                if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
+                // The receiver may be wrapped: observer!.GetCapturedTasks() or observer?.GetCapturedTasks().
+                IdentifierNameSyntax? receiverIdentifier = AnalyzerSymbolHelpers.GetDirectReceiver(invocation);
+                if (receiverIdentifier is null || !pendingStartCapturingTasks.ContainsKey(receiverIdentifier.Identifier.ValueText))
                 {
                     continue;
                 }
 
-                if (memberAccess.Expression is not IdentifierNameSyntax receiverIdentifier)
+                // State is keyed by name, and once a local's scope ends the name can bind to a field.
+                if (semanticModel.GetSymbolInfo(receiverIdentifier).Symbol is not ILocalSymbol)
                 {
                     continue;
                 }
 
                 string receiverName = receiverIdentifier.Identifier.ValueText;
-                if (!pendingStartCapturingTasks.ContainsKey(receiverName))
-                {
-                    continue;
-                }
 
                 // A call inside a nested function runs when the delegate is invoked, not at its
                 // textual position. A StartCapturingTasks there cannot be judged against the
@@ -146,7 +145,7 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                     .TakeWhile(ancestor => ancestor != statement.Parent)
                     .Any(ancestor => !AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(ancestor));
 
-                string methodName = memberAccess.Name.Identifier.ValueText;
+                string methodName = AnalyzerSymbolHelpers.GetInvokedName(invocation)!.Identifier.ValueText;
                 switch (methodName)
                 {
                     case "StartCapturingTasks" when !insideNestedFunction:

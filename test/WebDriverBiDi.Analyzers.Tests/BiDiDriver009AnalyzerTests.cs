@@ -4340,4 +4340,153 @@ public class BiDiDriver009AnalyzerTests
             new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StatusAsync"),
             new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("StatusAsync"));
     }
+
+    [Fact]
+    public async Task Command_OnDriverGivenAnotherName_ReportsNothing()
+    {
+        // A driver that is given another name may be started through it, so its state is unknown: an as or ?? expression,
+        // a pattern variable, a lambda that returns it, an anonymous object, a ref local.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task AsAlias(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        IBiDiDriverLifecycleManager? manager = driver as IBiDiDriverLifecycleManager;
+                        await manager!.StartAsync(url);
+                        await driver.Session.StatusAsync();
+                    }
+
+                    public async Task AsReceiver(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await (driver as IBiDiDriverLifecycleManager)!.StartAsync(url);
+                        await driver.Session.StatusAsync();
+                    }
+
+                    public async Task IsPatternAlias(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        if (driver is IBiDiDriverLifecycleManager manager)
+                        {
+                            await manager.StartAsync(url);
+                        }
+
+                        await driver.Session.StatusAsync();
+                    }
+
+                    public async Task CasePatternAlias(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        switch (driver)
+                        {
+                            case IBiDiDriverLifecycleManager manager:
+                                await manager.StartAsync(url);
+                                break;
+                        }
+
+                        await driver.Session.StatusAsync();
+                    }
+
+                    public async Task CoalesceAlias(string url, BiDiDriver? preferred)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        BiDiDriver chosen = preferred ?? driver;
+                        await chosen.StartAsync(url);
+                        await driver.Session.StatusAsync();
+                    }
+
+                    public async Task LambdaReturn(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        Func<BiDiDriver> get = () => driver;
+                        await get().StartAsync(url);
+                        await driver.Session.StatusAsync();
+                    }
+
+                    public async Task AnonymousObject(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        var holder = new { driver };
+                        await holder.driver.StartAsync(url);
+                        await driver.Session.StatusAsync();
+                    }
+
+                    public void RefLocal(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        ref BiDiDriver alias = ref driver;
+                        alias.StartAsync(url).Wait();
+                        driver.Session.StatusAsync().Wait();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task Command_OnDriverMentionedWithoutBeingHandedOn_ReportsError()
+    {
+        // A comparison, a type test, a pattern that declares no variable and a using statement leave the driver where the
+        // member can follow it, and a member or a named argument that shares its name is not the driver.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class Holder
+                {
+                    public int driver;
+
+                    public Holder? Next;
+                }
+
+                public class TestClass
+                {
+                    public async Task Comparisons(BiDiDriver other, Holder holder)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        if (driver == null || driver != other || driver is null || driver is not IBiDiModuleHost || !(driver is IBiDiModuleHost))
+                        {
+                            return;
+                        }
+
+                        holder.driver = 1;
+                        int? next = holder.Next?.driver;
+                        var named = new { driver = 2 };
+                        Use(driver: 3);
+                        await {|#0:driver.Session.StatusAsync()|};
+                    }
+
+                    public async Task UsingStatement()
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await using (driver)
+                        {
+                            await {|#1:driver.Session.StatusAsync()|};
+                        }
+                    }
+
+                    private static void Use(int driver)
+                    {
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StatusAsync"),
+            new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("StatusAsync"));
+    }
 }

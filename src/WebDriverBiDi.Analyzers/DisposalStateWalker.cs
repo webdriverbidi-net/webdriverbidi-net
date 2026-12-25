@@ -94,12 +94,13 @@ internal static class DisposalStateWalker
     }
 
     /// <summary>
-    /// Determines whether a mention of a variable hands it to a method by reference, which lets that
-    /// method rebind the caller's variable to a different driver.
+    /// Determines whether a mention of a variable hands it to a method by reference, or takes a reference to it
+    /// (<c>ref BiDiDriver alias = ref driver;</c>), either of which lets other code rebind the variable to a
+    /// different driver.
     /// </summary>
     /// <param name="identifier">The mention of the variable.</param>
     /// <param name="semanticModel">The semantic model for the member.</param>
-    /// <returns><see langword="true"/> if the variable is passed by reference; otherwise <see langword="false"/>.</returns>
+    /// <returns><see langword="true"/> if a reference to the variable is taken; otherwise <see langword="false"/>.</returns>
     /// <remarks>
     /// Passing a driver by value cannot change which object the caller's variable names, and nothing the
     /// callee does can undo disposal, so an ordinary argument is not an escape for this rule — unlike
@@ -107,8 +108,7 @@ internal static class DisposalStateWalker
     /// </remarks>
     private static bool IsPassedByReference(IdentifierNameSyntax identifier, SemanticModel semanticModel, DisposalRules rules)
     {
-        return identifier.Parent is ArgumentSyntax argument
-            && !argument.RefKindKeyword.IsKind(SyntaxKind.None)
+        return (identifier.Parent is RefExpressionSyntax || (identifier.Parent is ArgumentSyntax argument && !argument.RefKindKeyword.IsKind(SyntaxKind.None)))
             && rules.IsTrackedType(semanticModel.GetTypeInfo(identifier).Type);
     }
 
@@ -127,13 +127,14 @@ internal static class DisposalStateWalker
     /// </remarks>
     private static bool IsDisposedOrReboundInsideNestedFunction(IdentifierNameSyntax identifier, SyntaxNode body, DisposalRules rules)
     {
+        // A deconstruction rebinds each of its targets: (driver, count) = (new BiDiDriver(), 1).
         bool disposesOrRebinds = identifier.Parent switch
         {
-            AssignmentExpressionSyntax assignment => assignment.Left == identifier,
             MemberAccessExpressionSyntax memberAccess => memberAccess.Expression == identifier
                 && memberAccess.Parent is InvocationExpressionSyntax
                 && rules.DisposalMethodNames.Contains(memberAccess.Name.Identifier.ValueText),
-            _ => false,
+            _ => identifier.Ancestors().OfType<AssignmentExpressionSyntax>().FirstOrDefault() is { } assignment
+                && AnalyzerSymbolHelpers.GetAssignedIdentifiers(assignment).Contains(identifier),
         };
 
         if (!disposesOrRebinds)
