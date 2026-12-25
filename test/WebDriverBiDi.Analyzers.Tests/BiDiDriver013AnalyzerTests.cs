@@ -602,4 +602,61 @@ public class BiDiDriver013AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver013_LongRunningOperationWithoutCancellationTokenAnalyzer>(testCode, expected);
     }
+
+
+    [Fact]
+    public async Task ModuleCall_WhoseTokenOverloadDoesNotTakeItsArguments_IsReportedOnlyWhereATokenFits()
+    {
+        string testCode = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class CustomModule : Module
+                {
+                    public CustomModule(IBiDiModuleHost host)
+                        : base(host)
+                    {
+                    }
+
+                    public override string ModuleName => "custom";
+
+                    public Task<int> SendAsync(int value) => Task.FromResult(value);
+
+                    public Task<int> SendAsync(string value, CancellationToken token) => Task.FromResult(1);
+
+                    public Task<int> SendManyAsync(params int[] values) => Task.FromResult(1);
+
+                    public Task<int> SendManyAsync(CancellationToken token, params int[] values) => Task.FromResult(1);
+
+                    public Task<int> FetchAsync(int value) => Task.FromResult(value);
+
+                    public Task<int> FetchAsync(int value, CancellationToken stop) => Task.FromResult(value);
+
+                    public Task<int> NavigateAsync(int value) => Task.FromResult(value);
+
+                    public Task<int> NavigateAsync(string value, CancellationToken token) => Task.FromResult(1);
+
+                    public Task<int> ReloadAsync(int value) => Task.FromResult(value);
+
+                    public Task<int> ReloadAsync(int value, CancellationToken stop) => Task.FromResult(value);
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(CustomModule module)
+                    {
+                        await module.NavigateAsync(1);
+                        await {|#0:module.ReloadAsync(1)|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver013_LongRunningOperationWithoutCancellationTokenAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver013_LongRunningOperationWithoutCancellationTokenAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("ReloadAsync"));
+    }
 }

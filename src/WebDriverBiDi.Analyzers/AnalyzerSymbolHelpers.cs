@@ -1345,6 +1345,53 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Determines whether a cancellation token can be added to a call as it is written: the method it binds to
+    /// declares a token parameter, or an overload that does also accepts the arguments the call already passes.
+    /// </summary>
+    /// <param name="semanticModel">The semantic model for the call.</param>
+    /// <param name="invocation">The call.</param>
+    /// <param name="method">The method the call binds to.</param>
+    /// <returns><see langword="true"/> if the call could pass a token; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// A user-written module may pair <c>SendAsync(int value)</c> with <c>SendAsync(string value, CancellationToken token)</c>:
+    /// the second takes a token, but not for this call. The call is bound again with a token argument added, by
+    /// each name an overload gives its token parameter. A call made through a conditional access cannot be bound
+    /// on its own, so it is bound on a receiver of the method's type instead.
+    /// </remarks>
+    internal static bool CanPassCancellationToken(SemanticModel semanticModel, InvocationExpressionSyntax invocation, IMethodSymbol method)
+    {
+        if (method.Parameters.Any(IsCancellationTokenParameter))
+        {
+            return true;
+        }
+
+        ExpressionSyntax callee = invocation.Expression.DescendantNodesAndSelf().OfType<MemberBindingExpressionSyntax>().Any()
+            ? SyntaxFactory.MemberAccessExpression(
+                SyntaxKind.SimpleMemberAccessExpression,
+                SyntaxFactory.ParseExpression($"(({method.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})null!)"),
+                SyntaxFactory.IdentifierName(method.Name))
+            : invocation.Expression;
+
+        return method.ContainingType.GetMembers(method.Name)
+            .OfType<IMethodSymbol>()
+            .SelectMany(overload => overload.Parameters.Where(IsCancellationTokenParameter))
+            .Select(parameter => parameter.Name)
+            .Distinct()
+            .Any(tokenParameterName =>
+            {
+                ArgumentSyntax tokenArgument = SyntaxFactory.Argument(SyntaxFactory.LiteralExpression(SyntaxKind.DefaultLiteralExpression))
+                    .WithNameColon(SyntaxFactory.NameColon(tokenParameterName));
+                InvocationExpressionSyntax withToken = SyntaxFactory.InvocationExpression(callee, invocation.ArgumentList.AddArguments(tokenArgument));
+                return semanticModel.GetSpeculativeSymbolInfo(invocation.SpanStart, withToken, SpeculativeBindingOption.BindAsExpression).Symbol is IMethodSymbol;
+            });
+    }
+
+    private static bool IsCancellationTokenParameter(IParameterSymbol parameter)
+    {
+        return parameter.Type.Name == "CancellationToken";
+    }
+
+    /// <summary>
     /// Gets the identifier an invocation is made directly on, through whatever wrappers the receiver carries:
     /// <c>observer</c> for <c>observer.Dispose()</c>, <c>observer!.Dispose()</c>, <c>(observer).Dispose()</c> and
     /// <c>observer?.Dispose()</c>.

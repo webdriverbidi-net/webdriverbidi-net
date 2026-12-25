@@ -92,13 +92,8 @@ public class BiDiDriver004_CancellationTokenSuggestionAnalyzer : DiagnosticAnaly
             return;
         }
 
-        // Check if an overload exists that accepts CancellationToken
-        INamedTypeSymbol containingType = methodSymbol.ContainingType;
-        IEnumerable<IMethodSymbol> overloads = containingType.GetMembers(methodSymbol.Name).OfType<IMethodSymbol>();
-
-        bool hasTokenOverload = overloads.Any(overload => overload.Parameters.Any(p => p.Type.Name == "CancellationToken"));
-
-        if (hasTokenOverload && ShouldSuggestToken(methodSymbol))
+        // Report only a call that could pass a token as it is written.
+        if (ShouldSuggestToken(methodSymbol) && AnalyzerSymbolHelpers.CanPassCancellationToken(context.SemanticModel, invocation, methodSymbol))
         {
             Diagnostic diagnostic = Diagnostic.Create(Rule, invocation.GetLocation(), methodSymbol.Name);
 
