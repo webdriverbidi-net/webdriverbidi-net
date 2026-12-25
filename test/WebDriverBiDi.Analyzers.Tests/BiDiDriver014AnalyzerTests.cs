@@ -1565,4 +1565,92 @@ public class BiDiDriver014AnalyzerTests
             test,
             new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride"));
     }
+
+
+    [Fact]
+    public async Task ParameterlessConstructor_ConfiguredUnderAnotherNameOrConditionally_NoDiagnostic()
+    {
+        string test = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Emulation;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, bool flag)
+                    {
+                        var chosen = new SetTimeZoneOverrideCommandParameters();
+                        (flag ? chosen : chosen).TimeZone = "UTC";
+                        await driver.Emulation.SetTimeZoneOverrideAsync(chosen);
+
+                        var cast = new SetTimeZoneOverrideCommandParameters();
+                        ((SetTimeZoneOverrideCommandParameters)cast).TimeZone = "UTC";
+                        await driver.Emulation.SetTimeZoneOverrideAsync(cast);
+
+                        var matched = new SetTimeZoneOverrideCommandParameters();
+                        if (matched is { } alias)
+                        {
+                            alias.TimeZone = "UTC";
+                        }
+
+                        await driver.Emulation.SetTimeZoneOverrideAsync(matched);
+
+                        var assigned = new SetTimeZoneOverrideCommandParameters();
+                        assigned?.TimeZone = "UTC";
+                        await driver.Emulation.SetTimeZoneOverrideAsync(assigned!);
+
+                        var called = new SetTimeZoneOverrideCommandParameters();
+                        called?.Contexts.Add("context");
+                        await driver.Emulation.SetTimeZoneOverrideAsync(called!);
+
+                        var nested = new SetTimeZoneOverrideCommandParameters();
+                        nested?.Contexts?.Add("context");
+                        await driver.Emulation.SetTimeZoneOverrideAsync(nested!);
+                    }
+
+                    public void RefAlias()
+                    {
+                        var referenced = new SetTimeZoneOverrideCommandParameters();
+                        ref SetTimeZoneOverrideCommandParameters alias = ref referenced;
+                        alias.TimeZone = "UTC";
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(test);
+    }
+
+    [Fact]
+    public async Task ParameterlessConstructor_OnlyTestedOrReadConditionally_ReportsWarning()
+    {
+        string test = """
+            using WebDriverBiDi.Emulation;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public string? TestMethod()
+                    {
+                        var tested = {|#0:new SetTimeZoneOverrideCommandParameters()|};
+                        if (tested is null)
+                        {
+                            return null;
+                        }
+
+                        var read = {|#1:new SetTimeZoneOverrideCommandParameters()|};
+                        return read?.TimeZone;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(
+            test,
+            new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride"),
+            new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(1).WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride"));
+    }
 }
