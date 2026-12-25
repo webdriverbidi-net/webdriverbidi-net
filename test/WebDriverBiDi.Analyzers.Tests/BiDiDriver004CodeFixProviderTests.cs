@@ -1123,17 +1123,38 @@ public class BiDiDriver004CodeFixProviderTests
     }
 
     /// <summary>
-    /// Tests that no fix is offered on a user-written module whose token-taking overload does not accept
-    /// the arguments the call already passes, since adding the token would not compile (CS1503, CS1744).
+    /// Tests that on a user-written module the argument is named after the token parameter of the overload
+    /// that accepts the call's arguments, not after that of another overload declared first.
     /// </summary>
-    /// <param name="call">The call on the module.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
-    [Theory]
-    [InlineData("module.SendAsync(1)")]
-    [InlineData("module.SendManyAsync(1, 2)")]
-    public async Task CallWhoseTokenOverloadTakesOtherArguments_OffersNoCodeFix(string call)
+    [Fact]
+    public async Task CallWithSeveralTokenOverloads_NamesTheParameterOfTheOneThatFits()
     {
-        string testCode = $$"""
+        string testCode = CustomModuleSource("await module.SendAsync(1);");
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        CodeAction action = Assert.Single(actions);
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(action, document);
+        Assert.Contains("await module.SendAsync(1, stop: CancellationToken.None);", fixedText);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered when the call does not compile with a token added under any overload's
+    /// parameter name, here because an argument it already passes does not bind.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CallThatDoesNotCompileWithAToken_OffersNoCodeFix()
+    {
+        string testCode = CustomModuleSource("await module.SendAsync((int)missing);");
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode);
+    }
+
+    private static string CustomModuleSource(string statement)
+    {
+        return $$"""
             using System.Threading;
             using System.Threading.Tasks;
             using WebDriverBiDi;
@@ -1149,25 +1170,21 @@ public class BiDiDriver004CodeFixProviderTests
 
                     public override string ModuleName => "custom";
 
-                    public Task<int> SendAsync(int value) => Task.FromResult(value);
-
                     public Task<int> SendAsync(string value, CancellationToken token) => Task.FromResult(1);
 
-                    public Task<int> SendManyAsync(params int[] values) => Task.FromResult(1);
+                    public Task<int> SendAsync(int value) => Task.FromResult(value);
 
-                    public Task<int> SendManyAsync(CancellationToken token, params int[] values) => Task.FromResult(1);
+                    public Task<int> SendAsync(int value, CancellationToken stop) => Task.FromResult(value);
                 }
 
                 public class TestClass
                 {
                     public async Task TestMethod(CustomModule module)
                     {
-                        await {{call}};
+                        {{statement}}
                     }
                 }
             }
             """;
-
-        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode);
     }
 }

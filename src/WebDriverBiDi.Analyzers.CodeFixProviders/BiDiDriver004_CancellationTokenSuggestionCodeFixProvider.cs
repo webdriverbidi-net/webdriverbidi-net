@@ -5,6 +5,7 @@
 
 namespace WebDriverBiDi.Analyzers;
 
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Composition;
 using System.Linq;
@@ -63,33 +64,42 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
                 : SyntaxFactory.ParseExpression("System.Threading.CancellationToken"),
             SyntaxFactory.IdentifierName("None"));
 
-        string tokenParameterName = FindTokenParameterName(semanticModel, invocation, context.CancellationToken);
+        // Offer to pass an existing token only when there is one in scope to pass. Inserting a bare
+        // cancellationToken identifier where no such symbol exists produces code that does not compile,
+        // and the name used is the one actually in scope rather than an assumed "cancellationToken".
+        string? tokenName = FindCancellationTokenInScope(semanticModel, tokenType, invocation.SpanStart);
 
         // Each action is offered only when the call it produces binds. On a user-written Module subclass the token
-        // may belong to an overload the existing arguments do not fit, and a token that lookup finds may still not
-        // be nameable at the call, as an instance field is not in a field initializer.
-        if (await TryAddTokenArgumentAsync(context.Document, root, invocation, noneExpression, tokenParameterName, context.CancellationToken).ConfigureAwait(false) is { } withNone)
+        // may belong to an overload the existing arguments do not fit, so each overload's token parameter is tried
+        // in turn, and a token that lookup finds may still not be nameable at the call, as an instance field is not
+        // in a field initializer.
+        foreach (string tokenParameterName in FindTokenParameterNames(semanticModel, invocation, context.CancellationToken))
         {
+            Document? withNone = await TryAddTokenArgumentAsync(context.Document, root, invocation, noneExpression, tokenParameterName, context.CancellationToken).ConfigureAwait(false);
+            if (withNone is null)
+            {
+                continue;
+            }
+
             context.RegisterCodeFix(
                 CodeAction.Create(
                     title: "Add CancellationToken.None parameter",
                     createChangedDocument: _ => Task.FromResult(withNone),
                     equivalenceKey: "AddCancellationTokenNone"),
                 diagnostic);
-        }
 
-        // Offer to pass an existing token only when there is one in scope to pass. Inserting a bare
-        // cancellationToken identifier where no such symbol exists produces code that does not compile,
-        // and the name used is the one actually in scope rather than an assumed "cancellationToken".
-        if (FindCancellationTokenInScope(semanticModel, tokenType, invocation.SpanStart) is string tokenName
-            && await TryAddTokenArgumentAsync(context.Document, root, invocation, SyntaxFactory.IdentifierName(tokenName), tokenParameterName, context.CancellationToken).ConfigureAwait(false) is { } withToken)
-        {
-            context.RegisterCodeFix(
-                CodeAction.Create(
-                    title: $"Add {tokenName} parameter",
-                    createChangedDocument: _ => Task.FromResult(withToken),
-                    equivalenceKey: "AddCancellationTokenParameter"),
-                diagnostic);
+            if (tokenName is not null
+                && await TryAddTokenArgumentAsync(context.Document, root, invocation, SyntaxFactory.IdentifierName(tokenName), tokenParameterName, context.CancellationToken).ConfigureAwait(false) is { } withToken)
+            {
+                context.RegisterCodeFix(
+                    CodeAction.Create(
+                        title: $"Add {tokenName} parameter",
+                        createChangedDocument: _ => Task.FromResult(withToken),
+                        equivalenceKey: "AddCancellationTokenParameter"),
+                    diagnostic);
+            }
+
+            return;
         }
     }
 
@@ -211,38 +221,37 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
     }
 
     /// <summary>
-    /// Finds the name of the cancellation-token parameter the inserted argument has to name.
+    /// Finds the names the inserted argument may have to carry: the cancellation-token parameter of the method the
+    /// call binds to, or failing that of each of its overloads.
     /// </summary>
     /// <param name="semanticModel">The semantic model for the document.</param>
     /// <param name="invocation">The call being fixed.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>The parameter's name.</returns>
+    /// <returns>The parameter names, in the order to try them.</returns>
     /// <remarks>
     /// Both analyzers that this fix serves report calls on a <c>Module</c> subclass as well as on the
     /// driver, and a user-written module declares its own methods, whose token parameter can be called
     /// anything. Naming the argument <c>cancellationToken</c> regardless produces CS1739 on such a
-    /// method. The name is read from whichever overload supplies the parameter, matching how the
-    /// analyzer decided to report in the first place.
+    /// method.
     /// </remarks>
-    private static string FindTokenParameterName(
+    private static IEnumerable<string> FindTokenParameterNames(
         SemanticModel semanticModel,
         InvocationExpressionSyntax invocation,
         CancellationToken cancellationToken)
     {
-        // The analyzer resolved this call and confirmed that some overload of it takes a token, so both
-        // the method symbol and the parameter are there to be found.
+        // The analyzer resolved this call, so the method symbol is there to be found.
         IMethodSymbol method = (IMethodSymbol)semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol!;
+        if (FindTokenParameter(method) is { } ownParameter)
+        {
+            return [ownParameter.Name];
+        }
 
-        // The call binds either to a method with an optional token parameter of its own or to one whose
-        // sibling overload takes the token; the first is preferred, because that is the parameter the
-        // argument will actually bind to.
-        IParameterSymbol tokenParameter = FindTokenParameter(method)
-            ?? method.ContainingType.GetMembers(method.Name)
-                .OfType<IMethodSymbol>()
-                .Select(FindTokenParameter)
-                .First(parameter => parameter is not null)!;
-
-        return tokenParameter.Name;
+        return method.ContainingType.GetMembers(method.Name)
+            .OfType<IMethodSymbol>()
+            .Select(FindTokenParameter)
+            .OfType<IParameterSymbol>()
+            .Select(parameter => parameter.Name)
+            .Distinct();
     }
 
     /// <summary>
