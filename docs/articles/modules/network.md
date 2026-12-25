@@ -209,6 +209,10 @@ The events, intercepts, and data collectors above are the building blocks for re
 
 [!code-csharp[Capture Complete HTTP Transaction](../../code/modules/NetworkModuleSamples.cs#CaptureCompleteHTTPTransaction)]
 
+`HttpTransaction` is a small holder type the pattern declares:
+
+[!code-csharp[HttpTransaction](../../code/modules/NetworkModuleSamples.cs#HttpTransactionClass)]
+
 ## Best Practices
 
 1. **Use data collectors wisely**: They consume memory; remove when done

@@ -139,7 +139,7 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(CommandResponseMessage<SetFilesCommandResult>))]
 [JsonSerializable(typeof(EventMessage<FileDialogOpenedEventArgs>))]
 
-// -- Log module (event handlers) --
+// ── Log module (event handlers) ──
 [JsonSerializable(typeof(EventMessage<LogEntry>))]
 
 // ── Network module (command responses and event handlers) ──
@@ -190,7 +190,7 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(CommandResponseMessage<GetCookiesCommandResult>))]
 [JsonSerializable(typeof(CommandResponseMessage<SetCookieCommandResult>))]
 
-// -- UserAgentClientHints module (command responses) --
+// ── UserAgentClientHints module (command responses) ──
 [JsonSerializable(typeof(CommandResponseMessage<SetClientHintsOverrideCommandResult>))]
 
 // ── WebExtension module (command responses) ──
@@ -370,7 +370,7 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(WheelSourceActions))]
 [JsonSerializable(typeof(WheelScrollAction))]
 
-// -- Log module --
+// ── Log module ──
 [JsonSerializable(typeof(ConsoleLogEntry))]
 [JsonSerializable(typeof(LogEntry))]
 [JsonSerializable(typeof(LogLevel))]
@@ -521,7 +521,7 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(SetCookieCommandParameters))]
 [JsonSerializable(typeof(StorageKeyPartitionDescriptor))]
 
-// -- UserAgentClientHints module (command responses) --
+// ── UserAgentClientHints module ──
 [JsonSerializable(typeof(BrandVersion))]
 [JsonSerializable(typeof(ClientHintsMetadata))]
 [JsonSerializable(typeof(SetClientHintsOverrideCommandParameters))]

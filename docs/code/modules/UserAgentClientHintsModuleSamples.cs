@@ -194,7 +194,7 @@ public static class UserAgentClientHintsModuleSamples
 
         await driver.UserAgentClientHints.SetClientHintsOverrideAsync(parameters);
 
-        // Combine with Emulation module for full mobile emulation
+        // Combine with a viewport override for fuller mobile emulation
         await driver.BrowsingContext.SetViewportAsync(
             new SetViewportCommandParameters
             {

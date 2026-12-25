@@ -50,7 +50,7 @@ public abstract record RemoteValue
     /// <summary>
     /// Converts this <see cref="RemoteValue"/> to a <see cref="LocalValue"/> for use with sending to the protocol remote end.
     /// </summary>
-    /// <returns>A <see cref="LocalValue"/> representing the this <see cref="RemoteValue"/> value.</returns>
+    /// <returns>A <see cref="LocalValue"/> representing this <see cref="RemoteValue"/> value.</returns>
     /// <exception cref="WebDriverBiDiException">
     /// Thrown when the value cannot be referred to: an object without a handle, a node with neither a shared ID nor a
     /// handle, or a collection whose contents were not serialized or contain such a value.

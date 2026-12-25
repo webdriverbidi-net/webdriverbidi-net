@@ -21,9 +21,12 @@ public static class FormSubmissionSamples
     /// <summary>
     /// Subscribe to navigation events.
     /// </summary>
-    public static async Task SubscribeToNavigationEvents(BiDiDriver driver)
+    public static async Task<EventObserver<NavigationEventArgs>> SubscribeToNavigationEvents(BiDiDriver driver)
     {
         #region SubscribetoNavigationEvents
+        EventObserver<NavigationEventArgs> navObserver =
+            driver.BrowsingContext.OnLoad.AddObserver((e) => { });
+
         SubscribeCommandParameters subscribe = new SubscribeCommandParameters(
             [
                 driver.BrowsingContext.OnNavigationStarted.EventName,
@@ -32,6 +35,8 @@ public static class FormSubmissionSamples
         );
         await driver.Session.SubscribeAsync(subscribe);
         #endregion
+
+        return navObserver;
     }
 
     /// <summary>
@@ -100,12 +105,9 @@ public static class FormSubmissionSamples
     /// <summary>
     /// Wait for form submission using event observer.
     /// </summary>
-    public static async Task WaitForFormSubmission(BiDiDriver driver)
+    public static async Task WaitForFormSubmission(EventObserver<NavigationEventArgs> navObserver)
     {
         #region WaitforFormSubmission
-        EventObserver<NavigationEventArgs> navObserver =
-            driver.BrowsingContext.OnLoad.AddObserver((e) => { });
-
         navObserver.StartCapturingTasks();
 
         // Click submit button...
@@ -244,7 +246,13 @@ public static class FormSubmissionSamples
             await driver.StartAsync(webSocketUrl);
             Console.WriteLine("Connected to browser");
 
-            // Subscribe to navigation events to track form submission
+            // Observe, then subscribe to, navigation events to track form submission
+            EventObserver<NavigationEventArgs> navObserver =
+                driver.BrowsingContext.OnLoad.AddObserver((e) =>
+                {
+                    Console.WriteLine($"Navigation complete to: {e.Url}");
+                });
+
             SubscribeCommandParameters subscribe =
                 new SubscribeCommandParameters(driver.BrowsingContext.OnNavigationStarted.EventName);
             subscribe.Events.Add(driver.BrowsingContext.OnLoad.EventName);
@@ -367,13 +375,7 @@ public static class FormSubmissionSamples
                 {
                     Console.WriteLine($"Found submit button: {buttonElement.SharedId}");
 
-                    // Set up navigation observer
-                    EventObserver<NavigationEventArgs> navObserver =
-                        driver.BrowsingContext.OnLoad.AddObserver((e) =>
-                        {
-                            Console.WriteLine($"Navigation complete to: {e.Url}");
-                        });
-
+                    // Capture the load event the submission causes
                     navObserver.StartCapturingTasks();
 
                     // Click submit button

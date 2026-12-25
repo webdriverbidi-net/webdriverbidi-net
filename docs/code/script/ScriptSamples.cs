@@ -340,10 +340,6 @@ public class ScriptSamples
     public static async Task PreloadScriptWithChannel(BiDiDriver driver)
     {
         #region PreloadScriptwithChannel
-        SubscribeCommandParameters subscribe =
-            new SubscribeCommandParameters(driver.Script.OnMessage.EventName);
-        await driver.Session.SubscribeAsync(subscribe);
-
         driver.Script.OnMessage.AddObserver((MessageEventArgs e) =>
         {
             if (e.ChannelId == "myChannel")
@@ -351,6 +347,10 @@ public class ScriptSamples
                 Console.WriteLine($"Message from preload: {e.Data.As<StringRemoteValue>().Value}");
             }
         });
+
+        SubscribeCommandParameters subscribe =
+            new SubscribeCommandParameters(driver.Script.OnMessage.EventName);
+        await driver.Session.SubscribeAsync(subscribe);
 
         string preloadScript = """
             (channel) => {
@@ -882,11 +882,6 @@ public class ScriptSamples
 
         TaskCompletionSource<bool> conditionMet = new TaskCompletionSource<bool>();
 
-        // The channel delivers through the script.message event, which must be subscribed
-        // once per session; without this the observer below never runs.
-        await driver.Session.SubscribeAsync(
-            new SubscribeCommandParameters(driver.Script.OnMessage.EventName));
-
         driver.Script.OnMessage.AddObserver((MessageEventArgs e) =>
         {
             if (e.ChannelId == "conditionChannel")
@@ -894,6 +889,11 @@ public class ScriptSamples
                 conditionMet.SetResult(true);
             }
         });
+
+        // The channel delivers through the script.message event, which must be subscribed
+        // once per session; without this the observer above never runs.
+        await driver.Session.SubscribeAsync(
+            new SubscribeCommandParameters(driver.Script.OnMessage.EventName));
 
         ChannelValue channel = new ChannelValue(
             new ChannelProperties("conditionChannel"));

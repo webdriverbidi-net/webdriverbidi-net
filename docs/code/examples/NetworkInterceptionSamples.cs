@@ -33,15 +33,6 @@ public static class NetworkInterceptionSamples
             await driver.StartAsync(webSocketUrl);
             Console.WriteLine("Connected to browser");
 
-            // Subscribe to network events
-            SubscribeCommandParameters subscribe = new SubscribeCommandParameters(
-                [
-                    driver.Network.OnBeforeRequestSent.EventName,
-                    driver.Network.OnResponseCompleted.EventName
-                ]
-            );
-            await driver.Session.SubscribeAsync(subscribe);
-
             GetTreeCommandResult tree = await driver.BrowsingContext.GetTreeAsync(
                 new GetTreeCommandParameters());
             string contextId = tree.ContextTree[0].BrowsingContextId;
@@ -76,6 +67,15 @@ public static class NetworkInterceptionSamples
                 }
             },
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+            // Subscribe to network events
+            SubscribeCommandParameters subscribe = new SubscribeCommandParameters(
+                [
+                    driver.Network.OnBeforeRequestSent.EventName,
+                    driver.Network.OnResponseCompleted.EventName
+                ]
+            );
+            await driver.Session.SubscribeAsync(subscribe);
 
             // Navigate
             Console.WriteLine("\nNavigating to example.com...");
@@ -288,11 +288,6 @@ public static class NetworkInterceptionSamples
         string collectorId = collectorResult.CollectorId;
         Console.WriteLine($"Data collector ID: {collectorId}");
 
-        // Subscribe to response events
-        SubscribeCommandParameters subscribe =
-            new SubscribeCommandParameters(driver.Network.OnResponseCompleted.EventName);
-        await driver.Session.SubscribeAsync(subscribe);
-
         // Capture response bodies. The handlers run concurrently, so the collection must be thread-safe.
         ConcurrentDictionary<string, string> responseBodies = new ConcurrentDictionary<string, string>();
 
@@ -333,6 +328,11 @@ public static class NetworkInterceptionSamples
             }
         },
         ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+        // Subscribe to response events
+        SubscribeCommandParameters subscribe =
+            new SubscribeCommandParameters(driver.Network.OnResponseCompleted.EventName);
+        await driver.Session.SubscribeAsync(subscribe);
 
         // Navigate and collect responses, then wait for the handlers the navigation's responses started
         responseObserver.StartCapturingTasks();
