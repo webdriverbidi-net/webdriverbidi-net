@@ -58,6 +58,28 @@ internal static class CodeFixHelpers
     }
 
     /// <summary>
+    /// Determines whether a rewritten document has compile errors the original does not.
+    /// </summary>
+    /// <param name="originalSemanticModel">The semantic model of the document before the rewrite.</param>
+    /// <param name="changedDocument">The rewritten document.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns><see langword="true"/> if the rewrite adds a compile error; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// For a fix whose effect on the code around the edit cannot be read from the syntax alone: a statement moved out
+    /// of the scope of something a later statement names, or a declaration a jump may no longer cross.
+    /// </remarks>
+    internal static async Task<bool> IntroducesCompileErrorsAsync(SemanticModel originalSemanticModel, Document changedDocument, CancellationToken cancellationToken)
+    {
+        SemanticModel changedSemanticModel = (await changedDocument.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
+        return CountErrors(changedSemanticModel, cancellationToken) > CountErrors(originalSemanticModel, cancellationToken);
+    }
+
+    private static int CountErrors(SemanticModel semanticModel, CancellationToken cancellationToken)
+    {
+        return semanticModel.GetDiagnostics(null, cancellationToken).Count(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+    }
+
+    /// <summary>
     /// Gets the C# language version the document is compiled with.
     /// </summary>
     /// <param name="document">The document a fix is being offered for.</param>

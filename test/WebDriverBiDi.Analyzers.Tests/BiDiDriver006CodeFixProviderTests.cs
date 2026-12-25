@@ -6,10 +6,13 @@
 namespace WebDriverBiDi.Analyzers.Tests;
 
 using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Testing;
 
 /// <summary>
@@ -371,5 +374,80 @@ public class BiDiDriver006CodeFixProviderTests
             """;
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver006_ObserverDisposalAnalyzer, BiDiDriver006_ObserverDisposalCodeFixProvider>(testCode);
+    }
+
+
+    /// <summary>
+    /// Tests that no fix is offered where a goto would jump across the using declaration, forwards
+    /// (CS8648) or backwards (CS8649).
+    /// </summary>
+    /// <param name="statements">The statements of the method.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("if (flag) { goto end; } EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { }); Console.WriteLine(observer.ToString()); end: Console.WriteLine();")]
+    [InlineData("top: EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { }); Console.WriteLine(observer.ToString()); if (flag) { goto top; }")]
+    public async Task GotoAcrossTheDeclaration_OffersNoCodeFix(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, bool flag)
+                    {
+                        {{statements}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver006_ObserverDisposalAnalyzer, BiDiDriver006_ObserverDisposalCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that the fix makes the statement a using declaration in the syntax tree, not a declaration
+    /// with a <c>using</c> modifier that only reads like one, and is still offered beside a label that
+    /// no goto crosses the declaration to reach.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CodeFix_ProducesAUsingDeclarationNode()
+    {
+        string testCode = """
+            using System;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, bool flag)
+                    {
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        again: Console.WriteLine(observer.ToString());
+                        if (flag)
+                        {
+                            goto again;
+                        }
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver006_ObserverDisposalAnalyzer, BiDiDriver006_ObserverDisposalCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        CodeAction action = Assert.Single(actions);
+        ImmutableArray<CodeActionOperation> operations = await action.GetOperationsAsync(TestContext.Current.CancellationToken);
+        Document changedDocument = Assert.Single(operations.OfType<ApplyChangesOperation>()).ChangedSolution.GetDocument(document.Id)!;
+        SyntaxNode changedRoot = (await changedDocument.GetSyntaxRootAsync(TestContext.Current.CancellationToken))!;
+        LocalDeclarationStatementSyntax declaration = Assert.Single(changedRoot.DescendantNodes().OfType<LocalDeclarationStatementSyntax>());
+        Assert.True(declaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword));
+        Assert.Empty(declaration.Modifiers);
+        Assert.Equal("using EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });", declaration.ToString());
     }
 }

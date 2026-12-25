@@ -235,7 +235,9 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
     /// would answer <see langword="false"/> instead of <see langword="true"/>, and
     /// <c>return await driver.Session.StatusAsync();</c> would fail outright. There is no position that
     /// both runs and preserves the result, so no fix is offered and the diagnostic is left for the
-    /// author to resolve.
+    /// author to resolve. The driver may also be reached without being named, through a module or a
+    /// wrapper held in another variable (<c>return await page.GetTitleAsync();</c>), so an expression
+    /// that calls or awaits anything is treated the same way.
     /// </remarks>
     private static bool CanInsertStopAsyncIntoScope(SemanticModel semanticModel, SyntaxNode reportedNode, ExpressionSyntax receiver)
     {
@@ -259,7 +261,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
         };
 
         return exitExpression is null
-            || !exitExpression.DescendantNodesAndSelf().Any(node => SyntaxFactory.AreEquivalent(node, receiver));
+            || !exitExpression.DescendantNodesAndSelf().Any(node => node is InvocationExpressionSyntax or AwaitExpressionSyntax || SyntaxFactory.AreEquivalent(node, receiver));
     }
 
     /// <summary>

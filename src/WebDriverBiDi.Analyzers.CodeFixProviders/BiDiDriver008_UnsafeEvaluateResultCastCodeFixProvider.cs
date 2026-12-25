@@ -25,6 +25,8 @@ using Microsoft.CodeAnalysis.Formatting;
 [Shared]
 public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProvider
 {
+    private static readonly SyntaxKind[] ShortCircuitKinds = [SyntaxKind.LogicalAndExpression, SyntaxKind.LogicalOrExpression, SyntaxKind.CoalesceExpression];
+
     /// <inheritdoc/>
     public sealed override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId);
 
@@ -56,10 +58,19 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
             return;
         }
 
+        // Moving statements into the if block can leave behind a use of something they declare (a local function, a
+        // label), or a read of a variable only they assign. The rewritten document is bound, and the fix is offered
+        // only when that produces no error the original does not have.
+        Document fixedDocument = await ConvertToPatternMatchingAsync(context.Document, conversion, context.CancellationToken).ConfigureAwait(false);
+        if (await CodeFixHelpers.IntroducesCompileErrorsAsync(semanticModel, fixedDocument, context.CancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: "Use pattern matching with 'is' expression",
-                createChangedDocument: c => ConvertToPatternMatchingAsync(context.Document, conversion, c),
+                createChangedDocument: _ => Task.FromResult(fixedDocument),
                 equivalenceKey: "ConvertToPatternMatching"),
             diagnostic);
     }
@@ -129,15 +140,17 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
         HashSet<ISymbol> movedSymbols = new(GetDeclaredLocals(declaration, semanticModel, cancellationToken), SymbolEqualityComparer.Default);
         int declarationIndex = containingBlock.Statements.IndexOf(declaration);
         int lastReferencingIndex = -1;
+        int firstUnmovedIndex = declarationIndex + 1;
         for (int i = declarationIndex + 1; i < containingBlock.Statements.Count; i++)
         {
             if (StatementReferencesAny(containingBlock.Statements[i], movedSymbols, semanticModel, cancellationToken))
             {
-                for (int moved = lastReferencingIndex + 1; moved <= i; moved++)
+                for (int moved = firstUnmovedIndex; moved <= i; moved++)
                 {
                     movedSymbols.UnionWith(GetDeclaredLocals(containingBlock.Statements[moved], semanticModel, cancellationToken));
                 }
 
+                firstUnmovedIndex = i + 1;
                 lastReferencingIndex = i;
             }
         }
@@ -185,6 +198,14 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
             return false;
         }
 
+        // The pattern is tested whenever the statement runs. A conversion the statement evaluates only on some paths,
+        // or only when a delegate it creates is invoked, fails only then; guarding the whole statement would skip it
+        // in cases where it used to run to completion.
+        if (IsEvaluatedConditionally(conversion, statement))
+        {
+            return false;
+        }
+
         if (statement is not LocalDeclarationStatementSyntax declaration || statement.Parent is not BlockSyntax containingBlock)
         {
             // An expression statement is wrapped on its own, and its end point is always reachable. A local it assigns
@@ -200,6 +221,13 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
             return false;
         }
 
+        // A using declaration moved into the if block would dispose its resource at the end of that block, ahead of
+        // the statements left after it.
+        if (containingBlock.Statements.Skip(declarationIndex + 1).Take(lastReplacedIndex - declarationIndex).Any(moved => moved is LocalDeclarationStatementSyntax local && local.UsingKeyword.IsKind(SyntaxKind.UsingKeyword)))
+        {
+            return false;
+        }
+
         if (conversion is CastExpressionSyntax)
         {
             return true;
@@ -208,6 +236,37 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
         // A declarator in a document that compiles always has a symbol.
         ISymbol declaredVariable = semanticModel.GetDeclaredSymbol(declaration.Declaration.Variables[0], cancellationToken)!;
         return !HandlesNull(containingBlock, declarationIndex, lastReplacedIndex, declaredVariable, semanticModel, cancellationToken);
+    }
+
+    /// <summary>
+    /// Determines whether the statement that holds the conversion may run without evaluating it: the conversion is in
+    /// an arm of a conditional or <c>switch</c> expression, the right operand of a short-circuiting operator, the
+    /// non-null branch of a conditional access, a query, or a lambda.
+    /// </summary>
+    /// <param name="conversion">The cast or <c>as</c> expression.</param>
+    /// <param name="statement">The statement holding the conversion.</param>
+    /// <returns><see langword="true"/> if the conversion is evaluated only conditionally; otherwise, <see langword="false"/>.</returns>
+    private static bool IsEvaluatedConditionally(ExpressionSyntax conversion, StatementSyntax statement)
+    {
+        for (SyntaxNode current = conversion; current != statement; current = current.Parent!)
+        {
+            bool isConditional = current.Parent switch
+            {
+                AnonymousFunctionExpressionSyntax or SwitchExpressionArmSyntax or QueryExpressionSyntax => true,
+                ConditionalExpressionSyntax conditional => conditional.Condition != current,
+                ConditionalAccessExpressionSyntax conditionalAccess => conditionalAccess.WhenNotNull == current,
+                BinaryExpressionSyntax binary => binary.Right == current && ShortCircuitKinds.Contains(binary.Kind()),
+                AssignmentExpressionSyntax assignment => assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression),
+                _ => false,
+            };
+
+            if (isConditional)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

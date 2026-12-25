@@ -1084,4 +1084,90 @@ public class BiDiDriver004CodeFixProviderTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+
+    /// <summary>
+    /// Tests that an instance token field is not offered inside a field initializer, where it cannot be
+    /// named (CS0236); only <c>CancellationToken.None</c> is.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CallInFieldInitializer_OffersOnlyCancellationTokenNone()
+    {
+        string testCode = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private static readonly BiDiDriver Shared = new BiDiDriver(TimeSpan.FromSeconds(30));
+
+                    private readonly CancellationToken token = CancellationToken.None;
+
+                    private readonly Task<StatusCommandResult> pending = Shared.Session.StatusAsync();
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        CodeAction action = Assert.Single(actions);
+        Assert.Equal("Add CancellationToken.None parameter", action.Title);
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(action, document);
+        Assert.Contains("Shared.Session.StatusAsync(cancellationToken: CancellationToken.None)", fixedText);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered on a user-written module whose token-taking overload does not accept
+    /// the arguments the call already passes, since adding the token would not compile (CS1503, CS1744).
+    /// </summary>
+    /// <param name="call">The call on the module.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("module.SendAsync(1)")]
+    [InlineData("module.SendManyAsync(1, 2)")]
+    public async Task CallWhoseTokenOverloadTakesOtherArguments_OffersNoCodeFix(string call)
+    {
+        string testCode = $$"""
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class CustomModule : Module
+                {
+                    public CustomModule(IBiDiModuleHost host)
+                        : base(host)
+                    {
+                    }
+
+                    public override string ModuleName => "custom";
+
+                    public Task<int> SendAsync(int value) => Task.FromResult(value);
+
+                    public Task<int> SendAsync(string value, CancellationToken token) => Task.FromResult(1);
+
+                    public Task<int> SendManyAsync(params int[] values) => Task.FromResult(1);
+
+                    public Task<int> SendManyAsync(CancellationToken token, params int[] values) => Task.FromResult(1);
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(CustomModule module)
+                    {
+                        await {{call}};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode);
+    }
 }

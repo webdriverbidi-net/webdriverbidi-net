@@ -1633,4 +1633,81 @@ public class BiDiDriver005CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that no fix is offered when the only subscription that could be extended is sent through a
+    /// different driver from the one whose event is observed, or when the observed driver is not held in
+    /// a variable at all.
+    /// </summary>
+    /// <param name="observed">The expression for the driver whose event is observed.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("second")]
+    [InlineData("new BiDiDriver(TimeSpan.FromSeconds(30))")]
+    public async Task SubscriptionOnAnotherDriver_OffersNoCodeAction(string observed)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver first)
+                    {
+                        await first.Session.SubscribeAsync(new SubscribeCommandParameters("network.beforeRequestSent"));
+
+                        BiDiDriver second = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        {{observed}}.Log.OnEntryAdded.AddObserver(async (e) => { });
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that the comments around a single-event argument stay around the list that replaces it.
+    /// </summary>
+    /// <param name="languageVersion">The language version of the project.</param>
+    /// <param name="expected">The expected subscription parameters.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData(LanguageVersion.CSharp7_3, "new SubscribeCommandParameters(/* before */ new[] { \"network.beforeRequestSent\", driver.Log.OnEntryAdded.EventName } /* after */)")]
+    [InlineData(LanguageVersion.CSharp12, "new SubscribeCommandParameters(/* before */ [\"network.beforeRequestSent\", driver.Log.OnEntryAdded.EventName] /* after */)")]
+    public async Task CodeFix_SingleEventArgumentWithComments_KeepsTheComments(LanguageVersion languageVersion, string expected)
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        driver.Log.OnEntryAdded.AddObserver(async (e) => { });
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(/* before */ "network.beforeRequestSent" /* after */));
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider>(
+            testCode,
+            referenceWebDriverBiDi: true,
+            languageVersion: languageVersion);
+
+        CodeAction action = Assert.Single(actions);
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(action, document);
+        Assert.Contains(expected, fixedText);
+    }
 }

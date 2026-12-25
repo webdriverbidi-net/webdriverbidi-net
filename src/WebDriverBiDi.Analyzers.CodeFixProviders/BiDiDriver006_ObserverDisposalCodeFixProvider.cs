@@ -44,12 +44,12 @@ public class BiDiDriver006_ObserverDisposalCodeFixProvider : CodeFixProvider
             return;
         }
 
-        SyntaxNode? root = await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
+        SyntaxNode root = (await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false))!;
 
         Diagnostic diagnostic = context.Diagnostics.First();
         Microsoft.CodeAnalysis.Text.TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
 
-        LocalDeclarationStatementSyntax declaration = root!.FindToken(diagnosticSpan.Start)
+        LocalDeclarationStatementSyntax declaration = root.FindToken(diagnosticSpan.Start)
             .Parent!.AncestorsAndSelf()
             .OfType<LocalDeclarationStatementSyntax>()
             .First();
@@ -60,11 +60,18 @@ public class BiDiDriver006_ObserverDisposalCodeFixProvider : CodeFixProvider
             return;
         }
 
+        // A goto may not jump across a using declaration in its block, in either direction (CS8648, CS8649), which
+        // only binding the rewritten document shows.
+        Document fixedDocument = AddUsingDeclaration(context.Document, root, declaration);
+        if (await CodeFixHelpers.IntroducesCompileErrorsAsync(semanticModel, fixedDocument, context.CancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: "Add 'using' declaration",
-                createChangedDocument: c => AddUsingDeclarationAsync(
-                    context.Document, declaration, c),
+                createChangedDocument: _ => Task.FromResult(fixedDocument),
                 equivalenceKey: "AddUsingDeclaration"),
             diagnostic);
     }
@@ -127,31 +134,16 @@ public class BiDiDriver006_ObserverDisposalCodeFixProvider : CodeFixProvider
         return true;
     }
 
-    private static async Task<Document> AddUsingDeclarationAsync(
-        Document document,
-        LocalDeclarationStatementSyntax declaration,
-        CancellationToken cancellationToken)
+    private static Document AddUsingDeclaration(Document document, SyntaxNode root, LocalDeclarationStatementSyntax declaration)
     {
-        SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
-
-        // Create a new using declaration statement (C# 8.0 style: using var observer = ...)
-        // The using keyword should have only a space after it
+        // A using declaration (C# 8.0 style: using var observer = ...). The keyword takes over the statement's leading
+        // trivia, its indentation and any comment above it, and is followed by a single space.
         SyntaxToken usingKeyword = SyntaxFactory.Token(
-            SyntaxTriviaList.Empty,
+            declaration.GetLeadingTrivia(),
             SyntaxKind.UsingKeyword,
             SyntaxFactory.TriviaList(SyntaxFactory.Space));
 
-        // Remove any leading trivia from the declaration since we'll add it to the statement
-        VariableDeclarationSyntax cleanedDeclaration = declaration.Declaration.WithoutLeadingTrivia();
-
-        LocalDeclarationStatementSyntax usingDeclaration = SyntaxFactory.LocalDeclarationStatement(
-            SyntaxFactory.TokenList(usingKeyword),
-            cleanedDeclaration,
-            declaration.SemicolonToken)
-            .WithLeadingTrivia(declaration.GetLeadingTrivia())
-            .WithTrailingTrivia(declaration.GetTrailingTrivia());
-
-        SyntaxNode newRoot = root.ReplaceNode(declaration, usingDeclaration);
-        return document.WithSyntaxRoot(newRoot);
+        LocalDeclarationStatementSyntax usingDeclaration = declaration.WithoutLeadingTrivia().WithUsingKeyword(usingKeyword);
+        return document.WithSyntaxRoot(root.ReplaceNode(declaration, usingDeclaration));
     }
 }

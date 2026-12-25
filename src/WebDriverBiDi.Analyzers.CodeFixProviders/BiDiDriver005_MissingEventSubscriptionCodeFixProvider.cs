@@ -37,7 +37,7 @@ public class BiDiDriver005_MissingEventSubscriptionCodeFixProvider : CodeFixProv
     }
 
     /// <inheritdoc/>
-    public sealed override Task RegisterCodeFixesAsync(CodeFixContext context)
+    public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
         Diagnostic diagnostic = context.Diagnostics.First();
 
@@ -48,7 +48,20 @@ public class BiDiDriver005_MissingEventSubscriptionCodeFixProvider : CodeFixProv
         // keeps the two from disagreeing about which calls count or which shapes can be amended.
         if (!diagnostic.Properties.TryGetValue(BiDiDriver005_MissingEventSubscriptionAnalyzer.EventsArgumentSpanKey, out string? eventsArgumentSpan))
         {
-            return Task.CompletedTask;
+            return;
+        }
+
+        // The subscription is extended only when it is sent through the driver whose event is observed. Another
+        // driver's subscription does nothing for this one, and naming this driver's event there may not even compile.
+        SyntaxNode root = (await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false))!;
+        SemanticModel semanticModel = (await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
+        InvocationExpressionSyntax addObserverCall = (InvocationExpressionSyntax)root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
+        InvocationExpressionSyntax subscribeCall = root.FindNode(ParseSpan(eventsArgumentSpan!), getInnermostNodeForTie: true).Ancestors().OfType<InvocationExpressionSyntax>().First();
+        ISymbol? observedDriver = GetChainRootSymbol(GetObservableEvent(addObserverCall), semanticModel, context.CancellationToken);
+        if (observedDriver is null
+            || !SymbolEqualityComparer.Default.Equals(observedDriver, GetChainRootSymbol(subscribeCall.Expression, semanticModel, context.CancellationToken)))
+        {
+            return;
         }
 
         // Get the event name from the diagnostic message for the code action title.
@@ -63,8 +76,25 @@ public class BiDiDriver005_MissingEventSubscriptionCodeFixProvider : CodeFixProv
                 createChangedDocument: c => AddEventToSubscribeAsync(context.Document, diagnostic, ParseSpan(eventsArgumentSpan!), c),
                 equivalenceKey: nameof(BiDiDriver005_MissingEventSubscriptionCodeFixProvider)),
             diagnostic);
+    }
 
-        return Task.CompletedTask;
+    /// <summary>
+    /// Gets the symbol of the identifier a member access chain starts from: the driver variable of
+    /// <c>driver.Log.OnEntryAdded</c>, <c>driver.Session.SubscribeAsync</c> and <c>driver.ExecuteCommandAsync</c>.
+    /// </summary>
+    /// <param name="chain">The member access chain.</param>
+    /// <param name="semanticModel">The semantic model for the document.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The symbol, or <see langword="null"/> when the chain starts from anything else, such as a construction or a call.</returns>
+    private static ISymbol? GetChainRootSymbol(ExpressionSyntax chain, SemanticModel semanticModel, CancellationToken cancellationToken)
+    {
+        ExpressionSyntax current = chain;
+        while (current is MemberAccessExpressionSyntax memberAccess)
+        {
+            current = memberAccess.Expression;
+        }
+
+        return current is IdentifierNameSyntax identifier ? semanticModel.GetSymbolInfo(identifier, cancellationToken).Symbol : null;
     }
 
     /// <summary>
@@ -110,6 +140,14 @@ public class BiDiDriver005_MissingEventSubscriptionCodeFixProvider : CodeFixProv
     /// </remarks>
     private static ExpressionSyntax BuildEventNameExpression(InvocationExpressionSyntax addObserverCall)
     {
+        return SyntaxFactory.MemberAccessExpression(
+            SyntaxKind.SimpleMemberAccessExpression,
+            GetObservableEvent(addObserverCall).WithoutTrivia(),
+            SyntaxFactory.IdentifierName("EventName"));
+    }
+
+    private static ExpressionSyntax GetObservableEvent(InvocationExpressionSyntax addObserverCall)
+    {
         ExpressionSyntax observableEvent = ((MemberAccessExpressionSyntax)addObserverCall.Expression).Expression;
 
         // A Subscribe call is made on the IObservable<T> adapter, so the event is one step further back.
@@ -119,10 +157,7 @@ public class BiDiDriver005_MissingEventSubscriptionCodeFixProvider : CodeFixProv
             observableEvent = ((MemberAccessExpressionSyntax)adapterCall.Expression).Expression;
         }
 
-        return SyntaxFactory.MemberAccessExpression(
-            SyntaxKind.SimpleMemberAccessExpression,
-            observableEvent.WithoutTrivia(),
-            SyntaxFactory.IdentifierName("EventName"));
+        return observableEvent;
     }
 
     private static ExpressionSyntax AddEventNameToArrayExpression(ExpressionSyntax arrayExpression, ExpressionSyntax newElement, LanguageVersion languageVersion)
@@ -177,15 +212,18 @@ public class BiDiDriver005_MissingEventSubscriptionCodeFixProvider : CodeFixProv
                         arrayExpression.WithoutTrivia(),
                         SyntaxFactory.Token(SyntaxKind.CommaToken).WithTrailingTrivia(SyntaxFactory.Space),
                         newElement,
-                    })));
+                    })))
+                .WithTriviaFrom(arrayExpression);
         }
 
+        // The comments around the single argument stay around the list that replaces it.
         return SyntaxFactory.CollectionExpression(
             SyntaxFactory.SeparatedList<CollectionElementSyntax>(new SyntaxNodeOrToken[]
             {
                 SyntaxFactory.ExpressionElement(arrayExpression.WithoutTrivia()),
                 SyntaxFactory.Token(SyntaxKind.CommaToken).WithTrailingTrivia(SyntaxFactory.Space),
                 SyntaxFactory.ExpressionElement(newElement),
-            }));
+            }))
+            .WithTriviaFrom(arrayExpression);
     }
 }

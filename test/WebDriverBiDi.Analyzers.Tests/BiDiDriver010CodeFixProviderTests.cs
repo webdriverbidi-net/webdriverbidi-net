@@ -6,9 +6,12 @@
 namespace WebDriverBiDi.Analyzers.Tests;
 
 using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Testing;
 
 /// <summary>
@@ -454,5 +457,90 @@ public class BiDiDriver010CodeFixProviderTests
             """;
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider>(testCode);
+    }
+
+
+    /// <summary>
+    /// Tests that a command whose receiver begins with another call is awaited as a whole, rather than
+    /// the inner call being awaited.
+    /// </summary>
+    /// <param name="statement">The fire-and-forget statement, with the reported call marked.</param>
+    /// <param name="fixedStatement">The statement expected after the fix.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("{|#0:holder.GetDriver().Session.StatusAsync()|};", "await holder.GetDriver().Session.StatusAsync();")]
+    [InlineData("holder?{|#0:.GetDriver().Session.StatusAsync()|};", "await (holder?.GetDriver().Session.StatusAsync() ?? Task.CompletedTask);")]
+    public async Task FireAndForgetOnReceiverBeginningWithACall_IsAwaitedAsAWhole(string statement, string fixedStatement)
+    {
+        const string Template = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class Holder
+                {
+                    public BiDiDriver GetDriver() => new BiDiDriver();
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(Holder holder)
+                    {
+                        STATEMENT
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(
+            BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("StatusAsync");
+
+        RealAssemblyCodeFixTest<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider> testState = new()
+        {
+            TestCode = Template.Replace("STATEMENT", statement, System.StringComparison.Ordinal),
+            FixedCode = Template.Replace("STATEMENT", fixedStatement, System.StringComparison.Ordinal),
+        };
+        testState.ExpectedDiagnostics.Add(expected);
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that a command a longer chain continues from is awaited through the end of that chain in
+    /// the syntax tree, as the text of the fix reads, rather than inside it.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task FireAndForgetContinuedByAChain_IsAwaitedThroughTheEndOfTheChain()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        driver.Session.StatusAsync().ConfigureAwait(false);
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        CodeAction action = Assert.Single(actions);
+        ImmutableArray<CodeActionOperation> operations = await action.GetOperationsAsync(TestContext.Current.CancellationToken);
+        Document changedDocument = Assert.Single(operations.OfType<ApplyChangesOperation>()).ChangedSolution.GetDocument(document.Id)!;
+        SyntaxNode changedRoot = (await changedDocument.GetSyntaxRootAsync(TestContext.Current.CancellationToken))!;
+        AwaitExpressionSyntax awaitExpression = Assert.Single(changedRoot.DescendantNodes().OfType<AwaitExpressionSyntax>());
+        Assert.Equal("driver.Session.StatusAsync().ConfigureAwait(false)", awaitExpression.Expression.ToString());
+        Assert.IsType<ExpressionStatementSyntax>(awaitExpression.Parent);
     }
 }
