@@ -1630,4 +1630,51 @@ public class BiDiDriver012AnalyzerTests
             testCode,
             new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(0).WithArguments("driver"));
     }
+
+
+    [Fact]
+    public async Task DisposeAsync_InNestedFunction_IsJudgedByThatFunctionAlone()
+    {
+        // A StopAsync written before the function is declared says nothing about when the function runs.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private readonly BiDiDriver driver = new BiDiDriver();
+
+                    public async Task StoppedOutside()
+                    {
+                        await this.driver.StopAsync();
+                        Func<Task> expressionLambda = async () => await {|#0:this.driver.DisposeAsync()|};
+                        Func<Task> blockLambda = async () => { await {|#1:this.driver.DisposeAsync()|}; };
+                        async Task LocalFunction() => await {|#2:this.driver.DisposeAsync()|};
+                        await expressionLambda();
+                        await blockLambda();
+                        await LocalFunction();
+                    }
+
+                    public async Task StoppedInside()
+                    {
+                        Func<Task> cleanup = async () =>
+                        {
+                            await this.driver.StopAsync();
+                            await this.driver.DisposeAsync();
+                        };
+                        await cleanup();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(0).WithArguments("driver"),
+            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(1).WithArguments("driver"),
+            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(2).WithArguments("driver"));
+    }
 }

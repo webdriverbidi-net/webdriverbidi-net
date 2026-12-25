@@ -367,8 +367,8 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             if (!AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(ancestor))
             {
                 // The DisposeAsync call runs when the enclosing delegate is invoked, not at its
-                // textual position, so an outer block's timing does not apply to it.
-                break;
+                // textual position, so a StopAsync written outside the function says nothing about it.
+                return false;
             }
 
             if (ancestor is BlockSyntax or SwitchSectionSyntax && HasStopAsyncBeforeInBlock(ancestor, variableName, disposeAsyncCall))
