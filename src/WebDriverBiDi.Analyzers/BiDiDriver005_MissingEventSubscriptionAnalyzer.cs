@@ -82,7 +82,9 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
         // GetBodyDescendantNodes covers block bodies, expression bodies, and top-level programs alike.
         foreach (InvocationExpressionSyntax invocation in AnalyzerSymbolHelpers.GetBodyDescendantNodes(context.Node).OfType<InvocationExpressionSyntax>())
         {
-            if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
+            // The call may be made through a conditional access (observable?.AddObserver(...)), so its receiver is
+            // read through one; a call on no receiver at all is not one this pass cares about.
+            if (GetReceiver(invocation.Expression) is not { } eventExpression)
             {
                 continue;
             }
@@ -90,7 +92,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
             // Cheap syntactic pre-filter before the expensive semantic bind: skip any invocation
             // whose member name is not one this pass cares about. The bound symbol's name is
             // therefore already known, so only the null (unresolved) case needs re-checking.
-            string methodName = memberAccess.Name.Identifier.ValueText;
+            string methodName = AnalyzerSymbolHelpers.GetInvokedName(invocation)!.Identifier.ValueText;
             if (methodName is not ("AddObserver" or "AddDataCollector" or "Subscribe"))
             {
                 continue;
@@ -104,15 +106,16 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
 
             // Every one of the three shapes needs the same remote subscription. Subscribe is reached
             // through the IObservable<T> adapter, so the event is the receiver of that ToObservable call.
-            ExpressionSyntax eventExpression = memberAccess.Expression;
             if (methodName == "Subscribe")
             {
-                if (eventExpression is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ToObservable" } adapterAccess })
+                if (eventExpression is not InvocationExpressionSyntax adapterCall
+                    || AnalyzerSymbolHelpers.GetInvokedName(adapterCall)?.Identifier.ValueText != "ToObservable"
+                    || GetReceiver(adapterCall.Expression) is not { } adaptedEvent)
                 {
                     continue;
                 }
 
-                eventExpression = adapterAccess.Expression;
+                eventExpression = adaptedEvent;
             }
 
             // Check that the subscription is made on a Module's ObservableEvent
@@ -313,8 +316,10 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
         // driver may be spelled any way that has that type — a local, a parameter, a field reached
         // through `this`, a property of another object, or the result of a call — and the caller
         // decides which of those spellings this body can judge.
-        if (expression is not MemberAccessExpressionSyntax eventAccess
-            || eventAccess.Expression is not MemberAccessExpressionSyntax moduleAccess)
+        // Either step may be a conditional access: driver?.Log.OnEntryAdded, driver.Log?.OnEntryAdded.
+        ExpressionSyntax? moduleAccess = GetReceiver(expression);
+        ExpressionSyntax? moduleReceiver = moduleAccess is null ? null : GetReceiver(moduleAccess);
+        if (moduleAccess is null || moduleReceiver is null)
         {
             return false;
         }
@@ -324,15 +329,36 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
             return false;
         }
 
-        if (!AnalyzerSymbolHelpers.IsCommandExecutorType(context.SemanticModel.GetTypeInfo(moduleAccess.Expression).Type))
+        if (!AnalyzerSymbolHelpers.IsCommandExecutorType(context.SemanticModel.GetTypeInfo(moduleReceiver).Type))
         {
             return false;
         }
 
         // Extract the EventName from the ObservableEvent property
         eventName = GetEventNameFromProperty(context, expression);
-        driverExpression = moduleAccess.Expression;
+        driverExpression = moduleReceiver;
         return eventName != null;
+    }
+
+    /// <summary>
+    /// Gets the expression a member is read from, whether it is written as a member access (<c>receiver.Member</c>)
+    /// or as the member binding of a conditional access (<c>receiver?.Member</c>).
+    /// </summary>
+    /// <param name="member">The member expression.</param>
+    /// <returns>The receiver, or <see langword="null"/> when the expression is neither shape.</returns>
+    private static ExpressionSyntax? GetReceiver(ExpressionSyntax member)
+    {
+        return member switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Expression,
+
+            // A member binding always sits in the non-null branch of the conditional access that supplies its receiver.
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Ancestors()
+                .OfType<ConditionalAccessExpressionSyntax>()
+                .First(conditionalAccess => conditionalAccess.WhenNotNull.Span.Contains(memberBinding.Span))
+                .Expression,
+            _ => null,
+        };
     }
 
     private static string? GetEventNameFromProperty(SyntaxNodeAnalysisContext context, ExpressionSyntax expression)
@@ -368,17 +394,13 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
 
         foreach (InvocationExpressionSyntax invocation in AnalyzerSymbolHelpers.GetBodyDescendantNodes(node).OfType<InvocationExpressionSyntax>())
         {
-            if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
-            {
-                continue;
-            }
-
             // Cheap syntactic pre-filter before the expensive semantic bind: skip any invocation
             // whose member name is not one this pass cares about. A subscription is sent either as
             // Session.SubscribeAsync(parameters) or, at the driver level, as
             // ExecuteCommandAsync(parameters) with the same SubscribeCommandParameters; the remote end
-            // sees the same command either way, so both spellings count.
-            string memberName = memberAccess.Name.Identifier.ValueText;
+            // sees the same command either way, so both spellings count, through a conditional access too
+            // (session?.SubscribeAsync(parameters)).
+            string? memberName = AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText;
             if (memberName != "SubscribeAsync" && memberName != "ExecuteCommandAsync")
             {
                 continue;

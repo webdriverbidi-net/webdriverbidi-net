@@ -4065,4 +4065,120 @@ public class BiDiDriver005AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode);
     }
+
+
+    [Fact]
+    public async Task SubscriptionSentThroughConditionalAccess_Counts()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task ThroughSessionLocal()
+                    {
+                        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        driver.Log.OnEntryAdded.AddObserver(e => { });
+                        SessionModule? session = driver.Session;
+                        await (session?.SubscribeAsync(new SubscribeCommandParameters("log.entryAdded")) ?? Task.CompletedTask);
+                    }
+
+                    public async Task ThroughDriver()
+                    {
+                        BiDiDriver? driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        driver?.Log.OnEntryAdded.AddObserver(e => { });
+                        await (driver?.Session.SubscribeAsync(new SubscribeCommandParameters("log.entryAdded")) ?? Task.CompletedTask);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task ObserverAddedThroughConditionalAccess_IsJudgedAgainstItsDriver()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task Unsubscribed(IObserver<EntryAddedEventArgs> observer)
+                    {
+                        BiDiDriver? driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        driver?{|#0:.Log.OnEntryAdded.AddObserver(e => { })|};
+                        driver.Log?{|#1:.OnEntryAdded.AddObserver(e => { })|};
+                        driver.Log.OnEntryAdded?{|#2:.AddObserver(e => { })|};
+                        driver?.Log.OnEntryAdded?{|#3:.ToObservable().Subscribe(observer)|};
+                        driver.Log.OnEntryAdded?{|#4:.AddDataCollector()|};
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters("network.beforeRequestSent"));
+                    }
+
+                    public async Task SubscribedOnAnotherDriver(Func<Task>[] steps)
+                    {
+                        await steps[0]();
+                        BiDiDriver? first = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        BiDiDriver? second = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        second?{|#5:.Log.OnEntryAdded.AddObserver(e => { })|};
+                        await (first?.Session.SubscribeAsync(new SubscribeCommandParameters("log.entryAdded")) ?? Task.CompletedTask);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("log.entryAdded"),
+            new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(1).WithArguments("log.entryAdded"),
+            new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(2).WithArguments("log.entryAdded"),
+            new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(3).WithArguments("log.entryAdded", "Subscribe"),
+            new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(4).WithArguments("log.entryAdded", "AddDataCollector"),
+            new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(5).WithArguments("log.entryAdded"));
+    }
+
+    [Fact]
+    public async Task CallsThatAreNotMadeOnADriversEvent_NoDiagnostic()
+    {
+        // A module held in a local, an observable that is not the event's adapter, and a call with no name to read.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(IObserver<int> observer, Func<IObservable<int>>[] factories)
+                    {
+                        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        LogModule log = driver.Log;
+                        log.OnEntryAdded.AddObserver(e => { });
+
+                        IObservable<int> ToObservable() => factories[0]();
+                        ToObservable().Subscribe(observer);
+                        factories[0]().Subscribe(observer);
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters("network.beforeRequestSent"));
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode);
+    }
 }

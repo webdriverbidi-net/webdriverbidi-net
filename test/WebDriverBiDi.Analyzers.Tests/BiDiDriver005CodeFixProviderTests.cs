@@ -1710,4 +1710,43 @@ public class BiDiDriver005CodeFixProviderTests
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(action, document);
         Assert.Contains(expected, fixedText);
     }
+
+
+    /// <summary>
+    /// Tests that no fix is offered for an event or a subscription reached through a conditional access,
+    /// from which the event name cannot be written as it stands.
+    /// </summary>
+    /// <param name="observation">The call that observes the event.</param>
+    /// <param name="subscription">The call that sends the subscription.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("driver.Log.OnEntryAdded?.AddObserver(e => { })", "await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"network.beforeRequestSent\"))")]
+    [InlineData("driver?.Log.OnEntryAdded.AddObserver(e => { })", "await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"network.beforeRequestSent\"))")]
+    [InlineData("driver.Log.OnEntryAdded?.ToObservable().Subscribe(observer)", "await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"network.beforeRequestSent\"))")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { })", "await (driver?.Session.SubscribeAsync(new SubscribeCommandParameters(\"network.beforeRequestSent\")) ?? Task.CompletedTask)")]
+    public async Task EventOrSubscriptionThroughConditionalAccess_OffersNoCodeAction(string observation, string subscription)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(IObserver<EntryAddedEventArgs> observer)
+                    {
+                        BiDiDriver? driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        {{observation}};
+                        {{subscription}};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider>(testCode);
+    }
 }
