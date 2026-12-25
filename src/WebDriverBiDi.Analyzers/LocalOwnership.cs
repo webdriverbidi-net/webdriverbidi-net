@@ -51,9 +51,10 @@ internal static class LocalOwnership
     /// <param name="isOwnershipTransfer">Determines whether passing the local as an argument hands it over.</param>
     /// <returns><see langword="true"/> if the local is returned, stored, passed, or placed in a collection; otherwise <see langword="false"/>.</returns>
     /// <remarks>
-    /// The mention may be wrapped (<c>return (local);</c>, <c>return local!;</c>, a cast, or one arm of a conditional)
-    /// before it reaches the construct that hands it over, so the wrappers are peeled first. A mention that merely uses
-    /// the local has a parent outside the list below.
+    /// The mention may be wrapped (<c>return (local);</c>, <c>return local!;</c>, a cast, one arm of a conditional, or
+    /// an operand of <c>as</c> or <c>??</c>) before it reaches the construct that hands it over, so the wrappers are
+    /// peeled first. A local given another name is handed on: whatever happens to it happens under that name. A
+    /// mention that merely uses the local has a parent outside the list below.
     /// </remarks>
     internal static bool IsHandedOff(IEnumerable<SyntaxNode> scopeNodes, string variableName, Func<ArgumentSyntax, bool> isOwnershipTransfer)
     {
@@ -104,9 +105,22 @@ internal static class LocalOwnership
 
     private static bool IsHandOffPosition(IdentifierNameSyntax identifier, Func<ArgumentSyntax, bool> isOwnershipTransfer)
     {
+        // local as IDisposable and other ?? local are the same object under another type or name.
         SyntaxNode mention = AnalyzerSymbolHelpers.PeelExpressionWrappers(identifier);
+        bool isRetyped = false;
+        while (mention.Parent is BinaryExpressionSyntax binary && (binary.IsKind(SyntaxKind.AsExpression) || binary.IsKind(SyntaxKind.CoalesceExpression)))
+        {
+            mention = AnalyzerSymbolHelpers.PeelExpressionWrappers(binary);
+            isRetyped = true;
+        }
+
         return mention.Parent switch
         {
+            // What is called through the other type is not followed: (local as IDisposable)?.Dispose().
+            MemberAccessExpressionSyntax or ConditionalAccessExpressionSyntax => isRetyped,
+
+            // Given another name by a pattern: local is IDisposable disposable.
+            IsPatternExpressionSyntax patternMatch => patternMatch.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any(),
             ReturnStatementSyntax or YieldStatementSyntax => true,
             AssignmentExpressionSyntax assignment => assignment.Right == mention,
             ArgumentSyntax argument => isOwnershipTransfer(argument),

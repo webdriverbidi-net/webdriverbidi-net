@@ -554,4 +554,59 @@ public class BiDiDriver041AnalyzerTests
             }
             """;
     }
+
+
+    [Fact]
+    public async Task DriverGivenAnotherNameOrType_IsHandedOn()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public IAsyncDisposable AsConversion()
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        IAsyncDisposable? disposable = driver as IAsyncDisposable;
+                        return disposable!;
+                    }
+
+                    public IAsyncDisposable Coalesced(IAsyncDisposable? other)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        return other ?? driver;
+                    }
+
+                    public async Task Pattern()
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        if (driver is IAsyncDisposable disposable)
+                        {
+                            await disposable.DisposeAsync();
+                        }
+                    }
+
+                    public async Task ReceiverThroughAs()
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await (driver as IAsyncDisposable).DisposeAsync();
+                    }
+
+                    public bool OnlyTested()
+                    {
+                        BiDiDriver {|#0:driver|} = new BiDiDriver();
+                        return driver is IAsyncDisposable;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver041_UndisposedDriverResourceAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver041_UndisposedDriverResourceAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("BiDiDriver", "driver"));
+    }
 }
