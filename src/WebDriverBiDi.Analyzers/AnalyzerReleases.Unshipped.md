@@ -9,3 +9,4 @@ BIDI040 | Usage       | Error    | BiDiDriver040_TransportOrConnectionUseAfterDi
 BIDI041 | Reliability | Warning  | BiDiDriver041_UndisposedDriverResourceAnalyzer
 BIDI042 | Reliability | Warning  | BiDiDriver042_UnregisteredSerializableTypeAnalyzer
 BIDI043 | Reliability | Warning  | BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer
+BIDI044 | Reliability | Warning  | BiDiDriver044_SubscriptionBeforeObserverAnalyzer

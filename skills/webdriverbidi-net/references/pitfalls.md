@@ -2,7 +2,7 @@
 
 The rules in SKILL.md, with the reason for each. The WebDriverBiDi.Analyzers package reports many of these at compile time. Source: https://webdriverbidi-net.github.io/webdriverbidi-net/articles/common-pitfalls.html
 
-1. **Observer without a subscription.** `AddObserver` only registers a handler in the process. The browser sends an event only after `Session.SubscribeAsync` asks for it.
+1. **Observer without a subscription.** `AddObserver` only registers a handler in the process. The browser sends an event only after `Session.SubscribeAsync` asks for it (BIDI005). Add the observer first: an event that arrives before it is lost (BIDI044).
 2. **Blocking the transport thread.** Every message is read on one task. A synchronous handler that blocks stalls all of them; one that awaits a command's response deadlocks. `RunHandlerAsynchronously` detaches the handler's task, but an `async` handler still starts on the reading task, so yield first.
 3. **Racing asynchronous handlers.** A command returns when the browser answers it; the handlers of the events it caused may still be running. Use `StartCapturingTasks` and `WaitForCapturedTasksCompleteAsync`.
 4. **Registering too late.** `RegisterModule`, `RegisterEvent`, and `RegisterTypeInfoResolverAsync` throw `InvalidOperationException` after `StartAsync`, because every message must have a deserializer before messages flow. Observers may be added at any time, but before subscribing.

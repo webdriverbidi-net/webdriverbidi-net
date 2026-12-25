@@ -27,9 +27,9 @@
 
          The remaining Error-level rules (BIDI001/002/003/010/020/024/026/027/029/033/035) stay active so a
          genuine lifecycle mistake in a sample still fails the build, as do BIDI012, BIDI025, BIDI028,
-         BIDI030 and BIDI043, whose subjects — disposing without stopping, an async void handler, a value
-         outside the specification range, and starting a capture session twice — a sample has no
-         reason to exhibit. -->
+         BIDI030, BIDI043 and BIDI044, whose subjects — disposing without stopping, an async void handler,
+         a value outside the specification range, starting a capture session twice, and subscribing
+         before observing — a sample has no reason to exhibit. -->
     <NoWarn>$(NoWarn);CS1998;BIDI004;BIDI005;BIDI006;BIDI007;BIDI008;BIDI009;BIDI013;BIDI014;BIDI016;BIDI021;BIDI022;BIDI031;BIDI041</NoWarn>
   </PropertyGroup>
 

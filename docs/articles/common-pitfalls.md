@@ -65,7 +65,7 @@ Always add observer first, then subscribe through the Session module:
 
 [!code-csharp[Subscribe Multiple Events](../code/common-pitfalls/CommonPitfallsSamples.cs#SubscribeMultipleEvents)]
 
-**Key Takeaway:** Adding an observer only registers your handler locally. You must explicitly subscribe through `Session.SubscribeAsync()` to tell the browser to send events.
+**Key Takeaway:** Adding an observer only registers your handler locally. You must explicitly subscribe through `Session.SubscribeAsync()` to tell the browser to send events. Subscribe after the observer is added, not before: the [BIDI044](advanced/analyzers.md#bidi044) analyzer reports a subscription written ahead of the first observer for its event.
 
 ---
 
