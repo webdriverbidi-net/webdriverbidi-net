@@ -1332,4 +1332,40 @@ public class BiDiDriver003AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task RegisterTypeInfoResolverAsync_AfterDoLoopLeftByBreakBeforeStart_NoDiagnostic()
+    {
+        // A break leaves the loop with the state it is reached with, so the start after it has not certainly run.
+        string testCode = """
+            using System.Text.Json.Serialization.Metadata;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, bool skip, IJsonTypeInfoResolver resolver)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        do
+                        {
+                            if (skip)
+                            {
+                                break;
+                            }
+
+                            await driver.StartAsync(url);
+                        }
+                        while (false);
+
+                        await driver.RegisterTypeInfoResolverAsync(resolver);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer>(testCode);
+    }
 }

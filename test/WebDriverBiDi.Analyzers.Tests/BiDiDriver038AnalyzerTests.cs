@@ -475,4 +475,46 @@ public class BiDiDriver038AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task UseAfterSwitchSectionLeftByBreakBeforeDispose_ReportsNothing()
+    {
+        // A break is a way out of the switch from wherever in a section it is written, so the disposal after it has not
+        // certainly run.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, int kind, bool keep)
+                    {
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        switch (kind)
+                        {
+                            case 1:
+                                if (keep)
+                                {
+                                    break;
+                                }
+
+                                observer.Dispose();
+                                break;
+                            default:
+                                observer.Dispose();
+                                break;
+                        }
+
+                        Task[] tasks = observer.GetCapturedTasks();
+                    }
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode);
+    }
 }

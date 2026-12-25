@@ -2425,4 +2425,219 @@ public class BiDiDriver001AnalyzerTests
             test,
             new DiagnosticResult(BiDiDriver001_ModuleRegistrationAfterStartAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error).WithLocation(0).WithArguments("new CustomModule( driver)"));
     }
+
+    [Fact]
+    public async Task RegisterModule_AfterLoopOrSwitchLeftByJump_ReportsNothing()
+    {
+        // A break leaves a loop or a switch with the state it is reached with, and a continue ends the iteration with it,
+        // so the start that follows the jump has not certainly run.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task DoBreak(string url, bool skip)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        do
+                        {
+                            if (skip)
+                            {
+                                break;
+                            }
+
+                            await driver.StartAsync(url);
+                        }
+                        while (false);
+
+                        driver.RegisterModule(new CustomModule(driver));
+                    }
+
+                    public async Task DoContinue(string url, bool skip)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        do
+                        {
+                            if (skip)
+                            {
+                                continue;
+                            }
+
+                            await driver.StartAsync(url);
+                        }
+                        while (false);
+
+                        driver.RegisterModule(new CustomModule(driver));
+                    }
+
+                    public async Task SwitchBreak(string url, int kind, bool skip)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        switch (kind)
+                        {
+                            case 1:
+                                if (skip)
+                                {
+                                    break;
+                                }
+
+                                await driver.StartAsync(url);
+                                break;
+                            default:
+                                await driver.StartAsync(url);
+                                break;
+                        }
+
+                        driver.RegisterModule(new CustomModule(driver));
+                    }
+
+                    public async Task WhileBreak(string url, bool more, bool stop)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.StartAsync(url);
+                        while (more)
+                        {
+                            await driver.StopAsync();
+                            if (stop)
+                            {
+                                break;
+                            }
+
+                            await driver.StartAsync(url);
+                        }
+
+                        driver.RegisterModule(new CustomModule(driver));
+                    }
+
+                    public async Task ForEachBreak(string url, int[] items)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.StartAsync(url);
+                        foreach (int item in items)
+                        {
+                            await driver.StopAsync();
+                            if (item > 0)
+                            {
+                                break;
+                            }
+
+                            await driver.StartAsync(url);
+                        }
+
+                        driver.RegisterModule(new CustomModule(driver));
+                    }
+
+                    public async Task ForContinue(string url, int count)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.StartAsync(url);
+                        for (int i = 0; i < count; i++)
+                        {
+                            await driver.StopAsync();
+                            if (i > 0)
+                            {
+                                continue;
+                            }
+
+                            await driver.StartAsync(url);
+                        }
+
+                        driver.RegisterModule(new CustomModule(driver));
+                    }
+                }
+
+                public class CustomModule : Module
+                {
+                    public CustomModule(IBiDiModuleHost driver) : base(driver) { }
+                    public override string ModuleName => "custom";
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task RegisterModule_AfterLoopLeftStartedOnEveryWayOut_ReportsDiagnostic()
+    {
+        // The loop is left through its break or its condition, and the driver is started on both.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, bool done)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        do
+                        {
+                            await driver.StartAsync(url);
+                            if (done)
+                            {
+                                break;
+                            }
+                        }
+                        while (!done);
+
+                        {|#0:driver.RegisterModule(new CustomModule(driver))|};
+                    }
+                }
+
+                public class CustomModule : Module
+                {
+                    public CustomModule(IBiDiModuleHost driver) : base(driver) { }
+                    public override string ModuleName => "custom";
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver001_ModuleRegistrationAfterStartAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("new CustomModule(driver)");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer>(testCode, expected);
+    }
+
+    [Fact]
+    public async Task RegisterModule_InMemberWithGoto_ReportsNothing()
+    {
+        // A goto runs statements in an order the walk does not visit them in: here the registration is written after the
+        // start and runs before it. A member that contains one is not tracked.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        goto register;
+                    start:
+                        await driver.StartAsync(url);
+                        return;
+                    register:
+                        driver.RegisterModule(new CustomModule(driver));
+                        goto start;
+                    }
+                }
+
+                public class CustomModule : Module
+                {
+                    public CustomModule(IBiDiModuleHost driver) : base(driver) { }
+                    public override string ModuleName => "custom";
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer>(testCode);
+    }
 }

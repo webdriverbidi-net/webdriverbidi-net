@@ -2074,4 +2074,155 @@ public class BiDiDriver020AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
     }
+
+    [Fact]
+    public async Task Wait_AfterLoopOrSwitchLeftByJump_ReportsNothing()
+    {
+        // A break leaves a loop or a switch with the state it is reached with, and a continue ends the iteration with it,
+        // so the session may still be open after a stop that follows the jump.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task DoBreak(ObservableEvent<NavigationEventArgs> navigated, bool keep)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        observer.StartCapturingTasks();
+                        do
+                        {
+                            if (keep)
+                            {
+                                break;
+                            }
+
+                            observer.StopCapturingTasks();
+                        }
+                        while (false);
+
+                        await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                    }
+
+                    public async Task DoContinue(ObservableEvent<NavigationEventArgs> navigated, bool keep)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        observer.StartCapturingTasks();
+                        do
+                        {
+                            if (keep)
+                            {
+                                continue;
+                            }
+
+                            observer.StopCapturingTasks();
+                        }
+                        while (false);
+
+                        await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                    }
+
+                    public async Task SwitchBreak(ObservableEvent<NavigationEventArgs> navigated, int kind, bool keep)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        observer.StartCapturingTasks();
+                        switch (kind)
+                        {
+                            case 1:
+                                if (keep)
+                                {
+                                    break;
+                                }
+
+                                observer.StopCapturingTasks();
+                                break;
+                            default:
+                                observer.StopCapturingTasks();
+                                break;
+                        }
+
+                        await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                    }
+
+                    public async Task WhileBreak(ObservableEvent<NavigationEventArgs> navigated, bool more, bool done)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        while (more)
+                        {
+                            observer.StartCapturingTasks();
+                            if (done)
+                            {
+                                break;
+                            }
+
+                            observer.StopCapturingTasks();
+                        }
+
+                        await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                    }
+
+                    public async Task Goto(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        goto start;
+                    wait:
+                        await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                        return;
+                    start:
+                        observer.StartCapturingTasks();
+                        goto wait;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task Wait_AfterDoLoopLeftStoppedOnEveryWayOut_ReportsError()
+    {
+        // The loop is left through its break or its condition, and the session is closed on both.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(ObservableEvent<NavigationEventArgs> navigated, bool more, bool done)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        observer.StartCapturingTasks();
+                        do
+                        {
+                            observer.StopCapturingTasks();
+                            if (done)
+                            {
+                                break;
+                            }
+                        }
+                        while (more);
+
+                        await {|#0:observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5))|};
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(
+            BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("WaitForCapturedTasksAsync", "observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode, expected);
+    }
 }

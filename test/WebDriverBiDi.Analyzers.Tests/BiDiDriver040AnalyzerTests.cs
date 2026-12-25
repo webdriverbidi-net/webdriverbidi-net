@@ -367,4 +367,39 @@ public class BiDiDriver040AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task TransportUseAfterDoLoopLeftByContinueBeforeDispose_ReportsNothing()
+    {
+        // A continue ends the iteration with the state it is reached with, so the disposal after it has not certainly run.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi.Protocol;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(Connection connection, string url, bool keep)
+                    {
+                        Transport transport = new Transport(connection);
+                        do
+                        {
+                            if (keep)
+                            {
+                                continue;
+                            }
+
+                            await transport.DisposeAsync();
+                        }
+                        while (false);
+
+                        await transport.ConnectAsync(url);
+                    }
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode);
+    }
 }

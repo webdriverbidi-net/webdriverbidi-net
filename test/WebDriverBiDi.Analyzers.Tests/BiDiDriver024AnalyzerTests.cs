@@ -2091,8 +2091,8 @@ public class BiDiDriver024AnalyzerTests
     [Fact]
     public async Task StartAsync_AfterLoopLeftOnceStarted_ReportsErrorUnlessBodyLeavesEarly()
     {
-        // A loop left only once its condition finds the driver started leaves it started. A break of the loop's own,
-        // or a goto, leaves without the test; a break of a nested switch or loop does not.
+        // A loop left only once its condition finds the driver started leaves it started. A break of the loop's own
+        // leaves without the test; a break of a nested switch or loop does not.
         string testCode = """
             using System.Collections.Generic;
             using System.Threading.Tasks;
@@ -2124,19 +2124,6 @@ public class BiDiDriver024AnalyzerTests
                         }
 
                         await broken.StartAsync(url);
-
-                        BiDiDriver jumped = new BiDiDriver();
-                        await jumped.StartAsync(url);
-                        while (!jumped.IsStarted)
-                        {
-                            if (flag)
-                            {
-                                goto done;
-                            }
-                        }
-
-                    done:
-                        await jumped.StartAsync(url);
 
                         BiDiDriver switched = new BiDiDriver();
                         await switched.StartAsync(url);
@@ -2404,5 +2391,116 @@ public class BiDiDriver024AnalyzerTests
             """;
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task StartAsync_AfterLoopOrSwitchLeftByBreakBeforeStart_ReportsNothing()
+    {
+        // A break leaves a loop or a switch with the state it is reached with, so the start that follows the break has not
+        // certainly run.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task DoBreak(string url, bool skip)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        do
+                        {
+                            if (skip)
+                            {
+                                break;
+                            }
+
+                            await driver.StartAsync(url);
+                        }
+                        while (false);
+
+                        await driver.StartAsync(url);
+                    }
+
+                    public async Task SwitchBreak(string url, int kind, bool skip)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        switch (kind)
+                        {
+                            case 1:
+                                if (skip)
+                                {
+                                    break;
+                                }
+
+                                await driver.StartAsync(url);
+                                break;
+                            default:
+                                await driver.StartAsync(url);
+                                break;
+                        }
+
+                        await driver.StartAsync(url);
+                    }
+
+                    public async Task Goto(string url, bool skip)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        if (skip)
+                        {
+                            goto start;
+                        }
+
+                        await driver.StartAsync(url);
+                        return;
+                    start:
+                        await driver.StartAsync(url);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task StartAsync_AfterRetryLoopLeftByBreakOnceStarted_ReportsError()
+    {
+        // The loop is left through the break after a start, or through a condition that finds the driver started.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        while (!driver.IsStarted)
+                        {
+                            try
+                            {
+                                await driver.StartAsync(url);
+                                break;
+                            }
+                            catch (TimeoutException)
+                            {
+                            }
+                        }
+
+                        await {|#0:driver.StartAsync(url)|};
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver024_DuplicateStartAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0);
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(testCode, expected);
     }
 }
