@@ -510,7 +510,7 @@ public class BiDiDriver007CodeFixProviderTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     /// <remarks>
-    /// Synthetic by necessity: this drives the code fix through <see cref="AnalyzerTestHelpers.GetCodeActionsAsync{TAnalyzer, TCodeFix}"/>,
+    /// Synthetic by necessity: this drives the code fix through <see cref="AnalyzerTestHelpers.AssertNoCodeActionAsync{TAnalyzer, TCodeFix}"/>,
     /// which builds an ad-hoc workspace that references only the base framework assemblies (not the real
     /// <c>WebDriverBiDi</c> assembly), so the analyzed source must supply its own stub types.
     /// </remarks>
@@ -540,10 +540,7 @@ public class BiDiDriver007CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, _) = await AnalyzerTestHelpers
-            .GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(source);
-
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(source, referenceWebDriverBiDi: false);
     }
 
     /// <summary>
@@ -553,7 +550,7 @@ public class BiDiDriver007CodeFixProviderTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     /// <remarks>
-    /// Synthetic by necessity: this drives the code fix through <see cref="AnalyzerTestHelpers.GetCodeActionsAsync{TAnalyzer, TCodeFix}"/>,
+    /// Synthetic by necessity: this drives the code fix through <see cref="AnalyzerTestHelpers.AssertNoCodeActionAsync{TAnalyzer, TCodeFix}"/>,
     /// which builds an ad-hoc workspace that references only the base framework assemblies (not the real
     /// <c>WebDriverBiDi</c> assembly), so the analyzed source must supply its own stub types.
     /// </remarks>
@@ -583,10 +580,7 @@ public class BiDiDriver007CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, _) = await AnalyzerTestHelpers
-            .GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(source);
-
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(source, referenceWebDriverBiDi: false);
     }
 
     /// <summary>
@@ -917,12 +911,7 @@ public class BiDiDriver007CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(
-            registrationSource,
-            referenceWebDriverBiDi: true,
-            additionalSource: handlerSource);
-
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(registrationSource, additionalSource: handlerSource);
     }
 
     /// <summary>
