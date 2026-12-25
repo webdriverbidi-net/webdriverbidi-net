@@ -353,6 +353,12 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
 
             ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, finallyEntryState, untrackableNames, tracker);
             ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, capturingState, untrackableNames, tracker);
+
+            // A break or a continue that leaves the statement runs the finally block on its way.
+            foreach (Dictionary<string, bool> jumpState in tracker.GetStatesOfJumpsLeaving(tryStatement))
+            {
+                ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, jumpState, untrackableNames, tracker);
+            }
         }
     }
 

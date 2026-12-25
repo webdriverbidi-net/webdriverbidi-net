@@ -933,6 +933,12 @@ internal sealed class DriverStartStateWalker
             try
             {
                 this.ProcessNode(tryStatement.Finally.Block, driverStartedStatus);
+
+                // A break or a continue that leaves the statement runs the finally block on its way.
+                foreach (Dictionary<string, bool> jumpStatus in this.tracker.GetStatesOfJumpsLeaving(tryStatement))
+                {
+                    this.ProcessNode(tryStatement.Finally.Block, jumpStatus);
+                }
             }
             finally
             {

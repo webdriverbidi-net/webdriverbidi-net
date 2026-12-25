@@ -1709,4 +1709,53 @@ public class BiDiDriver030AnalyzerTests
             new DiagnosticResult(BiDiDriver030_DuplicateCaptureSessionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("observer"),
             new DiagnosticResult(BiDiDriver030_DuplicateCaptureSessionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(1).WithArguments("observer"));
     }
+
+    [Fact]
+    public async Task StartAfterLoopLeftByBreakThroughFinallyThatStarts_ReportsWarning()
+    {
+        // A break or a continue that leaves a try statement runs its finally block on the way, so what the block does
+        // holds where the jump lands.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ObservableEvent<NavigationEventArgs> navigated, bool more, bool done)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        do
+                        {
+                            try
+                            {
+                                if (done)
+                                {
+                                    break;
+                                }
+                            }
+                            finally
+                            {
+                                observer.StartCapturingTasks();
+                            }
+                        }
+                        while (more);
+
+                        {|#0:observer.StartCapturingTasks()|};
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(
+            BiDiDriver030_DuplicateCaptureSessionAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode, expected);
+    }
 }
