@@ -769,8 +769,7 @@ public class BiDiDriver008CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode);
     }
 
     /// <summary>
@@ -798,8 +797,7 @@ public class BiDiDriver008CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode);
     }
 
     /// <summary>
@@ -913,8 +911,7 @@ public class BiDiDriver008CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode);
     }
 
 
@@ -940,8 +937,7 @@ public class BiDiDriver008CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode);
     }
 
     /// <summary>
@@ -1634,6 +1630,7 @@ public class BiDiDriver008CodeFixProviderTests
                             {
                                 return;
                             }
+
                             Console.WriteLine(success.RealmId);
                         }
                         Console.WriteLine("done");
@@ -1683,8 +1680,7 @@ public class BiDiDriver008CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode);
     }
 
     /// <summary>
@@ -1800,5 +1796,220 @@ public class BiDiDriver008CodeFixProviderTests
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(action, document);
         Assert.Contains("if (result is EvaluateResultSuccess success4)", fixedText);
         Assert.Contains("Consume((success4).RealmId);", fixedText);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered where wrapping would change what the code does for the failing case or stop it
+    /// compiling: an <c>as</c> result tested for null, read through a conditional access or coalesced, and a cast whose
+    /// statement assigns a local read after it.
+    /// </summary>
+    /// <param name="statements">The statements.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("var success = result as EvaluateResultSuccess; if (success is null) { Console.WriteLine(\"failed\"); } else { Console.WriteLine(success.Result); }")]
+    [InlineData("var success = result as EvaluateResultSuccess; if (success != null) { Console.WriteLine(success.Result); } else { Console.WriteLine(\"failed\"); }")]
+    [InlineData("var success = result as EvaluateResultSuccess; bool failed = success is null; Console.WriteLine(failed);")]
+    [InlineData("var success = result as EvaluateResultSuccess; if (success is not null) { Console.WriteLine(success.Result); } else { Console.WriteLine(\"failed\"); }")]
+    [InlineData("var success = result as EvaluateResultSuccess; Console.WriteLine(success?.Result?.ToString() ?? \"failed\");")]
+    [InlineData("var success = result as EvaluateResultSuccess; RemoteValue value = success ?? throw new InvalidOperationException();")]
+    [InlineData("RemoteValue value; value = ((EvaluateResultSuccess)result).Result; Console.WriteLine(value);")]
+    public async Task CodeFix_WhereWrappingChangesTheFailingCase_NotOffered(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result)
+                    {
+                        {{statements}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode);
+    }
+
+    [Fact]
+    public async Task CodeFix_InUnbracedIfWithElse_KeepsTheElseOnTheOuterIf()
+    {
+        string testCode = """
+            using System;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result, bool flag)
+                    {
+                        if (flag)
+                            Console.WriteLine({|#0:(EvaluateResultSuccess)result|});
+                        else
+                            Console.WriteLine("skipped");
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result, bool flag)
+                    {
+                        if (flag)
+                        {
+                            if (result is EvaluateResultSuccess success)
+                            {
+                                Console.WriteLine(success);
+                            }
+                        }
+                        else
+                            Console.WriteLine("skipped");
+                    }
+                }
+            }
+            """;
+
+        await VerifyFixAsync(testCode, fixedCode);
+    }
+
+    [Fact]
+    public async Task CodeFix_KeepsEveryCommentOnce()
+    {
+        string testCode = """
+            using System;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result)
+                    {
+                        // before the cast
+                        var success = {|#0:(EvaluateResultSuccess)result|}; // after the cast
+                        // before the use
+                        Console.WriteLine(success.Result); // after the use
+                        Console.WriteLine("done");
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result)
+                    {
+                        // before the cast
+                        if (result is EvaluateResultSuccess success) // after the cast
+                        {
+                            // before the use
+                            Console.WriteLine(success.Result); // after the use
+                        }
+                        Console.WriteLine("done");
+                    }
+                }
+            }
+            """;
+
+        await VerifyFixAsync(testCode, fixedCode);
+    }
+
+    private static async Task VerifyFixAsync(string testCode, string fixedCode)
+    {
+        RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EvaluateResultSuccess"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task CodeFix_WritingOnlyAParameterOrALocalOfItsOwn_WrapsTheStatement()
+    {
+        string testCode = """
+            using System;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result, RemoteValue? last)
+                    {
+                        last = ({|#0:(EvaluateResultSuccess)result|}).Result;
+                        Console.WriteLine(({|#1:(EvaluateResultSuccess)result|}).Result is { } value ? value : null);
+                        var guarded = {|#2:result as EvaluateResultSuccess|};
+                        if (guarded is not null)
+                        {
+                            Console.WriteLine(guarded.Result);
+                        }
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result, RemoteValue? last)
+                    {
+                        if (result is EvaluateResultSuccess success)
+                        {
+                            last = (success).Result;
+                        }
+                        if (result is EvaluateResultSuccess success1)
+                        {
+                            Console.WriteLine((success1).Result is { } value ? value : null);
+                        }
+                        if (result is EvaluateResultSuccess guarded)
+                        {
+                            if (guarded is not null)
+                            {
+                                Console.WriteLine(guarded.Result);
+                            }
+                        }
+                    }
+                }
+            }
+            """;
+
+        // Fix All applies the fixes one after another too, so the second sees the first's pattern variable.
+        RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+            BatchFixedCode = fixedCode,
+        };
+        for (int location = 0; location < 3; location++)
+        {
+            testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(location).WithArguments("EvaluateResultSuccess"));
+        }
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
     }
 }

@@ -1416,4 +1416,59 @@ public class BiDiDriver012CodeFixProviderTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task FixAll_TwoAwaitUsingDriversInOneScope_StopsBoth()
+    {
+        string testCode = """
+            using WebDriverBiDi;
+            using System.Threading.Tasks;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        await using BiDiDriver {|#0:first|} = new();
+                        await using BiDiDriver {|#1:second|} = new();
+                        await first.StartAsync("ws://localhost:9222");
+                        await second.StartAsync("ws://localhost:9223");
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using WebDriverBiDi;
+            using System.Threading.Tasks;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        await using BiDiDriver first = new();
+                        await using BiDiDriver second = new();
+                        await first.StartAsync("ws://localhost:9222");
+                        await second.StartAsync("ws://localhost:9223");
+                        await first.StopAsync();
+                        await second.StopAsync();
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+            BatchFixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Info).WithLocation(0).WithArguments("first"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Info).WithLocation(1).WithArguments("second"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
 }

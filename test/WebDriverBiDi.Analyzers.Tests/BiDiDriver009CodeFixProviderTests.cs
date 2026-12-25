@@ -1258,4 +1258,38 @@ public class BiDiDriver009CodeFixProviderTests
         (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
         Assert.Empty(actions);
     }
+
+    /// <summary>
+    /// Tests that no fix is offered where moving the command would change which configuration compiles it, or leave a
+    /// read of the variable it assigns ahead of the assignment.
+    /// </summary>
+    /// <param name="statements">The statements before the start.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("\n#if true\nawait driver.Session.StatusAsync();\n#endif\n")]
+    [InlineData("StatusCommandResult status; status = await driver.Session.StatusAsync(); Console.WriteLine(status);")]
+    public async Task CodeFix_WhereMovingChangesTheProgram_NotOffered(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        {{statements}}
+                        await driver.StartAsync(url);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(testCode);
+    }
 }

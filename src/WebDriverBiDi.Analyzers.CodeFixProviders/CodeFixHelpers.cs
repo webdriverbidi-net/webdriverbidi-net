@@ -140,6 +140,16 @@ internal static class CodeFixHelpers
             Optional<object?> constantValue = semanticModel.GetConstantValue(argument.Expression, context.CancellationToken);
             return !constantValue.HasValue || constantValue.Value is int and 1;
         });
+        // A returned task becomes an await, which a lock body cannot hold (CS1996).
+        if (convertToAsync
+            && lambda.Block is { } body
+            && body.DescendantNodes(node => node is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
+                .OfType<ReturnStatementSyntax>()
+                .Any(returnStatement => returnStatement.Ancestors().TakeWhile(ancestor => ancestor != body).Any(ancestor => ancestor is LockStatementSyntax)))
+        {
+            return;
+        }
+
         string title = convertToAsync
             ? (optionPresent ? "Make handler async" : "Make handler async and add RunHandlerAsynchronously option")
             : awaitYieldFirst
@@ -149,7 +159,7 @@ internal static class CodeFixHelpers
         context.RegisterCodeFix(
             CodeAction.Create(
                 title,
-                createChangedDocument: cancellationToken => ApplyHandlerFixAsync(context.Document, invocation, convertToAsync, awaitYieldFirst, cancellationToken),
+                createChangedDocument: cancellationToken => ApplyHandlerFixAsync(context.Document, invocation, convertToAsync, awaitYieldFirst, optionPresent, cancellationToken),
                 equivalenceKey: title),
             diagnostic);
     }
@@ -178,6 +188,7 @@ internal static class CodeFixHelpers
         InvocationExpressionSyntax invocation,
         bool convertToAsync,
         bool awaitYieldFirst,
+        bool optionPresent,
         CancellationToken cancellationToken)
     {
         SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
@@ -203,9 +214,12 @@ internal static class CodeFixHelpers
             return argumentType?.Name == OptionsTypeName;
         });
 
-        ArgumentListSyntax newArgumentList = existingOptionsArgument != null
-            ? invocation.ArgumentList.WithArguments(invocation.ArgumentList.Arguments.Replace(existingOptionsArgument, optionsArgument.WithTriviaFrom(existingOptionsArgument)))
-            : invocation.ArgumentList.AddArguments(optionsArgument);
+        // An option already present, including one passed through a variable whose value is not known, is kept.
+        ArgumentListSyntax newArgumentList = optionPresent
+            ? invocation.ArgumentList
+            : existingOptionsArgument != null
+                ? invocation.ArgumentList.WithArguments(invocation.ArgumentList.Arguments.Replace(existingOptionsArgument, optionsArgument.WithTriviaFrom(existingOptionsArgument)))
+                : invocation.ArgumentList.AddArguments(optionsArgument);
 
         if (convertToAsync || awaitYieldFirst)
         {
@@ -429,6 +443,17 @@ internal static class CodeFixHelpers
             return root.InsertNodesBefore(targetStatement, new[] { statementToInsert });
         }
 
+        // A top-level statement takes a global statement before it; a block would take the locals it declares out of
+        // scope for the rest of the program.
+        if (targetStatement.Parent is GlobalStatementSyntax globalStatement)
+        {
+            // Laid out like the statement it precedes; elastic trivia would have the formatter set it apart with blank lines.
+            StatementSyntax laidOut = statementToInsert
+                .WithLeadingTrivia(targetStatement.GetLeadingTrivia().Where(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia)))
+                .WithTrailingTrivia(targetStatement.GetTrailingTrivia().Where(trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia)));
+            return root.InsertNodesBefore(globalStatement, new[] { SyntaxFactory.GlobalStatement(laidOut) });
+        }
+
         return root.ReplaceNode(
             targetStatement,
             SyntaxFactory.Block(statementToInsert.WithoutLeadingTrivia(), targetStatement.WithoutLeadingTrivia())
@@ -598,6 +623,12 @@ internal static class CodeFixHelpers
         // unbraced embedded statement. Nesting also puts the dependency walk below out of reach of the
         // outer block, where a local the registration uses may be declared.
         if (registrationStatement.Parent is not BlockSyntax block || !ReferenceEquals(block, startAsyncStatement.Parent))
+        {
+            return null;
+        }
+
+        // A statement moved across a preprocessor directive would change which configuration compiles it.
+        if (block.ContainsDirectives)
         {
             return null;
         }

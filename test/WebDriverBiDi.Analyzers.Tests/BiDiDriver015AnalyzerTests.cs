@@ -2501,4 +2501,62 @@ public class BiDiDriver015AnalyzerTests
             new DiagnosticResult(BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("driver.Log.OnEntryAdded.EventName", "log.entryAdded"),
             new DiagnosticResult(BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(1).WithArguments("driver.Log.OnEntryAdded.EventName", "log.entryAdded"));
     }
+
+    [Fact]
+    public async Task StringLiteral_WhereNoReplacementCanBeNamed_NoDiagnostic()
+    {
+        // A type name is not a driver to build the replacement from, and a derived driver's protected module property
+        // cannot be named where the call is.
+        string test = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class SingletonDriver : BiDiDriver
+                {
+                    public static SingletonDriver Instance { get; } = new SingletonDriver();
+                }
+
+                public record CustomEventArgs : WebDriverBiDiEventArgs;
+
+                public class CustomModule : Module
+                {
+                    private readonly ObservableEventSource<CustomEventArgs> onCustom = new("custom.event");
+
+                    public CustomModule(IBiDiModuleHost driver)
+                        : base(driver)
+                    {
+                    }
+
+                    public override string ModuleName => "custom";
+
+                    [ObservableEventName("custom.event")]
+                    public ObservableEvent<CustomEventArgs> OnCustom => this.onCustom.Event;
+                }
+
+                public class CustomDriver : BiDiDriver
+                {
+                    public CustomDriver()
+                    {
+                        this.Custom = new CustomModule(this);
+                    }
+
+                    protected CustomModule Custom { get; }
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(CustomDriver driver)
+                    {
+                        await SingletonDriver.Instance.Session.SubscribeAsync(new SubscribeCommandParameters("log.entryAdded"));
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters("custom.event"));
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer>(test);
+    }
 }

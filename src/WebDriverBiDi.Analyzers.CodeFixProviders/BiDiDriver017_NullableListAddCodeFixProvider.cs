@@ -39,12 +39,19 @@ public class BiDiDriver017_NullableListAddCodeFixProvider : CodeFixProvider
         Diagnostic diagnostic = context.Diagnostics.First();
         Microsoft.CodeAnalysis.Text.TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
 
-        InvocationExpressionSyntax invocation = root!.FindToken(diagnosticSpan.Start)
-            .Parent!.AncestorsAndSelf()
-            .OfType<InvocationExpressionSyntax>()
-            .First();
+        // The diagnostic covers the receiver exactly; the first call above its first token may be one inside it
+        // (GetParameters().Headers.Add(header)). A receiver reached through a conditional access, p?.Headers, cannot
+        // be assigned.
+        ExpressionSyntax receiver = (ExpressionSyntax)root!.FindNode(diagnosticSpan, getInnermostNodeForTie: true);
+        if (receiver is MemberBindingExpressionSyntax)
+        {
+            return;
+        }
 
-        MemberAccessExpressionSyntax memberAccess = (MemberAccessExpressionSyntax)invocation.Expression;
+        // The analyzer reports the receiver of an Add-like call, so its parent is that call's member access.
+        MemberAccessExpressionSyntax memberAccess = (MemberAccessExpressionSyntax)receiver.Parent!;
+        InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)memberAccess.Parent!;
+
         string elementTypeName = diagnostic.Properties[BiDiDriver017_NullableListAddAnalyzer.ElementTypeFullNamePropertyName]!;
 
         context.RegisterCodeFix(
@@ -64,8 +71,9 @@ public class BiDiDriver017_NullableListAddCodeFixProvider : CodeFixProvider
     {
         SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
 
-        // Create: (receiver ??= new List<ElementType>()).Add(...)
-        ExpressionSyntax receiver = memberAccess.Expression;
+        // Create: (receiver ??= new List<ElementType>()).Add(...). The receiver's leading trivia, a comment or a
+        // preprocessor directive above the statement among it, stays ahead of the opening parenthesis.
+        ExpressionSyntax receiver = memberAccess.Expression.WithoutLeadingTrivia();
 
         // Create new List<ElementType>(). The element type arrives fully qualified
         // (global::WebDriverBiDi.Network.Header), which resolves whether or not the file imports the
@@ -96,7 +104,8 @@ public class BiDiDriver017_NullableListAddCodeFixProvider : CodeFixProvider
             listCreation);
 
         // Wrap in parentheses: (receiver ??= new List<ElementType>())
-        ParenthesizedExpressionSyntax parenthesized = SyntaxFactory.ParenthesizedExpression(coalescingAssignment);
+        ParenthesizedExpressionSyntax parenthesized = SyntaxFactory.ParenthesizedExpression(coalescingAssignment)
+            .WithLeadingTrivia(memberAccess.Expression.GetLeadingTrivia());
 
         // Create new member access: (receiver ??= new List<ElementType>()).Add
         MemberAccessExpressionSyntax newMemberAccess = SyntaxFactory.MemberAccessExpression(

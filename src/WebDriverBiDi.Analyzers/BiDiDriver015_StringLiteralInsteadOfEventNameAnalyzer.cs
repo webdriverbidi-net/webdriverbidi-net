@@ -136,8 +136,15 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer : DiagnosticA
             return null;
         }
 
-        // A local driver can be named only after its declaration.
-        int declarationStart = context.SemanticModel.GetSymbolInfo(current).Symbol is ILocalSymbol local
+        // A type name is not a driver (MyDriver.Instance.Session), and a local driver can be named only after its
+        // declaration.
+        ISymbol? rootSymbol = context.SemanticModel.GetSymbolInfo(current).Symbol;
+        if (rootSymbol is ITypeSymbol)
+        {
+            return null;
+        }
+
+        int declarationStart = rootSymbol is ILocalSymbol local
             ? local.DeclaringSyntaxReferences[0].Span.Start
             : 0;
         return new DriverReference(current.ToString(), type!, declarationStart);
@@ -237,9 +244,11 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer : DiagnosticA
 
         string eventName = (string)context.SemanticModel.GetConstantValue(literal).Value!;
 
-        // Try to find the corresponding ObservableEvent property
+        // Try to find the corresponding ObservableEvent property. The suggestion has to bind where the literal is: a
+        // derived driver's protected module property cannot be named from outside it.
         string? eventPath = FindObservableEventPath(context, driverVariable, eventName);
-        if (eventPath != null)
+        if (eventPath != null
+            && context.SemanticModel.GetSpeculativeSymbolInfo(literal.SpanStart, SyntaxFactory.ParseExpression(eventPath), SpeculativeBindingOption.BindAsExpression).Symbol is not null)
         {
             ImmutableDictionary<string, string?>.Builder propertiesBuilder = ImmutableDictionary.CreateBuilder<string, string?>();
             propertiesBuilder.Add("EventPath", eventPath);

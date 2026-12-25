@@ -79,7 +79,8 @@ public class BiDiDriver006_ObserverDisposalCodeFixProvider : CodeFixProvider
     /// <remarks>
     /// A <c>using</c> declaration cannot sit directly in a switch section (CS8647), because the scope
     /// it would be disposed at is not delimited there, and its variable is read-only, so a later
-    /// assignment to it does not compile (CS1656). Neither shape can be rewritten by adding the
+    /// assignment to it does not compile (CS1656). A variable whose declared type is not <see cref="IDisposable"/> cannot
+    /// be disposed by a plain using either. None of these shapes can be rewritten by adding the
     /// keyword alone, so no fix is offered; the diagnostic still says what is wrong. Passing the
     /// observer by reference, which would assign to it in the same way, needs no test here: the
     /// analyzer treats every argument as an escape and reports nothing to fix.
@@ -99,6 +100,15 @@ public class BiDiDriver006_ObserverDisposalCodeFixProvider : CodeFixProvider
         foreach (VariableDeclaratorSyntax variable in declaration.Declaration.Variables)
         {
             declaredVariables.Add(semanticModel.GetDeclaredSymbol(variable, cancellationToken)!);
+        }
+
+        // A plain using needs a declared type that is IDisposable: not object (CS1674), and not IAsyncDisposable
+        // alone, which would need await using (CS8418).
+        INamedTypeSymbol? disposable = semanticModel.Compilation.GetSpecialType(SpecialType.System_IDisposable);
+        if (declaredVariables.Cast<ILocalSymbol>().Any(local => !SymbolEqualityComparer.Default.Equals(local.Type, disposable)
+            && !local.Type.AllInterfaces.Contains(disposable, SymbolEqualityComparer.Default)))
+        {
+            return false;
         }
 
         // The whole file is searched rather than the statements after the declaration, because an
