@@ -2412,4 +2412,63 @@ public class BiDiDriver006AnalyzerTests
             testCode,
             new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EventObserver", "observer"));
     }
+
+
+    [Fact]
+    public async Task HandleGivenAnotherNameOrType_IsHandedOn()
+    {
+        // as, ?? and a pattern give the handle another name or type; what happens to it then is not this local's
+        // business. A type test that declares nothing does not.
+        string testCode = """
+            using System;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public IDisposable AsConversion(BiDiDriver driver)
+                    {
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        IDisposable? disposable = observer as IDisposable;
+                        return disposable!;
+                    }
+
+                    public IDisposable Coalesced(BiDiDriver driver, IDisposable? other)
+                    {
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        return other ?? observer;
+                    }
+
+                    public void Pattern(BiDiDriver driver)
+                    {
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        if (observer is IDisposable disposable)
+                        {
+                            disposable.Dispose();
+                        }
+                    }
+
+                    public void ReceiverThroughAs(BiDiDriver driver)
+                    {
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        (observer as IDisposable)?.Dispose();
+                        EventObserver<EntryAddedEventArgs> second = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        (second as IDisposable).Dispose();
+                    }
+
+                    public bool OnlyTested(BiDiDriver driver)
+                    {
+                        EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        return observer is null || !(observer is IDisposable);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EventObserver", "observer"));
+    }
 }
