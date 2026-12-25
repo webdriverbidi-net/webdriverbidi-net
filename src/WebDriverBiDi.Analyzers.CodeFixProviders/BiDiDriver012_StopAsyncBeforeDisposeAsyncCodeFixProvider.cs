@@ -77,6 +77,13 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
             return;
         }
 
+        // An expression-bodied member, local function or lambda has no statement to insert before; the nearest
+        // enclosing statement, if there is one, belongs to the code that declares the function.
+        if (GetDisposeStatement(invocation) is not { } disposeStatement)
+        {
+            return;
+        }
+
         // The analyzer reports only a receiver that is a simple identifier or a `this.` member, so
         // the receiver expression is reused as written: `this.driver` stays `this.driver`.
         ExpressionSyntax disposedReceiver = ((MemberAccessExpressionSyntax)invocation.Expression).Expression;
@@ -84,20 +91,30 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: "Insert StopAsync before DisposeAsync",
-                createChangedDocument: c => InsertStopAsyncBeforeDisposeAsync(context.Document, invocation, disposedReceiver, c),
+                createChangedDocument: c => InsertStopAsyncBeforeDisposeAsync(context.Document, disposeStatement, disposedReceiver, c),
                 equivalenceKey: "InsertStopAsyncBeforeDisposeAsync"),
             diagnostic);
     }
 
+    /// <summary>
+    /// Gets the statement that holds a DisposeAsync call, in the function that makes the call.
+    /// </summary>
+    /// <param name="disposeAsyncInvocation">The DisposeAsync invocation.</param>
+    /// <returns>The statement, or <see langword="null"/> when the call is the expression body of its function.</returns>
+    private static StatementSyntax? GetDisposeStatement(InvocationExpressionSyntax disposeAsyncInvocation)
+    {
+        return disposeAsyncInvocation.Ancestors()
+            .FirstOrDefault(ancestor => ancestor is StatementSyntax or ArrowExpressionClauseSyntax or AnonymousFunctionExpressionSyntax) as StatementSyntax;
+    }
+
     private static async Task<Document> InsertStopAsyncBeforeDisposeAsync(
         Document document,
-        InvocationExpressionSyntax disposeAsyncInvocation,
+        StatementSyntax disposeStatement,
         ExpressionSyntax receiver,
         CancellationToken cancellationToken)
     {
         SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
 
-        StatementSyntax disposeStatement = disposeAsyncInvocation.FirstAncestorOrSelf<StatementSyntax>()!;
         StatementSyntax stopAsyncStatement = CreateStopAsyncStatement(receiver);
 
         // A DisposeAsync in a top-level statement has a global statement, not a block, as the
