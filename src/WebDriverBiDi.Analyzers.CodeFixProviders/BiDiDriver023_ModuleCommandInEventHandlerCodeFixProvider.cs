@@ -40,11 +40,7 @@ public class BiDiDriver023_ModuleCommandInEventHandlerCodeFixProvider : CodeFixP
             .Parent!.AncestorsAndSelf()
             .First();
 
-        InvocationExpressionSyntax? addObserverInvocation = moduleCommandNode.AncestorsAndSelf()
-            .OfType<InvocationExpressionSyntax>()
-            .FirstOrDefault(inv =>
-                inv.Expression is MemberAccessExpressionSyntax memberAccess &&
-                memberAccess.Name.Identifier.ValueText == "AddObserver");
+        InvocationExpressionSyntax? addObserverInvocation = CodeFixHelpers.FindEnclosingAddObserver(moduleCommandNode);
         if (addObserverInvocation == null)
         {
             // The diagnostic is inside a method passed as a method group rather than inside a

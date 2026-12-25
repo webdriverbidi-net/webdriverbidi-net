@@ -179,7 +179,7 @@ An `await` counts for an operation only when it is finished before the operation
 
 `.Result` is not reported where the task it reads is already complete, since reading it then cannot block. That is so when the read is guarded by the task's `IsCompleted` or `IsCompletedSuccessfully` — as the body of an `if`, the true arm of a conditional expression, or the right operand of `&&` — and when an earlier statement of an enclosing block awaits the task, by itself (`await task;`) or as an argument of `Task.WhenAll(...)`. The task must be named by a plain identifier (`task.Result`) for either to be recognized.
 
-The handler is read through a cast or parentheses (`AddObserver((Func<EntryAddedEventArgs, Task>)(e => ...))`), and the call through a conditional access (`observable?.AddObserver(...)`); no code fix is offered for either.
+The handler is read through a cast or parentheses (`AddObserver((Func<EntryAddedEventArgs, Task>)(e => ...))`), and the call through a conditional access (`observable?.AddObserver(...)`); the code fix applies to both, adding the option to the call and rewriting the lambda inside its cast or parentheses.
 
 The code fix adds the option. For a non-`async` lambda it also makes the handler `async`, with `await Task.Yield();` as its first statement. For an `async` lambda whose blocking work comes before the first `await`, it inserts `await Task.Yield();` at the top instead.
 
