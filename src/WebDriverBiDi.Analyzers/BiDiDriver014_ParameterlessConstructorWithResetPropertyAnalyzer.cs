@@ -289,7 +289,15 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
                 continue;
             }
 
-            // The chain is read through the wrappers it may carry: parameters!.TimeZone, parameters.Contexts!.Add(id).
+            // Under another name, or through a conditional access, the object is configured out of this walk's sight.
+            if (IsAliasedOrConfiguredConditionally(AnalyzerSymbolHelpers.PeelExpressionWrappers(mention)))
+            {
+                state.HasPropertyAssignment = true;
+                continue;
+            }
+
+            // The chain is read through the wrappers it may carry: parameters!.TimeZone, parameters.Contexts!.Add(id),
+            // (flag ? parameters : other).TimeZone.
             ExpressionSyntax chainTop = mention;
             ExpressionSyntax? receiver = null;
             while (true)
@@ -297,7 +305,7 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
                 SyntaxNode parent = chainTop.Parent!;
                 bool readsMember = (parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Expression == chainTop)
                     || (parent is ElementAccessExpressionSyntax elementAccess && elementAccess.Expression == chainTop);
-                if (!readsMember && parent is not (ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax))
+                if (!readsMember && parent is not (ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax or ConditionalExpressionSyntax or CastExpressionSyntax))
                 {
                     break;
                 }
@@ -314,6 +322,32 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
             {
                 state.HasPropertyAssignment = true;
             }
+        }
+    }
+
+    private static bool IsAliasedOrConfiguredConditionally(SyntaxNode mention)
+    {
+        switch (mention.Parent)
+        {
+            // ref var alias = ref parameters;
+            case RefExpressionSyntax:
+                return true;
+
+            // parameters is { } alias
+            case IsPatternExpressionSyntax patternMatch:
+                return patternMatch.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any();
+
+            // parameters?.TimeZone = "UTC", parameters?.Contexts.Add(id); parameters?.TimeZone alone only reads.
+            case ConditionalAccessExpressionSyntax conditionalAccess:
+                ExpressionSyntax whenNotNull = conditionalAccess.WhenNotNull;
+                while (whenNotNull is ConditionalAccessExpressionSyntax nested)
+                {
+                    whenNotNull = nested.WhenNotNull;
+                }
+
+                return whenNotNull is AssignmentExpressionSyntax or InvocationExpressionSyntax;
+            default:
+                return false;
         }
     }
 
