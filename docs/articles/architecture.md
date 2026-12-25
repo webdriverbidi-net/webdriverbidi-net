@@ -117,7 +117,7 @@ Events (Browser → Observers):
 
 The Transport uses an unbounded `Channel<IncomingMessage>` to buffer incoming messages:
 
-- **Design**: Single-reader, single-writer unbounded channel
+- **Design**: Single-writer unbounded channel, dequeued by one processing loop (a connection loss also inspects the queue, so it is not created single-reader)
 - **Purpose**: Decouple connection I/O from message processing
 - **Normal Behavior**: Queue stays near-empty as processing is typically faster than message arrival
 - **High-Throughput**: Queue can grow if messages arrive faster than processing (see [Performance Considerations](advanced/performance.md#message-queue-and-high-throughput-scenarios))
@@ -315,7 +315,7 @@ ObservableEvent<TEventArgs>
 Your Event Handlers
 ```
 
-**Observable Event:** See `ObservableEvent<T>` in the WebDriverBiDi namespace—it provides `AddObserver(Func<T, Task> handler, ObservableEventHandlerOptions handlerOptions = ObservableEventHandlerOptions.RunHandlerSynchronously, string description = "")` and a `protected NotifyObserversAsync(T notifyData)` that only the producing side (`ObservableEventInvocable<T>`) can call.
+**Observable Event:** See `ObservableEvent<T>` in the WebDriverBiDi namespace—it provides `AddObserver(Func<T, Task> handler, ObservableEventHandlerOptions handlerOptions = ObservableEventHandlerOptions.RunHandlerSynchronously, string description = "")`. Only the producing side can raise it, through the `ObservableEventSource<T>` that owns it: `NotifyObserversAsync(T notifyData)` notifies observers and `SetObserverErrorReporter` sets where their failures are reported. The producer keeps the source private and exposes its `Event` property.
 
 **Event Observer:** See `EventObserver<T>` in the WebDriverBiDi namespace—it provides `StartCapturingTasks`, `StopCapturingTasks`, `WaitForCapturedTasksAsync`, `WaitForCapturedTasksCompleteAsync`, `GetCapturedTasks`, and `Unobserve`.
 
@@ -359,7 +359,7 @@ The library includes specialized converters for WebDriver BiDi types:
 
 ### Extension Data
 
-Command results and event args expose extension properties from two distinct positions: those found inside the `result`/`params` object beside the specified members (`AdditionalData`) and those found on the message *envelope* beside `id`, `type`, `result`, `method` and `params` (`AdditionalResponseProperties` on results, `AdditionalEventProperties` on event args) — mirroring `CommandParameters.AdditionalData` and `Command.AdditionalCommandProperties` on the sending side. Both are captured by the transport for every result and event without any attribute on the type. Nested objects that the protocol marks `Extensible` additionally capture their own: `RequestData` and `ResponseData` (Chromium's `goog:`-prefixed request and response fields), `Cookie`, `CapabilitiesResult` (as `AdditionalCapabilities`) and the `ProxyConfigurationResult` it carries as `Proxy`, the storage partition types, and `SharedReferenceInfo` (the `element` of `input.fileDialogOpened`). See [API Design Guide — Reading vendor extension data](advanced/api-design.md#reading-vendor-extension-data). This allows forward compatibility with new protocol versions.
+Command results and event args expose extension properties from two distinct positions: those found inside the `result`/`params` object beside the specified members (`AdditionalData`) and those found on the message *envelope* beside `id`, `type`, `result`, `method` and `params` (`AdditionalResponseProperties` on results, `AdditionalEventProperties` on event args) — mirroring `CommandParameters.AdditionalData` and `Command.AdditionalCommandProperties` on the sending side. Both are captured by the transport for every result and event without any attribute on the type. Nested objects that the protocol marks `Extensible` additionally capture their own: `Cookie`, `CapabilitiesResult` (as `AdditionalCapabilities`) and the `ProxyConfigurationResult` it carries as `Proxy`, the storage partition types, and `SharedReferenceInfo` (the `element` of `input.fileDialogOpened`). `RequestData` and `ResponseData` capture theirs too, although the protocol does not mark them `Extensible`, because Chromium places `goog:`-prefixed request and response fields there. See [API Design Guide — Reading vendor extension data](advanced/api-design.md#reading-vendor-extension-data). This allows forward compatibility with new protocol versions.
 
 ## Threading Model
 
@@ -472,7 +472,7 @@ If you explicitly capture async handler tasks with `WaitForCapturedTasksAsync()`
 
 #### ProtocolErrorBehavior
 
-Controls how protocol errors are handled (an error response or registered event whose payload cannot be deserialized, or an unexpected failure while processing a message):
+Controls how protocol errors are handled (an error response that matches no pending command, or a registered event, whose payload cannot be deserialized, or an unexpected failure while processing a message; a malformed error response for a pending command fails that command instead):
 
 [!code-csharp[ProtocolErrorBehavior](../code/architecture/ArchitectureSamples.cs#ProtocolErrorBehavior)]
 

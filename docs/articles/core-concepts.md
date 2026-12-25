@@ -331,7 +331,7 @@ The hierarchy is intentionally split by capability rather than by end-user workf
 - `IBiDiDriverLifecycleManager` covers starting, stopping and disposing the driver.
 - `IBiDiDriverConfiguration` covers advanced pre-start customization.
 - `IBiDiDriverEvents` covers top-level driver events.
-- `IEventObserverErrorReporter` receives the failures of observers that run asynchronously. Unlike the others, it is meant to be implemented, by a custom `IBiDiModuleHost`; `BiDiDriver` implements it already, so application code never needs it.
+- `IEventObserverErrorReporter` receives the failures of observers, whether they run synchronously or asynchronously. Unlike the others, it is meant to be implemented, by a custom `IBiDiModuleHost`; `BiDiDriver` implements it already, so application code never needs it.
 - `ITransportConfiguration` and `ITransportDiagnostics` are the transport's settings and its observable state. They are reached from `BiDiDriver.TransportConfiguration` and `BiDiDriver.TransportDiagnostics`, so a driver built with `new BiDiDriver()` can be tuned and observed without constructing a `Transport` by hand. They deliberately exclude the transport's lifecycle and messaging operations, which belong to the driver that owns it.
 
 If you are building a higher-level library on top of WebDriverBiDi.NET, choose the narrowest interface that matches the capability you need. If you are writing application code, ignore the interfaces and use `BiDiDriver`.

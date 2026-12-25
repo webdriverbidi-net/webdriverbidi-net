@@ -66,9 +66,6 @@ public class WebDriverBiDiConventionTests
         "WebDriverBiDi.Network.ProvideResponseCommandParameters.Cookies",
         "WebDriverBiDi.UserAgentClientHints.ClientHintsMetadata.Brands",
         "WebDriverBiDi.UserAgentClientHints.ClientHintsMetadata.FullVersionList",
-        // Admitted for parity with Brands and FullVersionList rather than on the steps: the UA Client Hints
-        // emulation does not yet define a form-factors item, and the property's remarks say so.
-        "WebDriverBiDi.UserAgentClientHints.ClientHintsMetadata.FormFactors",
     ];
 
     /// <summary>
@@ -736,6 +733,33 @@ public class WebDriverBiDiConventionTests
     }
 
     [Fact]
+    public void TestDeserializedMembersWithNonPublicSettersDeclareJsonInclude()
+    {
+        // The serializer ignores a non-public setter unless the member carries [JsonInclude], so a wire member
+        // without it is accepted and silently left at its default, as BrowsingContextInfo.Title once was.
+        List<string> offenders = [];
+        foreach (Type type in GetDeserializedTypes())
+        {
+            foreach (PropertyInfo property in type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            {
+                if (property.GetCustomAttribute<JsonPropertyNameAttribute>() is null
+                    || property.SetMethod is not { IsPublic: false }
+                    || property.GetCustomAttribute<JsonIgnoreAttribute>() is { Condition: JsonIgnoreCondition.Always })
+                {
+                    continue;
+                }
+
+                if (property.GetCustomAttribute<JsonIncludeAttribute>() is null)
+                {
+                    offenders.Add(Key(property));
+                }
+            }
+        }
+
+        Assert.True(offenders.Count == 0, $"A member the library deserializes that has a non-public setter must declare [JsonInclude], or the serializer never populates it. Offenders: {string.Join(", ", offenders)}");
+    }
+
+    [Fact]
     public void TestProtocolEnumsDeclareTheirEnumValueJsonConverter()
     {
         // The converter must be declared on the enum type itself, and for that same enum, so that every property,
@@ -885,7 +909,8 @@ public class WebDriverBiDiConventionTests
         // event arguments at the root of a payload. A mistake in the walk would silently exempt the nested types,
         // and the rules would still pass, so assert that it reaches a representative of each shape: a type nested
         // in a command result, one nested in an event payload, one reached only through a read-only projection of
-        // an internal backing list, and a type reached through a nested object. A type that is also sent is
+        // an internal backing list, a type reached through a nested object, and an event payload held in a private
+        // field rather than a property, together with its derived types. A type that is also sent is
         // populated by the caller before it is sent, so it follows the sent-type rules instead and must be left out.
         HashSet<Type> receivedTypes = GetReceivedTypes();
         Type[] expected =
@@ -895,6 +920,10 @@ public class WebDriverBiDiConventionTests
             typeof(BrowsingContext.BrowsingContextInfo),
             typeof(Script.NodeProperties),
             typeof(Script.StackTrace),
+            typeof(Log.LogEntry),
+            typeof(Log.ConsoleLogEntry),
+            typeof(Log.GenericLogEntry),
+            typeof(Log.JavaScriptLogEntry),
         ];
         foreach (Type type in expected)
         {
@@ -915,8 +944,8 @@ public class WebDriverBiDiConventionTests
 
         // A floor rather than an inventory, so adding a type does not break it. It fails if the walk stops
         // reaching nested types, which would otherwise let both received-type rules pass by sweeping only the roots.
-        // There are 187 today, against 115 command results and event arguments at the roots.
-        Assert.True(receivedTypes.Count >= 175, $"The received-type sweep found only {receivedTypes.Count} types; the walk is broken.");
+        // There are 202 today, against 115 command results and event arguments at the roots.
+        Assert.True(receivedTypes.Count >= 190, $"The received-type sweep found only {receivedTypes.Count} types; the walk is broken.");
     }
 
     /// <summary>
@@ -926,7 +955,9 @@ public class WebDriverBiDiConventionTests
     /// <remarks>
     /// The walk starts at the command results and event arguments and follows every property the serializer can
     /// populate, public or not, since a nested received type is usually reached through an internal backing member
-    /// behind a read-only public projection. It follows the element types of collections, the assembly's subclasses
+    /// behind a read-only public projection. It follows every instance field as well, since some event arguments
+    /// hold their deserialized payload in a private field rather than a property (<c>EntryAddedEventArgs</c> holds
+    /// its <c>LogEntry</c> that way). It follows the element types of collections, the assembly's subclasses
     /// of any type reached, since a member typed as a discriminated-union base carries a derived payload, and each
     /// type's library base type, since the rules examine the members a type declares. A type the walk also reaches
     /// from the command parameters is both sent and received; the caller populates it before it is sent, so it
@@ -934,23 +965,29 @@ public class WebDriverBiDiConventionTests
     /// </remarks>
     private static HashSet<Type> GetReceivedTypes()
     {
+        HashSet<Type> receivedTypes = GetDeserializedTypes();
+        receivedTypes.ExceptWith(GetSentTypes());
+        return receivedTypes;
+    }
+
+    /// <summary>
+    /// Gets every type the library deserializes from the remote end: the command results and event arguments, and
+    /// every library type the walk described on <see cref="GetReceivedTypes"/> reaches from them, including the
+    /// types that are also sent.
+    /// </summary>
+    /// <returns>The deserialized types.</returns>
+    private static HashSet<Type> GetDeserializedTypes()
+    {
         Assembly assembly = typeof(CommandResult).Assembly;
         Type[] assemblyTypes = assembly.GetTypes();
-        HashSet<Type> sentTypes = [.. GetSentTypes()];
         Queue<Type> pending = new(assemblyTypes.Where(IsReceivedRootType));
         HashSet<Type> visited = [];
-        HashSet<Type> receivedTypes = [];
         while (pending.Count > 0)
         {
             Type type = pending.Dequeue();
             if (!visited.Add(type))
             {
                 continue;
-            }
-
-            if (!sentTypes.Contains(type))
-            {
-                receivedTypes.Add(type);
             }
 
             foreach (Type derived in assemblyTypes.Where(candidate => candidate != type && type.IsAssignableFrom(candidate)))
@@ -970,9 +1007,17 @@ public class WebDriverBiDiConventionTests
                     pending.Enqueue(reached);
                 }
             }
+
+            foreach (FieldInfo field in type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            {
+                foreach (Type reached in GetReachableTypes(field.FieldType, assembly))
+                {
+                    pending.Enqueue(reached);
+                }
+            }
         }
 
-        return receivedTypes;
+        return visited;
     }
 
     /// <summary>

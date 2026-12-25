@@ -36,6 +36,8 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
 
     private static readonly LocalizableString Description = "Starting a capture session without reading its results is likely a mistake. Call WaitForCapturedTasksAsync(), WaitForCapturedTasksCompleteAsync(), or GetCapturedTasks() to retrieve the captured handler tasks; otherwise the capture session serves no purpose and any handler task exceptions may go unobserved.";
 
+    private static readonly string[] ReadMethodNames = ["WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "GetCapturedTasks"];
+
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
         Title,
@@ -85,7 +87,7 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
         // cannot see, so it is never tracked and never reported on. A nested function needs no such
         // treatment here: a read inside one is recorded as deferred below. The walk covers the whole
         // body and only an observer declaration asks for its result, so it is deferred until one does.
-        Lazy<HashSet<string>> escapedNames = new(() => AnalyzerSymbolHelpers.FindVariablesHandedToOtherCode(context.Node));
+        Lazy<HashSet<string>> escapedNames = new(() => AnalyzerSymbolHelpers.FindObserversHandedToOtherCode(context.Node));
 
         foreach (StatementSyntax statement in AnalyzerSymbolHelpers.GetTopLevelStatements(context.Node))
         {
@@ -119,36 +121,36 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                     continue;
                 }
 
-                if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
+                // The receiver may be wrapped: observer!.GetCapturedTasks() or observer?.GetCapturedTasks().
+                IdentifierNameSyntax? receiverIdentifier = AnalyzerSymbolHelpers.GetDirectReceiver(invocation);
+                if (receiverIdentifier is null || !pendingStartCapturingTasks.ContainsKey(receiverIdentifier.Identifier.ValueText))
                 {
                     continue;
                 }
 
-                if (memberAccess.Expression is not IdentifierNameSyntax receiverIdentifier)
+                // State is keyed by name, and once a local's scope ends the name can bind to a field.
+                if (semanticModel.GetSymbolInfo(receiverIdentifier).Symbol is not ILocalSymbol)
                 {
                     continue;
                 }
 
                 string receiverName = receiverIdentifier.Identifier.ValueText;
-                if (!pendingStartCapturingTasks.ContainsKey(receiverName))
-                {
-                    continue;
-                }
 
                 // A call inside a nested function runs when the delegate is invoked, not at its
                 // textual position. A StartCapturingTasks there cannot be judged against the
                 // reads that follow it textually, so it is not tracked; a read there is recorded
                 // as deferred.
+                // The statement itself may be a local function.
                 bool insideNestedFunction = invocation.Ancestors()
-                    .TakeWhile(ancestor => ancestor != statement)
+                    .TakeWhile(ancestor => ancestor != statement.Parent)
                     .Any(ancestor => !AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(ancestor));
 
-                string methodName = memberAccess.Name.Identifier.ValueText;
+                string methodName = AnalyzerSymbolHelpers.GetInvokedName(invocation)!.Identifier.ValueText;
                 switch (methodName)
                 {
                     case "StartCapturingTasks" when !insideNestedFunction:
                         pendingStartCapturingTasks[receiverName] = invocation.GetLocation();
-                        hasRead[receiverName] = false;
+                        hasRead[receiverName] = IsReadInEnclosingLoop(invocation, statement, receiverName);
                         break;
 
                     case "WaitForCapturedTasksAsync":
@@ -178,5 +180,22 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                 context.ReportDiagnostic(Diagnostic.Create(Rule, startLocation, variableName));
             }
         }
+    }
+
+    /// <summary>
+    /// Determines whether a loop enclosing a <c>StartCapturingTasks</c> call also reads the session, wherever in the
+    /// loop the read is written, since a read before the start runs on the next iteration.
+    /// </summary>
+    /// <param name="startInvocation">The <c>StartCapturingTasks</c> call.</param>
+    /// <param name="statement">The top-level statement containing the call.</param>
+    /// <param name="observerName">The observer variable.</param>
+    /// <returns><see langword="true"/> if an enclosing loop reads the session; otherwise <see langword="false"/>.</returns>
+    private static bool IsReadInEnclosingLoop(InvocationExpressionSyntax startInvocation, StatementSyntax statement, string observerName)
+    {
+        return startInvocation.Ancestors()
+            .TakeWhile(ancestor => ancestor != statement)
+            .Append(statement)
+            .Any(ancestor => AnalyzerSymbolHelpers.IsLoop(ancestor)
+                && ReadMethodNames.Any(methodName => AnalyzerSymbolHelpers.ContainsCallOnVariable(ancestor, observerName, methodName)));
     }
 }

@@ -17,7 +17,7 @@ public sealed class LogModule : Module
 
     private const string EntryAddedEventName = $"{LogModuleName}.entryAdded";
 
-    private readonly ObservableEventInvocable<EntryAddedEventArgs> invocableEntryAddedObservableEvent = new(EntryAddedEventName);
+    private readonly ObservableEventSource<EntryAddedEventArgs> entryAddedEventSource = new(EntryAddedEventName);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LogModule"/> class.
@@ -26,14 +26,14 @@ public sealed class LogModule : Module
     public LogModule(IBiDiModuleHost driver)
         : base(driver)
     {
-        this.RegisterObservableEvent<LogEntry, EntryAddedEventArgs>(this.invocableEntryAddedObservableEvent, entry => new EntryAddedEventArgs(entry));
+        this.RegisterObservableEvent<LogEntry, EntryAddedEventArgs>(this.entryAddedEventSource, entry => new EntryAddedEventArgs(entry));
     }
 
     /// <summary>
     /// Gets an observable event that notifies when an entry is added to the log.
     /// </summary>
     [ObservableEventName(EntryAddedEventName)]
-    public ObservableEvent<EntryAddedEventArgs> OnEntryAdded => this.invocableEntryAddedObservableEvent;
+    public ObservableEvent<EntryAddedEventArgs> OnEntryAdded => this.entryAddedEventSource.Event;
 
     /// <summary>
     /// Gets the module name.

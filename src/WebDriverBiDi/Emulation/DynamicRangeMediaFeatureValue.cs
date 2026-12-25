@@ -12,7 +12,7 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "dynamic-range" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<DynamicRangeMediaFeatureValue>))]
-[StringEnumNullSentinelValue<DynamicRangeMediaFeatureValue>(Reset)]
+[StringEnumNullSentinelValue(Reset)]
 public enum DynamicRangeMediaFeatureValue
 {
     /// <summary>

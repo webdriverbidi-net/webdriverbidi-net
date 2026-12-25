@@ -620,8 +620,7 @@ public class BiDiDriver012AnalyzerTests
 
     /// <summary>
     /// Tests that when a Collect behavior is assigned on the driver in the same method and
-    /// DisposeAsync is called without StopAsync, the diagnostic escalates to a Warning with
-    /// the Collect-specific message.
+    /// DisposeAsync is called without StopAsync, BIDI043 is reported in place of BIDI012.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
@@ -648,7 +647,7 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
             DiagnosticSeverity.Warning)
             .WithSpan(14, 19, 14, 40)
             .WithMessage("Call StopAsync on 'driver' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them");
@@ -690,7 +689,7 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
             DiagnosticSeverity.Warning)
             .WithSpan(18, 19, 18, 40)
             .WithMessage("Call StopAsync on 'driver' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them");
@@ -731,8 +730,8 @@ public class BiDiDriver012AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that assigning a behavior other than Collect (Terminate) keeps the diagnostic at
-    /// Info with the original message — exercises the field-name check failing.
+    /// Tests that assigning a behavior other than Collect (Terminate) reports BIDI012
+    /// rather than BIDI043 — exercises the field-name check failing.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
@@ -769,7 +768,7 @@ public class BiDiDriver012AnalyzerTests
 
     /// <summary>
     /// Tests that a field named Collect on an unrelated enum, assigned to a same-named property on
-    /// an unrelated type, does not escalate — exercises the containing-type check failing — and that
+    /// an unrelated type, reports BIDI012 — exercises the containing-type check failing — and that
     /// assignments whose target is neither a member access nor an identifier (element access) and
     /// assignments to unrelated properties are skipped.
     /// </summary>
@@ -823,7 +822,7 @@ public class BiDiDriver012AnalyzerTests
 
     /// <summary>
     /// Tests that two DisposeAsync calls without StopAsync in a Collect-configured method both
-    /// escalate, and that the Collect lookup is performed once and reused for the second call.
+    /// report BIDI043, and that the Collect lookup is performed once and reused for the second call.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
@@ -851,13 +850,13 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expectedFirst = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
             DiagnosticSeverity.Warning)
             .WithSpan(14, 19, 14, 39)
             .WithMessage("Call StopAsync on 'first' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them");
 
         DiagnosticResult expectedSecond = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
             DiagnosticSeverity.Warning)
             .WithSpan(15, 19, 15, 40)
             .WithMessage("Call StopAsync on 'second' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them");
@@ -946,7 +945,7 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");
@@ -1454,5 +1453,228 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task DisposeAsync_WithStopAsyncEarlierInAnOuterBlock_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, bool disposed)
+                    {
+                        if (!disposed)
+                        {
+                            await driver.StopAsync();
+                            try
+                            {
+                                await driver.DisposeAsync();
+                            }
+                            catch (Exception)
+                            {
+                            }
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+    }
+
+
+    [Fact]
+    public async Task DisposeAsync_WithStopAsyncThroughNullForgivingOrConditionalReceiver_NoDiagnostic()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private BiDiDriver? driver;
+
+                    public async Task NullForgiving()
+                    {
+                        await this.driver!.StopAsync();
+                        await this.driver.DisposeAsync();
+                    }
+
+                    public async Task Conditional(BiDiDriver? local)
+                    {
+                        await (local?.StopAsync() ?? Task.CompletedTask);
+                        await local!.DisposeAsync();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task DisposeAsync_WithStopAsyncOnAnotherConditionalReceiver_ReportsInfo()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, BiDiDriver? other)
+                    {
+                        await (other?.StopAsync() ?? Task.CompletedTask);
+                        await {|#0:driver!.DisposeAsync()|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(0).WithArguments("driver"));
+    }
+
+    [Fact]
+    public async Task DisposeAsync_OnConsumerModuleHostWithoutLifecycle_NoDiagnostic()
+    {
+        // A consumer's IBiDiModuleHost that is also IAsyncDisposable has no StopAsync to call.
+        string testCode = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class FakeHost : IBiDiModuleHost, IAsyncDisposable
+                {
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters<T> commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default)
+                        where T : CommandResult => throw new NotImplementedException();
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default)
+                        where T : CommandResult => throw new NotImplementedException();
+
+                    public void RegisterEvent<T>(string eventName, Func<EventInfo<T>, Task> eventInvoker)
+                    {
+                    }
+
+                    public ValueTask DisposeAsync() => default;
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(FakeHost explicitlyDisposed)
+                    {
+                        await using FakeHost declared = new FakeHost();
+                        await using (FakeHost statement = new FakeHost())
+                        {
+                        }
+
+                        await using (explicitlyDisposed)
+                        {
+                        }
+
+                        await explicitlyDisposed.DisposeAsync();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task DisposeAsync_WithConsumerEnumNamedTransportErrorBehavior_ReportsInfo()
+    {
+        // Only the library's TransportErrorBehavior.Collect makes DisposeAsync discard errors.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public enum TransportErrorBehavior
+                {
+                    Ignore,
+                    Collect,
+                }
+
+                public class Settings
+                {
+                    public TransportErrorBehavior ProtocolErrorBehavior { get; set; }
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, Settings settings)
+                    {
+                        settings.ProtocolErrorBehavior = TransportErrorBehavior.Collect;
+                        await {|#0:driver.DisposeAsync()|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(0).WithArguments("driver"));
+    }
+
+
+    [Fact]
+    public async Task DisposeAsync_InNestedFunction_IsJudgedByThatFunctionAlone()
+    {
+        // A StopAsync written before the function is declared says nothing about when the function runs.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private readonly BiDiDriver driver = new BiDiDriver();
+
+                    public async Task StoppedOutside()
+                    {
+                        await this.driver.StopAsync();
+                        Func<Task> expressionLambda = async () => await {|#0:this.driver.DisposeAsync()|};
+                        Func<Task> blockLambda = async () => { await {|#1:this.driver.DisposeAsync()|}; };
+                        async Task LocalFunction() => await {|#2:this.driver.DisposeAsync()|};
+                        await expressionLambda();
+                        await blockLambda();
+                        await LocalFunction();
+                    }
+
+                    public async Task StoppedInside()
+                    {
+                        Func<Task> cleanup = async () =>
+                        {
+                            await this.driver.StopAsync();
+                            await this.driver.DisposeAsync();
+                        };
+                        await cleanup();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(0).WithArguments("driver"),
+            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(1).WithArguments("driver"),
+            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(2).WithArguments("driver"));
     }
 }

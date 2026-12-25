@@ -17,7 +17,7 @@ public sealed class InputModule : Module
 
     private const string FileDialogOpenedEventName = $"{InputModuleName}.fileDialogOpened";
 
-    private readonly ObservableEventInvocable<FileDialogOpenedEventArgs> invocableFileDialogOpenedObservableEvent = new(FileDialogOpenedEventName);
+    private readonly ObservableEventSource<FileDialogOpenedEventArgs> fileDialogOpenedEventSource = new(FileDialogOpenedEventName);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InputModule"/> class.
@@ -26,7 +26,7 @@ public sealed class InputModule : Module
     public InputModule(IBiDiModuleHost driver)
         : base(driver)
     {
-        this.RegisterObservableEvent(this.invocableFileDialogOpenedObservableEvent);
+        this.RegisterObservableEvent(this.fileDialogOpenedEventSource);
     }
 
     /// <summary>
@@ -38,7 +38,7 @@ public sealed class InputModule : Module
     /// Gets an observable event that notifies when a file dialog is opened.
     /// </summary>
     [ObservableEventName(FileDialogOpenedEventName)]
-    public ObservableEvent<FileDialogOpenedEventArgs> OnFileDialogOpened => this.invocableFileDialogOpenedObservableEvent;
+    public ObservableEvent<FileDialogOpenedEventArgs> OnFileDialogOpened => this.fileDialogOpenedEventSource.Event;
 
     /// <summary>
     /// Performs a set of actions.

@@ -28,7 +28,7 @@ public class ScriptModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -44,6 +44,28 @@ public class ScriptModuleTests
         Assert.NotNull(successResult.Result);
         Assert.Equal(RemoteValueType.String, successResult.Result.Type);
         Assert.Equal("myStringValue", successResult.Result.As<StringRemoteValue>().Value);
+    }
+
+    [Fact]
+    public async Task TestCallFunctionWithMapArgumentWhoseKeyBecameInvalidThrowsSerializationException()
+    {
+        // LocalValue.Map validates the keys it is given, but keeps the caller's dictionary, which can be changed before
+        // the command is sent. The failure must arrive as the documented serialization exception naming the command.
+        TestWebSocketConnection connection = new();
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
+        await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
+
+        Dictionary<object, LocalValue> mapEntries = [];
+        LocalValue map = LocalValue.Map(mapEntries);
+        mapEntries[1] = LocalValue.String("hello");
+        CallFunctionCommandParameters parameters = new("myFunction() {}", new ContextTarget("myContextId"), true);
+        parameters.Arguments.Add(map);
+
+        WebDriverBiDiSerializationException exception = await Assert.ThrowsAsync<WebDriverBiDiSerializationException>(
+            async () => await driver.Script.CallFunctionAsync(parameters, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Contains("script.callFunction", exception.Message);
+        Assert.IsType<WebDriverBiDiSerializationException>(exception.InnerException);
+        Assert.Contains("Map/object keys must be either a string or a LocalValue", exception.InnerException.Message);
     }
 
     [Fact]
@@ -77,7 +99,7 @@ public class ScriptModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -121,7 +143,7 @@ public class ScriptModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -170,7 +192,7 @@ public class ScriptModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -216,7 +238,7 @@ public class ScriptModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -254,7 +276,7 @@ public class ScriptModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -280,7 +302,7 @@ public class ScriptModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -294,7 +316,7 @@ public class ScriptModuleTests
     public async Task TestCanReceiveRealmCreatedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -323,14 +345,14 @@ public class ScriptModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveRealmCreatedEventForNonWindowRealm()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -357,14 +379,14 @@ public class ScriptModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveRealmDestroyedEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -386,14 +408,14 @@ public class ScriptModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestCanReceiveMessageEvent()
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -428,7 +450,7 @@ public class ScriptModuleTests
                            }
                            """;
         await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -449,7 +471,7 @@ public class ScriptModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -476,7 +498,7 @@ public class ScriptModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 

@@ -398,4 +398,33 @@ public class BiDiDriver031AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver031_DiscardedObserverResultAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a discarded Subscribe reached through a conditional access on the observable is reported.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DiscardedSubscribe_OnConditionalObservable_ReportsInfo()
+    {
+        string testCode = """
+            using System;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, IObserver<EntryAddedEventArgs> sink)
+                    {
+                        driver.Log.OnEntryAdded.ToObservable()?{|#0:.Subscribe(sink)|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver031_DiscardedObserverResultAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver031_DiscardedObserverResultAnalyzer.DiagnosticId, DiagnosticSeverity.Info).WithLocation(0).WithArguments("ObservableEventSubscription", "Subscribe"));
+    }
 }

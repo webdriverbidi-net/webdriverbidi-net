@@ -23,7 +23,7 @@ public class SessionModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         SessionModule module = driver.Session;
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
@@ -54,7 +54,7 @@ public class SessionModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         SessionModule module = driver.Session;
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
@@ -84,7 +84,7 @@ public class SessionModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         SessionModule module = driver.Session;
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
@@ -111,7 +111,7 @@ public class SessionModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         SessionModule module = driver.Session;
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
@@ -137,7 +137,7 @@ public class SessionModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         SessionModule module = driver.Session;
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
@@ -177,7 +177,7 @@ public class SessionModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         SessionModule module = driver.Session;
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
@@ -231,7 +231,7 @@ public class SessionModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         SessionModule module = driver.Session;
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
@@ -257,7 +257,7 @@ public class SessionModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         SessionModule module = driver.Session;
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
@@ -282,7 +282,7 @@ public class SessionModuleTests
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         SessionModule module = driver.Session;
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 

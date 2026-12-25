@@ -18,8 +18,8 @@ namespace WebDriverBiDi.Benchmarks;
 [MemoryDiagnoser]
 public class EventDispatchBenchmarks
 {
-    private ObservableEventInvocable<BenchmarkEventArgs> observableEvent = null!;
-    private ObservableEventInvocable<BenchmarkEventArgs> asyncObservableEvent = null!;
+    private ObservableEventSource<BenchmarkEventArgs> eventSource = null!;
+    private ObservableEventSource<BenchmarkEventArgs> asyncEventSource = null!;
     private BenchmarkEventArgs eventArgs = null!;
     private List<EventObserver<BenchmarkEventArgs>> observers = null!;
     private List<EventObserver<BenchmarkEventArgs>> asyncObservers = null!;
@@ -41,17 +41,17 @@ public class EventDispatchBenchmarks
     public void Setup()
     {
         this.eventArgs = new BenchmarkEventArgs();
-        this.observableEvent = new ObservableEventInvocable<BenchmarkEventArgs>("benchmark.event");
+        this.eventSource = new ObservableEventSource<BenchmarkEventArgs>("benchmark.event");
         this.observers = new List<EventObserver<BenchmarkEventArgs>>(this.ObserverCount);
         for (int i = 0; i < this.ObserverCount; i++)
         {
             // Synchronous no-op handler: exercises dispatch but adds no work
             // inside the handler itself, keeping the benchmark focused on
             // the ObservableEvent implementation rather than handler cost.
-            this.observers.Add(this.observableEvent.AddObserver(_ => { }));
+            this.observers.Add(this.eventSource.Event.AddObserver(_ => { }));
         }
 
-        this.asyncObservableEvent = new ObservableEventInvocable<BenchmarkEventArgs>("benchmark.asyncEvent");
+        this.asyncEventSource = new ObservableEventSource<BenchmarkEventArgs>("benchmark.asyncEvent");
         this.asyncObservers = new List<EventObserver<BenchmarkEventArgs>>(this.ObserverCount);
         for (int i = 0; i < this.ObserverCount; i++)
         {
@@ -59,7 +59,7 @@ public class EventDispatchBenchmarks
             // running when the observer inspects it. This exercises the in-flight
             // metric and fault-observation continuation path, which is the path
             // the performance guide steers high-throughput users toward.
-            this.asyncObservers.Add(this.asyncObservableEvent.AddObserver(
+            this.asyncObservers.Add(this.asyncEventSource.Event.AddObserver(
                 async _ => await Task.Yield(),
                 ObservableEventHandlerOptions.RunHandlerAsynchronously));
         }
@@ -88,7 +88,7 @@ public class EventDispatchBenchmarks
     [Benchmark]
     public async Task NotifyObservers()
     {
-        await this.observableEvent.InvokeNotifyObserversAsync(this.eventArgs).ConfigureAwait(false);
+        await this.eventSource.NotifyObserversAsync(this.eventArgs).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -99,7 +99,7 @@ public class EventDispatchBenchmarks
     [Benchmark]
     public async Task NotifyAsyncObservers()
     {
-        await this.asyncObservableEvent.InvokeNotifyObserversAsync(this.eventArgs).ConfigureAwait(false);
+        await this.asyncEventSource.NotifyObserversAsync(this.eventArgs).ConfigureAwait(false);
     }
 
     /// <summary>

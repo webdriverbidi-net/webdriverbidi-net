@@ -417,10 +417,12 @@ public class TestUtilitiesModule : Module
             long width = dimensions["width"].As<NumberRemoteValue>();
             long height = dimensions["height"].As<NumberRemoteValue>();
 
-            // Capture screenshot with full page dimensions
+            // Capture screenshot with full page dimensions. The clip is measured from the document's origin;
+            // with the default viewport origin, only the part within the viewport would be captured.
             CaptureScreenshotCommandParameters screenshotParams =
                 new CaptureScreenshotCommandParameters(contextId)
                 {
+                    Origin = ScreenshotOrigin.Document,
                     Clip = new BoxClipRectangle
                     {
                         X = 0,
@@ -499,20 +501,20 @@ public class CustomEventsModule : Module
     public const string CustomModuleName = "customModule";
     private const string CustomEventName = "custom.eventOccurred";
 
-    private readonly ObservableEventInvocable<CustomEventArgs> onCustomEvent =
-        new ObservableEventInvocable<CustomEventArgs>(CustomEventName);
+    private readonly ObservableEventSource<CustomEventArgs> customEventSource =
+        new ObservableEventSource<CustomEventArgs>(CustomEventName);
 
     public CustomEventsModule(IBiDiModuleHost driver)
         : base(driver)
     {
         // Register event with driver
-        this.RegisterObservableEvent(this.onCustomEvent);
+        this.RegisterObservableEvent(this.customEventSource);
     }
 
     public override string ModuleName => CustomModuleName;
 
     [ObservableEventName(CustomEventName)]
-    public ObservableEvent<CustomEventArgs> OnCustomEvent => this.onCustomEvent;
+    public ObservableEvent<CustomEventArgs> OnCustomEvent => this.customEventSource.Event;
 }
 
 public record CustomEventArgs : WebDriverBiDiEventArgs
@@ -557,8 +559,8 @@ public class CustomModulesNamespacedCommandParameters : CommandParameters<MyComm
 /// </summary>
 #region CustomEnumWireValues
 [JsonConverter(typeof(EnumValueJsonConverter<WidgetMode>))]
-[StringEnumUnmatchedValue<WidgetMode>(Unknown)]
-[StringEnumNullSentinelValue<WidgetMode>(Reset)]
+[StringEnumUnmatchedValue(Unknown)]
+[StringEnumNullSentinelValue(Reset)]
 public enum WidgetMode
 {
     // Serializes as "enabled": the member name lowercased.

@@ -41,6 +41,7 @@ public record ObjectReferenceRemoteValue : RemoteValue, IObjectReferenceRemoteVa
     /// Converts this remote value to a local value for use as an argument for script execution on the remote end.
     /// </summary>
     /// <returns>A LocalValue representing the object reference.</returns>
+    /// <exception cref="WebDriverBiDiException">Thrown when the RemoteValue does not have a handle set.</exception>
     public override LocalValue ToLocalValue()
     {
         return this.ToRemoteObjectReference();

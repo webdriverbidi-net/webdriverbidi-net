@@ -67,7 +67,7 @@ public class TypeInfoResolverRegistrationTests
         });
 
         Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.RegisterTypeInfoResolverAsync(CustomCommandJsonContext.Default, TestContext.Current.CancellationToken);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
@@ -96,7 +96,7 @@ public class TypeInfoResolverRegistrationTests
         });
 
         Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
 
         // First session: start and run a command so the serializer options are used (and thereby
         // become read-only), then stop.

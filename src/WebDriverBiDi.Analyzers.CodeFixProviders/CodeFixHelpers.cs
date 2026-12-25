@@ -6,6 +6,7 @@
 namespace WebDriverBiDi.Analyzers;
 
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,6 +15,7 @@ using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Formatting;
 using Microsoft.CodeAnalysis.Simplification;
 using Microsoft.CodeAnalysis.Text;
@@ -32,6 +34,50 @@ internal static class CodeFixHelpers
     // first await (AnalyzerSymbolHelpers.RunsBeforeFirstAwaitPropertyName, which is internal to the analyzer
     // assembly).
     private const string RunsBeforeFirstAwaitPropertyName = "RunsBeforeFirstAwait";
+
+    /// <summary>
+    /// Runs an analyzer over a document as it now stands and gets the diagnostics it reports there.
+    /// </summary>
+    /// <param name="document">The document to analyze.</param>
+    /// <param name="analyzer">The analyzer to run.</param>
+    /// <param name="cancellationToken">A token to cancel the analysis.</param>
+    /// <returns>The analyzer's diagnostics in the document.</returns>
+    /// <remarks>
+    /// A fix that needs to know what else the analyzer reports, in a document an earlier fix may already have
+    /// changed, cannot rely on the diagnostics the host computed for the original. Every analyzer this serves
+    /// reports from syntax node actions, whose diagnostics are the semantic diagnostics of the document they are
+    /// reported in. Running the analyzer through the project's options honors the same <c>#pragma</c> and severity
+    /// configuration the host applies.
+    /// </remarks>
+    internal static async Task<ImmutableArray<Diagnostic>> GetAnalyzerDiagnosticsAsync(Document document, DiagnosticAnalyzer analyzer, CancellationToken cancellationToken)
+    {
+        Compilation compilation = (await document.Project.GetCompilationAsync(cancellationToken).ConfigureAwait(false))!;
+        SyntaxTree syntaxTree = (await document.GetSyntaxTreeAsync(cancellationToken).ConfigureAwait(false))!;
+        CompilationWithAnalyzers compilationWithAnalyzers = compilation.WithAnalyzers(ImmutableArray.Create(analyzer), document.Project.AnalyzerOptions);
+        return await compilationWithAnalyzers.GetAnalyzerSemanticDiagnosticsAsync(compilation.GetSemanticModel(syntaxTree), null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Determines whether a rewritten document has compile errors the original does not.
+    /// </summary>
+    /// <param name="originalSemanticModel">The semantic model of the document before the rewrite.</param>
+    /// <param name="changedDocument">The rewritten document.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns><see langword="true"/> if the rewrite adds a compile error; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// For a fix whose effect on the code around the edit cannot be read from the syntax alone: a statement moved out
+    /// of the scope of something a later statement names, or a declaration a jump may no longer cross.
+    /// </remarks>
+    internal static async Task<bool> IntroducesCompileErrorsAsync(SemanticModel originalSemanticModel, Document changedDocument, CancellationToken cancellationToken)
+    {
+        SemanticModel changedSemanticModel = (await changedDocument.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
+        return CountErrors(changedSemanticModel, cancellationToken) > CountErrors(originalSemanticModel, cancellationToken);
+    }
+
+    private static int CountErrors(SemanticModel semanticModel, CancellationToken cancellationToken)
+    {
+        return semanticModel.GetDiagnostics(null, cancellationToken).Count(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+    }
 
     /// <summary>
     /// Gets the C# language version the document is compiled with.
@@ -91,7 +137,7 @@ internal static class CodeFixHelpers
         // The handler need not be written first: AddObserver(handlerOptions: …, handler: …) binds the
         // same overload, and reading Arguments[0] would inspect the option instead.
         ArgumentSyntax lambdaArgument = GetHandlerArgument(invocation);
-        if (lambdaArgument.Expression is not AnonymousFunctionExpressionSyntax lambda)
+        if (GetWrittenHandler(lambdaArgument) is not AnonymousFunctionExpressionSyntax lambda)
         {
             return;
         }
@@ -116,6 +162,16 @@ internal static class CodeFixHelpers
             Optional<object?> constantValue = semanticModel.GetConstantValue(argument.Expression, context.CancellationToken);
             return !constantValue.HasValue || constantValue.Value is int and 1;
         });
+        // A returned task becomes an await, which a lock body cannot hold (CS1996).
+        if (convertToAsync
+            && lambda.Block is { } body
+            && body.DescendantNodes(node => node is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
+                .OfType<ReturnStatementSyntax>()
+                .Any(returnStatement => returnStatement.Ancestors().TakeWhile(ancestor => ancestor != body).Any(ancestor => ancestor is LockStatementSyntax)))
+        {
+            return;
+        }
+
         string title = convertToAsync
             ? (optionPresent ? "Make handler async" : "Make handler async and add RunHandlerAsynchronously option")
             : awaitYieldFirst
@@ -125,7 +181,7 @@ internal static class CodeFixHelpers
         context.RegisterCodeFix(
             CodeAction.Create(
                 title,
-                createChangedDocument: cancellationToken => ApplyHandlerFixAsync(context.Document, invocation, convertToAsync, awaitYieldFirst, cancellationToken),
+                createChangedDocument: cancellationToken => ApplyHandlerFixAsync(context.Document, invocation, convertToAsync, awaitYieldFirst, optionPresent, cancellationToken),
                 equivalenceKey: title),
             diagnostic);
     }
@@ -149,20 +205,62 @@ internal static class CodeFixHelpers
         return arguments.First(argument => argument.NameColon is null);
     }
 
+    /// <summary>
+    /// Gets the handler expression an argument holds, inside the parentheses and casts written around it:
+    /// the lambda of <c>AddObserver((Func&lt;EntryAddedEventArgs, Task&gt;)(e =&gt; ...))</c>.
+    /// </summary>
+    /// <param name="handlerArgument">The handler argument.</param>
+    /// <returns>The expression inside the wrappers.</returns>
+    private static ExpressionSyntax GetWrittenHandler(ArgumentSyntax handlerArgument)
+    {
+        ExpressionSyntax handler = handlerArgument.Expression;
+        while (true)
+        {
+            switch (handler)
+            {
+                case ParenthesizedExpressionSyntax parenthesized:
+                    handler = parenthesized.Expression;
+                    break;
+                case CastExpressionSyntax cast:
+                    handler = cast.Expression;
+                    break;
+                default:
+                    return handler;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Finds the <c>AddObserver</c> invocation whose handler holds a node, however its receiver is written:
+    /// <c>observable.AddObserver(...)</c> or <c>observable?.AddObserver(...)</c>.
+    /// </summary>
+    /// <param name="node">A node inside the handler.</param>
+    /// <returns>The invocation, or <see langword="null"/> when no <c>AddObserver</c> call encloses the node.</returns>
+    internal static InvocationExpressionSyntax? FindEnclosingAddObserver(SyntaxNode node)
+    {
+        return node.AncestorsAndSelf()
+            .OfType<InvocationExpressionSyntax>()
+            .FirstOrDefault(invocation => invocation.Expression
+                is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AddObserver" }
+                or MemberBindingExpressionSyntax { Name.Identifier.ValueText: "AddObserver" });
+    }
+
     private static async Task<Document> ApplyHandlerFixAsync(
         Document document,
         InvocationExpressionSyntax invocation,
         bool convertToAsync,
         bool awaitYieldFirst,
+        bool optionPresent,
         CancellationToken cancellationToken)
     {
         SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
         SemanticModel semanticModel = (await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
 
+        // Qualified for a file without a using of the namespace; the simplifier shortens it where one exists.
         ArgumentSyntax optionsArgument = SyntaxFactory.Argument(
             SyntaxFactory.MemberAccessExpression(
                 SyntaxKind.SimpleMemberAccessExpression,
-                SyntaxFactory.IdentifierName(OptionsTypeName),
+                SyntaxFactory.ParseExpression($"global::WebDriverBiDi.{OptionsTypeName}").WithAdditionalAnnotations(Simplifier.Annotation),
                 SyntaxFactory.IdentifierName(RunHandlerAsynchronouslyName)));
 
         // A positional argument cannot follow a named one (CS8323), and AddObserver's description
@@ -178,9 +276,12 @@ internal static class CodeFixHelpers
             return argumentType?.Name == OptionsTypeName;
         });
 
-        ArgumentListSyntax newArgumentList = existingOptionsArgument != null
-            ? invocation.ArgumentList.WithArguments(invocation.ArgumentList.Arguments.Replace(existingOptionsArgument, optionsArgument.WithTriviaFrom(existingOptionsArgument)))
-            : invocation.ArgumentList.AddArguments(optionsArgument);
+        // An option already present, including one passed through a variable whose value is not known, is kept.
+        ArgumentListSyntax newArgumentList = optionPresent
+            ? invocation.ArgumentList
+            : existingOptionsArgument != null
+                ? invocation.ArgumentList.WithArguments(invocation.ArgumentList.Arguments.Replace(existingOptionsArgument, optionsArgument.WithTriviaFrom(existingOptionsArgument)))
+                : invocation.ArgumentList.AddArguments(optionsArgument);
 
         if (convertToAsync || awaitYieldFirst)
         {
@@ -195,7 +296,7 @@ internal static class CodeFixHelpers
             ArgumentSyntax originalHandlerArgument = GetHandlerArgument(invocation);
             string lambdaLineIndentation = GetLineIndentation(originalHandlerArgument.Expression);
             ArgumentSyntax handlerArgument = newArgumentList.Arguments[invocation.ArgumentList.Arguments.IndexOf(originalHandlerArgument)];
-            AnonymousFunctionExpressionSyntax lambda = (AnonymousFunctionExpressionSyntax)handlerArgument.Expression;
+            AnonymousFunctionExpressionSyntax lambda = (AnonymousFunctionExpressionSyntax)GetWrittenHandler(handlerArgument);
             AnonymousFunctionExpressionSyntax rewrittenLambda = convertToAsync
                 ? ConvertToAsyncLambda(lambda, endOfLine, lambdaLineIndentation)
                 : InsertYieldIntoAsyncLambda(lambda, endOfLine, lambdaLineIndentation);
@@ -404,6 +505,17 @@ internal static class CodeFixHelpers
             return root.InsertNodesBefore(targetStatement, new[] { statementToInsert });
         }
 
+        // A top-level statement takes a global statement before it; a block would take the locals it declares out of
+        // scope for the rest of the program.
+        if (targetStatement.Parent is GlobalStatementSyntax globalStatement)
+        {
+            // Laid out like the statement it precedes; elastic trivia would have the formatter set it apart with blank lines.
+            StatementSyntax laidOut = statementToInsert
+                .WithLeadingTrivia(targetStatement.GetLeadingTrivia().Where(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia)))
+                .WithTrailingTrivia(targetStatement.GetTrailingTrivia().Where(trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia)));
+            return root.InsertNodesBefore(globalStatement, new[] { SyntaxFactory.GlobalStatement(laidOut) });
+        }
+
         return root.ReplaceNode(
             targetStatement,
             SyntaxFactory.Block(statementToInsert.WithoutLeadingTrivia(), targetStatement.WithoutLeadingTrivia())
@@ -538,12 +650,16 @@ internal static class CodeFixHelpers
         // call always yields a name; the StartAsync search is filtered to the same driver, otherwise
         // the fix could move the registration before an unrelated receiver's StartAsync — possibly
         // ahead of the flagged driver's own declaration.
-        // The analyzer walks the body's top-level statements and reported a StartAsync on this
-        // driver before the registration, so one of those statements holds it.
+        // A registration is also reported where an IsStarted test proves the driver started, with no StartAsync in
+        // the method to move it before.
         string driverVariableName = GetRootIdentifierName(registrationInvocation.Expression)!;
-        StatementSyntax startAsyncStatement = method.Body.Statements.First(statement => statement.DescendantNodes()
+        StatementSyntax? startAsyncStatement = method.Body.Statements.FirstOrDefault(statement => statement.DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Any(invocation => IsStartAsyncOn(invocation, driverVariableName)));
+        if (startAsyncStatement is null)
+        {
+            return;
+        }
 
         StatementSyntax registrationStatement = registrationInvocation.FirstAncestorOrSelf<StatementSyntax>()!;
         List<StatementSyntax>? statementsToMove = CollectStatementsToMove(registrationStatement, startAsyncStatement);
@@ -573,6 +689,19 @@ internal static class CodeFixHelpers
             return null;
         }
 
+        // A registration written in the statement that starts the driver, as an argument of the same Task.WhenAll say,
+        // has no statement of its own to move.
+        if (registrationStatement == startAsyncStatement)
+        {
+            return null;
+        }
+
+        // A statement moved across a preprocessor directive would change which configuration compiles it.
+        if (block.ContainsDirectives)
+        {
+            return null;
+        }
+
         List<StatementSyntax> statementsToMove = [registrationStatement];
 
         // Walk the statements between the start and the registration backwards, pulling in every
@@ -588,13 +717,9 @@ internal static class CodeFixHelpers
                 break;
             }
 
-            if (candidate is LocalDeclarationStatementSyntax declaration)
+            if (candidate is LocalDeclarationStatementSyntax declaration
+                && declaration.Declaration.Variables.Any(variable => referencedNames.Contains(variable.Identifier.ValueText)))
             {
-                if (!declaration.Declaration.Variables.Any(variable => referencedNames.Contains(variable.Identifier.ValueText)))
-                {
-                    continue;
-                }
-
                 if (declaration.DescendantNodes().OfType<AwaitExpressionSyntax>().Any())
                 {
                     return null;
@@ -605,10 +730,10 @@ internal static class CodeFixHelpers
             }
             else if (WritesAnyOf(candidate, referencedNames))
             {
-                // A statement that is not a declaration cannot be moved, but one that writes a name the
-                // moved statements read — an assignment, or an out or ref argument — would be left behind
-                // them, so the moved code would read the variable before it is assigned (CS0165) or read
-                // a stale value. Decline rather than produce that.
+                // A statement that stays behind but writes or declares a name the moved statements read — an
+                // assignment, an out or ref argument, or an out, pattern or deconstruction variable — would leave
+                // the moved code reading the variable before it is assigned (CS0165) or declared (CS0841), or
+                // reading a stale value. Decline rather than produce that.
                 return null;
             }
         }
@@ -625,6 +750,7 @@ internal static class CodeFixHelpers
                 AssignmentExpressionSyntax { Left: IdentifierNameSyntax target } => target.Identifier.ValueText,
                 ArgumentSyntax { Expression: IdentifierNameSyntax target } argument
                     when argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) || argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) => target.Identifier.ValueText,
+                SingleVariableDesignationSyntax designation => designation.Identifier.ValueText,
                 _ => null,
             };
 

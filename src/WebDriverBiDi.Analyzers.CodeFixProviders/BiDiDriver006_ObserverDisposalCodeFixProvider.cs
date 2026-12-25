@@ -44,12 +44,12 @@ public class BiDiDriver006_ObserverDisposalCodeFixProvider : CodeFixProvider
             return;
         }
 
-        SyntaxNode? root = await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
+        SyntaxNode root = (await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false))!;
 
         Diagnostic diagnostic = context.Diagnostics.First();
         Microsoft.CodeAnalysis.Text.TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
 
-        LocalDeclarationStatementSyntax declaration = root!.FindToken(diagnosticSpan.Start)
+        LocalDeclarationStatementSyntax declaration = root.FindToken(diagnosticSpan.Start)
             .Parent!.AncestorsAndSelf()
             .OfType<LocalDeclarationStatementSyntax>()
             .First();
@@ -60,11 +60,18 @@ public class BiDiDriver006_ObserverDisposalCodeFixProvider : CodeFixProvider
             return;
         }
 
+        // A goto may not jump across a using declaration in its block, in either direction (CS8648, CS8649), which
+        // only binding the rewritten document shows.
+        Document fixedDocument = AddUsingDeclaration(context.Document, root, declaration);
+        if (await CodeFixHelpers.IntroducesCompileErrorsAsync(semanticModel, fixedDocument, context.CancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: "Add 'using' declaration",
-                createChangedDocument: c => AddUsingDeclarationAsync(
-                    context.Document, declaration, c),
+                createChangedDocument: _ => Task.FromResult(fixedDocument),
                 equivalenceKey: "AddUsingDeclaration"),
             diagnostic);
     }
@@ -79,7 +86,8 @@ public class BiDiDriver006_ObserverDisposalCodeFixProvider : CodeFixProvider
     /// <remarks>
     /// A <c>using</c> declaration cannot sit directly in a switch section (CS8647), because the scope
     /// it would be disposed at is not delimited there, and its variable is read-only, so a later
-    /// assignment to it does not compile (CS1656). Neither shape can be rewritten by adding the
+    /// assignment to it does not compile (CS1656). A variable whose declared type is not <see cref="IDisposable"/> cannot
+    /// be disposed by a plain using either. None of these shapes can be rewritten by adding the
     /// keyword alone, so no fix is offered; the diagnostic still says what is wrong. Passing the
     /// observer by reference, which would assign to it in the same way, needs no test here: the
     /// analyzer treats every argument as an escape and reports nothing to fix.
@@ -101,6 +109,15 @@ public class BiDiDriver006_ObserverDisposalCodeFixProvider : CodeFixProvider
             declaredVariables.Add(semanticModel.GetDeclaredSymbol(variable, cancellationToken)!);
         }
 
+        // A plain using needs a declared type that is IDisposable: not object (CS1674), and not IAsyncDisposable
+        // alone, which would need await using (CS8418).
+        INamedTypeSymbol? disposable = semanticModel.Compilation.GetSpecialType(SpecialType.System_IDisposable);
+        if (declaredVariables.Cast<ILocalSymbol>().Any(local => !SymbolEqualityComparer.Default.Equals(local.Type, disposable)
+            && !local.Type.AllInterfaces.Contains(disposable, SymbolEqualityComparer.Default)))
+        {
+            return false;
+        }
+
         // The whole file is searched rather than the statements after the declaration, because an
         // assignment inside a nested function can be written above the declaration and still run
         // after it.
@@ -117,31 +134,16 @@ public class BiDiDriver006_ObserverDisposalCodeFixProvider : CodeFixProvider
         return true;
     }
 
-    private static async Task<Document> AddUsingDeclarationAsync(
-        Document document,
-        LocalDeclarationStatementSyntax declaration,
-        CancellationToken cancellationToken)
+    private static Document AddUsingDeclaration(Document document, SyntaxNode root, LocalDeclarationStatementSyntax declaration)
     {
-        SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
-
-        // Create a new using declaration statement (C# 8.0 style: using var observer = ...)
-        // The using keyword should have only a space after it
+        // A using declaration (C# 8.0 style: using var observer = ...). The keyword takes over the statement's leading
+        // trivia, its indentation and any comment above it, and is followed by a single space.
         SyntaxToken usingKeyword = SyntaxFactory.Token(
-            SyntaxTriviaList.Empty,
+            declaration.GetLeadingTrivia(),
             SyntaxKind.UsingKeyword,
             SyntaxFactory.TriviaList(SyntaxFactory.Space));
 
-        // Remove any leading trivia from the declaration since we'll add it to the statement
-        VariableDeclarationSyntax cleanedDeclaration = declaration.Declaration.WithoutLeadingTrivia();
-
-        LocalDeclarationStatementSyntax usingDeclaration = SyntaxFactory.LocalDeclarationStatement(
-            SyntaxFactory.TokenList(usingKeyword),
-            cleanedDeclaration,
-            declaration.SemicolonToken)
-            .WithLeadingTrivia(declaration.GetLeadingTrivia())
-            .WithTrailingTrivia(declaration.GetTrailingTrivia());
-
-        SyntaxNode newRoot = root.ReplaceNode(declaration, usingDeclaration);
-        return document.WithSyntaxRoot(newRoot);
+        LocalDeclarationStatementSyntax usingDeclaration = declaration.WithoutLeadingTrivia().WithUsingKeyword(usingKeyword);
+        return document.WithSyntaxRoot(root.ReplaceNode(declaration, usingDeclaration));
     }
 }

@@ -1,16 +1,12 @@
 namespace WebDriverBiDi.Protocol;
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text;
 using WebDriverBiDi.TestUtilities;
 
 public class PipeConnectionTests
 {
-    // A safety bound, not a timing expectation: the reads it guards complete as soon as the child echoes,
-    // so this only turns a hang into a failure. It is deliberately far larger than any plausible dotnet
-    // process start so that a slow or loaded CI machine cannot fail the test.
-    private static readonly TimeSpan DataEchoSafetyBound = TimeSpan.FromSeconds(30);
-
     [Fact]
     public void TestConstructorThrowsForNullProcessProvider()
     {
@@ -41,7 +37,7 @@ public class PipeConnectionTests
         await connection.SendDataAsync(Encoding.UTF8.GetBytes(message), TestContext.Current.CancellationToken);
 
         using CancellationTokenSource readCancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        readCancellation.CancelAfter(DataEchoSafetyBound);
+        readCancellation.CancelAfter(TestTimeouts.SafetyBound);
         string output = await testPipeServer.ReadSentDataAsync(message.Length, readCancellation.Token);
         testPipeServer.Stop();
 
@@ -60,7 +56,7 @@ public class PipeConnectionTests
         await connection.SendDataAsync(Encoding.UTF8.GetBytes("Hello"), TestContext.Current.CancellationToken);
 
         using CancellationTokenSource readCancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        readCancellation.CancelAfter(DataEchoSafetyBound);
+        readCancellation.CancelAfter(TestTimeouts.SafetyBound);
         string output = await testPipeServer.ReadSentDataAsync("Hello".Length, readCancellation.Token);
         testPipeServer.Stop();
 
@@ -88,7 +84,7 @@ public class PipeConnectionTests
         await connection.SendDataAsync(Encoding.UTF8.GetBytes("hello"), TestContext.Current.CancellationToken);
         testPipeServer.Stop();
 
-        await remoteDisconnectedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await remoteDisconnectedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(receivedData);
@@ -116,7 +112,7 @@ public class PipeConnectionTests
         await connection.SendDataAsync(Encoding.UTF8.GetBytes("hello"), TestContext.Current.CancellationToken);
         testPipeServer.Stop();
 
-        await remoteDisconnectedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await remoteDisconnectedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(receivedData);
@@ -174,8 +170,8 @@ public class PipeConnectionTests
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
         await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
 
-        byte[] received = await receivedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        await remoteDisconnectedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        byte[] received = await receivedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        await remoteDisconnectedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         testPipeServer.Stop();
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
@@ -225,7 +221,7 @@ public class PipeConnectionTests
         // The read reporting the pipe closed ends the receive loop, and every message framed by the
         // read before it has been dispatched by that point, so the list is final here without a
         // wall-clock wait.
-        await remoteDisconnectedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await remoteDisconnectedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         testPipeServer.Stop();
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
@@ -306,7 +302,7 @@ public class PipeConnectionTests
 
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
         await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
-        await remoteDisconnectedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await remoteDisconnectedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // The server process is still running; only the pipe reached end-of-file.
         Assert.False(testPipeServer.PipeServerProcess!.HasExited);
@@ -436,7 +432,7 @@ public class PipeConnectionTests
         // Wait for the receive loop to exit gracefully via EOF before calling StopAsync.
         // This ensures "Pipe closed by remote end" and "Ending pipe receive loop" are
         // logged before StopAsync's cancellation token can preempt the ReadAsync.
-        await remoteDisconnectedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await remoteDisconnectedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
         string[] logSnapshot;
@@ -505,7 +501,7 @@ public class PipeConnectionTests
 
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
         await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
-        await receiveBlockEnteredSignal.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await receiveBlockEnteredSignal.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // StopAsync times out waiting for the blocked read and abandons the loop; the shutdown
         // timeout is elapsed on the virtual clock as soon as the stop arms it.
@@ -523,7 +519,7 @@ public class PipeConnectionTests
 
         // Release the blocked read with end-of-file. The loop observes its canceled token and exits.
         receiveBlockSignal.SetResult(0);
-        await receiveLoopEndedSignal.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await receiveLoopEndedSignal.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Empty(receivedData);
 
         // With the previous loop finished, a new session can start against the real pipe.
@@ -592,7 +588,7 @@ public class PipeConnectionTests
 
         // The receive loop starts on its own task. Stopping before it reaches its first read would end the loop at
         // its while-condition, the read would never run, and the test would pass without exercising the check.
-        await readEnteredSignal.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await readEnteredSignal.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
@@ -645,7 +641,7 @@ public class PipeConnectionTests
         // read — the loop's own cancellation check would then exit it immediately, never
         // touching receiveBlockSignal, and defeating the point of this test. Waiting here
         // guarantees the loop is actually blocked in the read before shutdown begins.
-        await receiveBlockEnteredSignal.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await receiveBlockEnteredSignal.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // The receive loop is blocked on receiveBlockSignal and ignores the cancellation
         // token that StopAsync signals, simulating a pipe read that does not unblock
@@ -665,7 +661,7 @@ public class PipeConnectionTests
         // Release the blocked receive loop and let it drain gracefully before tearing down,
         // so the background task does not outlive the test and leak into later tests.
         receiveBlockSignal.TrySetResult(0);
-        await receiveLoopEndedSignal.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await receiveLoopEndedSignal.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         testPipeServer.Stop();
         await connection.DisposeAsync();
@@ -693,7 +689,7 @@ public class PipeConnectionTests
 
         // Wait until the first send has acquired the semaphore and is blocked on the barrier,
         // then attempt a second send which must time out before the barrier releases.
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         // The data timeout is elapsed on the virtual clock as soon as the second send arms it.
         Task secondSendTask = connection.SendDataAsync(Encoding.UTF8.GetBytes("World"), TestContext.Current.CancellationToken);
         await timeProvider.AdvanceUntilCompletedAsync(secondSendTask, connection.DataTimeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
@@ -722,25 +718,22 @@ public class PipeConnectionTests
     {
         // The receive loop runs on a fire-and-forget task, and StopAsync only waits on it with
         // Task.WhenAny, which does not observe a fault. Without the fault-observing continuation
-        // attached by Connection.ObserveReceiveLoopFault, a receive loop that faults leaves its
+        // attached by Connection.StartDataReceiveTask, a receive loop that faults leaves its
         // exception unobserved until the finalizer raises TaskScheduler.UnobservedTaskException,
         // which then surfaces as a failure in whatever unrelated test happens to force the next
         // garbage collection.
         using UnobservedTaskExceptionMonitor monitor = new("simulated receive loop fault");
 
         // The connection and its receive task are created inside a separate method so that
-        // nothing roots them once it returns, letting the collection below finalize the task.
-        await StartAndDisposeFaultingConnectionAsync();
+        // nothing roots them once it returns, and the collection is asserted before the monitor,
+        // because a task that was never collected could not have raised the event either way.
+        WeakReference<Task> weakReceiveTask = await StartAndDisposeFaultingConnectionAsync();
 
-        // Force garbage collection to trigger UnobservedTaskException
-        // for any task whose exception was not observed.
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-
+        Assert.True(await UnobservedTaskExceptionMonitor.CollectAsync(weakReceiveTask), "The receive task was not collected, so the check below would prove nothing.");
         Assert.False(monitor.Raised, monitor.Exception?.ToString());
 
-        static async Task StartAndDisposeFaultingConnectionAsync()
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static async Task<WeakReference<Task>> StartAndDisposeFaultingConnectionAsync()
         {
             using TestPipeServer testPipeServer = new();
             TestPipeConnection connection = new(testPipeServer)
@@ -750,8 +743,11 @@ public class PipeConnectionTests
 
             testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
             await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
+            Task receiveTask = connection.ReceiveTask!;
             testPipeServer.Stop();
             await connection.DisposeAsync();
+            Assert.True(receiveTask.IsFaulted);
+            return new WeakReference<Task>(receiveTask);
         }
     }
 
@@ -850,7 +846,7 @@ public class PipeConnectionTests
         await connection.SendDataAsync(Encoding.UTF8.GetBytes("Hello"), TestContext.Current.CancellationToken);
 
         using CancellationTokenSource readCancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        readCancellation.CancelAfter(DataEchoSafetyBound);
+        readCancellation.CancelAfter(TestTimeouts.SafetyBound);
         Assert.Equal("Hello", await testPipeServer.ReadSentDataAsync("Hello".Length, readCancellation.Token));
 
         await connection.StopAsync(TestContext.Current.CancellationToken);
@@ -1100,7 +1096,7 @@ public class PipeConnectionTests
         await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
 
         // Wait for error event (TestPipeConnection returns fake data on first read, then throws on second)
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // The receive loop has exited, so the connection must report inactive even though
         // the server process is still running.
@@ -1154,7 +1150,7 @@ public class PipeConnectionTests
         await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
 
         // Wait for error event (TestPipeConnection returns fake data on first read, then throws on second)
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // The receive loop has exited, so the connection must report inactive even though
         // the server process is still running.
@@ -1204,7 +1200,7 @@ public class PipeConnectionTests
         await connection.SendDataAsync(Encoding.UTF8.GetBytes("hello"), TestContext.Current.CancellationToken);
         await connection.SendDataAsync(Encoding.UTF8.GetBytes("hello again"), TestContext.Current.CancellationToken);
 
-        Assert.Equal("second", await secondMessageReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        Assert.Equal("second", await secondMessageReceived.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
         Assert.True(connection.IsActive);
         Assert.Equal(0, connectionErrorCount);
         testPipeServer.Stop();
@@ -1234,7 +1230,7 @@ public class PipeConnectionTests
 
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
         await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // The receive loop has exited, so the connection must report inactive even though the server process
         // is still running.
@@ -1383,7 +1379,7 @@ public class PipeConnectionTests
         await connection.SendDataAsync(Encoding.UTF8.GetBytes("Hello"), TestContext.Current.CancellationToken);
 
         using CancellationTokenSource readCancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        readCancellation.CancelAfter(DataEchoSafetyBound);
+        readCancellation.CancelAfter(TestTimeouts.SafetyBound);
         string output = await testPipeServer.ReadSentDataAsync("Hello".Length, readCancellation.Token);
         testPipeServer.Stop();
 
@@ -1427,7 +1423,7 @@ public class PipeConnectionTests
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
         await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
         Task firstSendTask = Task.Run(() => connection.SendDataAsync(Encoding.UTF8.GetBytes("Hello"), TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
-        await firstSendStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await firstSendStarted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // The non-blocking refusal reports the same failure, in the same words, as the one that
         // waited out DataTimeout: what the caller could not get is access to send, and how long the
@@ -1471,7 +1467,7 @@ public class PipeConnectionTests
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
         await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
         Task firstSendTask = Task.Run(() => connection.SendDataAsync(Encoding.UTF8.GetBytes("Hello"), TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
-        await firstSendStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await firstSendStarted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // The second send is parked on the semaphore: it cannot have started while the first
         // still holds it.
@@ -1480,8 +1476,8 @@ public class PipeConnectionTests
         Assert.Equal(1, Volatile.Read(ref sendsStarted));
 
         sendBarrier.SetResult();
-        await firstSendTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        await secondSendTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await firstSendTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        await secondSendTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal(2, Volatile.Read(ref sendsStarted));
 
         await connection.StopAsync(TestContext.Current.CancellationToken);
@@ -1543,7 +1539,7 @@ public class PipeConnectionTests
 
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
         await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
-        await readEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await readEntered.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Release the read only once the stop has canceled the session, so that the failure lands in the
         // catch blocks with cancellation already requested. That ordering is what the fix turns on, and
@@ -1551,9 +1547,9 @@ public class PipeConnectionTests
         TaskCompletionSource sessionCanceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using CancellationTokenRegistration registration = connection.SessionToken.Register(() => sessionCanceled.TrySetResult());
         Task stopTask = connection.StopAsync(TestContext.Current.CancellationToken);
-        await sessionCanceled.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await sessionCanceled.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         releaseRead.SetResult();
-        await stopTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await stopTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         testPipeServer.Stop();
 
         lock (logLock)
@@ -1605,7 +1601,7 @@ public class PipeConnectionTests
         {
             testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
             await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
-            await readEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await readEntered.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
             using CancellationTokenRegistration registration = connection.SessionToken.Register(() => releaseRead.TrySetResult());
 

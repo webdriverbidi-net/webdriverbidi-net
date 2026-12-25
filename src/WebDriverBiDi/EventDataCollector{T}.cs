@@ -61,10 +61,12 @@ public sealed class EventDataCollector<T> : IDisposable, IAsyncDisposable
     internal EventDataCollector(ObservableEvent<T> observableEvent, Func<T, bool>? filter = null, string description = "")
     {
         this.filter = filter;
+
+        // Not single-writer: notifications are not serialized, and some events, such as OnLogMessage, are raised by concurrent callers.
         this.channel = Channel.CreateUnbounded<T>(new UnboundedChannelOptions
         {
             SingleReader = false,
-            SingleWriter = true,
+            SingleWriter = false,
             AllowSynchronousContinuations = false,
         });
         this.observer = observableEvent.AddDataCollectingEventObserver(this.CollectDataAsync);

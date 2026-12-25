@@ -24,8 +24,8 @@ public abstract class ClassicDriverExecutableBrowserLauncher : WebDriverClassicB
     // which case the driver exits at once and is started again on another port.
     private const int AutomaticPortAttempts = 3;
 
-    private readonly ObservableEventInvocable<BrowserLauncherProcessStartingEventArgs> invocableBrowserLauncherProcessStartingObservableEvent = new(LauncherProcessStartingEventName);
-    private readonly ObservableEventInvocable<BrowserLauncherProcessStartedEventArgs> invocableBrowserLauncherProcessStartedObservableEvent = new(LauncherProcessStartedEventName);
+    private readonly ObservableEventSource<BrowserLauncherProcessStartingEventArgs> browserLauncherProcessStartingEventSource = new(LauncherProcessStartingEventName);
+    private readonly ObservableEventSource<BrowserLauncherProcessStartedEventArgs> browserLauncherProcessStartedEventSource = new(LauncherProcessStartedEventName);
 
     private readonly string launcherExecutableName;
 
@@ -55,12 +55,12 @@ public abstract class ClassicDriverExecutableBrowserLauncher : WebDriverClassicB
     /// <summary>
     /// Gets an observable event that notifies when the launcher process is starting.
     /// </summary>
-    public ObservableEvent<BrowserLauncherProcessStartingEventArgs> OnLauncherProcessStarting => this.invocableBrowserLauncherProcessStartingObservableEvent;
+    public ObservableEvent<BrowserLauncherProcessStartingEventArgs> OnLauncherProcessStarting => this.browserLauncherProcessStartingEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when the launcher process has completely started.
     /// </summary>
-    public ObservableEvent<BrowserLauncherProcessStartedEventArgs> OnLauncherProcessStarted => this.invocableBrowserLauncherProcessStartedObservableEvent;
+    public ObservableEvent<BrowserLauncherProcessStartedEventArgs> OnLauncherProcessStarted => this.browserLauncherProcessStartedEventSource.Event;
 
     /// <summary>
     /// Gets or sets a value indicating whether the command prompt window of the browser launcher should be hidden.
@@ -222,12 +222,12 @@ public abstract class ClassicDriverExecutableBrowserLauncher : WebDriverClassicB
 
     private async Task OnLauncherProcessStartingAsync(BrowserLauncherProcessStartingEventArgs eventArgs)
     {
-        await this.invocableBrowserLauncherProcessStartingObservableEvent.InvokeNotifyObserversAsync(eventArgs).ConfigureAwait(false);
+        await this.browserLauncherProcessStartingEventSource.NotifyObserversAsync(eventArgs).ConfigureAwait(false);
     }
 
     private async Task OnLauncherProcessStartedAsync(BrowserLauncherProcessStartedEventArgs eventArgs)
     {
-        await this.invocableBrowserLauncherProcessStartedObservableEvent.InvokeNotifyObserversAsync(eventArgs).ConfigureAwait(false);
+        await this.browserLauncherProcessStartedEventSource.NotifyObserversAsync(eventArgs).ConfigureAwait(false);
     }
 
     private async Task StartLauncherProcessAsync(string executablePath)

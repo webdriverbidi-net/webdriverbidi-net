@@ -60,7 +60,7 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
         description: Description,
         helpLinkUri: HelpLinkUri);
 
-    private static readonly LocalizableString BeforeFirstAwaitMessageFormat = "Module command '{0}' is issued before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') so the command is issued from a continuation.";
+    private static readonly LocalizableString BeforeFirstAwaitMessageFormat = "Module command '{0}' can be issued before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') so the command is issued from a continuation.";
 
     // Same ID, category, and severity as Rule; used when the RunHandlerAsynchronously option is present and
     // the handler is async, for a module command issued before the handler's first await and so not from a
@@ -105,29 +105,21 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
     {
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
 
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
-        {
-            return;
-        }
-
-        if (memberAccess.Name.Identifier.ValueText is not ("AddObserver" or "AddDataCollector"))
+        // The receiver may be reached through a conditional access: observable?.AddObserver(handler).
+        if (AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText is not ("AddObserver" or "AddDataCollector"))
         {
             return;
         }
 
         IMethodSymbol? methodSymbol = context.SemanticModel.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
-        if (methodSymbol == null)
+        if (methodSymbol == null || !AnalyzerSymbolHelpers.IsObservableEventMethod(methodSymbol))
         {
             return;
         }
 
         // A collector's filter runs on the dispatching thread exactly as a synchronous handler does: the
         // collector registers it through an observer of its own with RunHandlerSynchronously.
-        bool collectorFilter = AnalyzerSymbolHelpers.IsLibraryTypeNamed(methodSymbol.ReturnType, "EventDataCollector");
-        if (!collectorFilter && !AnalyzerSymbolHelpers.IsLibraryTypeNamed(methodSymbol.ReturnType, "EventObserver"))
-        {
-            return;
-        }
+        bool collectorFilter = methodSymbol.Name == "AddDataCollector";
 
         // With RunHandlerAsynchronously, a module command is safe where it is issued off the dispatching
         // thread. The library queues an Action<T> handler to the thread pool whole, so nothing in it is
@@ -146,9 +138,11 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
             return;
         }
 
-        bool asyncHandler = AnalyzerSymbolHelpers.IsAsyncHandler(context, handlerArgument.Expression);
+        // A handler written under a cast or in parentheses is the same handler.
+        ExpressionSyntax handler = AnalyzerSymbolHelpers.PeelParenthesesAndCasts(handlerArgument.Expression);
+        bool asyncHandler = AnalyzerSymbolHelpers.IsAsyncHandler(context, handler);
 
-        SyntaxNode? handlerBody = AnalyzerSymbolHelpers.GetHandlerBody(context, handlerArgument.Expression);
+        SyntaxNode? handlerBody = AnalyzerSymbolHelpers.GetHandlerBody(context, handler);
         if (handlerBody == null)
         {
             return;
@@ -166,11 +160,18 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
         Func<SyntaxNode, bool> runsBeforeFirstYield = asyncHandler ? AnalyzerSymbolHelpers.GetRunsBeforeFirstYield(handlerBody) : static _ => true;
         DiagnosticDescriptor rule = collectorFilter ? CollectorFilterRule : !optionPresent ? Rule : asyncHandler ? BeforeFirstAwaitRule : SynchronousBodyRule;
         IEnumerable<HandlerOperation> moduleCommands = FindModuleCommandInvocations(semanticModel, handlerBody);
+        HashSet<string> namesReportedAtHandlerArgument = new(StringComparer.Ordinal);
         foreach (HandlerOperation command in moduleCommands)
         {
             SyntaxNode node = command.Node;
             bool beforeFirstYield = runsBeforeFirstYield(node);
             if (optionPresent && !beforeFirstYield)
+            {
+                continue;
+            }
+
+            // Reports at the handler argument share a location, so a second of the same name would be a duplicate.
+            if (reportAtHandlerArgument && !namesReportedAtHandlerArgument.Add(command.Name))
             {
                 continue;
             }

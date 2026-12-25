@@ -7,6 +7,7 @@ namespace WebDriverBiDi.Network;
 
 using System.Globalization;
 using System.Text.Json.Serialization;
+using WebDriverBiDi.Internal;
 
 /// <summary>
 /// Represents a header to set a cookie in a web response.
@@ -51,14 +52,12 @@ public class SetCookieHeader
     /// Gets or sets the name of the cookie.
     /// </summary>
     [JsonPropertyName("name")]
-    [JsonRequired]
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the value of the cookie.
     /// </summary>
     [JsonPropertyName("value")]
-    [JsonRequired]
     public BytesValue Value { get; set; } = BytesValue.Empty;
 
     /// <summary>
@@ -78,6 +77,11 @@ public class SetCookieHeader
     /// <summary>
     /// Gets or sets the expiration time of the cookie.
     /// </summary>
+    /// <remarks>
+    /// The value is sent as an HTTP-date, which is UTC, so a value that is not UTC is converted to UTC first.
+    /// <see cref="DateTime.MaxValue"/>, the usual way to say "never expires", is taken as UTC whatever the local time
+    /// zone, so it is sent as the last second of 9999.
+    /// </remarks>
     [JsonIgnore]
     public DateTime? Expires { get; set; }
 
@@ -119,5 +123,5 @@ public class SetCookieHeader
     [JsonPropertyName("expiry")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal string? EpochExpiresAsFormattedDateString => this.Expires.HasValue ? this.Expires.Value.ToUniversalTime().ToString("R", CultureInfo.InvariantCulture) : null;
+    internal string? EpochExpiresAsFormattedDateString => this.Expires.HasValue ? DateTimeUtilities.ToUtcExpiry(this.Expires.Value).ToString("R", CultureInfo.InvariantCulture) : null;
 }

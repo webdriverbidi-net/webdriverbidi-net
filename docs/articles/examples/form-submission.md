@@ -19,11 +19,11 @@ The example is a complete program: it creates the driver, connects with `driver.
 
 ## Step-by-Step Breakdown
 
-### 1. Subscribe to Navigation Events
+### 1. Observe and Subscribe to Navigation Events
 
-[!code-csharp[Subscribe to Navigation Events](../../code/examples/FormSubmissionSamples.cs#SubscribetoNavigationEvents)]
+[!code-csharp[Observe and Subscribe to Navigation Events](../../code/examples/FormSubmissionSamples.cs#SubscribetoNavigationEvents)]
 
-This allows us to track when the form submission causes navigation.
+This allows us to track when the form submission causes navigation. The observer is added before subscribing, so no event can arrive unobserved.
 
 ### 2. Find Form Elements
 
@@ -47,7 +47,7 @@ Each character requires a key down and key up action.
 
 [!code-csharp[Wait for Form Submission](../../code/examples/FormSubmissionSamples.cs#WaitforFormSubmission)]
 
-Use an event observer to wait for the navigation to complete.
+Use the observer added in step 1 to wait for the navigation to complete.
 
 ## Alternative Approach: Using LocateNodes
 

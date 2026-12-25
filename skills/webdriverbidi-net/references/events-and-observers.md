@@ -16,7 +16,7 @@ Messages are read and dispatched on a single task. By default a handler runs syn
 - a handler that blocks delays every later message;
 - a handler that awaits a command's response deadlocks, because the response is read by the same task.
 
-`ObservableEventHandlerOptions.RunHandlerAsynchronously` detaches the `Task` a `Func<T, Task>` handler returns, and queues an `Action<T>` handler to the thread pool. It does not move where an `async` handler starts: the code before its first real `await` still runs on the reading task. Start such a handler with `await Task.Yield();`. The analyzers (BIDI007, BIDI023) flag handlers where the option cannot help.
+`ObservableEventHandlerOptions.RunHandlerAsynchronously` detaches the `Task` a `Func<T, Task>` handler returns, and queues an `Action<T>` handler to the thread pool. It does not move where an `async` handler starts: the code before its first real `await` still runs on the reading task. Start such a handler with `await Task.Yield();`. The analyzers (BIDI007, BIDI023) flag handlers where the option cannot help. Invocations of a detached handler can overlap, so shared state it writes must be thread-safe: a `ConcurrentBag<T>` or a lock, not a `List<T>` (BIDI045).
 
 Synchronous handlers are right for quick, non-blocking work, such as recording into a collection.
 

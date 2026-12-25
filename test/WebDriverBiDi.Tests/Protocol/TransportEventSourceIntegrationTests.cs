@@ -130,11 +130,11 @@ public class TransportEventSourceIntegrationTests
         // value; the next command surfaces the error and forces the terminate teardown.
         await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync("""{"someProperty":"someValue"}""");
-        await captured.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await captured.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await Assert.ThrowsAnyAsync<WebDriverBiDiException>(async () => await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken));
 
         // The terminate teardown reported the non-default reason.
-        EventWrittenEventArgs terminateStopped = Assert.Single(listener.GetEventsForEventName(TimeSpan.FromSeconds(5), "TransportStopped"));
+        EventWrittenEventArgs terminateStopped = Assert.Single(listener.GetEventsForEventName(TestTimeouts.SafetyBound, "TransportStopped"));
         Assert.NotNull(terminateStopped.Payload);
         Assert.Equal("Unknown message from connection", terminateStopped.Payload[2]);
         listener.ClearEvents();
@@ -144,7 +144,7 @@ public class TransportEventSourceIntegrationTests
         await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
         await transport.DisconnectAsync(TestContext.Current.CancellationToken);
 
-        EventWrittenEventArgs stopped = Assert.Single(listener.GetEventsForEventName(TimeSpan.FromSeconds(5), "TransportStopped"));
+        EventWrittenEventArgs stopped = Assert.Single(listener.GetEventsForEventName(TestTimeouts.SafetyBound, "TransportStopped"));
         Assert.NotNull(stopped.Payload);
         Assert.Equal("Normal shutdown", stopped.Payload[2]);
 
@@ -180,7 +180,7 @@ public class TransportEventSourceIntegrationTests
             },
             TestContext.Current.CancellationToken);
 
-        await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Awaited so that a fault inside the Task is reported as itself rather
         // than as whichever assertion below fails first.
@@ -189,7 +189,7 @@ public class TransportEventSourceIntegrationTests
         // CommandCompleted is raised on the reader task; block for it (the signalled listener wakes as
         // soon as it fires) so the snapshot below deterministically contains it and the preceding
         // CommandSending rather than racing the reader task.
-        listener.GetEventsForEventName(TimeSpan.FromSeconds(5), "CommandCompleted");
+        listener.GetEventsForEventName(TestTimeouts.SafetyBound, "CommandCompleted");
         List<EventWrittenEventArgs> events = listener.GetEventsForEventName("CommandSending", "PendingCommandCount", "CommandCompleted");
         Assert.True(events.Count >= 2); // At least CommandSending and CommandCompleted
 
@@ -240,14 +240,14 @@ public class TransportEventSourceIntegrationTests
             },
             TestContext.Current.CancellationToken);
 
-        await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Awaited so that a fault inside the Task is reported as itself rather than as whichever assertion below fails first.
         await responseTask;
 
         // CommandError is raised on the reader task; block for it (the signalled listener wakes as soon
         // as it fires) rather than snapshotting immediately and racing.
-        List<EventWrittenEventArgs> events = listener.GetEventsForEventName(TimeSpan.FromSeconds(5), "CommandError");
+        List<EventWrittenEventArgs> events = listener.GetEventsForEventName(TestTimeouts.SafetyBound, "CommandError");
         Assert.Single(events);
 
         EventWrittenEventArgs errorEvent = events[0];
@@ -328,7 +328,7 @@ public class TransportEventSourceIntegrationTests
 
         TestCommandParameters commandParameters = new("session.status");
         Task<Command> sendTask = transport.SendCommandAsync(commandParameters, cancellationTokenSource.Token);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         cancellationTokenSource.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await sendTask);
@@ -385,7 +385,7 @@ public class TransportEventSourceIntegrationTests
                       }
                       """;
         await connection.RaiseDataReceivedEventAsync(json);
-        await observerInvoked.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await observerInvoked.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         List<EventWrittenEventArgs> events = listener.GetEventsForEventName("EventReceived");
         EventWrittenEventArgs eventReceived = Assert.Single(events);
@@ -411,7 +411,7 @@ public class TransportEventSourceIntegrationTests
         string json = """{"type": "unknown", "data": "some data"}""";
         await connection.RaiseDataReceivedEventAsync(json);
 
-        List<EventWrittenEventArgs> events = listener.GetEventsForEventName(TimeSpan.FromSeconds(5), "UnknownMessageReceived");
+        List<EventWrittenEventArgs> events = listener.GetEventsForEventName(TestTimeouts.SafetyBound, "UnknownMessageReceived");
         Assert.Single(events);
 
         EventWrittenEventArgs unknownEvent = events[0];
@@ -438,7 +438,7 @@ public class TransportEventSourceIntegrationTests
         string json = """{"type": null, "data": "some data"}""";
         await connection.RaiseDataReceivedEventAsync(json);
 
-        List<EventWrittenEventArgs> events = listener.GetEventsForEventName(TimeSpan.FromSeconds(5), "UnknownMessageReceived");
+        List<EventWrittenEventArgs> events = listener.GetEventsForEventName(TestTimeouts.SafetyBound, "UnknownMessageReceived");
         Assert.Single(events);
 
         EventWrittenEventArgs unknownEvent = events[0];
@@ -474,7 +474,7 @@ public class TransportEventSourceIntegrationTests
                       """;
         await connection.RaiseDataReceivedEventAsync(json);
 
-        List<EventWrittenEventArgs> events = listener.GetEventsForEventName(TimeSpan.FromSeconds(5), "ProtocolError");
+        List<EventWrittenEventArgs> events = listener.GetEventsForEventName(TestTimeouts.SafetyBound, "ProtocolError");
         Assert.True(events.Count >= 1);
 
         EventWrittenEventArgs protocolError = events[0];
@@ -523,7 +523,7 @@ public class TransportEventSourceIntegrationTests
                       }
                       """;
         await connection.RaiseDataReceivedEventAsync(json);
-        await errorReported.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await errorReported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         List<EventWrittenEventArgs> events = listener.GetEventsForEventName("EventHandlerError");
         EventWrittenEventArgs handlerError = Assert.Single(events);
@@ -552,7 +552,7 @@ public class TransportEventSourceIntegrationTests
         // Simulate connection error
         await connection.RaiseConnectionErrorEventAsync(new InvalidOperationException("Connection lost"));
 
-        List<EventWrittenEventArgs> events = listener.GetEventsForEventName(TimeSpan.FromSeconds(5), "ConnectionError");
+        List<EventWrittenEventArgs> events = listener.GetEventsForEventName(TestTimeouts.SafetyBound, "ConnectionError");
         Assert.Single(events);
 
         EventWrittenEventArgs connectionError = events[0];
@@ -577,7 +577,7 @@ public class TransportEventSourceIntegrationTests
         // ConnectionError event must still be emitted for observability.
         await connection.RaiseConnectionErrorEventAsync(new InvalidOperationException("Connection lost during shutdown"));
 
-        List<EventWrittenEventArgs> events = listener.GetEventsForEventName(TimeSpan.FromSeconds(5), "ConnectionError");
+        List<EventWrittenEventArgs> events = listener.GetEventsForEventName(TestTimeouts.SafetyBound, "ConnectionError");
         Assert.Single(events);
 
         ReadOnlyCollection<object?>? errorPayload = events[0].Payload;
@@ -633,7 +633,7 @@ public class TransportEventSourceIntegrationTests
         listener.ClearEvents();
 
         await connection.RaiseDataReceivedEventAsync($$$"""{"type":"success","id":{{{command.CommandId}}},"result":{"parameterName":"parameterValue"}}""");
-        await discardedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await discardedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         List<EventWrittenEventArgs> events = listener.GetEventsForEventName("CanceledCommandResponseDiscarded");
         EventWrittenEventArgs discardedEvent = Assert.Single(events);
@@ -687,29 +687,42 @@ public class TransportEventSourceIntegrationTests
         string eventJson = """{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""";
         await transport.ConnectAsync("ws://localhost", cancellationToken);
 
-        // The reader blocks in the handler for the first event, leaving two more unread on the first
-        // session's queue, and the reconnect gives up waiting for it.
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await firstHandlerBlockedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await connection.RaiseRemoteDisconnectedEventAsync();
+        // The handler blocks the reader until the test releases it, and the transport's shutdown waits run on a
+        // virtual clock. If anything below fails before the release, disposing the transport would wait forever
+        // for that reader on a clock nothing advances, hanging the run instead of reporting the failure, so the
+        // finally block releases the handler and elapses every timeout. After a run that succeeded, there is
+        // nothing left for either to affect.
+        try
+        {
+            // The reader blocks in the handler for the first event, leaving two more unread on the first
+            // session's queue, and the reconnect gives up waiting for it.
+            await connection.RaiseDataReceivedEventAsync(eventJson);
+            await firstHandlerBlockedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            await connection.RaiseDataReceivedEventAsync(eventJson);
+            await connection.RaiseDataReceivedEventAsync(eventJson);
+            await connection.RaiseRemoteDisconnectedEventAsync();
 
-        Task reconnectTask = transport.ConnectAsync("ws://localhost", cancellationToken);
-        await timeProvider.AdvanceUntilCompletedAsync(reconnectTask, transport.ShutdownTimeout + TimeSpan.FromMilliseconds(1), cancellationToken);
-        await reconnectTask;
+            Task reconnectTask = transport.ConnectAsync("ws://localhost", cancellationToken);
+            await timeProvider.AdvanceUntilCompletedAsync(reconnectTask, transport.ShutdownTimeout + TimeSpan.FromMilliseconds(1), cancellationToken);
+            await reconnectTask;
 
-        // The new session sends one command and receives its response.
-        Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
-        await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{command.CommandId}}, "result": { "value": "response value" } }""");
-        Assert.True(await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), cancellationToken));
+            // The new session sends one command and receives its response.
+            Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
+            await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{command.CommandId}}, "result": { "value": "response value" } }""");
+            Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, cancellationToken));
 
-        // Releasing the handler lets the previous session's reader process all three events.
-        releaseFirstHandlerTaskCompletionSource.SetResult();
-        await staleEventsProcessedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+            // Releasing the handler lets the previous session's reader process all three events.
+            releaseFirstHandlerTaskCompletionSource.TrySetResult();
+            await staleEventsProcessedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
-        listener.ClearEvents();
-        await transport.DisconnectAsync(cancellationToken);
+            listener.ClearEvents();
+            await transport.DisconnectAsync(cancellationToken);
+        }
+        finally
+        {
+            releaseFirstHandlerTaskCompletionSource.TrySetResult();
+            timeProvider.Advance(TimeSpan.FromHours(1));
+        }
 
         EventWrittenEventArgs statisticsEvent = Assert.Single(listener.GetEventsForEventName("MessageStatistics"));
         ReadOnlyCollection<object?>? payload = statisticsEvent.Payload;

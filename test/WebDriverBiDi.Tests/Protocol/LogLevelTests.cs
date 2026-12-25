@@ -220,8 +220,8 @@ public class LogLevelTests
                       }
                       """;
         await connection.RaiseDataReceivedEventAsync(json);
-        await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        await logged.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        await logged.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         LogMessageEventArgs log = Assert.Single(logs, entry => entry.Message.Contains("Received error response"));
         Assert.Equal(WebDriverBiDiLogLevel.Debug, log.Level);
@@ -259,7 +259,7 @@ public class LogLevelTests
                       }
                       """;
         await connection.RaiseDataReceivedEventAsync(json);
-        await logged.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await logged.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         LogMessageEventArgs log = Assert.Single(logs, entry => entry.Message.Contains("Received event"));
         Assert.Equal(WebDriverBiDiLogLevel.Debug, log.Level);

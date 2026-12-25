@@ -149,7 +149,10 @@ public class WebSocketConnection : Connection
     /// </summary>
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
-    /// <exception cref="WebDriverBiDiTimeoutException">Thrown when the connection is not established within the startup timeout.</exception>
+    /// <exception cref="WebDriverBiDiTimeoutException">
+    /// Thrown when the connection is not established within the startup timeout. Its inner exception is the
+    /// last <see cref="WebSocketException"/> a connection attempt failed with, if any attempt failed.
+    /// </exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
     protected override async Task StartConnectionAsync(CancellationToken cancellationToken)
     {
@@ -174,6 +177,7 @@ public class WebSocketConnection : Connection
 
         bool connected = false;
         bool startupTimedOut = false;
+        WebSocketException? lastConnectionFailure = null;
         long startupTimestamp = this.TimeProvider.GetTimestamp();
         while (!connected && !startupTimedOut)
         {
@@ -214,8 +218,10 @@ public class WebSocketConnection : Connection
                 this.client = this.CreateClientWebSocket();
                 startupTimedOut = true;
             }
-            catch (WebSocketException)
+            catch (WebSocketException ex)
             {
+                lastConnectionFailure = ex;
+
                 // If the server-side socket is not yet ready, it leaves the client socket in a closed state,
                 // which sees the object as disposed, so we must create a new one to try again. Note that
                 // we will also explicitly call Dispose on the object, to make sure resources are disposed.
@@ -241,7 +247,13 @@ public class WebSocketConnection : Connection
 
         if (!connected)
         {
-            throw new WebDriverBiDiTimeoutException($"Could not connect to remote WebSocket server within {this.StartupTimeout.TotalSeconds} seconds");
+            string message = $"Could not connect to remote WebSocket server within {this.StartupTimeout.TotalSeconds} seconds";
+            if (lastConnectionFailure is null)
+            {
+                throw new WebDriverBiDiTimeoutException(message);
+            }
+
+            throw new WebDriverBiDiTimeoutException($"{message}; the last attempt failed: {lastConnectionFailure.Message}", lastConnectionFailure);
         }
     }
 

@@ -44,7 +44,7 @@ Pass a `System.Diagnostics.Tracing.EventLevel` to capture more or fewer events:
 
 <!-- inline-csharp: two calls on a logging builder the surrounding registration supplies -->
 ```csharp
-builder.AddWebDriverBiDi(EventLevel.Verbose);   // all events, including debug-level
+builder.AddWebDriverBiDi(EventLevel.Verbose);   // every event, including verbose ones, which are logged at Debug
 builder.AddWebDriverBiDi(EventLevel.Warning);   // warnings and errors only
 ```
 
@@ -63,6 +63,14 @@ The `EventLevel` → `LogLevel` mapping applied by `WebDriverBiDiEventSourceLogg
 As the `minimumLevel` argument, `LogAlways` means "capture every event whatever its level"; as an event's
 own level it maps to `Information`, because an event that must always be logged is not an error.
 
+**Two filters apply, one after the other.** The `EventLevel` decides which events are raised and forwarded
+at all. The logger's own level for the category (see [Log Category Name](#log-category-name)) then decides
+which of those are written, as it does for any other category. Verbose events are logged at `Debug`, which
+the default `Information` minimum filters out, so capturing them takes both `EventLevel.Verbose` and a
+`Debug` (or lower) level for the category, for example `builder.SetMinimumLevel(LogLevel.Debug)`. Setting
+the category to `Debug` without `EventLevel.Verbose` shows nothing more, because those events are never
+raised.
+
 **Call `AddWebDriverBiDi` once.** The listener is registered with `TryAddSingleton`, so the first call on
 a given service collection is the one that takes effect. A later call is silently ignored, including the
 overload that takes a level, and the level from the first call remains in force. Pass the level you want
@@ -72,7 +80,8 @@ on the first call rather than adding a second one to change it.
 
 All events are logged under the category `WebDriverBiDi.Logging.WebDriverBiDiEventSourceLogger`.
 Use this name in `appsettings.json` or filtering rules to control the minimum level independently
-of other categories:
+of other categories. A category level narrows what the `EventLevel` raised and cannot widen it, so the
+`"Debug"` below shows verbose events only for a bridge registered with `AddWebDriverBiDi(EventLevel.Verbose)`:
 
 ```json
 {
@@ -131,9 +140,10 @@ nothing, silently:
   `ILoggerProvider`, including the one that activates the bridge. Call `AddWebDriverBiDi()` *after* any
   `ClearProviders()`.
 - **A replaced `ILoggerFactory`.** Only `Microsoft.Extensions.Logging.LoggerFactory` resolves
-  `IEnumerable<ILoggerProvider>`. A factory registration that replaces it — Serilog's `UseSerilog()` or
-  `AddSerilog()` with the default `writeToProviders: false`, for instance — never constructs the
-  providers, so the bridge never subscribes. Resolve it yourself once at startup instead:
+  `IEnumerable<ILoggerProvider>`. A factory registration that replaces it — Serilog's `UseSerilog()`, or
+  `AddSerilog()` called on the `IServiceCollection` with the default `writeToProviders: false`, for instance
+  — never constructs the providers, so the bridge never subscribes. `AddSerilog()` called on the
+  `ILoggingBuilder`, as in the [Serilog sample](observability.md#with-serilog-structured-logging), adds a provider instead, and works. Resolve it yourself once at startup instead:
 
 <!-- inline-csharp: one line of a startup sequence, resolving the listener the container already holds -->
 ```csharp

@@ -12,7 +12,7 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "scan" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<ScanMediaFeatureValue>))]
-[StringEnumNullSentinelValue<ScanMediaFeatureValue>(Reset)]
+[StringEnumNullSentinelValue(Reset)]
 public enum ScanMediaFeatureValue
 {
     /// <summary>

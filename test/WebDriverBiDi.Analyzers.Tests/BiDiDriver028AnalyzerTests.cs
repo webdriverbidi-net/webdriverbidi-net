@@ -143,13 +143,13 @@ public class BiDiDriver028AnalyzerTests
             BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("2", "Grid", "[0, 1]");
+            .WithArguments("2", "Grid", "[0, 1]", "-1");
 
         DiagnosticResult belowExpected = new DiagnosticResult(
             BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(1)
-            .WithArguments("-2", "Grid", "[0, 1]");
+            .WithArguments("-2", "Grid", "[0, 1]", "-1");
 
         await VerifyDiagnosticsAsync(testCode, aboveExpected, belowExpected);
     }
@@ -199,7 +199,7 @@ public class BiDiDriver028AnalyzerTests
             BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("-5", "MaxDomDepth", "[0, ∞)");
+            .WithArguments("-5", "MaxDomDepth", "[0, ∞)", "-1");
 
         await VerifyDiagnosticsAsync(testCode, expected);
     }
@@ -304,13 +304,13 @@ public class BiDiDriver028AnalyzerTests
             BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("0", "DevicePixelRatio", "(0, ∞)");
+            .WithArguments("0", "DevicePixelRatio", "(0, ∞)", "-1");
 
         DiagnosticResult negativeExpected = new DiagnosticResult(
             BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(1)
-            .WithArguments("-2", "DevicePixelRatio", "(0, ∞)");
+            .WithArguments("-2", "DevicePixelRatio", "(0, ∞)", "-1");
 
         await VerifyDiagnosticsAsync(testCode, zeroExpected, negativeExpected);
     }
@@ -377,13 +377,13 @@ public class BiDiDriver028AnalyzerTests
             BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("-2", "Color", "[0, ∞)");
+            .WithArguments("-2", "Color", "[0, ∞)", "-1");
 
         DiagnosticResult segmentsExpected = new DiagnosticResult(
             BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(1)
-            .WithArguments("-3", "VerticalViewportSegments", "[0, ∞)");
+            .WithArguments("-3", "VerticalViewportSegments", "[0, ∞)", "-1");
 
         await VerifyDiagnosticsAsync(testCode, colorExpected, segmentsExpected);
     }
@@ -778,5 +778,32 @@ public class BiDiDriver028AnalyzerTests
             """;
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that an out-of-range constant assigned through a null-conditional access is reported.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task NullConditionalAssignment_QualityAboveRange_ReportsWarning()
+    {
+        string testCode = """
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ImageFormat format)
+                    {
+                        format?.Quality = {|#0:1.5|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("1.5", "Quality", "[0, 1]"));
     }
 }

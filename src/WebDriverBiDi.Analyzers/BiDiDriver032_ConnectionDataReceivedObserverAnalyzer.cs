@@ -71,7 +71,7 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
             return;
         }
 
-        HashSet<ISymbol> wrappedConnections = FindConnectionsWrappedInTransport(context.Node, semanticModel);
+        Dictionary<ISymbol, List<BaseObjectCreationExpressionSyntax>> wrappedConnections = FindConnectionsWrappedInTransport(context.Node, semanticModel);
         if (wrappedConnections.Count == 0)
         {
             return;
@@ -96,14 +96,18 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
             if (AnalyzerSymbolHelpers.GetMemberChainRoot(eventAccess, out int memberDepth) is not { } connectionIdentifier
                 || memberDepth != 1
                 || semanticModel.GetSymbolInfo(connectionIdentifier).Symbol is not { } connection
-                || !wrappedConnections.Contains(connection)
+                || !wrappedConnections.TryGetValue(connection, out List<BaseObjectCreationExpressionSyntax>? transportCreations)
                 || semanticModel.GetSymbolInfo(eventAccess).Symbol is not IPropertySymbol eventProperty
                 || !AnalyzerSymbolHelpers.HasTypeOrBaseOrInterface(eventProperty.ContainingType, "Connection"))
             {
                 continue;
             }
 
-            if (GetObserverAddingInvocation(eventAccess) is { } invocation)
+            // Only a transport that can hold the connection while the observer does conflicts with it. A connection the
+            // body reassigns may not be the one either was given.
+            if (GetObserverAddingInvocation(eventAccess) is { } invocation
+                && !IsReassigned(context.Node, connectionIdentifier.Identifier.ValueText)
+                && transportCreations.Any(creation => !AreMutuallyExclusive(invocation, creation) && !IsReleasedBefore(invocation, creation)))
             {
                 context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), GetInvokedName(invocation), connectionIdentifier.Identifier.ValueText));
             }
@@ -115,10 +119,10 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
     /// </summary>
     /// <param name="body">The body to search.</param>
     /// <param name="semanticModel">The semantic model.</param>
-    /// <returns>The symbols of the connections wrapped in a transport.</returns>
-    private static HashSet<ISymbol> FindConnectionsWrappedInTransport(SyntaxNode body, SemanticModel semanticModel)
+    /// <returns>The symbols of the connections wrapped in a transport, with the constructions that wrap each.</returns>
+    private static Dictionary<ISymbol, List<BaseObjectCreationExpressionSyntax>> FindConnectionsWrappedInTransport(SyntaxNode body, SemanticModel semanticModel)
     {
-        HashSet<ISymbol> wrapped = new(SymbolEqualityComparer.Default);
+        Dictionary<ISymbol, List<BaseObjectCreationExpressionSyntax>> wrapped = new(SymbolEqualityComparer.Default);
         foreach (BaseObjectCreationExpressionSyntax creation in AnalyzerSymbolHelpers.GetBodyDescendantNodes(body).OfType<BaseObjectCreationExpressionSyntax>())
         {
             if (creation.ArgumentList is not { Arguments.Count: > 0 } arguments
@@ -143,7 +147,13 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
                 ISymbol? symbol = value is IdentifierNameSyntax identifier ? semanticModel.GetSymbolInfo(identifier).Symbol : null;
                 if (symbol is ILocalSymbol or IParameterSymbol)
                 {
-                    wrapped.Add(symbol);
+                    if (!wrapped.TryGetValue(symbol, out List<BaseObjectCreationExpressionSyntax>? creations))
+                    {
+                        creations = [];
+                        wrapped[symbol] = creations;
+                    }
+
+                    creations.Add(creation);
                 }
             }
         }
@@ -177,6 +187,89 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
             && subscribeAccess.Parent is InvocationExpressionSyntax subscription
             ? subscription
             : null;
+    }
+
+    private static bool IsReassigned(SyntaxNode body, string connectionName)
+    {
+        return AnalyzerSymbolHelpers.GetBodyDescendantNodes(body)
+            .OfType<AssignmentExpressionSyntax>()
+            .SelectMany(AnalyzerSymbolHelpers.GetAssignedIdentifiers)
+            .Any(target => target.Identifier.ValueText == connectionName);
+    }
+
+    /// <summary>
+    /// Determines whether two nodes lie on mutually exclusive paths: the two branches of an <c>if</c>, two sections of a
+    /// <c>switch</c>, the two arms of a conditional expression, two arms of a <c>switch</c> expression, or two
+    /// <c>catch</c> clauses.
+    /// </summary>
+    /// <param name="first">One node.</param>
+    /// <param name="second">The other node.</param>
+    /// <returns><see langword="true"/> if no execution reaches both; otherwise <see langword="false"/>.</returns>
+    private static bool AreMutuallyExclusive(SyntaxNode first, SyntaxNode second)
+    {
+        // A construction that holds the call, as an argument or in its initializer, runs it.
+        if (second.Span.Contains(first.Span))
+        {
+            return false;
+        }
+
+        // Both lie in the body, so a common ancestor always exists. The first may contain the second: a handler that
+        // constructs the transport.
+        SyntaxNode ancestor = first.Ancestors().First(node => node.Span.Contains(second.Span));
+        SyntaxNode firstChild = first.AncestorsAndSelf().First(node => node.Parent == ancestor);
+        SyntaxNode secondChild = second.AncestorsAndSelf().First(node => node.Parent == ancestor);
+        return firstChild != secondChild && ancestor switch
+        {
+            IfStatementSyntax ifStatement => firstChild != ifStatement.Condition && secondChild != ifStatement.Condition,
+            ConditionalExpressionSyntax conditional => firstChild != conditional.Condition && secondChild != conditional.Condition,
+            SwitchStatementSyntax => firstChild is SwitchSectionSyntax && secondChild is SwitchSectionSyntax,
+            SwitchExpressionSyntax => firstChild is SwitchExpressionArmSyntax && secondChild is SwitchExpressionArmSyntax,
+            TryStatementSyntax => firstChild is CatchClauseSyntax && secondChild is CatchClauseSyntax,
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Determines whether an observer added before a transport is constructed has been released by then: by the end of
+    /// the <c>using</c> statement or the block of the <c>using</c> declaration that holds it, or by a <c>Dispose</c>,
+    /// <c>DisposeAsync</c> or <c>Unobserve</c> on the local holding it.
+    /// </summary>
+    /// <param name="observerCall">The call that adds the observer.</param>
+    /// <param name="transportCreation">The construction of the transport.</param>
+    /// <returns><see langword="true"/> if the observer is released before the transport claims the event; otherwise <see langword="false"/>.</returns>
+    private static bool IsReleasedBefore(InvocationExpressionSyntax observerCall, BaseObjectCreationExpressionSyntax transportCreation)
+    {
+        if (observerCall.SpanStart > transportCreation.SpanStart)
+        {
+            return false;
+        }
+
+        int creationStart = transportCreation.SpanStart;
+        if (observerCall.Ancestors().OfType<UsingStatementSyntax>().FirstOrDefault(usingStatement => usingStatement.Declaration?.Span.Contains(observerCall.Span) == true || usingStatement.Expression?.Span.Contains(observerCall.Span) == true) is { } holdingUsing)
+        {
+            return holdingUsing.Span.End <= creationStart;
+        }
+
+        // A call whose grandparent is a declarator is that declarator's initializer.
+        if (observerCall.Parent!.Parent is not VariableDeclaratorSyntax handle || handle.Parent!.Parent is not LocalDeclarationStatementSyntax declaration)
+        {
+            return false;
+        }
+
+        // A top-level statement's scope is the whole program.
+        SyntaxNode scope = declaration.Parent is GlobalStatementSyntax globalStatement ? globalStatement.Parent! : declaration.Parent!;
+        if (declaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword))
+        {
+            return scope.Span.End <= creationStart;
+        }
+
+        string handleName = handle.Identifier.ValueText;
+        return scope.DescendantNodes(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction).OfType<InvocationExpressionSyntax>().Any(release =>
+            release.SpanStart > observerCall.SpanStart
+            && release.SpanStart < creationStart
+            && AnalyzerSymbolHelpers.GetInvokedName(release)?.Identifier.ValueText is "Dispose" or "DisposeAsync" or "Unobserve"
+            && AnalyzerSymbolHelpers.GetMemberChainRoot(release.Expression, out int memberDepth)?.Identifier.ValueText == handleName
+            && memberDepth == 1);
     }
 
     private static string GetInvokedName(InvocationExpressionSyntax invocation)

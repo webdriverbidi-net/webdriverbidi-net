@@ -83,17 +83,18 @@ You can also expose observable events from your custom module:
 
 [!code-csharp[Custom Events Module](../../code/advanced/CustomModulesSamples.cs#CustomEventsModule)]
 
-`RegisterObservableEvent(invocable)` registers the event with the driver and, each time the remote end sends it,
-raises the `ObservableEventInvocable<T>` with the deserialized data as the event args. When the type you deserialize
+`RegisterObservableEvent(eventSource)` registers the event with the driver and, each time the remote end sends it,
+raises the `ObservableEventSource<T>` with the deserialized data as the event args. When the type you deserialize
 is not the event args type you expose, use the overload
-`RegisterObservableEvent<T, TEventArgs>(invocable, Func<T, TEventArgs> eventArgsConverter)`: it builds the event args
-through the AOT-safe `ToEventArgs` factory overload described below. Both overloads also connect the invocable to the
+`RegisterObservableEvent<T, TEventArgs>(eventSource, Func<T, TEventArgs> eventArgsConverter)`: it builds the event args
+through the AOT-safe `ToEventArgs` factory overload described below. Both overloads also connect the event source to the
 driver's reporting of observer failures, described below.
 
-The invocable is also how a module raises an event it produces itself rather than one the remote end sends:
-`InvokeNotifyObserversAsync(args)` notifies its observers, and `InvokeSetObserverErrorReporter(reporter)` sets the
-callback that receives the failures of its observers, which the registration overloads set for you. Expose
-the invocable to callers as its base type, `ObservableEvent<T>`, so that only your module can raise it.
+The event source is also how a module raises an event it produces itself rather than one the remote end sends:
+`NotifyObserversAsync(args)` notifies its observers, and `SetObserverErrorReporter(reporter)` sets the
+callback that receives the failures of its observers, which the registration overloads set for you. Keep the
+event source private and expose its `Event` property, an `ObservableEvent<T>`, so that callers can observe the
+event but only your module can raise it.
 
 > **Why `IBiDiModuleHost`, not `IBiDiDriverConfiguration`?**
 > The `Module` base class constructor requires `IBiDiModuleHost` because event registration
@@ -144,17 +145,20 @@ uses `T` itself as the event args type and throws `WebDriverBiDiException` when 
 else, which the [BIDI035](analyzers.md#bidi035) analyzer reports.
 
 Mark each `ObservableEvent<T>` property on your module with `[ObservableEventName("your.event")]`, naming the
-same string you passed to the `ObservableEventInvocable<T>` constructor, as the module sample above does. The library's analyzers read that attribute
-from compiled metadata, which is what lets BIDI005 and BIDI015 recognise your module's events in a consuming
-project that references your module as a package.
+same string you passed to the `ObservableEventSource<T>` constructor, as the module sample above does. The library's analyzers read that attribute
+from compiled metadata. BIDI005 and BIDI015 recognise an event only when it is reached as a module property of a
+driver (`driver.MyModule.OnMyEvent`), so they judge your module's events when a class derived from `BiDiDriver`
+exposes the module as a property, but not for a module reached through `GetModule<T>()` or held in a local.
 
 ## Enum Wire Values
 
 Enums used in command parameters, results, and event args serialize as JSON strings through `EnumValueJsonConverter<T>` (applied with a `JsonConverter` attribute on the enum). By default the wire value is the member name lowercased (`Enabled` becomes `"enabled"`), and deserialization is strict: an incoming string that matches no member throws a `JsonException` rather than mapping silently. Three attributes adjust this for a custom module's enums:
 
 - `StringEnumValueAttribute` (on a member) sets the exact wire string when lowercasing the name is not enough, such as hyphenated protocol values.
-- `StringEnumUnmatchedValueAttribute<T>` (on the enum) names the member to which any unmatched incoming string deserializes, opting that enum out of strict deserialization.
-- `StringEnumNullSentinelValueAttribute<T>` (on the enum) names a member that serializes as JSON `null`, for protocol members where sending null means "reset to default".
+- `StringEnumUnmatchedValueAttribute` (on the enum) names the member to which any unmatched incoming string deserializes, opting that enum out of strict deserialization.
+- `StringEnumNullSentinelValueAttribute` (on the enum) names a member that serializes as JSON `null`, for protocol members where sending null means "reset to default".
+
+The last two take the member as `object`, because .NET Framework cannot read a generic attribute, and the converter throws `InvalidCastException` if it is not a member of the enum they are applied to.
 
 [!code-csharp[Custom Enum Wire Values](../../code/advanced/CustomModulesSamples.cs#CustomEnumWireValues)]
 
@@ -238,7 +242,6 @@ Pass your custom transport to `BiDiDriver` via the constructor overload that acc
 | `AddEventMessageType` | `protected`. Register an arbitrary message `Type` for an event name, for a message shape `RegisterEventMessage<T>` cannot express. The envelope is then read through the serializer's metadata for that type rather than the library's envelope converter — keeping the path AOT-safe, at the cost of accepting a missing `method` or a null `params`, which surfaces later as a protocol error. Prefer `RegisterEventMessage<T>` when the payload type is known at compile time. To intercept or rewrite registrations, override `RegisterEventMessage<T>` |
 | `SerializeCommand` | `protected virtual`. Turn a `Command` into the UTF-8 bytes put on the wire. Override to log or post-process the exact payload |
 | `ProcessMessageAsync` | `protected virtual`. Handle one inbound message after it is read from the queue. Override to observe or delay individual messages |
-| `ReadIncomingMessagesAsync` | `protected virtual`. The loop that drains the incoming message queue. Override only to replace the dispatch strategy wholesale |
 | `CaptureUnhandledError` | `protected virtual`. The single point every non-command failure passes through, identified by its `UnhandledErrorKind`, before `TransportErrorBehavior` is applied. Override to observe failures without changing the behavior |
 | `AcquireConnectionLockAsync` / `ReleaseConnectionLock` | `protected virtual`. Take and release the exclusive access that connecting, disconnecting, sending and registering a resolver each hold. Override to instrument contention |
 | `PendingCommands` | `protected`, read-only. The current session's pending-command collection. Each session has its own, created when the transport connects, so the collection changes on reconnect. The size of the window of recent cancellations within which it remembers canceled commands is set by the public `MaxTrackedCanceledCommands` setting |
@@ -257,7 +260,7 @@ members below, and code that drives a transport directly uses the same ones:
 | `TryGetResult(out CommandResult? result)` | Gets the result of a command that completed with one. An error response from the remote end is a result too: an `ErrorResult`, whose `IsError` is `true` |
 | `ThrownException` | The exception a command faulted with inside the library, such as a response that could not be deserialized or a lost connection; `null` otherwise. It is not how the remote end's errors arrive |
 | `IsCanceled` | Whether the command was canceled, by `Transport.CancelCommand` or by `DisconnectAsync` clearing the pending commands. A command with no reply when the connection is lost faults instead, with a connection exception in `ThrownException` |
-| `ElapsedMilliseconds` | The time since the transport sent the command, frozen when it completed |
+| `ElapsedMilliseconds` | The time since the transport sent the command, frozen at the point a response, an error response or a send failure stopped it; it keeps running after a cancellation or a lost connection |
 | `SetResult`, `SetException`, `Cancel` | Complete the command. The transport calls them; a test double can too. Each does nothing once the command has completed, and `Cancel` returns whether it took effect |
 
 `ExecuteCommandAsync` turns an `ErrorResult` into a `WebDriverBiDiCommandException`. To raise the same exception
@@ -302,8 +305,8 @@ document you return is disposed with the message. An exception your transformer 
 valid JSON, and captures any other exception as a `ProtocolError` unhandled error.
 
 Overriding `CreateCommand` is the supported way to add a vendor extension property to every command; adding
-it per call through `CommandParameters.AdditionalData` works too, but goes through reflection-based
-serialization and so is flagged by BIDI022 for AOT and trimming.
+it per call through `CommandParameters.AdditionalData` works too; under AOT and trimming a value whose type the
+library's own context does not register needs a registered context of yours, and BIDI022 flags such writes.
 
 ## Next Steps
 

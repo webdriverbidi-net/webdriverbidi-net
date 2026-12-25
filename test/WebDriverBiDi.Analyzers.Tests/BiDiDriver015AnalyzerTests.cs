@@ -487,11 +487,11 @@ public class BiDiDriver015AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that SubscribeAsync with a variable instead of object creation does not crash the analyzer.
+    /// Tests that SubscribeAsync with a local built from an object creation is followed back to that creation.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task SubscribeAsync_WithVariableArgument_NoDiagnostic()
+    public async Task SubscribeAsync_WithVariableArgument_ReportsWarning()
     {
         string test = """
             using System.Threading.Tasks;
@@ -505,7 +505,7 @@ public class BiDiDriver015AnalyzerTests
                     public async Task TestMethod()
                     {
                         BiDiDriver driver = new BiDiDriver();
-                        var parameters = new SubscribeCommandParameters(new[] { "log.entryAdded" });
+                        var parameters = new SubscribeCommandParameters(new[] { {|#0:"log.entryAdded"|} });
                         await driver.Session.SubscribeAsync(parameters);
                     }
                 }
@@ -516,6 +516,9 @@ public class BiDiDriver015AnalyzerTests
         {
             TestCode = test,
         };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("driver.Log.OnEntryAdded.EventName", "log.entryAdded"));
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
@@ -2306,5 +2309,254 @@ public class BiDiDriver015AnalyzerTests
         };
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that a literal in the events argument is reported when the events are passed by name after another list.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task StringLiteral_InEventsPassedByNameAfterUserContexts_ReportsWarning()
+    {
+        string test = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(userContexts: new[] { "default" }, events: new[] { {|#0:"log.entryAdded"|} }));
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer> testState = new()
+        {
+            TestCode = test,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("driver.Log.OnEntryAdded.EventName", "log.entryAdded"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that a literal is reported when the parameters are passed by name after the timeout.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task StringLiteral_InParametersPassedByNameAfterTimeout_ReportsWarning()
+    {
+        string test = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.Session.SubscribeAsync(timeoutOverride: null, commandParameters: new SubscribeCommandParameters({|#0:"log.entryAdded"|}));
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer> testState = new()
+        {
+            TestCode = test,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("driver.Log.OnEntryAdded.EventName", "log.entryAdded"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that parameters that bind to no constructor are not analyzed.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task SubscriptionThatDoesNotCompile_NoDiagnostic()
+    {
+        string test = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters({|CS1503:42|}));
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer> testState = new()
+        {
+            TestCode = test,
+        };
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that parameters constructed with no argument list are not analyzed.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task SubscriptionWithNoArgumentList_NoDiagnostic()
+    {
+        string test = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.Session.SubscribeAsync(new {|CS1729:SubscribeCommandParameters|} { Contexts = { "context" } });
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer> testState = new()
+        {
+            TestCode = test,
+        };
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task StringLiteral_InParametersBuiltIntoLocalOrListInitializer_ReportsWarningOnce()
+    {
+        // Parameters built into a local are followed back to their construction, once however many calls use them,
+        // unless the driver is declared only after it; a List<string> initializer is read like an array.
+        string test = """
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, SubscribeCommandParameters given)
+                    {
+                        SubscribeCommandParameters parameters = new({|#0:"log.entryAdded"|});
+                        await driver.Session.SubscribeAsync(parameters);
+                        await driver.Session.SubscribeAsync(parameters);
+
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(new List<string> { {|#1:"log.entryAdded"|} }));
+
+                        await driver.Session.SubscribeAsync(given);
+
+                        SubscribeCommandParameters early = new("log.entryAdded");
+                        BiDiDriver late = new BiDiDriver();
+                        await late.Session.SubscribeAsync(early);
+
+                        SubscribeCommandParameters made = Make();
+                        await driver.Session.SubscribeAsync(made);
+
+                        SubscribeCommandParameters assigned;
+                        assigned = new("log.entryAdded");
+                        await driver.Session.SubscribeAsync(assigned);
+
+                        foreach (SubscribeCommandParameters each in new List<SubscribeCommandParameters>())
+                        {
+                            await driver.Session.SubscribeAsync(each);
+                        }
+                    }
+
+                    private static SubscribeCommandParameters Make() => new(new List<string>());
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer>(
+            test,
+            new DiagnosticResult(BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("driver.Log.OnEntryAdded.EventName", "log.entryAdded"),
+            new DiagnosticResult(BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(1).WithArguments("driver.Log.OnEntryAdded.EventName", "log.entryAdded"));
+    }
+
+    [Fact]
+    public async Task StringLiteral_WhereNoReplacementCanBeNamed_NoDiagnostic()
+    {
+        // A type name is not a driver to build the replacement from, and a derived driver's protected module property
+        // cannot be named where the call is.
+        string test = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class SingletonDriver : BiDiDriver
+                {
+                    public static SingletonDriver Instance { get; } = new SingletonDriver();
+                }
+
+                public record CustomEventArgs : WebDriverBiDiEventArgs;
+
+                public class CustomModule : Module
+                {
+                    private readonly ObservableEventSource<CustomEventArgs> onCustom = new("custom.event");
+
+                    public CustomModule(IBiDiModuleHost driver)
+                        : base(driver)
+                    {
+                    }
+
+                    public override string ModuleName => "custom";
+
+                    [ObservableEventName("custom.event")]
+                    public ObservableEvent<CustomEventArgs> OnCustom => this.onCustom.Event;
+                }
+
+                public class CustomDriver : BiDiDriver
+                {
+                    public CustomDriver()
+                    {
+                        this.Custom = new CustomModule(this);
+                    }
+
+                    protected CustomModule Custom { get; }
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(CustomDriver driver)
+                    {
+                        await SingletonDriver.Instance.Session.SubscribeAsync(new SubscribeCommandParameters("log.entryAdded"));
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters("custom.event"));
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer>(test);
     }
 }

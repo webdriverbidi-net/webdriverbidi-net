@@ -26,7 +26,7 @@ public class BiDiDriver003_TypeInfoResolverRegistrationAfterStartCodeFixProvider
     /// <inheritdoc/>
     // Every diagnostic in a member moves its call to the same place, so the batch fixer would keep
     // one edit and drop the rest; the fixes are applied one after another instead.
-    public sealed override FixAllProvider GetFixAllProvider() => SequentialDocumentFixAllProvider.Create(this);
+    public sealed override FixAllProvider GetFixAllProvider() => SequentialDocumentFixAllProvider.Create(this, new BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer(), SequentialFixOrder.DocumentOrder);
 
     /// <inheritdoc/>
     public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)

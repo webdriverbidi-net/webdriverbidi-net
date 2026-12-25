@@ -207,22 +207,20 @@ public static class WebExtensionModuleSamples
             new NavigateCommandParameters(contextId, "https://example.com")
             { Wait = ReadinessState.Complete });
 
-        // Test that extension has required permissions
+        // A page cannot call extension APIs such as chrome.permissions, so test a permission
+        // through an effect the extension makes visible to the page. This extension's content
+        // script sets an attribute on the root element once it has read from extension storage.
         EvaluateResult evalResult = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(
-                @"new Promise((resolve) => {
-                    chrome.permissions.contains({
-                        permissions: ['storage']
-                    }, (result) => resolve(result));
-                })",
+                "document.documentElement.hasAttribute('data-extension-storage-read')",
                 new ContextTarget(contextId),
                 true));
 
         if (evalResult is EvaluateResultSuccess success &&
-            success.Result is BooleanRemoteValue hasPermissionValue)
+            success.Result is BooleanRemoteValue storageReadValue)
         {
-            bool hasPermission = hasPermissionValue.Value;
-            Console.WriteLine($"Extension has storage permission: {hasPermission}");
+            bool storageRead = storageReadValue.Value;
+            Console.WriteLine($"Extension read from storage: {storageRead}");
         }
 
         // Uninstall

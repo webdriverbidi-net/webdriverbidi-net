@@ -117,29 +117,44 @@ public static class BluetoothModuleSamples
     public static async Task TestingBluetoothScanner(BiDiDriver driver, string contextId)
     {
         #region TestingBluetoothScanner
-        // Simulate a Bluetooth device
+        // A peripheral can be simulated only once the context has a simulated adapter
+        await driver.Bluetooth.SimulateAdapterAsync(
+            new SimulateAdapterCommandParameters(contextId, AdapterState.PoweredOn));
+
         SimulatePreconnectedPeripheralCommandParameters deviceParams =
             new SimulatePreconnectedPeripheralCommandParameters(
                 contextId,
                 "AA:BB:CC:DD:EE:FF",
                 "Heart Rate Monitor");
         deviceParams.KnownServiceUUIDs.Add("heart_rate");
-
         await driver.Bluetooth.SimulatePreconnectedPeripheralAsync(deviceParams);
 
-        // Navigate to page with Bluetooth functionality
+        // requestDevice opens a device chooser; answer it by picking the first device offered
+        using EventObserver<RequestDevicePromptUpdatedEventArgs> promptObserver =
+            driver.Bluetooth.OnRequestDevicePromptUpdated.AddObserver(async e =>
+            {
+                await Task.Yield();
+                await driver.Bluetooth.HandleRequestDevicePromptAsync(
+                    new HandleRequestDevicePromptAcceptCommandParameters(e.BrowsingContextId, e.PromptId, e.Devices[0].DeviceId));
+            }, ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        await driver.Session.SubscribeAsync(
+            new SubscribeCommandParameters(driver.Bluetooth.OnRequestDevicePromptUpdated.EventName));
+
         await driver.BrowsingContext.NavigateAsync(
             new NavigateCommandParameters(contextId, "https://example.com")
             { Wait = ReadinessState.Complete });
 
-        // Trigger Bluetooth scan in page
+        // requestDevice needs a user gesture, which UserActivation supplies
         EvaluateResult result = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(
                 @"navigator.bluetooth.requestDevice({
                     filters: [{ services: ['heart_rate'] }]
                 }).then(device => device.name)",
                 new ContextTarget(contextId),
-                true));
+                true)
+            {
+                UserActivation = true,
+            });
 
         if (result is EvaluateResultSuccess success &&
             success.Result is StringRemoteValue deviceNameValue)
@@ -156,6 +171,9 @@ public static class BluetoothModuleSamples
     public static async Task TestingMultipleDevices(BiDiDriver driver, string contextId)
     {
         #region TestingMultipleDevices
+        await driver.Bluetooth.SimulateAdapterAsync(
+            new SimulateAdapterCommandParameters(contextId, AdapterState.PoweredOn));
+
         List<string> deviceAddresses = new List<string>
         {
             "AA:BB:CC:DD:EE:01",
@@ -175,7 +193,18 @@ public static class BluetoothModuleSamples
             await driver.Bluetooth.SimulatePreconnectedPeripheralAsync(@params);
         }
 
-        // Test device discovery
+        // The chooser offers every matching device; report them and pick the last
+        using EventObserver<RequestDevicePromptUpdatedEventArgs> promptObserver =
+            driver.Bluetooth.OnRequestDevicePromptUpdated.AddObserver(async e =>
+            {
+                await Task.Yield();
+                Console.WriteLine($"Chooser offers {e.Devices.Count} device(s)");
+                await driver.Bluetooth.HandleRequestDevicePromptAsync(
+                    new HandleRequestDevicePromptAcceptCommandParameters(e.BrowsingContextId, e.PromptId, e.Devices[^1].DeviceId));
+            }, ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        await driver.Session.SubscribeAsync(
+            new SubscribeCommandParameters(driver.Bluetooth.OnRequestDevicePromptUpdated.EventName));
+
         EvaluateResult result = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(
                 @"navigator.bluetooth.requestDevice({
@@ -183,7 +212,10 @@ public static class BluetoothModuleSamples
                     acceptAllDevices: false
                 }).then(device => device.id)",
                 new ContextTarget(contextId),
-                true));
+                true)
+            {
+                UserActivation = true,
+            });
         #endregion
     }
 
@@ -193,26 +225,39 @@ public static class BluetoothModuleSamples
     public static async Task TestingDeviceConnection(BiDiDriver driver, string contextId)
     {
         #region TestingDeviceConnection
-        // Simulate device
+        await driver.Bluetooth.SimulateAdapterAsync(
+            new SimulateAdapterCommandParameters(contextId, AdapterState.PoweredOn));
+
         SimulatePreconnectedPeripheralCommandParameters deviceParams =
             new SimulatePreconnectedPeripheralCommandParameters(
                 contextId,
                 "11:22:33:44:55:66",
                 "Temperature Sensor");
         deviceParams.KnownServiceUUIDs.Add("environmental_sensing");
-
         await driver.Bluetooth.SimulatePreconnectedPeripheralAsync(deviceParams);
 
-        // Advertise device
-        ScanRecord scanRecord = new ScanRecord { UUIDs = { "environmental_sensing" } };
-        SimulateAdvertisementScanEntry adScanEntry = new SimulateAdvertisementScanEntry(
-            "11:22:33:44:55:66",
-            -45,
-            scanRecord);
-        await driver.Bluetooth.SimulateAdvertisementAsync(
-            new SimulateAdvertisementCommandParameters(contextId, adScanEntry));
+        // Answer the device chooser, then the page's GATT connection attempt (0 is success)
+        using EventObserver<RequestDevicePromptUpdatedEventArgs> promptObserver =
+            driver.Bluetooth.OnRequestDevicePromptUpdated.AddObserver(async e =>
+            {
+                await Task.Yield();
+                await driver.Bluetooth.HandleRequestDevicePromptAsync(
+                    new HandleRequestDevicePromptAcceptCommandParameters(e.BrowsingContextId, e.PromptId, e.Devices[0].DeviceId));
+            }, ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        using EventObserver<GattConnectionAttemptedEventArgs> connectionObserver =
+            driver.Bluetooth.OnGattConnectionAttempted.AddObserver(async e =>
+            {
+                await Task.Yield();
+                await driver.Bluetooth.SimulateGattConnectionResponseAsync(
+                    new SimulateGattConnectionResponseCommandParameters(e.BrowsingContextId, e.Address, 0));
+            }, ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        await driver.Session.SubscribeAsync(
+            new SubscribeCommandParameters(
+                [
+                    driver.Bluetooth.OnRequestDevicePromptUpdated.EventName,
+                    driver.Bluetooth.OnGattConnectionAttempted.EventName,
+                ]));
 
-        // Test connection
         EvaluateResult result = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(
                 @"navigator.bluetooth.requestDevice({
@@ -222,7 +267,10 @@ public static class BluetoothModuleSamples
                 .then(server => 'connected')
                 .catch(err => `error: ${err.message}`)",
                 new ContextTarget(contextId),
-                true));
+                true)
+            {
+                UserActivation = true,
+            });
 
         if (result is EvaluateResultSuccess success &&
             success.Result is StringRemoteValue connectionValue)

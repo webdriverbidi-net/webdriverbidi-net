@@ -1675,6 +1675,190 @@ public class BiDiDriver023AnalyzerTests
     }
 
     /// <summary>
+    /// Tests that a method-group handler declared in another file is reported once for each module command it names,
+    /// however often it issues one: every report sits at the same AddObserver argument, so a repeat would be an
+    /// identical diagnostic.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task MethodGroupHandlerDeclaredInAnotherFile_RepeatedCommand_ReportsOncePerCommandName()
+    {
+        string registrationSource = """
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        Handlers.Driver = driver;
+                        var observer = driver.Log.OnEntryAdded.AddObserver({|#0:Handlers.OnEntry|});
+                    }
+                }
+            }
+            """;
+
+        string handlerSource = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public static class Handlers
+                {
+                    public static BiDiDriver Driver { get; set; } = null!;
+
+                    public static async Task OnEntry(EntryAddedEventArgs args)
+                    {
+                        await Driver.BrowsingContext.NavigateAsync(new NavigateCommandParameters("ctx", "https://example.com"));
+                        await Driver.BrowsingContext.GetTreeAsync(new GetTreeCommandParameters());
+                        await Driver.BrowsingContext.NavigateAsync(new NavigateCommandParameters("ctx", "https://example.org"));
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer> testState = new();
+        testState.TestState.Sources.Add(("/0/Registration.cs", registrationSource));
+        testState.TestState.Sources.Add(("/0/Handlers.cs", handlerSource));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver023_ModuleCommandInEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("NavigateAsync"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver023_ModuleCommandInEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("GetTreeAsync"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that, with the option present, a command is reported when some path reaches it without an await: the only
+    /// earlier await sits in a part of a statement or expression that may be skipped.
+    /// </summary>
+    /// <param name="statements">The handler's statements, with the reported command marked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("if (flag) { await Task.Yield(); } await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("if (flag) { } else { await Task.Yield(); } await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("int n = flag ? await NumberAsync() : 0; await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("switch (count) { case 1: await Task.Yield(); break; } await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("int n = count switch { 1 => await NumberAsync(), _ => 0 }; await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("bool b = flag && await FlagAsync(); await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("bool b = flag || await FlagAsync(); await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("object? o = value ?? await ValueAsync(); await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("value ??= await ValueAsync(); await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("value?.Equals(await ValueAsync()); await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("while (flag) { await Task.Yield(); } await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("for (int i = 0; i < count; i++) { await Task.Yield(); } await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("for (int i = 0; i < count; i += await NumberAsync()) { } await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("foreach (int i in numbers) { await Task.Yield(); } await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("try { await Task.Yield(); } catch (Exception) { } await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("try { } catch (Exception) { await Task.Yield(); } await {|#0:context.GetTreeAsync(parameters)|};")]
+    [InlineData("try { await Task.Yield(); } finally { await {|#0:context.GetTreeAsync(parameters)|}; }")]
+    [InlineData("await {|#0:context.GetTreeAsync(flag ? await ParametersAsync() : parameters)|};")]
+    [InlineData("if (flag) { await Task.Yield(); } else { await {|#0:context.GetTreeAsync(parameters)|}; }")]
+    public async Task EventHandler_AsyncLambda_WithOption_CommandAfterAwaitThatMayBeSkipped_ReportsWarning(string statements)
+    {
+        RealAssemblyAnalyzerTest<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer> testState = new()
+        {
+            TestCode = CreateYieldDominanceTestCode(statements),
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver023_ModuleCommandInEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithMessage("Module command 'GetTreeAsync' can be issued before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') so the command is issued from a continuation."));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that, with the option present, a command is not reported when every path to it runs an earlier await.
+    /// </summary>
+    /// <param name="statements">The handler's statements.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("if (await FlagAsync()) { await context.GetTreeAsync(parameters); }")]
+    [InlineData("if (await FlagAsync()) { } await context.GetTreeAsync(parameters);")]
+    [InlineData("if (flag) { await Task.Yield(); await context.GetTreeAsync(parameters); }")]
+    [InlineData("int n = await FlagAsync() ? 1 : 0; await context.GetTreeAsync(parameters);")]
+    [InlineData("switch (await NumberAsync()) { default: await context.GetTreeAsync(parameters); break; }")]
+    [InlineData("int n = await NumberAsync() switch { _ => 0 }; await context.GetTreeAsync(parameters);")]
+    [InlineData("bool b = await FlagAsync() && flag; await context.GetTreeAsync(parameters);")]
+    [InlineData("int n = count + await NumberAsync(); await context.GetTreeAsync(parameters);")]
+    [InlineData("value = await ValueAsync(); await context.GetTreeAsync(parameters);")]
+    [InlineData("numbers[await NumberAsync()] = 1; await context.GetTreeAsync(parameters);")]
+    [InlineData("(await ValueAsync())?.ToString(); await context.GetTreeAsync(parameters);")]
+    [InlineData("while (await FlagAsync()) { } await context.GetTreeAsync(parameters);")]
+    [InlineData("for (int i = await NumberAsync(); i < count; i++) { } await context.GetTreeAsync(parameters);")]
+    [InlineData("foreach (int i in await NumbersAsync()) { } await context.GetTreeAsync(parameters);")]
+    [InlineData("try { await Task.Yield(); } finally { } await context.GetTreeAsync(parameters);")]
+    [InlineData("try { } finally { await Task.Yield(); } await context.GetTreeAsync(parameters);")]
+    [InlineData("try { await Task.Yield(); await context.GetTreeAsync(parameters); } catch (Exception) { }")]
+    [InlineData("do { await Task.Yield(); } while (flag); await context.GetTreeAsync(parameters);")]
+    [InlineData("await foreach (int i in ItemsAsync()) { await context.GetTreeAsync(parameters); }")]
+    [InlineData("await foreach (int i in ItemsAsync()) { } await context.GetTreeAsync(parameters);")]
+    [InlineData("await context.GetTreeAsync(await ParametersAsync());")]
+    public async Task EventHandler_AsyncLambda_WithOption_CommandAfterAwaitOnEveryPath_NoDiagnostic(string statements)
+    {
+        RealAssemblyAnalyzerTest<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer> testState = new()
+        {
+            TestCode = CreateYieldDominanceTestCode(statements),
+        };
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static string CreateYieldDominanceTestCode(string statements)
+    {
+        return $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private bool flag;
+                    private int count;
+                    private object? value;
+                    private int[] numbers = new int[1];
+
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        BrowsingContextModule context = driver.BrowsingContext;
+                        GetTreeCommandParameters parameters = new();
+                        var observer = driver.Log.OnEntryAdded.AddObserver(
+                            async args =>
+                            {
+                                {{statements}}
+                            },
+                            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+                    }
+
+                    private static Task<bool> FlagAsync() => Task.FromResult(true);
+
+                    private static Task<int> NumberAsync() => Task.FromResult(1);
+
+                    private static Task<int[]> NumbersAsync() => Task.FromResult(new int[1]);
+
+                    private static Task<object?> ValueAsync() => Task.FromResult<object?>(null);
+
+                    private static Task<GetTreeCommandParameters> ParametersAsync() => Task.FromResult(new GetTreeCommandParameters());
+
+                    private static async IAsyncEnumerable<int> ItemsAsync()
+                    {
+                        await Task.Yield();
+                        yield return 1;
+                    }
+                }
+            }
+            """;
+    }
+
+    /// <summary>
     /// Tests that a module command that is itself the first thing an async handler awaits is reported with the option present, because the command is issued before the handler yields.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
@@ -1713,7 +1897,7 @@ public class BiDiDriver023AnalyzerTests
             BiDiDriver023_ModuleCommandInEventHandlerAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithMessage("Module command 'NavigateAsync' is issued before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') so the command is issued from a continuation.");
+            .WithMessage("Module command 'NavigateAsync' can be issued before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') so the command is issued from a continuation.");
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
@@ -1762,7 +1946,7 @@ public class BiDiDriver023AnalyzerTests
             BiDiDriver023_ModuleCommandInEventHandlerAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithMessage("Module command 'NavigateAsync' is issued before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') so the command is issued from a continuation.");
+            .WithMessage("Module command 'NavigateAsync' can be issued before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') so the command is issued from a continuation.");
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
@@ -1891,5 +2075,145 @@ public class BiDiDriver023AnalyzerTests
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task ConsumerModuleTypeOrAddObserverOverload_ReportsNothing()
+    {
+        // A consumer's own Module base class in a namespace under WebDriverBiDi is not the library's, and a consumer's
+        // AddObserver extension overload that offloads its handler is not the library's AddObserver.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+            using WebDriverBiDi.Log;
+
+            namespace WebDriverBiDi.Contrib
+            {
+                public abstract class Module
+                {
+                }
+
+                public class ReportModule : Module
+                {
+                    public Task<int> BuildAsync() => Task.FromResult(1);
+                }
+
+                public static class ObservableEventExtensions
+                {
+                    public static EventObserver<T> AddObserver<T>(this ObservableEvent<T> observableEvent, Func<T, Task> handler, bool offload)
+                        where T : WebDriverBiDiEventArgs
+                    {
+                        return observableEvent.AddObserver(args => offload ? Task.Run(() => handler(args)) : handler(args));
+                    }
+                }
+
+                public class TestClass
+                {
+                    private readonly ReportModule report = new();
+
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        driver.Log.OnEntryAdded.AddObserver(async e =>
+                        {
+                            int built = await this.report.BuildAsync();
+                        });
+
+                        driver.Log.OnEntryAdded.AddObserver(async e =>
+                        {
+                            await driver.BrowsingContext.NavigateAsync(new NavigateCommandParameters("context", "https://example.com"));
+                        }, offload: true);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task AddDataCollector_WithoutFilter_NoDiagnostic()
+    {
+        string testCode = """
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        using EventDataCollector<EntryAddedEventArgs> collector = driver.Log.OnEntryAdded.AddDataCollector();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a handler is analyzed when AddObserver is reached through a conditional access, and when the handler
+    /// is written under a cast or in parentheses.
+    /// </summary>
+    /// <param name="registration">The registration, with the reported command marked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("maybe?.AddObserver(async e => { await {|#0:driver.BrowsingContext.GetTreeAsync(new GetTreeCommandParameters())|}; })")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver((Func<EntryAddedEventArgs, Task>)(async e => { await {|#0:driver.BrowsingContext.GetTreeAsync(new GetTreeCommandParameters())|}; }))")]
+    public async Task ConditionalReceiverOrWrappedHandler_ReportsWarning(string registration)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private static readonly object Gate = new object();
+
+                    public void TestMethod(BiDiDriver driver, ObservableEvent<EntryAddedEventArgs>? maybe)
+                    {
+                        var observer = {{registration}};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver023_ModuleCommandInEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("GetTreeAsync"));
+    }
+
+    /// <summary>
+    /// Tests that an invocation that names no method, such as a call of a delegate a cast yields, is passed over.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task InvocationThatNamesNoMethod_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod()
+                    {
+                        ((Action)(() => { }))();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(testCode);
     }
 }

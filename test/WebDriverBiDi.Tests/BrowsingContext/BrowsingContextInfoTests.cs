@@ -127,7 +127,7 @@ public class BrowsingContextInfoTests
         Assert.NotNull(info.Children);
         Assert.Empty(info.Children);
         Assert.Null(info.Parent);
-        Assert.Null(info.Title);
+        Assert.Equal("myTitle", info.Title);
     }
 
     [Fact]
@@ -455,6 +455,7 @@ public class BrowsingContextInfoTests
         string json = """
                       {
                         "context": "myContextId",
+                        "clientWindow": "myClientWindowId",
                         "url": "http://example.com",
                         "originalOpener": "openerContext",
                         "userContext": "myUserContextId",
@@ -471,6 +472,7 @@ public class BrowsingContextInfoTests
         string json = """
                       {
                         "context": "myContextId",
+                        "clientWindow": "myClientWindowId",
                         "url": "http://example.com",
                         "originalOpener": "openerContext",
                         "userContext": "myUserContextId",

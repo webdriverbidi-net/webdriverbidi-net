@@ -380,4 +380,71 @@ public class BiDiDriver026AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task ExecuteCommandAsync_OnImplicitThisOrConditionalReceiver_ReportsError()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public record WrongResult : CommandResult
+                {
+                }
+
+                public class CustomDriver : BiDiDriver
+                {
+                    public async Task CheckAsync()
+                    {
+                        await ExecuteCommandAsync<{|#0:WrongResult|}>(new StatusCommandParameters());
+                    }
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver? driver)
+                    {
+                        await (driver?.ExecuteCommandAsync<{|#1:WrongResult|}>(new StatusCommandParameters()) ?? Task.FromResult<WrongResult>(null!));
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("WrongResult", "StatusCommandResult"),
+            new DiagnosticResult(BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("WrongResult", "StatusCommandResult"));
+    }
+
+    /// <summary>
+    /// Tests that a type argument derived from the command's result type is not reported: the call succeeds whenever
+    /// the response is of that type.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DerivedTypeArgument_NoDiagnostic()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task<RemoteValue> TestMethod(BiDiDriver driver, EvaluateCommandParameters parameters)
+                    {
+                        EvaluateResultSuccess success = await driver.ExecuteCommandAsync<EvaluateResultSuccess>(parameters);
+                        return success.Result;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer>(testCode);
+    }
 }

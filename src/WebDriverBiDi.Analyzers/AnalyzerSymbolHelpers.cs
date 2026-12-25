@@ -20,6 +20,19 @@ using Microsoft.CodeAnalysis.Text;
 /// </summary>
 internal static class AnalyzerSymbolHelpers
 {
+    private static readonly SyntaxKind[] LoopKinds =
+        [SyntaxKind.ForStatement, SyntaxKind.ForEachStatement, SyntaxKind.ForEachVariableStatement, SyntaxKind.WhileStatement, SyntaxKind.DoStatement];
+
+    // The methods an EventObserver<T> declares or inherits from object.
+    private static readonly string[] ObserverMemberNames =
+        ["StartCapturingTasks", "StopCapturingTasks", "WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "GetCapturedTasks", "Unobserve", "Dispose", "DisposeAsync", "ToString", "Equals", "GetHashCode", "GetType"];
+
+    private static readonly string[] CaptureMethodNames =
+        ["StartCapturingTasks", "StopCapturingTasks", "WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "GetCapturedTasks"];
+
+    private static readonly SyntaxKind[] ConditionalConstructKinds =
+        [SyntaxKind.IfStatement, SyntaxKind.SwitchStatement, SyntaxKind.TryStatement, SyntaxKind.ConditionalExpression, SyntaxKind.SwitchExpression];
+
     /// <summary>
     /// The name of the diagnostic property that BIDI007 and BIDI023 set on a diagnostic for an operation that
     /// runs before an <c>async</c> handler's first <c>await</c>, telling their code fix that awaiting first is
@@ -204,6 +217,13 @@ internal static class AnalyzerSymbolHelpers
         // declarator → variable declaration → declaring statement → the statement's container. Every local is
         // declared inside a statement, and every statement has a container, so the chain is always complete.
         SyntaxNode scope = declarator.Parent!.Parent!.Parent!;
+
+        // A label is not a scope: the local lives in whatever contains the labeled statement.
+        while (scope is LabeledStatementSyntax)
+        {
+            scope = scope.Parent!;
+        }
+
         if (scope is SwitchSectionSyntax or GlobalStatementSyntax)
         {
             scope = scope.Parent!;
@@ -256,7 +276,8 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Determines whether a block contains a call of the given name made directly on the given variable.
+    /// Determines whether a block contains a call of the given name made directly on the given variable, through
+    /// whatever wrappers the receiver carries (<c>driver!.StopAsync()</c>, <c>driver?.StopAsync()</c>).
     /// </summary>
     /// <param name="block">The block to scan.</param>
     /// <param name="variableName">The variable the call must be made on.</param>
@@ -273,9 +294,16 @@ internal static class AnalyzerSymbolHelpers
     {
         foreach (InvocationExpressionSyntax invocation in block.DescendantNodes(DoesNotBeginNestedFunction).OfType<InvocationExpressionSyntax>())
         {
-            if (invocation.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax receiver } memberAccess
-                && receiver.Identifier.ValueText == variableName
-                && memberAccess.Name.Identifier.ValueText == methodName)
+            string? invokedName = invocation.Expression switch
+            {
+                MemberAccessExpressionSyntax memberAccess => memberAccess.Name.Identifier.ValueText,
+                MemberBindingExpressionSyntax memberBinding => memberBinding.Name.Identifier.ValueText,
+                _ => null,
+            };
+
+            if (invokedName == methodName
+                && GetMemberChainRoot(invocation.Expression, out int memberDepth)?.Identifier.ValueText == variableName
+                && memberDepth == 1)
             {
                 return true;
             }
@@ -296,15 +324,30 @@ internal static class AnalyzerSymbolHelpers
     /// </remarks>
     internal static bool ContainsRebinding(SyntaxNode block, string variableName)
     {
-        foreach (SyntaxNode node in block.DescendantNodes(DoesNotBeginNestedFunction))
-        {
-            if (node is AssignmentExpressionSyntax { Left: IdentifierNameSyntax assigned } && assigned.Identifier.ValueText == variableName)
-            {
-                return true;
-            }
-        }
+        return block.DescendantNodes(DoesNotBeginNestedFunction)
+            .OfType<AssignmentExpressionSyntax>()
+            .Any(assignment => GetAssignedIdentifiers(assignment).Any(assigned => assigned.Identifier.ValueText == variableName));
+    }
 
-        return false;
+    /// <summary>
+    /// Gets the variables an assignment rebinds: its target, or each target of a deconstruction
+    /// (<c>(first, second) = (second, first)</c>).
+    /// </summary>
+    /// <param name="assignment">The assignment.</param>
+    /// <returns>The identifiers assigned to.</returns>
+    internal static IEnumerable<IdentifierNameSyntax> GetAssignedIdentifiers(AssignmentExpressionSyntax assignment)
+    {
+        return GetAssignedIdentifiers(assignment.Left);
+    }
+
+    private static IEnumerable<IdentifierNameSyntax> GetAssignedIdentifiers(ExpressionSyntax target)
+    {
+        return target switch
+        {
+            IdentifierNameSyntax identifier => [identifier],
+            TupleExpressionSyntax tuple => tuple.Arguments.SelectMany(argument => GetAssignedIdentifiers(argument.Expression)),
+            _ => [],
+        };
     }
 
     /// <summary>
@@ -321,7 +364,57 @@ internal static class AnalyzerSymbolHelpers
     /// </remarks>
     internal static ArgumentSyntax? GetArgumentForParameter(InvocationExpressionSyntax invocation, IMethodSymbol method, string parameterName)
     {
-        SeparatedSyntaxList<ArgumentSyntax> arguments = invocation.ArgumentList.Arguments;
+        return GetArgumentForParameter(invocation.ArgumentList, method, parameterName);
+    }
+
+    /// <summary>
+    /// Gets the argument bound to a method's first parameter, whether it is written positionally or by name.
+    /// </summary>
+    /// <param name="invocation">The invocation whose arguments to search.</param>
+    /// <param name="method">The method the invocation binds to.</param>
+    /// <returns>The argument, or <see langword="null"/> when the method has no parameters or the call passes none for the first.</returns>
+    /// <remarks>
+    /// <c>Session.SubscribeAsync</c> and the driver's <c>ExecuteCommandAsync</c> both take the command parameters first,
+    /// so <c>SubscribeAsync(timeoutOverride: …, commandParameters: …)</c> is the same call as the positional form.
+    /// </remarks>
+    internal static ArgumentSyntax? GetArgumentForFirstParameter(InvocationExpressionSyntax invocation, IMethodSymbol method)
+    {
+        return method.Parameters.Length == 0 ? null : GetArgumentForParameter(invocation, method, method.Parameters[0].Name);
+    }
+
+    /// <summary>
+    /// Gets the argument naming the events of a <c>SubscribeCommandParameters</c> construction, whether it is written
+    /// positionally or by name.
+    /// </summary>
+    /// <param name="semanticModel">The semantic model of the construction's document.</param>
+    /// <param name="objectCreation">The construction.</param>
+    /// <param name="argumentList">The construction's argument list, which passes at least one argument.</param>
+    /// <returns>The events argument, or <see langword="null"/> when the construction binds to no constructor.</returns>
+    /// <remarks>
+    /// Both constructors take the events first, as <c>events</c> or as the single <c>eventName</c>, and require
+    /// them, so a construction that binds passes an argument for that parameter.
+    /// </remarks>
+    internal static ArgumentSyntax? GetSubscribeEventsArgument(SemanticModel semanticModel, BaseObjectCreationExpressionSyntax objectCreation, ArgumentListSyntax argumentList)
+    {
+        if (semanticModel.GetSymbolInfo(objectCreation).Symbol is not IMethodSymbol constructor)
+        {
+            return null;
+        }
+
+        return GetArgumentForParameter(argumentList, constructor, constructor.Parameters[0].Name)!;
+    }
+
+    /// <summary>
+    /// Gets the argument in an argument list bound to a parameter of the given name, whether it is written
+    /// positionally or by name.
+    /// </summary>
+    /// <param name="argumentList">The argument list to search.</param>
+    /// <param name="method">The method or constructor the argument list binds to.</param>
+    /// <param name="parameterName">The parameter's name.</param>
+    /// <returns>The argument, or <see langword="null"/> when the call passes none.</returns>
+    internal static ArgumentSyntax? GetArgumentForParameter(BaseArgumentListSyntax argumentList, IMethodSymbol method, string parameterName)
+    {
+        SeparatedSyntaxList<ArgumentSyntax> arguments = argumentList.Arguments;
         ArgumentSyntax? namedArgument = arguments.FirstOrDefault(argument => argument.NameColon?.Name.Identifier.ValueText == parameterName);
         if (namedArgument is not null)
         {
@@ -329,9 +422,10 @@ internal static class AnalyzerSymbolHelpers
         }
 
         // Written without a name, an argument sits at its parameter's position: C# permits a positional
-        // argument only there. The parameter may be absent, or optional and omitted.
+        // argument only there. The parameter may be absent, or optional and omitted, in which case the
+        // argument at its position, if any, is named for another parameter.
         IParameterSymbol? parameter = method.Parameters.FirstOrDefault(candidate => candidate.Name == parameterName);
-        if (parameter is null || parameter.Ordinal >= arguments.Count)
+        if (parameter is null || parameter.Ordinal >= arguments.Count || arguments[parameter.Ordinal].NameColon is not null)
         {
             return null;
         }
@@ -390,55 +484,182 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Gets a predicate telling whether a node of an <c>async</c> handler's body runs before the handler first
+    /// Gets a predicate telling whether a node of an <c>async</c> handler's body may run before the handler first
     /// yields, which is to say on the thread that invoked the handler.
     /// </summary>
     /// <param name="handlerBody">The body of the <c>async</c> handler.</param>
-    /// <returns>A predicate that is <see langword="true"/> for a node that runs before the handler first yields.</returns>
+    /// <returns>A predicate that is <see langword="true"/> for a node that may run before the handler first yields.</returns>
     /// <remarks>
     /// <para>
     /// An <c>async</c> handler runs synchronously until it awaits something that has not completed, and
     /// <c>RunHandlerAsynchronously</c> detaches only what follows. Whether a particular <c>await</c> completes
-    /// synchronously is decided at run time, so the first one is taken as the point the handler yields. Its
-    /// operand is evaluated before it yields, so a node inside the operand runs before that point, while a node
-    /// that contains the <c>await</c> (a call taking the awaited value as an argument, say) runs only after it.
-    /// An <c>await foreach</c> yields once its collection expression has been evaluated.
+    /// synchronously is decided at run time, so each one is taken as a point the handler yields. Its operand is
+    /// evaluated before it yields, so a node inside the operand runs before that point, while a node that contains
+    /// the <c>await</c> (a call taking the awaited value as an argument, say) runs only after it. An
+    /// <c>await foreach</c> yields once its collection expression has been evaluated.
     /// </para>
     /// <para>
-    /// The first yield is the one whose operand is finished earliest, which for an <c>await</c> nested inside
-    /// another is the inner one. An <c>await</c> inside a nested function does not make the handler yield, and
-    /// an <c>await using</c> declaration yields only when its scope ends, so neither counts. The first
-    /// <c>await</c> may sit in a branch that does not run, in which case code after it is treated as offloaded
-    /// although it may not be; that can only miss a report, never make a wrong one.
+    /// A node runs after the handler has yielded only when some <c>await</c> is finished before the node begins
+    /// and runs on every path to it. An <c>await</c> in a part of a statement or expression that may be skipped
+    /// (a branch of an <c>if</c> or a conditional expression, a <c>switch</c> section or arm, the right operand of
+    /// <c>&amp;&amp;</c>, <c>||</c>, <c>??</c> or <c>??=</c>, what follows a <c>?.</c>, the body of a
+    /// <c>while</c>, <c>for</c> or <c>foreach</c> loop, a <c>catch</c> clause, or a <c>try</c> block that has
+    /// one) counts only for nodes inside that same part. An <c>await</c> inside a nested function does not make
+    /// the handler yield, and an <c>await using</c> yields only when its scope ends, so neither counts. A jump
+    /// that skips an <c>await</c> (<c>break</c>, <c>continue</c>, <c>goto</c>) is not followed.
     /// </para>
     /// </remarks>
     internal static Func<SyntaxNode, bool> GetRunsBeforeFirstYield(SyntaxNode handlerBody)
     {
-        SyntaxNode? firstYield = null;
-        int firstYieldPosition = int.MaxValue;
-        foreach (SyntaxNode node in handlerBody.DescendantNodesAndSelf(DoesNotBeginNestedFunction))
-        {
-            int yieldPosition = node switch
-            {
-                AwaitExpressionSyntax awaitExpression => awaitExpression.Span.End,
-                CommonForEachStatementSyntax forEachStatement when forEachStatement.AwaitKeyword.IsKind(SyntaxKind.AwaitKeyword) => forEachStatement.Expression.Span.End,
-                _ => int.MaxValue,
-            };
+        List<SyntaxNode> yields = handlerBody.DescendantNodesAndSelf(DoesNotBeginNestedFunction)
+            .Where(node => node is AwaitExpressionSyntax || (node is CommonForEachStatementSyntax forEachStatement && forEachStatement.AwaitKeyword.IsKind(SyntaxKind.AwaitKeyword)))
+            .ToList();
+        return node => !yields.Any(yield => HasYieldedBefore(yield, node));
+    }
 
-            if (yieldPosition < firstYieldPosition)
+    private static bool HasYieldedBefore(SyntaxNode yield, SyntaxNode node)
+    {
+        int yieldPosition = yield is CommonForEachStatementSyntax forEachStatement ? forEachStatement.Expression.Span.End : yield.Span.End;
+        if (node.SpanStart < yieldPosition && !node.Span.Contains(yield.Span))
+        {
+            return false;
+        }
+
+        // Climb from the yield to the nearest node that holds both. The handler body does, so one always exists.
+        SyntaxNode current = yield;
+        while (!current.Span.Contains(node.Span))
+        {
+            SyntaxNode parent = current.Parent!;
+            if (MaySkip(parent, current, node))
             {
-                firstYield = node;
-                firstYieldPosition = yieldPosition;
+                return false;
+            }
+
+            current = parent;
+        }
+
+        return true;
+    }
+
+    // Whether execution may reach the node without running this child of the parent.
+    private static bool MaySkip(SyntaxNode parent, SyntaxNode child, SyntaxNode node)
+    {
+        return parent switch
+        {
+            IfStatementSyntax ifStatement => child != ifStatement.Condition,
+            ConditionalExpressionSyntax conditional => child != conditional.Condition,
+            SwitchStatementSyntax => child is SwitchSectionSyntax,
+            SwitchExpressionSyntax => child is SwitchExpressionArmSyntax,
+            BinaryExpressionSyntax binary => child == binary.Right && binary.Kind() is SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression or SyntaxKind.CoalesceExpression,
+            AssignmentExpressionSyntax assignment => child == assignment.Right && assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression),
+            ConditionalAccessExpressionSyntax conditionalAccess => child == conditionalAccess.WhenNotNull,
+            WhileStatementSyntax whileStatement => child == whileStatement.Statement,
+            ForStatementSyntax forStatement => child == forStatement.Statement || forStatement.Incrementors.Any(incrementor => incrementor == child),
+            CommonForEachStatementSyntax forEach => child == forEach.Statement,
+
+            // An exception thrown before the await reaches a catch clause, the finally clause, and, once caught,
+            // the code after the statement.
+            TryStatementSyntax tryStatement => child is CatchClauseSyntax
+                || (child == tryStatement.Block && (tryStatement.Catches.Count > 0 || tryStatement.Span.Contains(node.Span))),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Determines whether an argument hands the driver to the constructor of a module.
+    /// </summary>
+    /// <param name="argument">The argument mentioning the driver.</param>
+    /// <param name="semanticModel">The semantic model for the member.</param>
+    /// <returns><see langword="true"/> if the argument constructs a module; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// The documented way to add a custom module is <c>driver.RegisterModule(new CustomModule(driver))</c>:
+    /// the driver is passed to the module's constructor, which hands it to the <c>Module</c> base class
+    /// so the module can issue commands through it later. A module holds the driver; it neither starts it nor
+    /// disposes it. Treating that argument as a hand-off would switch the lifecycle rules off for every method
+    /// that registers a custom module, which is precisely the set-up code they exist to check.
+    /// </remarks>
+    internal static bool IsModuleConstructionArgument(ArgumentSyntax argument, SemanticModel semanticModel)
+    {
+        return argument.Parent is ArgumentListSyntax { Parent: BaseObjectCreationExpressionSyntax creation }
+            && semanticModel.GetTypeInfo(creation).Type is INamedTypeSymbol createdType
+            && IsModuleSubclass(createdType);
+    }
+
+    /// <summary>
+    /// Determines whether a node in a loop's body runs on every iteration that is entered, because no branch inside the
+    /// body encloses it.
+    /// </summary>
+    /// <param name="node">The node.</param>
+    /// <param name="loopBody">The body of the loop.</param>
+    /// <returns><see langword="true"/> if the node runs on every iteration; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// Such a node runs on the first iteration, and if it throws there no later iteration is reached, so a rule judging
+    /// it needs only the state the first iteration reaches it with. A <c>continue</c> before it needs no special
+    /// treatment: the walks carry the state at a <c>continue</c> on to the code after its branch, as they do at the
+    /// end of any branch.
+    /// </remarks>
+    internal static bool RunsOnEveryIteration(SyntaxNode node, StatementSyntax loopBody)
+    {
+        // The body itself may be a branch: while (...) if (...) ... else ...;
+        return !node.Ancestors().TakeWhile(ancestor => ancestor != loopBody.Parent).Any(IsBranchingConstruct);
+    }
+
+    /// <summary>
+    /// Determines whether a node is a <c>for</c>, <c>foreach</c>, <c>while</c> or <c>do</c> statement.
+    /// </summary>
+    /// <param name="node">The node to inspect.</param>
+    /// <returns><see langword="true"/> if the node is a loop; otherwise <see langword="false"/>.</returns>
+    internal static bool IsLoop(SyntaxNode node)
+    {
+        return Array.IndexOf(LoopKinds, node.Kind()) >= 0;
+    }
+
+    private static bool IsBranchingConstruct(SyntaxNode node)
+    {
+        return IsLoop(node) || Array.IndexOf(ConditionalConstructKinds, node.Kind()) >= 0 || IsShortCircuitOperation(node);
+    }
+
+    /// <summary>
+    /// Stops tracking every name that at least one path through a branch no longer tracks.
+    /// </summary>
+    /// <param name="state">The state at the branch point, keyed by local variable name, updated in place.</param>
+    /// <param name="pathStates">The state at the end of each path through the branch.</param>
+    /// <remarks>
+    /// A path that declared a variable reusing a sibling scope's name forgot that name, so after the branch the name
+    /// may refer to either variable, and neither state applies.
+    /// </remarks>
+    internal static void ForgetNamesUntrackedOnAnyPath(Dictionary<string, bool> state, IEnumerable<Dictionary<string, bool>> pathStates)
+    {
+        foreach (Dictionary<string, bool> pathState in pathStates)
+        {
+            foreach (string name in state.Keys.Where(name => !pathState.ContainsKey(name)).ToList())
+            {
+                state.Remove(name);
             }
         }
+    }
 
-        if (firstYield is null)
+    /// <summary>
+    /// Removes the loop variables a <c>foreach</c> statement declares from a walk's name-keyed state.
+    /// </summary>
+    /// <param name="forEachStatement">The <c>foreach</c> statement.</param>
+    /// <param name="state">The state, keyed by local variable name.</param>
+    /// <remarks>
+    /// A local cannot share its name with a local of an enclosing scope, so a loop variable can only reuse the name
+    /// of a sibling scope's variable, whose state says nothing about the loop variable.
+    /// </remarks>
+    internal static void ForgetForEachVariables(CommonForEachStatementSyntax forEachStatement, Dictionary<string, bool> state)
+    {
+        if (forEachStatement is ForEachStatementSyntax simpleForEach)
         {
-            return static _ => true;
+            state.Remove(simpleForEach.Identifier.ValueText);
+            return;
         }
 
-        TextSpan firstYieldSpan = firstYield.Span;
-        return node => node.SpanStart < firstYieldPosition && !node.Span.Contains(firstYieldSpan);
+        foreach (SingleVariableDesignationSyntax designation in ((ForEachVariableStatementSyntax)forEachStatement).Variable.DescendantNodes().OfType<SingleVariableDesignationSyntax>())
+        {
+            state.Remove(designation.Identifier.ValueText);
+        }
     }
 
     /// <summary>
@@ -576,6 +797,23 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Gets the name an invocation calls, however its receiver is written: <c>Method</c> in <c>receiver.Method()</c>,
+    /// <c>receiver?.Method()</c>, and <c>Method()</c> on the implicit <c>this</c>.
+    /// </summary>
+    /// <param name="invocation">The invocation.</param>
+    /// <returns>The invoked name, or <see langword="null"/> when the invocation calls something else, such as a delegate returned by a call.</returns>
+    internal static SimpleNameSyntax? GetInvokedName(InvocationExpressionSyntax invocation)
+    {
+        return invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Name,
+            SimpleNameSyntax name => name,
+            _ => null,
+        };
+    }
+
+    /// <summary>
     /// Gets the member binding a conditional access applies directly to its receiver: <c>.StartAsync</c> in
     /// <c>driver?.StartAsync(url)</c> and in <c>driver?.StartAsync(url).ConfigureAwait(false)</c>.
     /// </summary>
@@ -592,6 +830,22 @@ internal static class AnalyzerSymbolHelpers
     internal static MemberBindingExpressionSyntax? GetReceiverMemberBinding(ConditionalAccessExpressionSyntax conditionalAccess)
     {
         return conditionalAccess.WhenNotNull.GetFirstToken().Parent as MemberBindingExpressionSyntax;
+    }
+
+    /// <summary>
+    /// Peels the parentheses and casts an expression is written under: <c>e =&gt; { }</c> for
+    /// <c>(Action&lt;EntryAddedEventArgs&gt;)(e =&gt; { })</c>.
+    /// </summary>
+    /// <param name="expression">The expression.</param>
+    /// <returns>The expression inside every enclosing pair of parentheses and every cast.</returns>
+    internal static ExpressionSyntax PeelParenthesesAndCasts(ExpressionSyntax expression)
+    {
+        while (expression is ParenthesizedExpressionSyntax or CastExpressionSyntax)
+        {
+            expression = expression is ParenthesizedExpressionSyntax parenthesized ? parenthesized.Expression : ((CastExpressionSyntax)expression).Expression;
+        }
+
+        return expression;
     }
 
     /// <summary>
@@ -668,7 +922,22 @@ internal static class AnalyzerSymbolHelpers
             containingNamespace = containingNamespace.ContainingNamespace;
         }
 
-        return containingNamespace.Name == "WebDriverBiDi";
+        return containingNamespace.Name == "WebDriverBiDi" && IsLibraryAssembly(type.ContainingAssembly);
+    }
+
+    /// <summary>
+    /// Determines whether an assembly is the library's: one of its shipped assemblies, or one that declares the
+    /// library's driver itself, as a compilation standing in for the library does.
+    /// </summary>
+    /// <param name="assembly">The assembly.</param>
+    /// <returns><see langword="true"/> if the assembly is the library's; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// A consumer's own types in a namespace under <c>WebDriverBiDi</c> are not the library's.
+    /// </remarks>
+    private static bool IsLibraryAssembly(IAssemblySymbol assembly)
+    {
+        return assembly.Name is "WebDriverBiDi" or "WebDriverBiDi.Extensions"
+            || assembly.GetTypeByMetadataName("WebDriverBiDi.BiDiDriver") is not null;
     }
 
     /// <summary>
@@ -690,6 +959,17 @@ internal static class AnalyzerSymbolHelpers
         return type is INamedTypeSymbol named
             && named.Name == name
             && IsInWebDriverBiDiNamespace(named);
+    }
+
+    /// <summary>
+    /// Determines whether a method is one the library's <c>ObservableEvent&lt;T&gt;</c> declares, such as its
+    /// <c>AddObserver</c> and <c>AddDataCollector</c>, rather than a consumer's extension method of the same name.
+    /// </summary>
+    /// <param name="method">The method.</param>
+    /// <returns><see langword="true"/> if <c>ObservableEvent&lt;T&gt;</c> declares the method; otherwise <see langword="false"/>.</returns>
+    internal static bool IsObservableEventMethod(IMethodSymbol method)
+    {
+        return IsLibraryTypeNamed(method.ContainingType, "ObservableEvent");
     }
 
     /// <summary>
@@ -886,7 +1166,8 @@ internal static class AnalyzerSymbolHelpers
     /// <c>BrowsingContextModule context = driver.BrowsingContext;</c> and never assigned again. An
     /// alias that is rebound may hold a different driver's module by the time it is used, and the
     /// rules that call this report at Error severity, so an alias that is ever assigned is left
-    /// unresolved rather than guessed at. The driver name this returns is looked up in the caller's
+    /// unresolved rather than guessed at, as is one whose driver variable is ever assigned, since the
+    /// alias keeps the module of the driver it was read from. The driver name this returns is looked up in the caller's
     /// own per-position state, so the alias decides <em>which</em> driver a call belongs to while that
     /// driver's lifecycle state is still judged where the call appears.
     /// </remarks>
@@ -909,12 +1190,15 @@ internal static class AnalyzerSymbolHelpers
             return null;
         }
 
+        // Rebinding either the alias or the driver variable separates the two.
         string aliasName = receiver.Identifier.ValueText;
+        string driverName = driverIdentifier.Identifier.ValueText;
         bool isRebound = GetBodyDescendantNodes(body)
             .OfType<AssignmentExpressionSyntax>()
-            .Any(assignment => assignment.Left is IdentifierNameSyntax target && target.Identifier.ValueText == aliasName);
+            .SelectMany(GetAssignedIdentifiers)
+            .Any(target => target.Identifier.ValueText == aliasName || target.Identifier.ValueText == driverName);
 
-        return isRebound ? null : driverIdentifier.Identifier.ValueText;
+        return isRebound ? null : driverName;
     }
 
     /// <summary>
@@ -950,6 +1234,177 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Collects the names of observer variables that the given body hands to other code or gives another name:
+    /// every variable mentioned where <see cref="IsHandedOffOrAliased"/> finds it, and an observer that receives a
+    /// method the library does not declare on it (a consumer's extension method), or whose capture method is taken
+    /// as a method group.
+    /// </summary>
+    /// <param name="body">The member body being analyzed.</param>
+    /// <returns>The set of names whose capture session cannot be known from this member alone.</returns>
+    /// <remarks>
+    /// The test is by name, so that it needs no bind: a method named as none of the observer's own members is one the
+    /// library does not declare on it.
+    /// </remarks>
+    internal static HashSet<string> FindObserversHandedToOtherCode(SyntaxNode body)
+    {
+        HashSet<string> escapedNames = [];
+        foreach (IdentifierNameSyntax identifier in GetBodyDescendantNodes(body).OfType<IdentifierNameSyntax>())
+        {
+            SyntaxNode mention = PeelExpressionWrappers(identifier);
+            if (IsObserverHandedOn(mention))
+            {
+                escapedNames.Add(identifier.Identifier.ValueText);
+                escapedNames.UnionWith(GetLocalsGivenValueOf(mention));
+            }
+        }
+
+        return escapedNames;
+    }
+
+    private static bool IsObserverHandedOn(SyntaxNode mention)
+    {
+        return mention.Parent switch
+        {
+            // observer.BeginCapture(), or Prepare(observer.StartCapturingTasks).
+            MemberAccessExpressionSyntax memberAccess when memberAccess.Expression == mention => memberAccess.Parent is InvocationExpressionSyntax
+                ? !ObserverMemberNames.Contains(memberAccess.Name.Identifier.ValueText)
+                : CaptureMethodNames.Contains(memberAccess.Name.Identifier.ValueText),
+
+            // observer?.BeginCapture()
+            ConditionalAccessExpressionSyntax conditionalAccess => GetReceiverMemberBinding(conditionalAccess) is { Parent: InvocationExpressionSyntax } binding
+                && !ObserverMemberNames.Contains(binding.Name.Identifier.ValueText),
+
+            _ => IsHandedOffOrAliased(mention),
+        };
+    }
+
+    /// <summary>
+    /// Determines whether a mention of a local variable stands where the enclosing member can no longer follow the
+    /// object it names: anywhere but as a receiver, an assignment target, an operand of a comparison or a type test,
+    /// the input of a pattern that declares no variable, or the resource of a <c>using</c> statement.
+    /// </summary>
+    /// <param name="mention">The mention of the variable, with the wrappers <see cref="PeelExpressionWrappers"/> peels.</param>
+    /// <returns><see langword="true"/> if the object may be operated on under another name or by other code; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// A rule that tracks a local's state by its name is wrong about an object that is also reached any other way:
+    /// returned, stored, passed on, captured by a lambda that returns it, or given a second name by <c>as</c>,
+    /// <c>??</c>, a pattern or an anonymous object. Listing those ways always leaves one out, so the places where
+    /// the object stays in sight are listed instead. A receiver is one of them; a caller that judges what is done
+    /// through the receiver does so before asking.
+    /// </remarks>
+    internal static bool IsHandedOffOrAliased(SyntaxNode mention)
+    {
+        return mention.Parent switch
+        {
+            // A receiver (driver.Session, driver?.Session), or the name of a member of something else (other.driver).
+            MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or ConditionalAccessExpressionSyntax => false,
+
+            // The name of a named argument, of a property in a pattern, or of an anonymous object's member.
+            BaseExpressionColonSyntax or NameEqualsSyntax => false,
+
+            // Rebound, which a rule that tracks assignments handles: driver = new BiDiDriver();
+            AssignmentExpressionSyntax assignment => assignment.Right == mention,
+
+            // driver == null, driver != other, driver is IBiDiModuleHost
+            BinaryExpressionSyntax comparison => !comparison.IsKind(SyntaxKind.EqualsExpression) && !comparison.IsKind(SyntaxKind.NotEqualsExpression) && !comparison.IsKind(SyntaxKind.IsExpression),
+
+            // driver is null, but not driver is IBiDiDriverLifecycleManager manager
+            IsPatternExpressionSyntax patternMatch => patternMatch.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any(),
+
+            // await using (driver) { ... }
+            UsingStatementSyntax => false,
+
+            _ => true,
+        };
+    }
+
+    /// <summary>
+    /// Gets the names of the locals a mention's value is given to where it stands: the local a declaration
+    /// initializes with it, or the targets of an assignment, directly or through <c>as</c> or <c>??</c>.
+    /// </summary>
+    /// <param name="mention">The mention of a variable, with the wrappers <see cref="PeelExpressionWrappers"/> peels.</param>
+    /// <returns>The names of the locals that become other names for the same object.</returns>
+    /// <remarks>
+    /// An alias is no easier to follow than the variable it aliases: what is done through either name happens to
+    /// both, so a rule that stops tracking the one stops tracking the other.
+    /// </remarks>
+    internal static IEnumerable<string> GetLocalsGivenValueOf(SyntaxNode mention)
+    {
+        SyntaxNode value = mention;
+        while (value.Parent is BinaryExpressionSyntax binary && (binary.IsKind(SyntaxKind.AsExpression) || binary.IsKind(SyntaxKind.CoalesceExpression)))
+        {
+            value = PeelExpressionWrappers(binary);
+        }
+
+        return value.Parent switch
+        {
+            EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator } => [declarator.Identifier.ValueText],
+            AssignmentExpressionSyntax assignment when assignment.Right == value => GetAssignedIdentifiers(assignment).Select(target => target.Identifier.ValueText),
+            _ => [],
+        };
+    }
+
+    /// <summary>
+    /// Determines whether a cancellation token can be added to a call as it is written: the method it binds to
+    /// declares a token parameter, or an overload that does also accepts the arguments the call already passes.
+    /// </summary>
+    /// <param name="semanticModel">The semantic model for the call.</param>
+    /// <param name="invocation">The call.</param>
+    /// <param name="method">The method the call binds to.</param>
+    /// <returns><see langword="true"/> if the call could pass a token; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// A user-written module may pair <c>SendAsync(int value)</c> with <c>SendAsync(string value, CancellationToken token)</c>:
+    /// the second takes a token, but not for this call. The call is bound again with a token argument added, by
+    /// each name an overload gives its token parameter. A call made through a conditional access cannot be bound
+    /// on its own, so it is bound on a receiver of the method's type instead.
+    /// </remarks>
+    internal static bool CanPassCancellationToken(SemanticModel semanticModel, InvocationExpressionSyntax invocation, IMethodSymbol method)
+    {
+        if (method.Parameters.Any(IsCancellationTokenParameter))
+        {
+            return true;
+        }
+
+        ExpressionSyntax callee = invocation.Expression.DescendantNodesAndSelf().OfType<MemberBindingExpressionSyntax>().Any()
+            ? SyntaxFactory.MemberAccessExpression(
+                SyntaxKind.SimpleMemberAccessExpression,
+                SyntaxFactory.ParseExpression($"(({method.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})null!)"),
+                SyntaxFactory.IdentifierName(method.Name))
+            : invocation.Expression;
+
+        return method.ContainingType.GetMembers(method.Name)
+            .OfType<IMethodSymbol>()
+            .SelectMany(overload => overload.Parameters.Where(IsCancellationTokenParameter))
+            .Select(parameter => parameter.Name)
+            .Distinct()
+            .Any(tokenParameterName =>
+            {
+                ArgumentSyntax tokenArgument = SyntaxFactory.Argument(SyntaxFactory.LiteralExpression(SyntaxKind.DefaultLiteralExpression))
+                    .WithNameColon(SyntaxFactory.NameColon(tokenParameterName));
+                InvocationExpressionSyntax withToken = SyntaxFactory.InvocationExpression(callee, invocation.ArgumentList.AddArguments(tokenArgument));
+                return semanticModel.GetSpeculativeSymbolInfo(invocation.SpanStart, withToken, SpeculativeBindingOption.BindAsExpression).Symbol is IMethodSymbol;
+            });
+    }
+
+    private static bool IsCancellationTokenParameter(IParameterSymbol parameter)
+    {
+        return parameter.Type.Name == "CancellationToken";
+    }
+
+    /// <summary>
+    /// Gets the identifier an invocation is made directly on, through whatever wrappers the receiver carries:
+    /// <c>observer</c> for <c>observer.Dispose()</c>, <c>observer!.Dispose()</c>, <c>(observer).Dispose()</c> and
+    /// <c>observer?.Dispose()</c>.
+    /// </summary>
+    /// <param name="invocation">The invocation.</param>
+    /// <returns>The receiver, or <see langword="null"/> when the invocation is not made directly on an identifier.</returns>
+    internal static IdentifierNameSyntax? GetDirectReceiver(InvocationExpressionSyntax invocation)
+    {
+        IdentifierNameSyntax? receiver = GetMemberChainRoot(invocation.Expression, out int memberDepth);
+        return memberDepth == 1 ? receiver : null;
+    }
+
+    /// <summary>
     /// Determines whether the value of an expression is handed to code the enclosing member cannot see:
     /// returned, stored, passed as an argument, placed in a collection or initializer, or used to initialize
     /// another variable.
@@ -982,39 +1437,37 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Collects the names of variables on which one of the given methods is called from inside a
-    /// nested function (a lambda, an anonymous method, or a local function).
+    /// Collects the names of variables that a nested function (a lambda, an anonymous method, or a local
+    /// function) assigns to, or calls one of the given methods on.
     /// </summary>
     /// <param name="body">The member body being analyzed.</param>
     /// <param name="methodNames">The names of the methods that change the state being tracked.</param>
     /// <returns>The set of names whose state a nested function can change.</returns>
     /// <remarks>
-    /// A nested function runs when its delegate is invoked, not where it is written, so a call inside
-    /// one changes the variable's state at a point a textual walk cannot place. Only calls that change
-    /// the tracked state count: treating every capture as unknown would stop a rule reporting a genuine
-    /// problem elsewhere in the same member.
+    /// A nested function runs when its delegate is invoked, not where it is written, so a call or a rebinding
+    /// inside one changes the variable's state at a point a textual walk cannot place. Only those count:
+    /// treating every capture as unknown would stop a rule reporting a genuine problem elsewhere in the same
+    /// member.
     /// </remarks>
     internal static HashSet<string> FindVariablesChangedInsideNestedFunctions(SyntaxNode body, string[] methodNames)
     {
         HashSet<string> changedNames = [];
-        foreach (InvocationExpressionSyntax invocation in GetBodyDescendantNodes(body).OfType<InvocationExpressionSyntax>())
+        foreach (SyntaxNode node in GetBodyDescendantNodes(body))
         {
-            if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess ||
-                memberAccess.Expression is not IdentifierNameSyntax receiver ||
-                !methodNames.Contains(memberAccess.Name.Identifier.ValueText))
+            // The receiver may be wrapped: observer!.StartCapturingTasks() or observer?.StartCapturingTasks().
+            IEnumerable<IdentifierNameSyntax> changed = node switch
             {
-                continue;
-            }
+                InvocationExpressionSyntax invocation when GetDirectReceiver(invocation) is { } receiver
+                    && methodNames.Contains(GetInvokedName(invocation)!.Identifier.ValueText) => [receiver],
+                AssignmentExpressionSyntax assignment => GetAssignedIdentifiers(assignment),
+                _ => [],
+            };
 
-            // The invocation came from the body's descendants, so the body is always an ancestor and
-            // always stops the walk.
-            bool insideNestedFunction = invocation.Ancestors()
-                .TakeWhile(ancestor => ancestor != body)
-                .Any(ancestor => !DoesNotBeginNestedFunction(ancestor));
-
-            if (insideNestedFunction)
+            // The node came from the body's descendants, so the body is always an ancestor and always stops
+            // the walk.
+            if (changed.Any() && node.Ancestors().TakeWhile(ancestor => ancestor != body).Any(ancestor => !DoesNotBeginNestedFunction(ancestor)))
             {
-                changedNames.Add(receiver.Identifier.ValueText);
+                changedNames.UnionWith(changed.Select(identifier => identifier.Identifier.ValueText));
             }
         }
 
@@ -1067,12 +1520,12 @@ internal static class AnalyzerSymbolHelpers
             return null;
         }
 
-        if (method.Name == "AddObserver" && IsLibraryTypeNamed(method.ReturnType, "EventObserver"))
+        if (method.Name == "AddObserver" && IsObservableEventMethod(method) && IsLibraryTypeNamed(method.ReturnType, "EventObserver"))
         {
             return new EventSubscriptionHandle("EventObserver", method.Name);
         }
 
-        if (method.Name == "AddDataCollector" && IsLibraryTypeNamed(method.ReturnType, "EventDataCollector"))
+        if (method.Name == "AddDataCollector" && IsObservableEventMethod(method) && IsLibraryTypeNamed(method.ReturnType, "EventDataCollector"))
         {
             return new EventSubscriptionHandle("EventDataCollector", method.Name);
         }
@@ -1091,8 +1544,16 @@ internal static class AnalyzerSymbolHelpers
     /// <returns><see langword="true"/> if the receiver is such an observable; otherwise <see langword="false"/>.</returns>
     private static bool IsLibraryEventObservable(SemanticModel semanticModel, InvocationExpressionSyntax invocation)
     {
-        return invocation.Expression is MemberAccessExpressionSyntax memberAccess
-            && semanticModel.GetTypeInfo(memberAccess.Expression).Type is INamedTypeSymbol { Name: "IObservable", TypeArguments.Length: 1 } observable
+        // The receiver of observable.Subscribe(observer), or of observable?.Subscribe(observer).
+        ExpressionSyntax? receiver = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Expression,
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Ancestors().OfType<ConditionalAccessExpressionSyntax>().First(conditionalAccess => conditionalAccess.WhenNotNull.Span.Contains(memberBinding.Span)).Expression,
+            _ => null,
+        };
+
+        return receiver is not null
+            && semanticModel.GetTypeInfo(receiver).Type is INamedTypeSymbol { Name: "IObservable", TypeArguments.Length: 1 } observable
             && observable.TypeArguments[0] is INamedTypeSymbol eventArgsType
             && IsInWebDriverBiDiNamespace(eventArgsType);
     }

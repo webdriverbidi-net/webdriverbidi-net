@@ -77,18 +77,14 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
             {
                 AnalyzeLocalDeclaration(localDecl, context, semanticModel, trackedVariables);
             }
-
-            // Check for property assignments: params.Property = value
-            if (statement is ExpressionStatementSyntax expressionStmt)
-            {
-                AnalyzeExpressionStatement(expressionStmt, semanticModel, trackedVariables);
-            }
         }
 
         // Both walks below only ever mark a variable that is already tracked, so a member that declares
         // no parameters object -- nearly every member in a consumer's codebase -- skips them entirely.
         if (trackedVariables.Count > 0)
         {
+            MarkVariablesConfiguredThroughMembers(context.Node, semanticModel, trackedVariables);
+
             // A tracked object handed to a method outside the library may be configured by that method
             // (Configure(parameters) before the command is sent), which this rule cannot see; the
             // Warning severity prefers a missed report to accusing code that does configure the object.
@@ -116,7 +112,7 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
                 Diagnostic diagnostic = Diagnostic.Create(
                     Rule,
                     kvp.Value.ConstructorLocation,
-                    CreateDiagnosticProperties(kvp.Value.TypeName, kvp.Value.ResetPropertyName, kvp.Value.DeclaringTypeName, kvp.Value.DeclaringTypeFullName, kvp.Value.ResetPropertyTypeName),
+                    CreateDiagnosticProperties(kvp.Value.TypeName, kvp.Value.ResetPropertyName, kvp.Value.DeclaringTypeName, kvp.Value.DeclaringTypeFullName),
                     kvp.Value.TypeName,
                     kvp.Value.ResetPropertyName);
 
@@ -183,7 +179,7 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
             context.ReportDiagnostic(Diagnostic.Create(
                 Rule,
                 objectCreation.GetLocation(),
-                CreateDiagnosticProperties(type.Name, resetProperty.PropertyName, resetProperty.DeclaringTypeName, resetProperty.DeclaringTypeFullName, resetProperty.PropertyTypeName),
+                CreateDiagnosticProperties(type.Name, resetProperty.PropertyName, resetProperty.DeclaringTypeName, resetProperty.DeclaringTypeFullName),
                 type.Name,
                 resetProperty.PropertyName));
         }
@@ -214,17 +210,13 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
         }
     }
 
-    private static ImmutableDictionary<string, string?> CreateDiagnosticProperties(string typeName, string resetPropertyName, string declaringTypeName, string declaringTypeFullName, string resetPropertyTypeName)
+    private static ImmutableDictionary<string, string?> CreateDiagnosticProperties(string typeName, string resetPropertyName, string declaringTypeName, string declaringTypeFullName)
     {
         ImmutableDictionary<string, string?>.Builder properties = ImmutableDictionary.CreateBuilder<string, string?>();
         properties.Add("TypeName", typeName);
         properties.Add("ResetPropertyName", resetPropertyName);
         properties.Add("DeclaringTypeName", declaringTypeName);
         properties.Add(DeclaringTypeFullNamePropertyName, declaringTypeFullName);
-
-        // The code fix retypes a local only when the property cannot be assigned to the declared
-        // type, which the declaring type alone does not say; see ResetPropertyInfo.PropertyTypeName.
-        properties.Add("ResetPropertyTypeName", resetPropertyTypeName);
         return properties.ToImmutable();
     }
 
@@ -273,80 +265,128 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
                 ResetPropertyName = resetProperty.PropertyName,
                 DeclaringTypeName = resetProperty.DeclaringTypeName,
                 DeclaringTypeFullName = resetProperty.DeclaringTypeFullName,
-                ResetPropertyTypeName = resetProperty.PropertyTypeName,
                 ConstructorLocation = objectCreation.GetLocation(),
                 HasPropertyAssignment = hasObjectInitializer,
             };
         }
     }
 
-    private static void AnalyzeExpressionStatement(
-        ExpressionStatementSyntax expressionStmt,
-        SemanticModel semanticModel,
-        Dictionary<string, VariableState> trackedVariables)
+    /// <summary>
+    /// Marks every tracked variable that the body configures through one of its members: a method called through it
+    /// (<c>parameters.Contexts.Add(id)</c>, in a lambda too), an assignment to a member (<c>parameters.TimeZone = "UTC"</c>,
+    /// also as a deconstruction target or inside a larger expression), or a member handed on
+    /// (<c>Fill(parameters.Contexts)</c>, <c>ids.ForEach(parameters.Contexts.Add)</c>).
+    /// </summary>
+    /// <param name="body">The member body.</param>
+    /// <param name="semanticModel">The semantic model for the body.</param>
+    /// <param name="trackedVariables">The tracked variables.</param>
+    private static void MarkVariablesConfiguredThroughMembers(SyntaxNode body, SemanticModel semanticModel, Dictionary<string, VariableState> trackedVariables)
     {
-        // Property assignment: variable.Property = value
-        if (expressionStmt.Expression is AssignmentExpressionSyntax assignment)
+        foreach (IdentifierNameSyntax mention in AnalyzerSymbolHelpers.GetBodyDescendantNodes(body).OfType<IdentifierNameSyntax>())
         {
-            // Indexer assignment through a member: variable.Collection["key"] = value. This configures
-            // the object exactly as variable.Collection.Add("key", value) does, and is the usual way to
-            // populate a get-only extension dictionary such as AdditionalData.
-            if (assignment.Left is ElementAccessExpressionSyntax elementAccess)
+            if (!trackedVariables.TryGetValue(mention.Identifier.ValueText, out VariableState? state) || state.HasPropertyAssignment)
             {
-                MarkConfigured(GetVariableName(elementAccess.Expression), trackedVariables);
-                return;
+                continue;
             }
 
-            if (assignment.Left is not MemberAccessExpressionSyntax memberAccess)
+            // Under another name, or through a conditional access, the object is configured out of this walk's sight.
+            if (IsAliasedOrConfiguredConditionally(AnalyzerSymbolHelpers.PeelExpressionWrappers(mention)))
             {
-                return;
+                state.HasPropertyAssignment = true;
+                continue;
             }
 
-            // Get the variable name
-            string? variableName = GetVariableName(memberAccess.Expression);
-            if (variableName == null || !trackedVariables.ContainsKey(variableName))
+            // The chain is read through the wrappers it may carry: parameters!.TimeZone, parameters.Contexts!.Add(id),
+            // (flag ? parameters : other).TimeZone.
+            ExpressionSyntax chainTop = mention;
+            ExpressionSyntax? receiver = null;
+            while (true)
             {
-                return;
+                SyntaxNode parent = chainTop.Parent!;
+                bool readsMember = (parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Expression == chainTop)
+                    || (parent is ElementAccessExpressionSyntax elementAccess && elementAccess.Expression == chainTop);
+                if (!readsMember && parent is not (ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax or ConditionalExpressionSyntax or CastExpressionSyntax))
+                {
+                    break;
+                }
+
+                if (readsMember)
+                {
+                    receiver ??= chainTop;
+                }
+
+                chainTop = (ExpressionSyntax)parent;
             }
 
-            // Check if the member being assigned is a property
-            ISymbol? symbol = semanticModel.GetSymbolInfo(memberAccess).Symbol;
-            if (symbol is IPropertySymbol)
+            if (receiver is not null && IsConfiguringUse(chainTop, receiver, semanticModel))
             {
-                // Mark that this variable has property assignments
-                trackedVariables[variableName].HasPropertyAssignment = true;
+                state.HasPropertyAssignment = true;
             }
-
-            return;
-        }
-
-        // Method call through a member of the variable: variable.Collection.Add(...) or
-        // variable.SomeMethod(...). This configures the object just as a property assignment does — and
-        // for a get-only collection property (for example SetExtraHeadersCommandParameters.Headers) it
-        // is the only way to populate it — so the parameterless constructor is not a bare reset.
-        if (expressionStmt.Expression is InvocationExpressionSyntax invocation &&
-            invocation.Expression is MemberAccessExpressionSyntax invocationTarget)
-        {
-            MarkConfigured(GetVariableName(invocationTarget.Expression), trackedVariables);
-        }
-    }
-
-    private static void MarkConfigured(string? variableName, Dictionary<string, VariableState> trackedVariables)
-    {
-        if (variableName != null && trackedVariables.ContainsKey(variableName))
-        {
-            trackedVariables[variableName].HasPropertyAssignment = true;
         }
     }
 
-    private static string? GetVariableName(ExpressionSyntax expression)
+    private static bool IsAliasedOrConfiguredConditionally(SyntaxNode mention)
     {
-        return expression switch
+        switch (mention.Parent)
         {
-            IdentifierNameSyntax id => id.Identifier.ValueText,
-            MemberAccessExpressionSyntax member => GetVariableName(member.Expression),
-            _ => null,
-        };
+            // ref var alias = ref parameters;
+            case RefExpressionSyntax:
+                return true;
+
+            // parameters is { } alias
+            case IsPatternExpressionSyntax patternMatch:
+                return patternMatch.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any();
+
+            // parameters?.TimeZone = "UTC", parameters?.Contexts.Add(id); parameters?.TimeZone alone only reads.
+            case ConditionalAccessExpressionSyntax conditionalAccess:
+                ExpressionSyntax whenNotNull = conditionalAccess.WhenNotNull;
+                while (whenNotNull is ConditionalAccessExpressionSyntax nested)
+                {
+                    whenNotNull = nested.WhenNotNull;
+                }
+
+                return whenNotNull is AssignmentExpressionSyntax or InvocationExpressionSyntax;
+            default:
+                return false;
+        }
+    }
+
+    private static bool IsConfiguringUse(ExpressionSyntax chainTop, ExpressionSyntax mention, SemanticModel semanticModel)
+    {
+        if (chainTop.Parent is InvocationExpressionSyntax invocation && invocation.Expression == chainTop)
+        {
+            return true;
+        }
+
+        if (IsAssignmentTarget(chainTop))
+        {
+            // A member of the object itself must be a property; a field is not part of what is sent.
+            return chainTop is not MemberAccessExpressionSyntax { Expression: var receiver } memberAccess
+                || receiver != mention
+                || semanticModel.GetSymbolInfo(memberAccess).Symbol is IPropertySymbol;
+        }
+
+        // A member handed on can be filled in by whatever receives it, unless it is a value or a string. A method group
+        // has no type.
+        if (!AnalyzerSymbolHelpers.IsHandedToOtherCode(chainTop))
+        {
+            return false;
+        }
+
+        ITypeSymbol? memberType = semanticModel.GetTypeInfo(chainTop).Type;
+        return memberType is null || !(memberType.IsValueType || memberType.SpecialType == SpecialType.System_String);
+    }
+
+    private static bool IsAssignmentTarget(ExpressionSyntax expression)
+    {
+        // The left of an assignment, or an element of a deconstruction there: (parameters.TimeZone, _) = ("UTC", 0).
+        SyntaxNode current = expression;
+        while (current.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax tuple })
+        {
+            current = tuple;
+        }
+
+        return current.Parent is AssignmentExpressionSyntax assignment && assignment.Left == current;
     }
 
     private static bool IsCommandParametersType(ITypeSymbol type)
@@ -368,14 +408,14 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
 
     private static ResetPropertyInfo? GetResetProperty(ITypeSymbol type)
     {
-        // Look for a public static property that starts with "Reset" and returns the constructed
-        // type or one of its base types. The property may be declared on the constructed type or
-        // inherited from a base class; ITypeSymbol.GetMembers() returns declared members only, so
-        // the base-type chain is walked explicitly. A reset helper declared on an abstract base
-        // that returns the base type (e.g. SetGeolocationOverrideCommandParameters.
-        // ResetGeolocationOverride, used with the derived
-        // SetGeolocationOverrideCoordinatesCommandParameters) is therefore recognized, while
-        // property-level sentinels that return an unrelated type (e.g. Viewport, double) are not.
+        // Look for a public static property that starts with "Reset" and returns the constructed type itself, so that
+        // it can stand in for the constructor call wherever that is written. The property may be declared on the
+        // constructed type or inherited from a base class; ITypeSymbol.GetMembers() returns declared members only, so
+        // the base-type chain is walked explicitly. A reset helper declared on an abstract base that returns the
+        // derived type (SetGeolocationOverrideCommandParameters.ResetGeolocationOverride, used with the derived
+        // SetGeolocationOverrideCoordinatesCommandParameters) is therefore recognized. One that returns a base of the
+        // constructed type is not: a consumer's subclass is a different object from what its base's reset property
+        // returns. Property-level sentinels that return an unrelated type (Viewport, double) are not either.
         for (ITypeSymbol? current = type; current != null; current = current.BaseType)
         {
             IEnumerable<IPropertySymbol> properties = current.GetMembers()
@@ -384,27 +424,14 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
 
             foreach (IPropertySymbol property in properties)
             {
-                if (property.Name.StartsWith("Reset", System.StringComparison.Ordinal) && IsSameTypeOrBaseTypeOf(property.Type, type))
+                if (property.Name.StartsWith("Reset", System.StringComparison.Ordinal) && SymbolEqualityComparer.Default.Equals(property.Type, type))
                 {
-                    return new ResetPropertyInfo(property.Name, current.Name, current.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), property.Type.Name);
+                    return new ResetPropertyInfo(property.Name, current.Name, current.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
                 }
             }
         }
 
         return null;
-    }
-
-    private static bool IsSameTypeOrBaseTypeOf(ITypeSymbol candidate, ITypeSymbol type)
-    {
-        for (ITypeSymbol? current = type; current != null; current = current.BaseType)
-        {
-            if (SymbolEqualityComparer.Default.Equals(candidate, current))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private class VariableState
@@ -417,8 +444,6 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
 
         public string DeclaringTypeFullName { get; set; } = string.Empty;
 
-        public string ResetPropertyTypeName { get; set; } = string.Empty;
-
         public Location ConstructorLocation { get; set; } = Location.None;
 
         public bool HasPropertyAssignment { get; set; }
@@ -426,12 +451,11 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
 
     private class ResetPropertyInfo
     {
-        public ResetPropertyInfo(string propertyName, string declaringTypeName, string declaringTypeFullName, string propertyTypeName)
+        public ResetPropertyInfo(string propertyName, string declaringTypeName, string declaringTypeFullName)
         {
             this.PropertyName = propertyName;
             this.DeclaringTypeName = declaringTypeName;
             this.DeclaringTypeFullName = declaringTypeFullName;
-            this.PropertyTypeName = propertyTypeName;
         }
 
         public string PropertyName { get; }
@@ -444,15 +468,5 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
         /// resolves whether or not the declaring type's namespace is imported at the fix site.
         /// </summary>
         public string DeclaringTypeFullName { get; }
-
-        /// <summary>
-        /// Gets the name of the type the reset property returns. This is what a local initialized
-        /// from the property must be able to hold, and it is not implied by the declaring type: a
-        /// helper declared on a base class commonly returns the derived type (as
-        /// SetGeolocationOverrideCommandParameters.ResetGeolocationOverride returns
-        /// SetGeolocationOverrideCoordinatesCommandParameters), in which case a local declared with
-        /// the derived type needs no change.
-        /// </summary>
-        public string PropertyTypeName { get; }
     }
 }

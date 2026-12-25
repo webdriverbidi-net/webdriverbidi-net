@@ -26,7 +26,7 @@ Use `ObservableEventHandlerOptions.RunHandlerAsynchronously` for any handler tha
 
 [!code-csharp[Non-Blocking Handler](../code/common-pitfalls/CommonPitfallsSamples.cs#Non-BlockingHandler)]
 
-**One Caveat:** the option detaches the `Task` the handler *returns*; it does not move where the handler *starts*. The handler is still invoked on the transport thread, so in an `async` lambda the code before the first real `await` runs there, and a non-`async` handler that does its work and then returns `Task.CompletedTask` is not offloaded at all. Write the handler as `async` and `await` before the heavy work (an `await Task.Yield();` first statement guarantees it), or wrap the work in `Task.Run`. `Action<T>` handlers are queued to the thread pool as a whole and need no such care. The BIDI007/BIDI023 analyzers flag handlers where the option cannot help, including blocking work or a module command placed before an `async` handler's first `await`.
+**One Caveat:** the option detaches the `Task` the handler *returns*; it does not move where the handler *starts*. The handler is still invoked on the transport thread, so in an `async` lambda the code before the first real `await` runs there, and a non-`async` handler that does its work and then returns `Task.CompletedTask` is not offloaded at all. Write the handler as `async` and `await` before the heavy work (an `await Task.Yield();` first statement guarantees it), or wrap the work in `Task.Run`. `Action<T>` handlers are queued to the thread pool as a whole and need no such care. The BIDI007/BIDI023 analyzers flag handlers where the option cannot help, including blocking work or a module command an `async` handler can reach before it has awaited anything.
 
 **When Synchronous is OK:**
 
@@ -65,7 +65,7 @@ Always add observer first, then subscribe through the Session module:
 
 [!code-csharp[Subscribe Multiple Events](../code/common-pitfalls/CommonPitfallsSamples.cs#SubscribeMultipleEvents)]
 
-**Key Takeaway:** Adding an observer only registers your handler locally. You must explicitly subscribe through `Session.SubscribeAsync()` to tell the browser to send events.
+**Key Takeaway:** Adding an observer only registers your handler locally. You must explicitly subscribe through `Session.SubscribeAsync()` to tell the browser to send events. Subscribe after the observer is added, not before: the [BIDI044](advanced/analyzers.md#bidi044) analyzer reports a subscription written ahead of the first observer for its event.
 
 ---
 
@@ -127,7 +127,7 @@ subscribing:
 Sent types — the `CommandParameters` classes and the objects nested inside them — expose optional lists in two shapes, and the way you add items differs:
 
 - **Read-only, always initialized** — `List<string> Contexts { get; }`, `UserContexts`, `StartNodes`, `Arguments`, `UrlPatterns`, `PageRanges`, and every other optional list. Add items with a collection initializer or `.Add()`. An empty list means "not specified": the property is omitted from the payload, and an empty array is never sent (for lists the protocol requires to be non-empty, the browser would reject it; for the rest, omission and `[]` mean the same thing).
-- **Nullable and settable** — `Headers` and `Cookies` on `ContinueRequestCommandParameters`, `ContinueResponseCommandParameters` and `ProvideResponseCommandParameters`, plus `Brands` and `FullVersionList` on `ClientHintsMetadata`, with `FormFactors` shaped like them for parity although the specification's emulation does not yet use it. Here the protocol gives a present-but-empty array its own meaning — `[]` replaces the headers or cookies with none, or overrides the browser's own client hint with an empty value, while omission keeps the originals — so `null` omits the property and an empty list sends `[]`.
+- **Nullable and settable** — `Headers` and `Cookies` on `ContinueRequestCommandParameters`, `ContinueResponseCommandParameters` and `ProvideResponseCommandParameters`, plus `Brands` and `FullVersionList` on `ClientHintsMetadata`. Here the protocol gives a present-but-empty array its own meaning — `[]` replaces the headers or cookies with none, or overrides the browser's own client hint with an empty value, while omission keeps the originals — so `null` omits the property and an empty list sends `[]`.
 
 [!code-csharp[Nullable Collection Example](../code/common-pitfalls/CommonPitfallsSamples.cs#NullableCollectionExample)]
 
@@ -141,7 +141,7 @@ Read-only lists need no initialization. For nullable lists, initialize before ad
 
 [!code-csharp[Handle Nullable Collections](../code/common-pitfalls/CommonPitfallsSamples.cs#HandleNullableCollections)]
 
-**Key Takeaway:** Optional lists are read-only and omitted while empty. The six network `Headers`/`Cookies` lists and the three `ClientHintsMetadata` lists (`FormFactors` for parity with the other two) are the exceptions, nullable so that "omit" (`null`) and "send `[]`" (empty list) stay distinguishable where the protocol tells them apart.
+**Key Takeaway:** Optional lists are read-only and omitted while empty. The six network `Headers`/`Cookies` lists and the `Brands` and `FullVersionList` lists of `ClientHintsMetadata` are the exceptions, nullable so that "omit" (`null`) and "send `[]`" (empty list) stay distinguishable where the protocol tells them apart.
 
 ---
 
@@ -232,7 +232,7 @@ This also applies to exceptions from handlers using `ObservableEventHandlerOptio
 
 > **Note:** With `Collect`, the errors are thrown only by `StopAsync()`. `DisposeAsync()` catches them, logs them at
 > `Warn` level, and discards them—so `await using var driver = ...` on its own never surfaces collected errors. Call
-> `StopAsync()` explicitly (as above) before disposal. The [BIDI012](advanced/analyzers.md#available-analyzers)
+> `StopAsync()` explicitly (as above) before disposal. The [BIDI043](advanced/analyzers.md#available-analyzers)
 > analyzer warns when it sees a `Collect` behavior set in a method that disposes the driver without stopping it.
 
 **The Solution - For Production: Handle Exceptions in Handlers:**
@@ -280,7 +280,7 @@ are missed even if they arrive before the consumer is ready
 
 [!code-csharp[Thread Safety Example](../code/common-pitfalls/CommonPitfallsSamples.cs#ThreadSafetyExample)]
 
-**Key Takeaway:** Transport processing, command execution, and observer registration/removal are thread-safe. You can parallelize those operations, but still protect any shared mutable application state used by handlers.
+**Key Takeaway:** Transport processing, command execution, and observer registration/removal are thread-safe. You can parallelize those operations, but still protect any shared mutable application state used by handlers. The [BIDI045](advanced/analyzers.md#bidi045) analyzer reports the commonest case: a `List<T>` or `Dictionary<TKey, TValue>` mutated by a handler registered with `RunHandlerAsynchronously`.
 
 ---
 
@@ -315,7 +315,7 @@ Before running your WebDriverBiDi.NET code, verify:
 - [ ] Event handlers use `RunHandlerAsynchronously` for I/O operations
 - [ ] You've called both `AddObserver()` AND `Session.SubscribeAsync()`
 - [ ] Modules, custom events, and type resolvers registered BEFORE `StartAsync()`; observers added BEFORE `Session.SubscribeAsync()`
-- [ ] Nullable collections (`Headers`/`Cookies` on the network continue/provide commands, and the `ClientHintsMetadata` brand and form-factor lists) checked for null before adding items; every other list populated with `.Add()` or a collection initializer
+- [ ] Nullable collections (`Headers`/`Cookies` on the network continue/provide commands, and the `ClientHintsMetadata` `Brands` and `FullVersionList` lists) checked for null before adding items; every other list populated with `.Add()` or a collection initializer
 - [ ] Timeout configured appropriately for your use case
 - [ ] Async handlers synchronized with capture API if needed
 - [ ] Transport error behavior set for development/production

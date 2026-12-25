@@ -4,7 +4,7 @@ This tutorial walks you through creating a complete WebDriverBiDi.NET applicatio
 
 ## Prerequisites
 
-- .NET SDK 8.0 or higher installed, to build and run the console application this tutorial walks through. The library itself needs only a runtime compatible with .NET Standard 2.0
+- .NET SDK 10.0 or later, so that the console application this tutorial creates targets .NET 10. The package also runs on .NET Framework 4.6.2+ through its .NET Standard 2.0 build, but a project targeting a framework below .NET 10 gets a build warning from that build's `System.Text.Json` 11 dependency, which `<SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>` silences (see [Getting Started](getting-started.md#prerequisites))
 - Firefox, which the application connects to (see [Using Chrome or Edge](#using-chrome-or-edge) for those browsers)
 - Basic knowledge of C# and async/await
 

@@ -43,10 +43,23 @@ public class BiDiDriver026_ExecuteCommandResultTypeMismatchCodeFixProvider : Cod
         // GenericNameSyntax member name of an invocation (ExecuteCommandAsync<T>(...)).
         InvocationExpressionSyntax invocation = root!.FindToken(diagnosticSpan.Start).Parent!
             .AncestorsAndSelf().OfType<InvocationExpressionSyntax>().First();
-        GenericNameSyntax genericName = (GenericNameSyntax)((MemberAccessExpressionSyntax)invocation.Expression).Name;
+        GenericNameSyntax genericName = (GenericNameSyntax)(invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Name,
+            _ => invocation.Expression,
+        });
 
         // The analyzer records the correct result type (already minimally qualified for this position).
         string resultTypeName = diagnostic.Properties["ResultType"]!;
+
+        // Both fixes give the call the command's result type. Code that uses the result as the type it asked for no
+        // longer compiles with either, so neither is offered there.
+        Document changedDocument = await ChangeTypeArgumentAsync(context.Document, genericName, resultTypeName, context.CancellationToken).ConfigureAwait(false);
+        if (await CountErrorsAsync(changedDocument, context.CancellationToken).ConfigureAwait(false) > await CountErrorsAsync(context.Document, context.CancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
 
         context.RegisterCodeFix(
             CodeAction.Create(
@@ -61,6 +74,12 @@ public class BiDiDriver026_ExecuteCommandResultTypeMismatchCodeFixProvider : Cod
                 createChangedDocument: c => RemoveTypeArgumentAsync(context.Document, genericName, c),
                 equivalenceKey: "RemoveExecuteCommandTypeArgument"),
             diagnostic);
+    }
+
+    private static async Task<int> CountErrorsAsync(Document document, CancellationToken cancellationToken)
+    {
+        SemanticModel semanticModel = (await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
+        return semanticModel.GetDiagnostics(cancellationToken: cancellationToken).Count(candidate => candidate.Severity == DiagnosticSeverity.Error);
     }
 
     private static async Task<Document> ChangeTypeArgumentAsync(

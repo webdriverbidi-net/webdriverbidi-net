@@ -35,7 +35,7 @@ using WebDriverBiDi.JsonConverters;
 /// </para>
 /// <para>
 /// <strong>Performance Characteristics:</strong>
-/// The single-reader, single-writer queue design provides optimal throughput for the typical case where
+/// A single-writer queue, dequeued in order by one processing loop, provides optimal throughput for the typical case where
 /// messages arrive sequentially and are processed quickly. Event handlers that perform slow operations
 /// (I/O, CPU-intensive work) should use <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/>
 /// to avoid blocking the message processing thread.
@@ -96,12 +96,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
     private const string NormalShutdownReason = "Normal shutdown";
 
-    private readonly ObservableEventInvocable<EventReceivedEventArgs> invocableEventReceivedObservableEvent;
-    private readonly ObservableEventInvocable<ErrorReceivedEventArgs> invocableUnexpectedErrorReceivedObservableEvent;
-    private readonly ObservableEventInvocable<UnknownMessageReceivedEventArgs> invocableUnknownMessageReceivedObservableEvent;
-    private readonly ObservableEventInvocable<EventHandlerErrorOccurredEventArgs> invocableErrorHandlerErrorOccurredObservableEvent;
-    private readonly ObservableEventInvocable<LogMessageEventArgs> invocableLogMessageObservableEvent;
-    private readonly ObservableEventInvocable<ConnectionLostEventArgs> invocableConnectionLostObservableEvent;
+    private readonly ObservableEventSource<EventReceivedEventArgs> eventReceivedEventSource;
+    private readonly ObservableEventSource<ErrorReceivedEventArgs> unexpectedErrorReceivedEventSource;
+    private readonly ObservableEventSource<UnknownMessageReceivedEventArgs> unknownMessageReceivedEventSource;
+    private readonly ObservableEventSource<EventHandlerErrorOccurredEventArgs> eventHandlerErrorOccurredEventSource;
+    private readonly ObservableEventSource<LogMessageEventArgs> logMessageEventSource;
+    private readonly ObservableEventSource<ConnectionLostEventArgs> connectionLostEventSource;
 
     private readonly ConcurrentDictionary<string, EventMessageRegistration> eventMessageTypes = [];
     private readonly ConcurrentDictionary<Type, JsonTypeInfo> responseTypeInfoCache = [];
@@ -210,12 +210,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         this.commandJsonTypeInfo = (JsonTypeInfo<Command>)this.options.GetTypeInfo(typeof(Command));
         this.errorResponseJsonTypeInfo = (JsonTypeInfo<ErrorResponseMessage>)this.options.GetTypeInfo(typeof(ErrorResponseMessage));
 
-        this.invocableEventReceivedObservableEvent = this.CreateObservableEvent<EventReceivedEventArgs>(EventReceivedEventName);
-        this.invocableUnexpectedErrorReceivedObservableEvent = this.CreateObservableEvent<ErrorReceivedEventArgs>(UnexpectedErrorReceivedEventName);
-        this.invocableUnknownMessageReceivedObservableEvent = this.CreateObservableEvent<UnknownMessageReceivedEventArgs>(UnknownMessageReceivedEventName);
-        this.invocableErrorHandlerErrorOccurredObservableEvent = this.CreateObservableEvent<EventHandlerErrorOccurredEventArgs>(EventHandlerErrorOccurredEventName);
-        this.invocableLogMessageObservableEvent = this.CreateObservableEvent<LogMessageEventArgs>(LogMessageEventName);
-        this.invocableConnectionLostObservableEvent = this.CreateObservableEvent<ConnectionLostEventArgs>(ConnectionLostEventName);
+        this.eventReceivedEventSource = this.CreateEventSource<EventReceivedEventArgs>(EventReceivedEventName);
+        this.unexpectedErrorReceivedEventSource = this.CreateEventSource<ErrorReceivedEventArgs>(UnexpectedErrorReceivedEventName);
+        this.unknownMessageReceivedEventSource = this.CreateEventSource<UnknownMessageReceivedEventArgs>(UnknownMessageReceivedEventName);
+        this.eventHandlerErrorOccurredEventSource = this.CreateEventSource<EventHandlerErrorOccurredEventArgs>(EventHandlerErrorOccurredEventName);
+        this.logMessageEventSource = this.CreateEventSource<LogMessageEventArgs>(LogMessageEventName);
+        this.connectionLostEventSource = this.CreateEventSource<ConnectionLostEventArgs>(ConnectionLostEventName);
 
         // Route failures of observers of the connection's own events through this transport's
         // unhandled-error pipeline, so that a fault in a user's asynchronously-run observer of
@@ -234,28 +234,28 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <summary>
     /// Gets an observable event that notifies when an event is received from the protocol.
     /// </summary>
-    public ObservableEvent<EventReceivedEventArgs> OnEventReceived => this.invocableEventReceivedObservableEvent;
+    public ObservableEvent<EventReceivedEventArgs> OnEventReceived => this.eventReceivedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when an error is received from the protocol
     /// that is not the result of a command execution.
     /// </summary>
-    public ObservableEvent<ErrorReceivedEventArgs> OnUnexpectedErrorReceived => this.invocableUnexpectedErrorReceivedObservableEvent;
+    public ObservableEvent<ErrorReceivedEventArgs> OnUnexpectedErrorReceived => this.unexpectedErrorReceivedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when an unknown message is received from the protocol.
     /// </summary>
-    public ObservableEvent<UnknownMessageReceivedEventArgs> OnUnknownMessageReceived => this.invocableUnknownMessageReceivedObservableEvent;
+    public ObservableEvent<UnknownMessageReceivedEventArgs> OnUnknownMessageReceived => this.unknownMessageReceivedEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when an error occurs in an observer of an observable event.
     /// </summary>
-    public ObservableEvent<EventHandlerErrorOccurredEventArgs> OnEventHandlerErrorOccurred => this.invocableErrorHandlerErrorOccurredObservableEvent;
+    public ObservableEvent<EventHandlerErrorOccurredEventArgs> OnEventHandlerErrorOccurred => this.eventHandlerErrorOccurredEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a log message is written.
     /// </summary>
-    public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.invocableLogMessageObservableEvent;
+    public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.logMessageEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when an established connection ends without the client stopping
@@ -270,7 +270,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/>. It is not raised when the client stops
     /// the transport, nor for a connection lost while it is being established, which fails the start instead.
     /// </remarks>
-    public ObservableEvent<ConnectionLostEventArgs> OnConnectionLost => this.invocableConnectionLostObservableEvent;
+    public ObservableEvent<ConnectionLostEventArgs> OnConnectionLost => this.connectionLostEventSource.Event;
 
     /// <summary>
     /// Gets or sets a value indicating how this <see cref="Transport"/> should behave when an
@@ -600,8 +600,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <summary>
     /// Gets or sets the <see cref="TimeProvider"/> whose clock measures this transport's
     /// <see cref="ShutdownTimeout"/> waits. Defaults to <see cref="TimeProvider.System"/>. A derived type
-    /// may substitute another, for example to drive the waits with virtual time in a test, in the same
-    /// way that <see cref="ObservableEvent{T}"/> exposes its provider to derived types. The
+    /// may substitute another, for example to drive the waits with virtual time in a test. The
     /// <see cref="Connection"/> measures its own timeouts with its own provider.
     /// </summary>
     protected TimeProvider TimeProvider { get; set; } = TimeProvider.System;
@@ -805,14 +804,19 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             //
             // The session records the loop as it schedules it, on this thread and under the connection
             // lock, so a later connect cannot mistake this session's queue for one nothing will read and
-            // drain it out from under this reader.
-            Task messageQueueProcessingTask = this.session.StartMessageQueueProcessing(this.ProcessSessionMessagesAsync);
+            // drain it out from under this reader. The reader is bound to the session here, as it is
+            // scheduled, rather than reading the field when it first runs: a reader that has not started
+            // by the time a later connect replaces the session would otherwise read the new session, and
+            // two readers would dispatch one queue's messages concurrently while this one went unread.
+            TransportSession connectedSession = this.session;
+            Task messageQueueProcessingTask = connectedSession.StartMessageQueueProcessing(() => this.ProcessSessionMessagesAsync(connectedSession));
 
             // Defence-in-depth: ReadIncomingMessagesAsync catches per-message exceptions in
-            // its inner loop, so under normal operation this continuation never fires. It
-            // exists to observe a fault on the outer `await WaitToReadAsync()` path so that
-            // the fault is logged and captured on the unhandled-error pipeline rather than
-            // sitting unobserved on the task until DisconnectAsync awaits it. Accessing
+            // its inner loop, so under normal operation this continuation never fires. The loop
+            // faults only if reporting a per-message failure itself throws, which an override of
+            // CaptureUnhandledError can do; the fault is then logged and captured on the
+            // unhandled-error pipeline rather than sitting unobserved on the task until
+            // DisconnectAsync awaits it. Accessing
             // Task.Exception inside the continuation both observes the fault (preventing
             // UnobservedTaskException on GC) and yields it for reporting.
             _ = messageQueueProcessingTask.ContinueWith(
@@ -873,6 +877,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="WebDriverBiDiException">Thrown if the command ID is already in use.</exception>
+    /// <exception cref="AggregateException">Thrown when <see cref="WebDriverBiDi.Protocol.TransportErrorBehavior.Terminate"/> is in effect and two or more errors have been recorded since the last command; a single recorded error is thrown as a <see cref="WebDriverBiDiException"/> whose <see cref="Exception.InnerException"/> is that error.</exception>
     /// <exception cref="WebDriverBiDiSerializationException">Thrown if the command parameters cannot be serialized to JSON: when an extension-data entry on the command or on any object inside its parameters uses a property name that object already serializes; when an object-typed member holds a value JSON cannot express, such as a non-finite <see langword="double"/>; or when a value's type has no serialization metadata. The failure that caused it is the <see cref="Exception.InnerException"/>.</exception>
     /// <exception cref="WebDriverBiDiConnectionException">Thrown when the transport is not connected to a remote end.</exception>
     /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the connection is not obtained within <see cref="ConnectionLockTimeout"/>.</exception>
@@ -1143,7 +1148,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         WebDriverBiDiEventSource.RaiseEvent.EventHandlerError(this.ConnectionId, this.CurrentSessionId, errorInfo.ObservableEventName, errorInfo.Exception.Message);
         if (notifyObservers)
         {
-            await this.invocableErrorHandlerErrorOccurredObservableEvent.InvokeNotifyObserversAsync(new EventHandlerErrorOccurredEventArgs(errorInfo)).ConfigureAwait(false);
+            await this.eventHandlerErrorOccurredEventSource.NotifyObserversAsync(new EventHandlerErrorOccurredEventArgs(errorInfo)).ConfigureAwait(false);
         }
 
         await this.CaptureSessionErrorAsync(UnhandledErrorKind.EventHandlerException, errorInfo.Exception, this.GetEventHandlerTerminalReason(errorInfo.ObservableEventName)).ConfigureAwait(false);
@@ -1553,59 +1558,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
-    /// Reads and processes messages from the incoming message queue until the queue is
-    /// closed. This method is the body of the task started by <see cref="ConnectAsync"/>.
-    /// </summary>
-    /// <remarks>
-    /// This method is <see langword="protected virtual"/> to allow test doubles to
-    /// substitute the message-processing loop — for example, to simulate an
-    /// unrecoverable fault on the outer await so that the fault continuation attached
-    /// in <see cref="ConnectAsync"/> can be exercised.
-    /// </remarks>
-    /// <returns>A task representing the asynchronous message-processing loop.</returns>
-    protected virtual async Task ReadIncomingMessagesAsync()
-    {
-        // Capture the session this reader is bound to, and read, count, and resolve responses
-        // against that capture for the life of the loop. Reading the field directly in the code
-        // below would address the wrong session in the reconnect-after-disconnect scenario: a
-        // reconnect that gives up waiting for this loop replaces it while the loop is still draining
-        // the queue it started on, so a depth adjustment or a message count would be applied to the
-        // new session for a message that was never on its connection, and a response would be
-        // matched against the new session's pending commands and complete one of them with the
-        // previous session's result.
-        TransportSession session = this.session;
-
-        // Mark everything this loop runs or starts as belonging to its session, so that an error it
-        // gives rise to, even one surfacing after a reconnect, is attributed to this session. The
-        // value is scoped to this method's flow, and is restored when the method returns.
-        this.sessionId.Value = session.Id;
-
-        // Dequeuing goes through the session rather than over the channel directly, so an
-        // `await foreach` on ChannelReader.ReadAllAsync() is not available here: the pair of methods
-        // this loop calls is what keeps the session's queued-message count accurate, and reading the
-        // channel behind them would leave the count reporting messages that have already been handled.
-        while (await session.WaitToDequeueMessageAsync().ConfigureAwait(false))
-        {
-            while (session.TryDequeueMessageForProcessing(out IncomingMessage? packet))
-            {
-                try
-                {
-                    await this.ProcessMessageAsync(packet, session.PendingCommands).ConfigureAwait(false);
-
-                    // The message is disposed by now, but its kind was determined while it was
-                    // processed and is retained, so it can still be read.
-                    session.IncrementMessageReceivedCount(packet.MessageKind);
-                }
-                catch (Exception ex)
-                {
-                    await this.LogAsync($"Unexpected error in message processing loop: {ex.Message}", WebDriverBiDiLogLevel.Error).ConfigureAwait(false);
-                    await this.CaptureSessionErrorAsync(UnhandledErrorKind.ProtocolError, ex, "Unexpected error in message processing loop").ConfigureAwait(false);
-                }
-            }
-        }
-    }
-
-    /// <summary>
     /// Processes a single incoming message read from the connection.
     /// </summary>
     /// <param name="packet">The incoming message to process.</param>
@@ -1766,6 +1718,40 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
+    /// Describes why a command response could not be deserialized, naming the depth limit when the response exceeds it.
+    /// </summary>
+    /// <param name="packet">The response message.</param>
+    /// <returns>The message for the exception that fails the command.</returns>
+    /// <remarks>
+    /// The serializer reports a response nested too deeply as malformed JSON, which hides the cause and its remedy.
+    /// The depth is measured only once deserialization has failed.
+    /// </remarks>
+    private static string DescribeResponseFailure(IncomingMessage packet)
+    {
+        int depth = MeasureJsonDepth(packet.MessageData.Span);
+        return depth > MaxJsonDepth
+            ? $"Response is nested {depth} levels of JSON deep, beyond the limit of {MaxJsonDepth} levels the library reads; limit the depth the remote end serializes with SerializationOptions.MaxObjectDepth or SerializationOptions.MaxDomDepth (response JSON:{packet.MessageText})"
+            : $"Response did not contain properly formed JSON for response type (response JSON:{packet.MessageText})";
+    }
+
+    private static int MeasureJsonDepth(ReadOnlySpan<byte> json)
+    {
+        // Reading tokens does not recurse, so this is safe at any depth. The message was already parsed as a document,
+        // so it is well formed.
+        Utf8JsonReader reader = new(json, new JsonReaderOptions { MaxDepth = int.MaxValue });
+        int maximumDepth = 0;
+        while (reader.Read())
+        {
+            if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+            {
+                maximumDepth = Math.Max(maximumDepth, reader.CurrentDepth + 1);
+            }
+        }
+
+        return maximumDepth;
+    }
+
+    /// <summary>
     /// Waits, bounded by <see cref="ShutdownTimeout"/>, for the current session's message-processing task to
     /// finish, logging a warning and returning if it does not.
     /// </summary>
@@ -1889,21 +1875,21 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     // A failing observer of the transport's own events is reported by the observer itself, through the
-    // reporter each event is created with (see CreateObservableEvent), so notifying these events does not
+    // reporter each event is created with (see CreateEventSource), so notifying these events does not
     // throw for an observer's failure.
     private Task OnProtocolEventReceivedAsync(EventReceivedEventArgs e)
     {
-        return this.invocableEventReceivedObservableEvent.InvokeNotifyObserversAsync(e);
+        return this.eventReceivedEventSource.NotifyObserversAsync(e);
     }
 
     private Task OnProtocolErrorEventReceivedAsync(ErrorReceivedEventArgs e)
     {
-        return this.invocableUnexpectedErrorReceivedObservableEvent.InvokeNotifyObserversAsync(e);
+        return this.unexpectedErrorReceivedEventSource.NotifyObserversAsync(e);
     }
 
     private Task OnProtocolUnknownMessageReceivedAsync(UnknownMessageReceivedEventArgs e)
     {
-        return this.invocableUnknownMessageReceivedObservableEvent.InvokeNotifyObserversAsync(e);
+        return this.unknownMessageReceivedEventSource.NotifyObserversAsync(e);
     }
 
     private Task OnConnectionLogMessageAsync(LogMessageEventArgs e)
@@ -1940,13 +1926,55 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         await this.HandleConnectionDisconnectionAsync(() => new WebDriverBiDiConnectionException($"Unexpected connection error: {connectionError.Message}", connectionError), logMessage, WebDriverBiDiLogLevel.Error, $"Connection error: {connectionError.Message}").ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Reads and processes the messages of a session's incoming message queue until the queue is closed.
+    /// </summary>
+    /// <param name="session">
+    /// The session this reader is bound to, by the connect that scheduled it. Messages are read, counted, and
+    /// resolved against this session for the life of the loop, never against whichever session is current: a
+    /// reconnect that gives up waiting for this loop replaces the session while the loop is still draining the
+    /// queue it started on, and a response must not complete one of the new session's commands with the
+    /// previous session's result.
+    /// </param>
+    /// <returns>A task representing the asynchronous message-processing loop.</returns>
+    private async Task ReadIncomingMessagesAsync(TransportSession session)
+    {
+        // Mark everything this loop runs or starts as belonging to its session, so that an error it
+        // gives rise to, even one surfacing after a reconnect, is attributed to this session. The
+        // value is scoped to this method's flow, and is restored when the method returns.
+        this.sessionId.Value = session.Id;
+
+        // Dequeuing goes through the session rather than over the channel directly, so an
+        // `await foreach` on ChannelReader.ReadAllAsync() is not available here: the pair of methods
+        // this loop calls is what keeps the session's queued-message count accurate, and reading the
+        // channel behind them would leave the count reporting messages that have already been handled.
+        while (await session.WaitToDequeueMessageAsync().ConfigureAwait(false))
+        {
+            while (session.TryDequeueMessageForProcessing(out IncomingMessage? packet))
+            {
+                try
+                {
+                    await this.ProcessMessageAsync(packet, session.PendingCommands).ConfigureAwait(false);
+
+                    // The message is disposed by now, but its kind was determined while it was
+                    // processed and is retained, so it can still be read.
+                    session.IncrementMessageReceivedCount(packet.MessageKind);
+                }
+                catch (Exception ex)
+                {
+                    await this.LogAsync($"Unexpected error in message processing loop: {ex.Message}", WebDriverBiDiLogLevel.Error).ConfigureAwait(false);
+                    await this.CaptureSessionErrorAsync(UnhandledErrorKind.ProtocolError, ex, "Unexpected error in message processing loop").ConfigureAwait(false);
+                }
+            }
+        }
+    }
+
     // Reads the session's messages and then, for a session that ended because its connection was lost, reports
     // the loss, so that it follows every message received before it without holding up whoever reported the loss.
     // A reader that faults is returned as it is, with every exception, for the fault to be captured.
-    private Task ProcessSessionMessagesAsync()
+    private Task ProcessSessionMessagesAsync(TransportSession session)
     {
-        TransportSession session = this.session;
-        return this.ReadIncomingMessagesAsync().ContinueWith(
+        return this.ReadIncomingMessagesAsync(session).ContinueWith(
             reading => reading.Status == TaskStatus.RanToCompletion && session.LostConnection is WebDriverBiDiConnectionException lostConnection ? this.ReportConnectionLostAsync(session, lostConnection) : reading,
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
@@ -1960,7 +1988,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
         // A command is left here only if processing the reply it was kept for failed.
         session.PendingCommands.FailAllPendingCommands(() => new WebDriverBiDiConnectionException(lostConnection.Message, lostConnection));
-        await this.invocableConnectionLostObservableEvent.InvokeNotifyObserversAsync(new ConnectionLostEventArgs(lostConnection)).ConfigureAwait(false);
+        await this.connectionLostEventSource.NotifyObserversAsync(new ConnectionLostEventArgs(lostConnection)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -2113,9 +2141,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private void LogMessageProcessingFault(Task faultedTask, object? state)
     {
         // Task.Exception is guaranteed non-null here because this continuation is
-        // scheduled with OnlyOnFaulted; the null-forgiving operator is appropriate.
-        AggregateException aggregate = faultedTask.Exception!;
-        Exception exception = aggregate.InnerExceptions.Count == 1 ? aggregate.InnerExceptions[0] : aggregate;
+        // scheduled with OnlyOnFaulted; the null-forgiving operator is appropriate. The
+        // reader is an async method, which faults with a single exception.
+        Exception exception = faultedTask.Exception!.InnerExceptions[0];
 
         // Use EventSource rather than LogAsync to avoid the async path on this
         // fire-and-forget fault handler. Capture onto the unhandled-error pipeline
@@ -2152,7 +2180,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                 }
                 catch (Exception ex)
                 {
-                    executedCommand.SetException(new WebDriverBiDiSerializationException($"Response did not contain properly formed JSON for response type (response JSON:{packet.MessageText})", ex));
+                    executedCommand.SetException(new WebDriverBiDiSerializationException(DescribeResponseFailure(packet), ex));
                 }
 
                 return true;
@@ -2348,7 +2376,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // does not propagate into whatever operation happened to emit the log message, and is governed by
         // EventHandlerExceptionBehavior like any other observer. ReportEventObserverErrorAsync emits no log
         // messages, so reporting such a failure cannot recurse.
-        return this.invocableLogMessageObservableEvent.InvokeNotifyObserversAsync(e);
+        return this.logMessageEventSource.NotifyObserversAsync(e);
     }
 
     private Exception CreateTerminationException(IList<Exception> exceptions, TransportErrorBehavior errorBehavior = TransportErrorBehavior.Terminate)
@@ -2407,12 +2435,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         return $"Unhandled exception in user event handler for event name {observableEventName}";
     }
 
-    private ObservableEventInvocable<T> CreateObservableEvent<T>(string eventName)
+    private ObservableEventSource<T> CreateEventSource<T>(string eventName)
         where T : WebDriverBiDiEventArgs
     {
-        ObservableEventInvocable<T> observableEvent = new(eventName);
-        observableEvent.InvokeSetObserverErrorReporter(this.ReportEventObserverErrorAsync);
-        return observableEvent;
+        ObservableEventSource<T> eventSource = new(eventName);
+        eventSource.SetObserverErrorReporter(this.ReportEventObserverErrorAsync);
+        return eventSource;
     }
 
     private async Task ReportEventObserverErrorAsync(EventObserverErrorInfo errorInfo)

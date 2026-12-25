@@ -472,6 +472,24 @@ public class PartialCookieTests
         Assert.Equal(253402300799UL, serialized["expiry"]?.Value<ulong>());
     }
 
+    [Theory]
+    [InlineData(DateTimeKind.Unspecified)]
+    [InlineData(DateTimeKind.Local)]
+    public void TestExpiresOfDateTimeMaxValueIsTheLastSecondOf9999InEveryTimeZone(DateTimeKind kind)
+    {
+        // DateTime.MaxValue is Unspecified, which converting to UTC treats as local time; east of UTC that would move
+        // the "never expires" sentinel earlier by the local offset. The sentinel is kept whatever the machine's zone,
+        // and whatever kind it carries. (Without that, this test fails only on a machine east of UTC.)
+        PartialCookie properties = new("myCookieName", BytesValue.FromString("myCookieValue"), "myCookieDomain")
+        {
+            Expires = DateTime.SpecifyKind(DateTime.MaxValue, kind),
+        };
+
+        Assert.Equal(new DateTime(9999, 12, 31, 23, 59, 59, DateTimeKind.Utc), properties.Expires);
+        JObject serialized = JObject.Parse(JsonSerializer.Serialize(properties));
+        Assert.Equal(253402300799UL, serialized["expiry"]?.Value<ulong>());
+    }
+
     [Fact]
     public void TestExpiresTruncatesAFractionOfASecond()
     {

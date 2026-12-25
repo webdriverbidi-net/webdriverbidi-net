@@ -151,23 +151,8 @@ public static class CommonScenariosSamples
 
         try
         {
-            // Set up log monitoring with error handling inside the handler
-            List<string> consoleMessages = new List<string>();
-
-            driver.Log.OnEntryAdded.AddObserver((EntryAddedEventArgs e) =>
-            {
-                try
-                {
-                    string message = $"[{e.Timestamp:HH:mm:ss}] {e.Level}: {e.Text}";
-                    consoleMessages.Add(message);
-                    Console.WriteLine(message);
-                }
-                catch (Exception ex)
-                {
-                    // Handle errors within the event handler
-                    Console.WriteLine($"Error processing log entry: {ex.Message}");
-                }
-            });
+            // Set up log monitoring: a data collector accumulates entries safely for later inspection
+            using EventDataCollector<EntryAddedEventArgs> logCollector = driver.Log.OnEntryAdded.AddDataCollector();
 
             // Subscribe to log events
             SubscribeCommandParameters subscribe =
@@ -183,8 +168,12 @@ public static class CommonScenariosSamples
                 new NavigateCommandParameters(contextId, "https://example.com")
                 { Wait = ReadinessState.Complete });
 
-            // Wait for logs to arrive
-            await Task.Delay(2000);
+            // Entries logged while the page loaded have arrived by now; later ones are collected too
+            IReadOnlyList<EntryAddedEventArgs> consoleMessages = logCollector.GetCollectedEventData();
+            foreach (EntryAddedEventArgs e in consoleMessages)
+            {
+                Console.WriteLine($"[{e.Timestamp:HH:mm:ss}] {e.Level}: {e.Text}");
+            }
 
             Console.WriteLine($"\nTotal console messages: {consoleMessages.Count}");
         }
@@ -219,9 +208,12 @@ public static class CommonScenariosSamples
                 new NavigateCommandParameters(contextId, "https://example.com")
                 { Wait = ReadinessState.Complete });
 
-            // Capture full page screenshot
+            // Capture a full page screenshot: the document origin covers the whole page, not just the viewport
             CaptureScreenshotCommandParameters screenshotParams =
-                new CaptureScreenshotCommandParameters(contextId);
+                new CaptureScreenshotCommandParameters(contextId)
+                {
+                    Origin = ScreenshotOrigin.Document,
+                };
 
             CaptureScreenshotCommandResult result =
                 await driver.BrowsingContext.CaptureScreenshotAsync(screenshotParams);
@@ -250,14 +242,9 @@ public static class CommonScenariosSamples
 
         try
         {
-            // Track all network requests
-            List<RequestData> requests = new List<RequestData>();
-
-            driver.Network.OnResponseCompleted.AddObserver((ResponseCompletedEventArgs e) =>
-            {
-                requests.Add(e.Request);
-                Console.WriteLine($"{e.Response.Status} - {e.Request.Method} {e.Request.Url}");
-            });
+            // Track all network requests: a data collector accumulates events safely for later inspection
+            using EventDataCollector<ResponseCompletedEventArgs> responseCollector =
+                driver.Network.OnResponseCompleted.AddDataCollector();
 
             // Subscribe to network events
             SubscribeCommandParameters subscribe =
@@ -273,9 +260,14 @@ public static class CommonScenariosSamples
                 new NavigateCommandParameters(contextId, "https://example.com")
                 { Wait = ReadinessState.Complete });
 
-            // Wait for all resources to load
-            await Task.Delay(2000);
+            // Responses for the resources the page loaded have arrived by now
+            IReadOnlyList<ResponseCompletedEventArgs> responses = responseCollector.GetCollectedEventData();
+            foreach (ResponseCompletedEventArgs e in responses)
+            {
+                Console.WriteLine($"{e.Response.Status} - {e.Request.Method} {e.Request.Url}");
+            }
 
+            List<RequestData> requests = responses.Select(e => e.Request).ToList();
             Console.WriteLine($"\nTotal requests: {requests.Count}");
 
             // Analyze requests

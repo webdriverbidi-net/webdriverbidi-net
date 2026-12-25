@@ -189,7 +189,7 @@ The `ErrorInfo` property is an `EventObserverErrorInfo` record with the followin
 
 | Property | Description |
 |---|---|
-| `ObservableEventName` | The name of the event the faulted observer was added to (e.g., `"log.entryAdded"`, `"driver.unknownMessageReceived"`) |
+| `ObservableEventName` | The name of the event the faulted observer was added to (e.g., `"log.entryAdded"`, `"driver.unknownMessageReceived"`); for an observer of `OnEventReceived`, the name of the protocol event it was notified of |
 | `ObserverId` | The `Id` of the observer that faulted, as returned by `AddObserver` |
 | `ObserverDescription` | The `Description` of the observer that faulted |
 | `Exception` | The exception thrown by the observer; each failing observer is reported separately |
@@ -199,7 +199,7 @@ The `ErrorInfo` property is an `EventObserverErrorInfo` record with the followin
 #### OnLogMessage
 
 Fires when the library itself emits a diagnostic log message. These are library-internal messages (e.g.,
-"connecting to transport", "disposing driver"), not browser console messages. Use this event to route
+"Opening WebSocket connection to ws://...", "WebSocket connection closed"), not browser console messages. Use this event to route
 library diagnostics to your own logging infrastructure.
 
 [!code-csharp[OnLogMessage](../code/events-observables/EventObserverSamples.cs#OnLogMessage)]
@@ -518,7 +518,7 @@ Use `RunHandlerAsynchronously` for I/O operations or long-running work:
 - A non-`async` `Task`-returning handler that does its work synchronously and then returns a completed task — `e => { DoSlowThing(); return Task.CompletedTask; }` — is **not** offloaded at all. The option cannot help it; make the handler `async` (and `await` first) or wrap the work in `Task.Run`.
 - Handlers added with the `Action<T>` overload are the exception: with the option set, the whole action is queued to the thread pool, so none of it runs on the dispatching thread.
 
-The BIDI007 and BIDI023 analyzers report handlers where the option is present but cannot help. That means every blocking operation or module command in a non-`async` `Task`-returning handler, and those placed before the first `await` of an `async` one. Their code fix converts a non-`async` lambda into an `async` one that awaits `Task.Yield()` first, and inserts `await Task.Yield();` at the top of an `async` lambda.
+The BIDI007 and BIDI023 analyzers report handlers where the option is present but cannot help. That means every blocking operation or module command in a non-`async` `Task`-returning handler, and those an `async` one can reach before it has awaited anything (an `await` inside a branch that may be skipped does not count for the code after it). Their code fix converts a non-`async` lambda into an `async` one that awaits `Task.Yield()` first, and inserts `await Task.Yield();` at the top of an `async` lambda.
 
 ### Practical Examples
 
@@ -552,6 +552,8 @@ not finished before the budget was exhausted; if you need to tell these apart, u
 `Timeout.InfiniteTimeSpan` to wait indefinitely for both phases.
 
 **Important**: When you use `WaitForCapturedTasksCompleteAsync()`, exceptions from the captured async handler tasks are propagated through this method. Those exceptions are considered owned by the caller and are not surfaced again through transport-level `EventHandlerExceptionBehavior`.
+
+Ownership passes to you only with tasks you receive. A captured task that never reaches you is handed back, and its failure is reported through `EventHandlerExceptionBehavior` as if no capture session existed. That covers every way a task can miss you: a wait that returns no tasks (`WaitForCapturedTasksCompleteAsync` returning `false`, whether too few events arrived or the handlers did not finish in time, or either method ending because it was cancelled or the observer was disposed), and tasks still in the buffer when you call `StopCapturingTasks()` or dispose the observer. A later wait counts only invocations captured after the one that gave up.
 
 #### Manual Synchronization (For Fine-Grained Control)
 

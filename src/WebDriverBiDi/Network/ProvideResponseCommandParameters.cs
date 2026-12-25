@@ -57,7 +57,7 @@ public class ProvideResponseCommandParameters : CommandParameters<ProvideRespons
     /// </para>
     /// <para>
     /// When <see langword="null"/>, the property is not included in the command; when an empty list, an
-    /// empty array is sent to the remote end. Every other list property is read-only and is omitted while empty.
+    /// empty array is sent to the remote end. Every other list property is read-only: a required one is always sent, as an empty array while empty, and an optional one is omitted while empty.
     /// </para>
     /// </remarks>
     [JsonPropertyName("cookies")]
@@ -77,7 +77,7 @@ public class ProvideResponseCommandParameters : CommandParameters<ProvideRespons
     /// </para>
     /// <para>
     /// When <see langword="null"/>, the property is not included in the command; when an empty list, an
-    /// empty array is sent to the remote end. Every other list property is read-only and is omitted while empty.
+    /// empty array is sent to the remote end. Every other list property is read-only: a required one is always sent, as an empty array while empty, and an optional one is omitted while empty.
     /// </para>
     /// </remarks>
     [JsonPropertyName("headers")]

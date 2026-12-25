@@ -1332,4 +1332,75 @@ public class BiDiDriver003AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task RegisterTypeInfoResolverAsync_AfterDoLoopLeftByBreakBeforeStart_NoDiagnostic()
+    {
+        // A break leaves the loop with the state it is reached with, so the start after it has not certainly run.
+        string testCode = """
+            using System.Text.Json.Serialization.Metadata;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, bool skip, IJsonTypeInfoResolver resolver)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        do
+                        {
+                            if (skip)
+                            {
+                                break;
+                            }
+
+                            await driver.StartAsync(url);
+                        }
+                        while (false);
+
+                        await driver.RegisterTypeInfoResolverAsync(resolver);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task RegisterTypeInfoResolverAsync_UnderBranchInLoopThatStopsTheDriver_NoDiagnostic()
+    {
+        // A registration under a branch in a loop body may first run on a later iteration, which an earlier one entered
+        // with the driver stopped.
+        string testCode = """
+            using System.Text.Json.Serialization.Metadata;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, int count, IJsonTypeInfoResolver resolver)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.StartAsync(url);
+                        while (count-- > 0)
+                        {
+                            if (count % 2 == 0)
+                            {
+                                await driver.RegisterTypeInfoResolverAsync(resolver);
+                            }
+
+                            await driver.StopAsync();
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer>(testCode);
+    }
 }

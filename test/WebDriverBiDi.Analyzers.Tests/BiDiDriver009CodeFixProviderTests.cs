@@ -5,8 +5,10 @@
 
 namespace WebDriverBiDi.Analyzers.Tests;
 
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CSharp.Testing;
 using Microsoft.CodeAnalysis.Testing;
 
@@ -152,6 +154,195 @@ public class BiDiDriver009CodeFixProviderTests
             FixedCode = fixedCode,
         };
         testState.ExpectedDiagnostics.Add(expected);
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task FixAll_WithTwoCommandsBeforeStartAsync_MovesBothAndKeepsTheirOrder()
+    {
+        // Fixed one at a time, the first fix moves the later command with it; fixed all at once, the later
+        // command is moved first and the earlier one lands ahead of it. Either way they keep their order.
+        string testCode = """
+            using WebDriverBiDi;
+            using System.Threading.Tasks;
+            using WebDriverBiDi.BrowsingContext;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new();
+                        await {|#0:driver.BrowsingContext.GetTreeAsync(new GetTreeCommandParameters())|};
+                        await {|#1:driver.Session.StatusAsync(new StatusCommandParameters())|};
+                        await driver.StartAsync("ws://localhost:9222");
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using WebDriverBiDi;
+            using System.Threading.Tasks;
+            using WebDriverBiDi.BrowsingContext;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new();
+                        await driver.StartAsync("ws://localhost:9222");
+                        await driver.BrowsingContext.GetTreeAsync(new GetTreeCommandParameters());
+                        await driver.Session.StatusAsync(new StatusCommandParameters());
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("GetTreeAsync"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(1)
+            .WithArguments("StatusAsync"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task CodeFix_WithAStatementBetweenTwoCommands_MovesTheCommandsAndLeavesTheStatement()
+    {
+        // Only the commands the analyzer reports move with the one being fixed; the statement between them stays
+        // ahead of StartAsync, where it was written.
+        string testCode = """
+            using WebDriverBiDi;
+            using System.Threading.Tasks;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new();
+                        await {|#0:driver.Session.StatusAsync(new StatusCommandParameters())|};
+                        System.Console.WriteLine("between");
+                        await {|#1:driver.Session.EndAsync()|};
+                        await driver.StartAsync("ws://localhost:9222");
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using WebDriverBiDi;
+            using System.Threading.Tasks;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new();
+                        System.Console.WriteLine("between");
+                        await driver.StartAsync("ws://localhost:9222");
+                        await driver.Session.StatusAsync(new StatusCommandParameters());
+                        await driver.Session.EndAsync();
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("StatusAsync"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(1)
+            .WithArguments("EndAsync"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task FixAll_WithACommandNoFixCanMove_MovesTheOtherAndLeavesIt()
+    {
+        // The second driver is never started, so no fix is offered for its command. Fix all must pass over that
+        // diagnostic to fix the one after it, and then stop once only the unfixable diagnostic remains.
+        string testCode = """
+            using WebDriverBiDi;
+            using System.Threading.Tasks;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new();
+                        BiDiDriver other = new();
+                        await {|#0:driver.Session.StatusAsync(new StatusCommandParameters())|};
+                        await {|#1:other.Session.StatusAsync(new StatusCommandParameters())|};
+                        await driver.StartAsync("ws://localhost:9222");
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using WebDriverBiDi;
+            using System.Threading.Tasks;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new();
+                        BiDiDriver other = new();
+                        await {|#0:other.Session.StatusAsync(new StatusCommandParameters())|};
+                        await driver.StartAsync("ws://localhost:9222");
+                        await driver.Session.StatusAsync(new StatusCommandParameters());
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("StatusAsync"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(1)
+            .WithArguments("StatusAsync"));
+        testState.FixedState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("StatusAsync"));
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
@@ -1028,5 +1219,106 @@ public class BiDiDriver009CodeFixProviderTests
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered for a command after StopAsync: the only StartAsync comes before it, and
+    /// moving the command there would put it ahead of the locals it reads (CS0841) and of the session's other
+    /// work.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task NoFixWhenCommandFollowsStopAsync()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, CancellationToken cancellationToken)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.StartAsync(url, cancellationToken);
+                        GetTreeCommandResult tree = await driver.BrowsingContext.GetTreeAsync(cancellationToken: cancellationToken);
+                        string contextId = tree.ContextTree[0].BrowsingContextId;
+                        await driver.StopAsync(cancellationToken);
+                        await driver.BrowsingContext.CloseAsync(new CloseCommandParameters(contextId), cancellationToken: cancellationToken);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered where moving the command would change which configuration compiles it, or leave a
+    /// read of the variable it assigns ahead of the assignment.
+    /// </summary>
+    /// <param name="statements">The statements before the start.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("\n#if true\nawait driver.Session.StatusAsync();\n#endif\n")]
+    [InlineData("StatusCommandResult status; status = await driver.Session.StatusAsync(); Console.WriteLine(status);")]
+    public async Task CodeFix_WhereMovingChangesTheProgram_NotOffered(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        {{statements}}
+                        await driver.StartAsync(url);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(testCode);
+    }
+
+
+    /// <summary>
+    /// Tests that no fix is offered when the driver is started in the command's own statement, which
+    /// leaves no statement to move the command after.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task NoFixWhenStartAsyncIsInTheCommandsOwnStatement()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        await Task.WhenAll(driver.Session.StatusAsync(), driver.StartAsync("ws://localhost:9222"));
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(testCode);
     }
 }

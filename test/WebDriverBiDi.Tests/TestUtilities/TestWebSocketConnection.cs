@@ -8,8 +8,8 @@ using WebDriverBiDi.Protocol;
 
 public class TestWebSocketConnection : WebSocketConnection
 {
-    private readonly ObservableEventInvocable<TestWebSocketConnectionDataSentEventArgs> dataSendCompleteInvocable = new("connection.DataSendComplete");
-    private readonly ObservableEventInvocable<WebDriverBiDiEventArgs> dataSendStartingInvocable = new("connection.dataSendStarting");
+    private readonly ObservableEventSource<TestWebSocketConnectionDataSentEventArgs> dataSendCompleteEventSource = new("connection.DataSendComplete");
+    private readonly ObservableEventSource<WebDriverBiDiEventArgs> dataSendStartingEventSource = new("connection.dataSendStarting");
 
     private int receiveCallCount;
     private int stopCallCount;
@@ -19,6 +19,10 @@ public class TestWebSocketConnection : WebSocketConnection
     // whether a test flipped the property before that task was first scheduled; several tests do flip
     // it immediately after starting, in order to route sends through the real send path.
     private bool startBypassed;
+
+    // Completed to end the stand-in receive loop of a bypassed session, by a stop or by a simulated report
+    // of the loop's end. Each session has its own, created before the session's loop starts.
+    private TaskCompletionSource standInLoopEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public TestWebSocketConnection(TimeProvider? timeProvider = null)
     {
@@ -110,9 +114,9 @@ public class TestWebSocketConnection : WebSocketConnection
         }
     }
 
-    public ObservableEvent<WebDriverBiDiEventArgs> OnDataSendStarting => this.dataSendStartingInvocable;
+    public ObservableEvent<WebDriverBiDiEventArgs> OnDataSendStarting => this.dataSendStartingEventSource.Event;
 
-    public ObservableEvent<TestWebSocketConnectionDataSentEventArgs> OnDataSendComplete => this.dataSendCompleteInvocable;
+    public ObservableEvent<TestWebSocketConnectionDataSentEventArgs> OnDataSendComplete => this.dataSendCompleteEventSource.Event;
 
     public async Task RaiseDataReceivedEventAsync(string data)
     {
@@ -148,7 +152,15 @@ public class TestWebSocketConnection : WebSocketConnection
     /// <returns>The task object representing the asynchronous operation.</returns>
     public async Task RaiseConnectionErrorEventAsync(Exception exception)
     {
-        await this.NotifyConnectionErrorObserversAsync($"Unexpected error during receive of data: {exception.Message}", exception);
+        try
+        {
+            await this.NotifyConnectionErrorObserversAsync($"Unexpected error during receive of data: {exception.Message}", exception);
+        }
+        finally
+        {
+            // A loop reports its end as its last act; the stand-in loop of a bypassed session ends with it.
+            this.standInLoopEnded.TrySetResult();
+        }
     }
 
     /// <summary>
@@ -158,7 +170,14 @@ public class TestWebSocketConnection : WebSocketConnection
     /// <returns>The task object representing the asynchronous operation.</returns>
     public async Task RaiseRemoteDisconnectedEventAsync()
     {
-        await this.NotifyRemoteDisconnectedObserversAsync();
+        try
+        {
+            await this.NotifyRemoteDisconnectedObserversAsync();
+        }
+        finally
+        {
+            this.standInLoopEnded.TrySetResult();
+        }
     }
 
     /// <summary>
@@ -184,6 +203,7 @@ public class TestWebSocketConnection : WebSocketConnection
     protected override async Task StartConnectionAsync(CancellationToken cancellationToken)
     {
         this.startBypassed = this.BypassStart;
+        this.standInLoopEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         this.StartBarrierReached?.TrySetResult();
         if (this.StartBarrier is not null)
         {
@@ -219,16 +239,21 @@ public class TestWebSocketConnection : WebSocketConnection
     /// <see cref="BypassStart"/> set there is no open socket for the loop to read from, and
     /// <see cref="Connection.StartAsync"/> starts the receive task on every successful start, so the
     /// loop would immediately fail against an unconnected socket and report a connection error.
+    /// The stand-in runs until the connection is stopped or a simulated end of the loop is reported, as a
+    /// real loop does, because a connection whose loop has ended is not active.
     /// </summary>
     /// <returns>The task object representing the asynchronous operation.</returns>
-    protected override Task ReceiveDataAsync()
+    protected override async Task ReceiveDataAsync()
     {
         if (this.startBypassed)
         {
-            return Task.CompletedTask;
+            TaskCompletionSource loopEnded = this.standInLoopEnded;
+            using CancellationTokenRegistration stopRegistration = this.ConnectionCancellationToken.Register(() => loopEnded.TrySetResult());
+            await loopEnded.Task.ConfigureAwait(false);
+            return;
         }
 
-        return base.ReceiveDataAsync();
+        await base.ReceiveDataAsync().ConfigureAwait(false);
     }
 
     public override Task SendDataAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
@@ -297,7 +322,7 @@ public class TestWebSocketConnection : WebSocketConnection
             return;
         }
 
-        await this.dataSendStartingInvocable.InvokeNotifyObserversAsync(new WebDriverBiDiEventArgs());
+        await this.dataSendStartingEventSource.NotifyObserversAsync(new WebDriverBiDiEventArgs());
         this.DataSent = Encoding.UTF8.GetString(data.Span);
 
         if (this.SendBarrier is not null)
@@ -310,7 +335,7 @@ public class TestWebSocketConnection : WebSocketConnection
             await base.SendConnectionDataAsync(data, cancellationToken).ConfigureAwait(false);
         }
 
-        await this.dataSendCompleteInvocable.InvokeNotifyObserversAsync(new TestWebSocketConnectionDataSentEventArgs(this.DataSent));
+        await this.dataSendCompleteEventSource.NotifyObserversAsync(new TestWebSocketConnectionDataSentEventArgs(this.DataSent));
     }
 
     protected override async Task WriteWebSocketDataAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)

@@ -48,7 +48,7 @@ internal sealed class ExistingBrowserLauncher : BrowserLauncher
     /// <summary>
     /// Gets an observable event that notifies when a log message is emitted by the browser launcher.
     /// </summary>
-    protected override ObservableEventInvocable<LogMessageEventArgs> InvocableLogMessageObservableEvent { get; } = new("existingBrowserLauncher.logMessage");
+    protected override ObservableEventSource<LogMessageEventArgs> LogMessageEventSource { get; } = new("existingBrowserLauncher.logMessage");
 
     /// <summary>
     /// Does nothing, as there is nothing to start.

@@ -86,8 +86,8 @@ public class CookieFilter
     /// <remarks>
     /// The protocol expresses the time as whole seconds since the Unix epoch, so a value set here is truncated to
     /// the second, and a value that is not UTC is converted to UTC first; setting a value before the epoch throws.
-    /// <see cref="DateTime.MaxValue"/>, the usual way to say "never expires", is therefore stored as the last whole
-    /// second of 9999, and reads back as that second. The value read is always UTC.
+    /// <see cref="DateTime.MaxValue"/>, the usual way to say "never expires", is taken as UTC whatever the local time
+    /// zone, so it is stored as the last whole second of 9999, and reads back as that second. The value read is always UTC.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is before the Unix epoch.</exception>
     [JsonIgnore]
@@ -109,8 +109,9 @@ public class CookieFilter
             {
                 // Normalize to UTC before converting to epoch seconds; a DateTime with Kind Local
                 // (or Unspecified, which ToUniversalTime treats as local) would otherwise be sent as
-                // the wrong instant, offset by the local UTC offset.
-                DateTime utcValue = value.Value.ToUniversalTime();
+                // the wrong instant, offset by the local UTC offset. DateTime.MaxValue is kept as the
+                // last instant of 9999 in every time zone.
+                DateTime utcValue = DateTimeUtilities.ToUtcExpiry(value.Value);
                 if (utcValue < DateTimeUtilities.UnixEpoch)
                 {
                     throw new ArgumentOutOfRangeException(nameof(value), "Cookie expiration must be at or after the Unix epoch (1 January 1970 00:00:00 UTC).");

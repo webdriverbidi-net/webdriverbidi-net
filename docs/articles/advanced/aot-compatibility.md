@@ -41,7 +41,7 @@ Add a `[JsonSerializable]` attribute for each of **your own types**: every `Comm
 
 [!code-csharp[Source-Generated Context](../../code/core-concepts/CoreConceptsCustomModuleSamples.cs#Source-GeneratedContext)]
 
-> **Note:** Do not register the library's envelope types (`CommandResponseMessage<T>`, `EventMessage<T>`). Their members are internal to the library, so a context in your assembly cannot generate working metadata for them; the transport reads the envelopes itself and asks the serializer only for your result and event args types. The [BIDI034](analyzers.md#bidi034) analyzer reports an envelope type named in a `[JsonSerializable]` attribute.
+> **Note:** Do not register the library's envelope types (`CommandResponseMessage<T>`, `EventMessage<T>`). Their members are internal to the library, so a context in your assembly cannot generate working metadata for them; the transport reads the envelopes itself and asks the serializer only for your result and event args types. The [BIDI034](analyzers.md#bidi034) analyzer reports an envelope type named in a `[JsonSerializable]` attribute, and in a project with `PublishAot`, `IsAotCompatible`, `PublishTrimmed` or `IsTrimmable` set, [BIDI042](analyzers.md#bidi042) reports a type of your own that no attribute names.
 
 ### Step 3: Register the Context with the Driver
 
@@ -118,7 +118,7 @@ See [Observability](observability.md) for the events this restores.
 `object?` values, so the serializer must look their runtime types up when the command is sent, rather than knowing
 them from a generated contract. Under Native AOT, a type nothing has registered fails the send with
 `WebDriverBiDiSerializationException` wrapping a `NotSupportedException` naming the type. The
-[BIDI022](analyzers.md#available-analyzers) analyzer flags every write to these dictionaries as a reminder.
+[BIDI022](analyzers.md#available-analyzers) analyzer flags every write to these dictionaries whose value is not one of the types listed below.
 
 The library's own context already registers the types these dictionaries usually hold: `string`, `bool`, `int`,
 `long`, `uint`, `ulong`, `double`, `decimal`, `DateTime`, `object`, `List<object?>` and `Dictionary<string, object?>`.
@@ -133,7 +133,7 @@ serializes the command envelope itself.
 
 ## Best Practices
 
-1. **Always create a `JsonSerializerContext` for custom modules** — even if you don't target AOT today, this future-proofs your code and avoids reflection overhead.
+1. **Always create a `JsonSerializerContext` for custom modules** — even if you don't target AOT today, this makes the module ready for native AOT and trimming. It does not speed up a JIT build: where reflection is available, the transport consults the reflection-based resolver first, and a registered context is used only where reflection is not.
 2. **Register resolvers before starting** — `RegisterTypeInfoResolverAsync` must be called before `StartAsync`. Attempting to register after connecting throws an exception.
 3. **Register your payload types only** — your parameters, results and event args. The transport handles the response and event envelopes itself.
 4. **Test in AOT mode** — publish your application with `dotnet publish -p:PublishAot=true` and verify end-to-end behavior.

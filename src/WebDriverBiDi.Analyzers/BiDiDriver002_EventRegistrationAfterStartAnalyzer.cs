@@ -73,22 +73,21 @@ public class BiDiDriver002_EventRegistrationAfterStartAnalyzer : DiagnosticAnaly
             if (method.Name == "RegisterEvent" && isStarted && isDirectDriverCall
                 && AnalyzerSymbolHelpers.IsCommandExecutorType(method.ContainingType))
             {
-                context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), GetEventName(context, invocation)));
+                context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), GetEventName(context, invocation, method)));
             }
         });
     }
 
-    private static string GetEventName(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax invocation)
+    private static string GetEventName(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax invocation, IMethodSymbol method)
     {
-        // RegisterEvent's first argument is the event name; report it in the message rather than the
-        // literal method name. The call resolved to the driver's RegisterEvent(string, Func<...>), so
-        // the argument is present, but the call is reported from source that may still be being typed.
-        if (invocation.ArgumentList.Arguments.Count == 0)
+        // RegisterEvent's first parameter is the event name; report it in the message rather than the
+        // literal method name. It is read by parameter, so a named, reordered argument list is read as the
+        // positional one is. The call is reported from source that may still be being typed.
+        if (AnalyzerSymbolHelpers.GetArgumentForFirstParameter(invocation, method)?.Expression is not { } firstArgument)
         {
             return "event";
         }
 
-        ExpressionSyntax firstArgument = invocation.ArgumentList.Arguments[0].Expression;
         if (context.SemanticModel.GetConstantValue(firstArgument) is { HasValue: true, Value: string eventName })
         {
             return eventName;

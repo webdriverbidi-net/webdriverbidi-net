@@ -54,12 +54,9 @@ public static class SpeculationModuleSamples
     public static async Task MonitorPrefetchDuringNavigation(BiDiDriver driver, string contextId)
     {
         #region MonitorPrefetchDuringNavigation
-        var collected = new List<PrefetchStatusUpdatedEventArgs>();
-
-        driver.Speculation.OnPrefetchStatusUpdated.AddObserver((e) =>
-        {
-            collected.Add(e);
-        });
+        // A data collector accumulates events safely for later inspection
+        using EventDataCollector<PrefetchStatusUpdatedEventArgs> collector =
+            driver.Speculation.OnPrefetchStatusUpdated.AddDataCollector();
 
         var subscribe = new SubscribeCommandParameters(
             driver.Speculation.OnPrefetchStatusUpdated.EventName);
@@ -69,9 +66,8 @@ public static class SpeculationModuleSamples
             new NavigateCommandParameters(contextId, "https://example.com")
             { Wait = ReadinessState.Complete });
 
-        await Task.Delay(2000);
-
-        foreach (var evt in collected)
+        // Updates for prefetches still in flight keep arriving; read again to see them
+        foreach (PrefetchStatusUpdatedEventArgs evt in collector.GetCollectedEventData())
         {
             Console.WriteLine($"{evt.Url} -> {evt.Status}");
         }

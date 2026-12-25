@@ -101,7 +101,9 @@ public record LocalArgumentValue : LocalValue
                         {
                             if (pair.Key is not string and not LocalValue)
                             {
-                                throw new WebDriverBiDiException($"Map/object keys must be either a string or a LocalValue; got {pair.Key.GetType().FullName}");
+                                // The factory validated the keys, but holds the caller's dictionary, which may have been
+                                // changed since. A serialization exception lets the transport name the failing command.
+                                throw new WebDriverBiDiSerializationException($"Map/object keys must be either a string or a LocalValue; got {pair.Key.GetType().FullName}");
                             }
 
                             serializablePairList.Add(new List<object> { pair.Key, pair.Value });

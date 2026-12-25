@@ -335,10 +335,7 @@ public class BiDiDriver023CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, _) = await AnalyzerTestHelpers
-            .GetCodeActionsAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer, BiDiDriver023_ModuleCommandInEventHandlerCodeFixProvider>(source);
-
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer, BiDiDriver023_ModuleCommandInEventHandlerCodeFixProvider>(source, referenceWebDriverBiDi: false);
     }
 
     /// <summary>
@@ -396,7 +393,7 @@ public class BiDiDriver023CodeFixProviderTests
             BiDiDriver023_ModuleCommandInEventHandlerAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithMessage("Module command 'NavigateAsync' is issued before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') so the command is issued from a continuation.");
+            .WithMessage("Module command 'NavigateAsync' can be issued before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') so the command is issued from a continuation.");
 
         RealAssemblyCodeFixTest<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer, BiDiDriver023_ModuleCommandInEventHandlerCodeFixProvider> testState = new()
         {
@@ -406,5 +403,48 @@ public class BiDiDriver023CodeFixProviderTests
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+
+    /// <summary>
+    /// Tests that the fix is offered when the call is made through a conditional access, and when the
+    /// handler lambda is written inside parentheses or a cast.
+    /// </summary>
+    /// <param name="call">The AddObserver call.</param>
+    /// <param name="title">The title of the action expected.</param>
+    /// <param name="expected">Text the fixed call must contain.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("maybe?.AddObserver(e => driver.Session.StatusAsync())", "Make handler async and add RunHandlerAsynchronously option", "maybe?.AddObserver(async e =>")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver((Func<EntryAddedEventArgs, Task>)(e => driver.Session.StatusAsync()))", "Make handler async and add RunHandlerAsynchronously option", "(Func<EntryAddedEventArgs, Task>)(async e =>")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(((Func<EntryAddedEventArgs, Task>)(async e => await driver.Session.StatusAsync())))", "Await Task.Yield() first and add RunHandlerAsynchronously option", "((Func<EntryAddedEventArgs, Task>)(async e =>")]
+    public async Task ConditionalAccessCallOrWrappedLambda_IsFixed(string call, string title, string expected)
+    {
+        string source = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, ObservableEvent<EntryAddedEventArgs>? maybe)
+                    {
+                        {{call}};
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer, BiDiDriver023_ModuleCommandInEventHandlerCodeFixProvider>(source, referenceWebDriverBiDi: true);
+
+        CodeAction action = Assert.Single(actions);
+        Assert.Equal(title, action.Title);
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(action, document);
+        Assert.Contains(expected, fixedText);
+        Assert.Contains("ObservableEventHandlerOptions.RunHandlerAsynchronously)", fixedText);
     }
 }

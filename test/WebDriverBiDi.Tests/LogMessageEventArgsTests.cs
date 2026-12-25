@@ -5,14 +5,16 @@ public class LogMessageEventArgsTests
     [Fact]
     public void TestCanCreateLogMessageEventArgs()
     {
-        // Timestamp is DateTime.UtcNow; comparing it against DateTime.Now would fail in any time
-        // zone east of UTC, where local time is ahead of UTC.
-        DateTime testTime = DateTime.UtcNow;
         LogMessageEventArgs eventArgs = new("log message", WebDriverBiDiLogLevel.Info, "test component");
         Assert.Equal("log message", eventArgs.Message);
         Assert.Equal(WebDriverBiDiLogLevel.Info, eventArgs.Level);
         Assert.Equal("test component", eventArgs.ComponentName);
-        Assert.True(eventArgs.Timestamp >= testTime);
+
+        // Timestamp is DateTime.UtcNow with no TimeProvider seam, and comparing it against an earlier read of the
+        // same clock compares two samples of a clock that can step backwards. What is knowable without a seam is
+        // that it was populated, and in UTC, as documented.
+        Assert.Equal(DateTimeKind.Utc, eventArgs.Timestamp.Kind);
+        Assert.NotEqual(default, eventArgs.Timestamp);
         Assert.Empty(eventArgs.AdditionalData);
     }
 

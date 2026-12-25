@@ -31,7 +31,7 @@ public class BiDiDriver022AnalyzerTests
                     public void TestMethod()
                     {
                         var cmd = new GetTreeCommandParameters();
-                        {|#0:cmd.AdditionalData["ext"] = "value"|};
+                        {|#0:cmd.AdditionalData["ext"] = new System.Uri("https://example.com")|};
                     }
                 }
             }
@@ -59,7 +59,7 @@ public class BiDiDriver022AnalyzerTests
                     public void TestMethod()
                     {
                         var cmd = new GetTreeCommandParameters();
-                        {|#0:cmd.AdditionalData.Add("ext", 42)|};
+                        {|#0:cmd.AdditionalData.Add("ext", new System.Uri("https://example.com"))|};
                     }
                 }
             }
@@ -87,7 +87,7 @@ public class BiDiDriver022AnalyzerTests
                     public void TestMethod()
                     {
                         var cmd = new GetTreeCommandParameters();
-                        {|#0:cmd.AdditionalData.TryAdd("ext", 42)|};
+                        {|#0:cmd.AdditionalData.TryAdd("ext", new System.Uri("https://example.com"))|};
                     }
                 }
             }
@@ -118,7 +118,7 @@ public class BiDiDriver022AnalyzerTests
                     public void TestMethod()
                     {
                         var cookie = new PartialCookie("name", BytesValue.FromString("v"), "example.com");
-                        {|#0:cookie.AdditionalData["ext"] = "value"|};
+                        {|#0:cookie.AdditionalData["ext"] = new System.Uri("https://example.com")|};
                     }
                 }
             }
@@ -151,7 +151,7 @@ public class BiDiDriver022AnalyzerTests
                     public void TestMethod()
                     {
                         var cmd = new GetTreeCommandParameters();
-                        {|#0:cmd.AdditionalData["ext"] = "value"|};
+                        {|#0:cmd.AdditionalData["ext"] = new System.Uri("https://example.com")|};
                         object? val = cmd.AdditionalData["ext"];
                     }
                 }
@@ -370,6 +370,9 @@ public class BiDiDriver022AnalyzerTests
 
             namespace WebDriverBiDi.Fakes
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class MyClass
                 {
                     public Dictionary<string, string> AdditionalData { get; } = new Dictionary<string, string>();
@@ -409,7 +412,7 @@ public class BiDiDriver022AnalyzerTests
                     public void TestMethod()
                     {
                         var cmd = new GetTreeCommandParameters();
-                        {|#0:(cmd.AdditionalData)["ext"] = "value"|};
+                        {|#0:(cmd.AdditionalData)["ext"] = new System.Uri("https://example.com")|};
                     }
                 }
             }
@@ -421,7 +424,7 @@ public class BiDiDriver022AnalyzerTests
             BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("CommandParameters", "AdditionalData");
+            .WithArguments("GetTreeCommandParameters", "AdditionalData");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(testCode, expected);
     }
@@ -445,6 +448,9 @@ public class BiDiDriver022AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters
                 {
                     // AdditionalData returning an array — not an INamedTypeSymbol path
@@ -518,6 +524,9 @@ public class BiDiDriver022AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters
                 {
                     // AdditionalData returning List, not Dictionary — IsDictionaryStringObject returns false.
@@ -559,6 +568,9 @@ public class BiDiDriver022AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters
                 {
                     public Dictionary<string, object?> AdditionalData { get; } = new();
@@ -729,8 +741,8 @@ public class BiDiDriver022AnalyzerTests
                         {
                             AdditionalData =
                             {
-                                {|#0:["first"] = "value"|},
-                                {|#1:["second"] = 2|},
+                                {|#0:["first"] = new System.Uri("https://example.com")|},
+                                {|#1:["second"] = new System.Uri("https://example.com")|},
                             },
                         };
                     }
@@ -767,7 +779,7 @@ public class BiDiDriver022AnalyzerTests
                     {
                         var cmd = new GetTreeCommandParameters
                         {
-                            AdditionalData = { {|#0:{ "ext", "value" }|} },
+                            AdditionalData = { {|#0:{ "ext", new System.Uri("https://example.com") }|} },
                         };
                     }
                 }
@@ -802,7 +814,7 @@ public class BiDiDriver022AnalyzerTests
                         {
                             Cookie =
                             {
-                                AdditionalData = { {|#0:["ext"] = "value"|} },
+                                AdditionalData = { {|#0:["ext"] = new System.Uri("https://example.com")|} },
                             },
                         };
                     }
@@ -863,7 +875,7 @@ public class BiDiDriver022AnalyzerTests
                     public void TestMethod()
                     {
                         var cmd = new GetTreeCommandParameters();
-                        {|#0:cmd.AdditionalData!["ext"] = "value"|};
+                        {|#0:cmd.AdditionalData!["ext"] = new System.Uri("https://example.com")|};
                     }
                 }
             }
@@ -873,7 +885,7 @@ public class BiDiDriver022AnalyzerTests
             BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("CommandParameters", "AdditionalData");
+            .WithArguments("GetTreeCommandParameters", "AdditionalData");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(testCode, expected);
     }
@@ -923,7 +935,7 @@ public class BiDiDriver022AnalyzerTests
                     public void TestMethod()
                     {
                         GetTreeCommandParameters? cmd = new GetTreeCommandParameters();
-                        cmd?{|#0:.AdditionalData["ext"] = "value"|};
+                        cmd?{|#0:.AdditionalData["ext"] = new System.Uri("https://example.com")|};
                     }
                 }
             }
@@ -933,7 +945,7 @@ public class BiDiDriver022AnalyzerTests
             BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("CommandParameters", "AdditionalData");
+            .WithArguments("GetTreeCommandParameters", "AdditionalData");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(testCode, expected);
     }
@@ -985,7 +997,7 @@ public class BiDiDriver022AnalyzerTests
                     public void TestMethod()
                     {
                         CapabilityRequest capabilities = new CapabilityRequest();
-                        {|#0:capabilities.AdditionalCapabilities["vendor:option"] = "value"|};
+                        {|#0:capabilities.AdditionalCapabilities["vendor:option"] = new System.Uri("https://example.com")|};
                     }
                 }
             }
@@ -1018,7 +1030,7 @@ public class BiDiDriver022AnalyzerTests
                     public void TestMethod()
                     {
                         Command command = new Command(1, new StatusCommandParameters());
-                        {|#0:command.AdditionalCommandProperties.Add("vendor:option", "value")|};
+                        {|#0:command.AdditionalCommandProperties.Add("vendor:option", new System.Uri("https://example.com"))|};
                     }
                 }
             }
@@ -1048,6 +1060,9 @@ public class BiDiDriver022AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters
                 {
                     [JsonExtensionData]
@@ -1075,5 +1090,227 @@ public class BiDiDriver022AnalyzerTests
             """;
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task ConsumerTypeInNamespaceUnderLibraryName_ReportsNothing()
+    {
+        // A consumer's own extension data in a namespace under WebDriverBiDi is nothing the library sends.
+        string testCode = """
+            using System.Collections.Generic;
+            using System.Text.Json.Serialization;
+
+            namespace WebDriverBiDi.Contrib
+            {
+                public class Envelope
+                {
+                    [JsonExtensionData]
+                    public Dictionary<string, object?> AdditionalData { get; } = new();
+                }
+
+                public class TestClass
+                {
+                    public void TestMethod(Envelope envelope)
+                    {
+                        envelope.AdditionalData["key"] = 1;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task ValuesOfTypesTheLibraryRegisters_NoDiagnostic()
+    {
+        // The library's own context registers these types, so they need nothing; a value typed object may hold any type,
+        // and a write whose value cannot be read is reported as before.
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public void TestMethod(int? maybe, object anything)
+                    {
+                        var cmd = new GetTreeCommandParameters();
+                        cmd.AdditionalData["string"] = "text";
+                        cmd.AdditionalData["bool"] = true;
+                        cmd.AdditionalData["int"] = 1;
+                        cmd.AdditionalData["long"] = 1L;
+                        cmd.AdditionalData["uint"] = 1U;
+                        cmd.AdditionalData["ulong"] = 1UL;
+                        cmd.AdditionalData["double"] = 1.5;
+                        cmd.AdditionalData["decimal"] = 1.5M;
+                        cmd.AdditionalData["date"] = DateTime.UnixEpoch;
+                        cmd.AdditionalData["nullable"] = maybe;
+                        cmd.AdditionalData["null"] = null;
+                        cmd.AdditionalData["list"] = new List<object?>();
+                        cmd.AdditionalData["map"] = new Dictionary<string, object?>();
+                        cmd.AdditionalData.Add(value: 1, key: "named");
+                        cmd.AdditionalData.TryAdd("pair", "text");
+                        var initialized = new GetTreeCommandParameters { AdditionalData = { ["a"] = 1 } };
+                        var paired = new GetTreeCommandParameters { AdditionalData = { { "b", "text" } } };
+
+                        {|#0:cmd.AdditionalData["object"] = anything|};
+                        {|#1:cmd.AdditionalData["strings"] = new List<string>()|};
+                        var erroneous = new GetTreeCommandParameters { AdditionalData = { {|#2:{|CS7036:{ "c" }|}|} } };
+                        {|#3:cmd.AdditionalData["array"] = new int[0]|};
+                        {|#4:cmd.AdditionalData["default"] = default|};
+                        {|#5:cmd.AdditionalData["counts"] = new Dictionary<string, int>()|};
+                        {|#6:cmd.AdditionalData.{|CS7036:Add|}("unbound")|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("GetTreeCommandParameters", "AdditionalData"),
+            new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(1).WithArguments("GetTreeCommandParameters", "AdditionalData"),
+            new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(2).WithArguments("GetTreeCommandParameters", "AdditionalData"),
+            new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(3).WithArguments("GetTreeCommandParameters", "AdditionalData"),
+            new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(4).WithArguments("GetTreeCommandParameters", "AdditionalData"),
+            new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(5).WithArguments("GetTreeCommandParameters", "AdditionalData"),
+            new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(6).WithArguments("GetTreeCommandParameters", "AdditionalData"));
+    }
+
+    [Fact]
+    public async Task ValueWithNoType_ReportsWarning()
+    {
+        string testCode = """
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public void TestMethod()
+                    {
+                        var cmd = new GetTreeCommandParameters();
+                        {|#0:cmd.AdditionalData["lambda"] = x {|CS8917:=>|} x|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("GetTreeCommandParameters", "AdditionalData"));
+    }
+
+    /// <summary>
+    /// Tests that a consumer's own Add extension method, which has no value parameter, is reported as a write whose
+    /// value cannot be read rather than making the analyzer throw.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AddExtensionMethodWithNoValueParameter_ReportsWarning()
+    {
+        string testCode = """
+            using System.Collections.Generic;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public static class DictionaryExtensions
+                {
+                    public static void Add(this Dictionary<string, object?> dictionary, KeyValuePair<string, object?> pair)
+                    {
+                        dictionary[pair.Key] = pair.Value;
+                    }
+                }
+
+                public class TestClass
+                {
+                    public void TestMethod(GetTreeCommandParameters cmd, KeyValuePair<string, object?> pair)
+                    {
+                        {|#0:cmd.AdditionalData.Add(pair)|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("GetTreeCommandParameters", "AdditionalData"));
+    }
+
+    /// <summary>
+    /// Tests that the message names the type of the receiver however the access is wrapped, and the declaring type
+    /// only for an unqualified access, which has no receiver.
+    /// </summary>
+    /// <param name="write">The write, with the reported expression marked.</param>
+    /// <param name="typeName">The type the message names.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("{|#0:cmd.AdditionalData[\"k\"] = uri|};", "GetTreeCommandParameters")]
+    [InlineData("{|#0:cmd!.AdditionalData![\"k\"] = uri|};", "GetTreeCommandParameters")]
+    [InlineData("{|#0:((cmd).AdditionalData)[\"k\"] = uri|};", "GetTreeCommandParameters")]
+    [InlineData("{|#0:(cmd!.AdditionalData)!.Add(\"k\", uri)|};", "GetTreeCommandParameters")]
+    [InlineData("maybe?{|#0:.AdditionalData![\"k\"] = uri|};", "GetTreeCommandParameters")]
+    [InlineData("holder?.Inner?{|#0:.AdditionalData.Add(\"k\", uri)|};", "GetTreeCommandParameters")]
+    [InlineData("holder?{|#0:.Inner.AdditionalData.Add(\"k\", uri)|};", "GetTreeCommandParameters")]
+    public async Task WrappedReceiver_MessageNamesTheReceiverType(string write, string typeName)
+    {
+        string testCode = $$"""
+            using System;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class Holder
+                {
+                    public GetTreeCommandParameters? Inner { get; set; }
+                }
+
+                public class TestClass
+                {
+                    public void TestMethod(GetTreeCommandParameters cmd, GetTreeCommandParameters? maybe, Holder? holder, Uri uri)
+                    {
+                        {{write}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments(typeName, "AdditionalData"));
+    }
+
+    /// <summary>
+    /// Tests that an unqualified write inside a derived parameters type, which has no receiver, names the type that
+    /// declares the dictionary.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task UnqualifiedWriteInsideDerivedType_MessageNamesTheDeclaringType()
+    {
+        string testCode = """
+            using System;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class CustomParameters : CommandParameters<EmptyResult>
+                {
+                    public override string MethodName => "custom.command";
+
+                    public void SetLink(Uri uri)
+                    {
+                        {|#0:AdditionalData["link"] = uri|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("CommandParameters", "AdditionalData"));
     }
 }

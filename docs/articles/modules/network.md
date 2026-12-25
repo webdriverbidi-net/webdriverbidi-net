@@ -209,6 +209,10 @@ The events, intercepts, and data collectors above are the building blocks for re
 
 [!code-csharp[Capture Complete HTTP Transaction](../../code/modules/NetworkModuleSamples.cs#CaptureCompleteHTTPTransaction)]
 
+`HttpTransaction` is a small holder type the pattern declares:
+
+[!code-csharp[HttpTransaction](../../code/modules/NetworkModuleSamples.cs#HttpTransactionClass)]
+
 ## Best Practices
 
 1. **Use data collectors wisely**: They consume memory; remove when done
@@ -229,7 +233,7 @@ The events, intercepts, and data collectors above are the building blocks for re
 ### Missing Response Bodies
 
 - Data collector must be added before navigation
-- Ensure sufficient memory allocated
+- Ensure `MaxEncodedDataSize` is large enough: it limits the size of each body the collector keeps, and a larger body is not collected
 - Check that `DisownCollectedData` is set appropriately
 
 ### Intercepts Not Working

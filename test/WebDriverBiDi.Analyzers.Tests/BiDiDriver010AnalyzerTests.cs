@@ -1354,6 +1354,9 @@ public class BiDiDriver010AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandResult { }
                 public abstract class Module { }
 
@@ -1398,6 +1401,9 @@ public class BiDiDriver010AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandResult { }
                 public abstract class Module { }
 
@@ -1425,7 +1431,7 @@ public class BiDiDriver010AnalyzerTests
         DiagnosticResult expected = new DiagnosticResult(
             BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer.DiagnosticId,
             DiagnosticSeverity.Error)
-            .WithSpan(24, 13, 24, 34)
+            .WithSpan(27, 13, 27, 34)
             .WithArguments("GetNameAsync");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer>(testCode, expected);
@@ -1445,6 +1451,9 @@ public class BiDiDriver010AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandResult { }
                 public class EmptyResult : CommandResult { }
                 public abstract class Module { }
@@ -1491,6 +1500,9 @@ public class BiDiDriver010AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandResult { }
                 public class EmptyResult : CommandResult { }
                 public abstract class Module { }
@@ -1535,6 +1547,9 @@ public class BiDiDriver010AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandResult { }
                 public class EmptyResult : CommandResult { }
                 public abstract class Module { }
@@ -1579,6 +1594,9 @@ public class BiDiDriver010AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandResult { }
                 public class EmptyResult : CommandResult { }
                 public abstract class Module { }
@@ -1623,6 +1641,9 @@ public class BiDiDriver010AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandResult { }
                 public class EmptyResult : CommandResult { }
                 public abstract class Module { }
@@ -1667,6 +1688,9 @@ public class BiDiDriver010AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandResult { }
                 public class EmptyResult : CommandResult { }
                 public abstract class Module { }
@@ -1712,6 +1736,9 @@ public class BiDiDriver010AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandResult { }
                 public class EmptyResult : CommandResult { }
                 public abstract class Module { }
@@ -1756,6 +1783,9 @@ public class BiDiDriver010AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandResult { }
                 public class EmptyResult : CommandResult { }
                 public abstract class Module { }
@@ -1796,6 +1826,9 @@ public class BiDiDriver010AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandResult { }
                 public class EmptyResult : CommandResult { }
                 public abstract class Module { }

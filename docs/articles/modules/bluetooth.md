@@ -149,6 +149,8 @@ Fired when the page reads or writes a descriptor. Use this to respond with `Simu
 
 ## Common Patterns
 
+Each pattern runs to completion: it simulates an adapter before any peripheral (a peripheral on a context with no simulated adapter is rejected as an invalid argument), evaluates `requestDevice` with `UserActivation = true` (the call needs a user gesture), answers the device chooser with `HandleRequestDevicePromptAsync`, and, where it connects, answers the GATT connection attempt.
+
 ### Testing Bluetooth Scanner
 
 [!code-csharp[Testing Bluetooth Scanner](../../code/modules/BluetoothModuleSamples.cs#TestingBluetoothScanner)]

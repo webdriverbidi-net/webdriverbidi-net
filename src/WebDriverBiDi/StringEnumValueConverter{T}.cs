@@ -11,7 +11,7 @@ using System.Reflection;
 /// <summary>
 /// Converter for enumerated types that are represented as strings in JSON. This converter
 /// supports the use of the <see cref="StringEnumValueAttribute"/> to specify custom string
-/// values for enumerated values, and the <see cref="StringEnumUnmatchedValueAttribute{T}"/>
+/// values for enumerated values, and the <see cref="StringEnumUnmatchedValueAttribute"/>
 /// to specify a default value if the supplied string does not match any of the enumerated
 /// values.
 /// </summary>
@@ -19,7 +19,9 @@ using System.Reflection;
 public class StringEnumValueConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>
     where T : struct, Enum
 {
-    private static readonly Lazy<StringEnumValueConverter<T>> SharedInstance = new();
+    // Built through a factory rather than Lazy<T>'s parameterless constructor, which activates the type by
+    // reflection and so would wrap the InvalidCastException the constructor documents in a TargetInvocationException.
+    private static readonly Lazy<StringEnumValueConverter<T>> SharedInstance = new(static () => new StringEnumValueConverter<T>());
 
     private readonly T? defaultValue;
     private readonly Dictionary<T, string> enumValuesToStrings = [];
@@ -28,19 +30,23 @@ public class StringEnumValueConverter<[DynamicallyAccessedMembers(DynamicallyAcc
     /// <summary>
     /// Initializes a new instance of the <see cref="StringEnumValueConverter{T}"/> class.
     /// </summary>
+    /// <exception cref="InvalidCastException">
+    /// Thrown when the value of a <see cref="StringEnumUnmatchedValueAttribute"/> or
+    /// <see cref="StringEnumNullSentinelValueAttribute"/> on <typeparamref name="T"/> is not a member of <typeparamref name="T"/>.
+    /// </exception>
     public StringEnumValueConverter()
     {
         Type enumType = typeof(T);
-        StringEnumUnmatchedValueAttribute<T>? unmatchedValueAttribute = enumType.GetCustomAttribute<StringEnumUnmatchedValueAttribute<T>>();
+        StringEnumUnmatchedValueAttribute? unmatchedValueAttribute = enumType.GetCustomAttribute<StringEnumUnmatchedValueAttribute>();
         if (unmatchedValueAttribute is not null)
         {
-            this.defaultValue = unmatchedValueAttribute.UnmatchedValue;
+            this.defaultValue = ReadAttributeValue(unmatchedValueAttribute.UnmatchedValue, nameof(StringEnumUnmatchedValueAttribute));
         }
 
-        StringEnumNullSentinelValueAttribute<T>? nullSentinelValueAttribute = enumType.GetCustomAttribute<StringEnumNullSentinelValueAttribute<T>>();
+        StringEnumNullSentinelValueAttribute? nullSentinelValueAttribute = enumType.GetCustomAttribute<StringEnumNullSentinelValueAttribute>();
         if (nullSentinelValueAttribute is not null)
         {
-            this.NullSentinelValue = nullSentinelValueAttribute.NullSentinelValue;
+            this.NullSentinelValue = ReadAttributeValue(nullSentinelValueAttribute.NullSentinelValue, nameof(StringEnumNullSentinelValueAttribute));
         }
 
         // A note about the below structure. We use Enum.GetValues<T>() to support AOT
@@ -144,5 +150,15 @@ public class StringEnumValueConverter<[DynamicallyAccessedMembers(DynamicallyAcc
         }
 
         throw new ArgumentException($"Unable to convert value '{value}' of type '{typeof(T)}' to a string.");
+    }
+
+    private static T ReadAttributeValue(object attributeValue, string attributeName)
+    {
+        if (attributeValue is T value)
+        {
+            return value;
+        }
+
+        throw new InvalidCastException($"The {attributeName} applied to enum type '{typeof(T)}' has the value '{attributeValue}', which is not a member of '{typeof(T)}'.");
     }
 }

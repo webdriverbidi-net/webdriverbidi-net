@@ -1213,4 +1213,579 @@ public class BiDiDriver030AnalyzerTests
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
     }
 
+    [Fact]
+    public async Task StartCapturingTasks_OnSameNameForEachVariableAfterCapturingSiblingLocal_ReportsNothing()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(List<EventObserver<EntryAddedEventArgs>> observers)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                            observer.StartCapturingTasks();
+                        }
+
+                        foreach (EventObserver<EntryAddedEventArgs> observer in observers)
+                        {
+                            observer.StartCapturingTasks();
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task StartCapturingTasks_OnSameNamePatternVariableAfterCapturingSiblingLocal_ReportsNothing()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(object candidate)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                            observer.StartCapturingTasks();
+                        }
+
+                        {
+                            if (candidate is EventObserver<EntryAddedEventArgs> observer)
+                            {
+                                observer.StartCapturingTasks();
+                            }
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task StartAfterCallThatMayHaveEndedSession_ReportsNothing()
+    {
+        // A wait in the try may end the session before its exception reaches the catch; a wrapped stop, a wait inside a
+        // local function, and a disposal all end it.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new();
+                        EventObserver<NavigationEventArgs> waited = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        waited.StartCapturingTasks();
+                        try
+                        {
+                            await waited.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                        }
+                        catch (Exception)
+                        {
+                            waited.StartCapturingTasks();
+                        }
+
+                        EventObserver<NavigationEventArgs> forgiven = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        forgiven.StartCapturingTasks();
+                        forgiven!.StopCapturingTasks();
+                        forgiven.StartCapturingTasks();
+
+                        EventObserver<NavigationEventArgs> conditional = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        conditional.StartCapturingTasks();
+                        conditional?.StopCapturingTasks();
+                        conditional.StartCapturingTasks();
+
+                        EventObserver<NavigationEventArgs> nested = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        nested.StartCapturingTasks();
+                        async Task WaitAsync() => await nested.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                        await WaitAsync();
+                        nested.StartCapturingTasks();
+
+                        EventObserver<NavigationEventArgs> disposed = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        disposed.StartCapturingTasks();
+                        disposed.Dispose();
+                        disposed.StartCapturingTasks();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task StartOnVariableSharingNameOfEarlierLocal_ReportsNothing()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private EventObserver<NavigationEventArgs>? observer;
+
+                    public void TestMethod(BiDiDriver driver, object candidate, ObserverHolder holder)
+                    {
+                        holder.Observer!.StartCapturingTasks();
+                        this.observer?.StopCapturingTasks();
+
+                        {
+                            EventObserver<NavigationEventArgs> observer = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                            observer.StartCapturingTasks();
+                        }
+
+                        observer!.StartCapturingTasks();
+
+                        {
+                            EventObserver<NavigationEventArgs> other = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                            other.StartCapturingTasks();
+                        }
+
+                        switch (candidate)
+                        {
+                            case EventObserver<NavigationEventArgs> other:
+                                other.StartCapturingTasks();
+                                break;
+                        }
+
+                        EventObserver<NavigationEventArgs> first = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        EventObserver<NavigationEventArgs> second = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        first.StartCapturingTasks();
+                        (first, second) = (second, first);
+                        first.StartCapturingTasks();
+                    }
+                }
+
+                public class ObserverHolder
+                {
+                    public EventObserver<NavigationEventArgs>? Observer { get; set; }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task StartAfterLoopOrSwitchLeftByJumpBeforeStart_ReportsNothing()
+    {
+        // A break leaves a loop or a switch with the state it is reached with, and a continue ends the iteration with it,
+        // so the start that follows the jump has not certainly run.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public void DoBreak(ObservableEvent<NavigationEventArgs> navigated, bool skip)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        do
+                        {
+                            if (skip)
+                            {
+                                break;
+                            }
+
+                            observer.StartCapturingTasks();
+                        }
+                        while (false);
+
+                        observer.StartCapturingTasks();
+                    }
+
+                    public void DoContinue(ObservableEvent<NavigationEventArgs> navigated, bool skip)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        do
+                        {
+                            if (skip)
+                            {
+                                continue;
+                            }
+
+                            observer.StartCapturingTasks();
+                        }
+                        while (false);
+
+                        observer.StartCapturingTasks();
+                    }
+
+                    public void SwitchBreak(ObservableEvent<NavigationEventArgs> navigated, int kind, bool skip)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        switch (kind)
+                        {
+                            case 1:
+                                if (skip)
+                                {
+                                    break;
+                                }
+
+                                observer.StartCapturingTasks();
+                                break;
+                            default:
+                                observer.StartCapturingTasks();
+                                break;
+                        }
+
+                        observer.StartCapturingTasks();
+                    }
+
+                    public void WhileBreak(ObservableEvent<NavigationEventArgs> navigated, bool more, bool done)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        observer.StartCapturingTasks();
+                        while (more)
+                        {
+                            observer.StopCapturingTasks();
+                            if (done)
+                            {
+                                break;
+                            }
+
+                            observer.StartCapturingTasks();
+                        }
+
+                        observer.StartCapturingTasks();
+                    }
+
+                    public void Goto(ObservableEvent<NavigationEventArgs> navigated, bool skip)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        if (skip)
+                        {
+                            goto start;
+                        }
+
+                        observer.StartCapturingTasks();
+                        return;
+                    start:
+                        observer.StartCapturingTasks();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task StartInOrAfterDoLoopWithSessionCertainlyOpen_ReportsWarning()
+    {
+        // A do…while body runs at least once, so a session opened before it is open in it, and one the body opens on every
+        // way out is open after it.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ObservableEvent<NavigationEventArgs> navigated, bool more, bool done)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        observer.StartCapturingTasks();
+                        do
+                        {
+                            {|#0:observer.StartCapturingTasks()|};
+                            observer.StopCapturingTasks();
+                        }
+                        while (more);
+
+                        do
+                        {
+                            observer.StartCapturingTasks();
+                            if (done)
+                            {
+                                break;
+                            }
+                        }
+                        while (more);
+
+                        {|#1:observer.StartCapturingTasks()|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver030_DuplicateCaptureSessionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("observer"),
+            new DiagnosticResult(BiDiDriver030_DuplicateCaptureSessionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(1).WithArguments("observer"));
+    }
+
+    [Fact]
+    public async Task StartAfterStopThroughWrappedReceiverInNestedFunctionOrThroughAnotherName_ReportsNothing()
+    {
+        // A nested function that stops the session through a wrapped receiver may run between the starts, and what is done
+        // through either name of an observer happens to both.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public void StoppedInNestedFunction(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        Action stop = () => observer!.StopCapturingTasks();
+                        observer.StartCapturingTasks();
+                        stop();
+                        observer.StartCapturingTasks();
+                    }
+
+                    public void StoppedThroughOtherName(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        EventObserver<NavigationEventArgs> active = observer;
+                        active.StartCapturingTasks();
+                        observer.StopCapturingTasks();
+                        active.StartCapturingTasks();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task StartUnderBranchInLoopThatStopsTheSession_ReportsNothing()
+    {
+        // A start under a branch in a loop body may first run on a later iteration, which an earlier one entered with the
+        // session closed.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public void ForLoop(ObservableEvent<NavigationEventArgs> navigated, int count)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        observer.StartCapturingTasks();
+                        for (int i = 0; i < count; i++)
+                        {
+                            if (i > 0)
+                            {
+                                observer.StartCapturingTasks();
+                            }
+
+                            observer.StopCapturingTasks();
+                        }
+                    }
+
+                    public void NestedLoops(ObservableEvent<NavigationEventArgs> navigated, int count, bool flag)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        observer.StartCapturingTasks();
+                        for (int i = 0; i < count; i++)
+                        {
+                            for (int j = 0; j < count; j++)
+                            {
+                                for (int k = 0; k < count; k++)
+                                {
+                                    if (flag)
+                                    {
+                                        observer.StartCapturingTasks();
+                                    }
+                                }
+                            }
+
+                            if (flag)
+                            {
+                                continue;
+                            }
+
+                            observer.StopCapturingTasks();
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task StartInLoopsWithSessionOpenOnEveryIteration_ReportsWarningOnce()
+    {
+        // A start that every iteration makes runs on the first, with the session open, and one under a branch in nested
+        // loops that never close the session finds it open on every iteration of each. Each is reported once, however many
+        // times the loops are walked.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public void EveryIteration(ObservableEvent<NavigationEventArgs> navigated, int count)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        observer.StartCapturingTasks();
+                        for (int i = 0; i < count; i++)
+                        {
+                            {|#0:observer.StartCapturingTasks()|};
+                            observer.StopCapturingTasks();
+                        }
+                    }
+
+                    public void NestedLoops(ObservableEvent<NavigationEventArgs> navigated, int count, bool flag)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        observer.StartCapturingTasks();
+                        foreach (int outer in new int[count])
+                        {
+                            foreach (int middle in new int[count])
+                            {
+                                do
+                                {
+                                    if (flag)
+                                    {
+                                        {|#1:observer.StartCapturingTasks()|};
+                                    }
+                                }
+                                while (flag);
+                            }
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver030_DuplicateCaptureSessionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("observer"),
+            new DiagnosticResult(BiDiDriver030_DuplicateCaptureSessionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(1).WithArguments("observer"));
+    }
+
+    [Fact]
+    public async Task StartAfterLoopLeftByBreakThroughFinallyThatStarts_ReportsWarning()
+    {
+        // A break or a continue that leaves a try statement runs its finally block on the way, so what the block does
+        // holds where the jump lands.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ObservableEvent<NavigationEventArgs> navigated, bool more, bool done)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        do
+                        {
+                            try
+                            {
+                                if (done)
+                                {
+                                    break;
+                                }
+                            }
+                            finally
+                            {
+                                observer.StartCapturingTasks();
+                            }
+                        }
+                        while (more);
+
+                        {|#0:observer.StartCapturingTasks()|};
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(
+            BiDiDriver030_DuplicateCaptureSessionAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode, expected);
+    }
+
+    [Fact]
+    public async Task StartAfterStartOnObserverReboundInsideNestedFunction_ReportsNothing()
+    {
+        // A nested function runs when its delegate is invoked, so an observer it rebinds may be a new one, with no
+        // session, by the time of the second start.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        Action swap = () => observer = navigated.AddObserver(args => { });
+                        observer.StartCapturingTasks();
+                        swap();
+                        observer.StartCapturingTasks();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
 }

@@ -1379,4 +1379,104 @@ public class BiDiDriver002AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task RegisterEvent_WithNamedReorderedArguments_NamesTheEvent()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.StartAsync(url);
+                        {|#0:driver.RegisterEvent<int>(eventInvoker: info => Task.CompletedTask, eventName: "test.event")|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver002_EventRegistrationAfterStartAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver002_EventRegistrationAfterStartAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error).WithLocation(0).WithArguments("test.event"));
+    }
+
+    [Fact]
+    public async Task RegisterEvent_AfterSwitchSectionLeftByBreakBeforeStart_ReportsNothing()
+    {
+        // A break is a way out of the switch from wherever in a section it is written, so the start after it has not
+        // certainly run.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, int kind, bool skip)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        switch (kind)
+                        {
+                            case 1:
+                                if (skip)
+                                {
+                                    break;
+                                }
+
+                                await driver.StartAsync(url);
+                                break;
+                            default:
+                                await driver.StartAsync(url);
+                                break;
+                        }
+
+                        driver.RegisterEvent<string>("test.event", async (e) => { });
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver002_EventRegistrationAfterStartAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task RegisterEvent_UnderBranchInLoopThatStopsTheDriver_ReportsNothing()
+    {
+        // A registration under a branch in a loop body may first run on a later iteration, which an earlier one entered
+        // with the driver stopped.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, int count)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.StartAsync(url);
+                        for (int i = 0; i < count; i++)
+                        {
+                            if (i > 0)
+                            {
+                                driver.RegisterEvent<string>("test.event", async (e) => { });
+                            }
+
+                            await driver.StopAsync();
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver002_EventRegistrationAfterStartAnalyzer>(testCode);
+    }
 }

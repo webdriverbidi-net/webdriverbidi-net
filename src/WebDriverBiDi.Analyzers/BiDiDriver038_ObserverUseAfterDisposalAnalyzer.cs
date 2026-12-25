@@ -115,7 +115,8 @@ public class BiDiDriver038_ObserverUseAfterDisposalAnalyzer : DiagnosticAnalyzer
             return null;
         }
 
-        if (!IsObserverType(semanticModel.GetTypeInfo(receiver).Type))
+        // State is keyed by name, so a field or a range variable sharing a tracked local's name is not that local.
+        if (semanticModel.GetSymbolInfo(receiver).Symbol is not ILocalSymbol local || !IsObserverType(local.Type))
         {
             return null;
         }

@@ -835,6 +835,9 @@ public class BiDiDriver016AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class WebDriverBiDiEventArgs { }
                 public class EntryAddedEventArgs : WebDriverBiDiEventArgs { }
 
@@ -943,6 +946,9 @@ public class BiDiDriver016AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class WebDriverBiDiEventArgs { }
                 public class EntryAddedEventArgs : WebDriverBiDiEventArgs { }
 
@@ -1054,6 +1060,9 @@ public class BiDiDriver016AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class WebDriverBiDiEventArgs { }
                 public class EntryAddedEventArgs : WebDriverBiDiEventArgs { }
 
@@ -2034,4 +2043,140 @@ public class BiDiDriver016AnalyzerTests
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
 
+
+    [Fact]
+    public async Task SemaphoreSlimWait_AsExpressionBodyOfAsyncHandler_ReportsWarning()
+    {
+        string test = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, SemaphoreSlim semaphore)
+                    {
+                        driver.Log.OnEntryAdded.AddObserver(async e => {|#0:semaphore.Wait()|});
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer>(
+            test,
+            new DiagnosticResult(BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("SemaphoreSlim.Wait"));
+    }
+
+    /// <summary>
+    /// Tests that a handler is analyzed when AddObserver is reached through a conditional access, and when the handler
+    /// is written under a cast or in parentheses.
+    /// </summary>
+    /// <param name="registration">The registration, with the reported pattern marked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("maybe?.AddObserver(async e => { {|#0:lock (Gate) { }|} await Task.Yield(); })")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver((Func<EntryAddedEventArgs, Task>)(async e => { {|#0:lock (Gate) { }|} await Task.Yield(); }))")]
+    public async Task ConditionalReceiverOrWrappedHandler_ReportsWarning(string registration)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private static readonly object Gate = new object();
+
+                    public void TestMethod(BiDiDriver driver, ObservableEvent<EntryAddedEventArgs>? maybe)
+                    {
+                        var observer = {{registration}};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("lock statement"));
+    }
+
+    /// <summary>
+    /// Tests that, with the option present, a lock after an await that sits in a branch is reported, because the
+    /// handler reaches it without awaiting when the branch is skipped, and that one after an await every path runs
+    /// is not.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task EventHandler_AsyncLambda_WithOption_AwaitInsideBranch_ReportsOnlyWhatMayRunBeforeIt()
+    {
+        string testCode = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private static readonly object Gate = new object();
+
+                    public void TestMethod(BiDiDriver driver, bool slow)
+                    {
+                        var observer = driver.Log.OnEntryAdded.AddObserver(
+                            async args =>
+                            {
+                                if (slow)
+                                {
+                                    await Task.Delay(100);
+                                }
+
+                                {|#0:lock (Gate) { }|}
+                                await Task.Yield();
+                                lock (Gate) { }
+                            },
+                            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+                .WithLocation(0)
+                .WithMessage("Deadlock-prone pattern 'lock statement' can run before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') or move the work into Task.Run."));
+    }
+
+    /// <summary>
+    /// Tests that an invocation that names no method, such as a call of a delegate a cast yields, is passed over.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task InvocationThatNamesNoMethod_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod()
+                    {
+                        ((Action)(() => { }))();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer>(testCode);
+    }
 }

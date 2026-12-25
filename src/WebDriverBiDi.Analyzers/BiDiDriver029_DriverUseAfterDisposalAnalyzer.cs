@@ -107,9 +107,10 @@ public class BiDiDriver029_DriverUseAfterDisposalAnalyzer : DiagnosticAnalyzer
             return null;
         }
 
-        // A receiver that is not the driver itself may be a local holding one of its modules:
-        // context.GetTreeAsync(), where the local was bound to driver.BrowsingContext.
-        if (!AnalyzerSymbolHelpers.IsCommandExecutorType(semanticModel.GetTypeInfo(receiver).Type))
+        // A receiver that is not a local driver may be a local holding one of its modules:
+        // context.GetTreeAsync(), where the local was bound to driver.BrowsingContext. State is keyed by name, so a
+        // field or a range variable sharing a tracked local's name is not that local.
+        if (semanticModel.GetSymbolInfo(receiver).Symbol is not ILocalSymbol local || !AnalyzerSymbolHelpers.IsCommandExecutorType(local.Type))
         {
             return AnalyzerSymbolHelpers.GetDriverOfModuleAlias(receiver, body, semanticModel);
         }
@@ -125,9 +126,11 @@ public class BiDiDriver029_DriverUseAfterDisposalAnalyzer : DiagnosticAnalyzer
     /// <returns><see langword="true"/> if the method is guarded by the driver's disposal check; otherwise <see langword="false"/>.</returns>
     private static bool ThrowsAfterDisposal(IMethodSymbol method)
     {
+        // Only the library's own members carry its guard; a consumer's IBiDiModuleHost implementation, or an override
+        // on a derived driver, need not.
         if (AnalyzerSymbolHelpers.IsCommandExecutorType(method.ContainingType))
         {
-            return DisposalGuardedDriverMethods.Contains(method.Name);
+            return AnalyzerSymbolHelpers.IsInWebDriverBiDiNamespace(method.ContainingType) && DisposalGuardedDriverMethods.Contains(method.Name);
         }
 
         // A module command reaches the driver's disposal guard through ExecuteCommandAsync, so it throws

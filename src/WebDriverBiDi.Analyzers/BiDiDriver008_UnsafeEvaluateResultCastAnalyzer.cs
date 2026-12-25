@@ -27,7 +27,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
 
     private static readonly LocalizableString Title = "Use pattern matching or TryAs for EvaluateResult type checking";
 
-    private static readonly LocalizableString MessageFormat = "Unsafe cast to '{0}' detected. Use pattern matching (e.g., 'if (result is {0} success)') or TryAs (e.g., 'if (result.TryAs(out {0}? success))') to safely check the result type.";
+    private static readonly LocalizableString MessageFormat = "Unsafe cast to '{0}' detected. Use pattern matching (e.g., 'if (result is {0} {1})') or TryAs (e.g., 'if (result.TryAs(out {0}? {1}))') to safely check the result type.";
 
     private static readonly LocalizableString Description = "EvaluateResult can be either EvaluateResultSuccess or EvaluateResultException. Direct casting without type checking can cause InvalidCastException. Use pattern matching or TryAs<T>() to safely handle both cases, or As<T>() when the result type is known, which throws a WebDriverBiDiException if it is not.";
 
@@ -58,8 +58,9 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
     {
         CastExpressionSyntax castExpression = (CastExpressionSyntax)context.Node;
 
-        ITypeSymbol targetType = context.SemanticModel.GetTypeInfo(castExpression.Type).Type!;
-        if (!IsEvaluateResultDerivedType(targetType))
+        // A type name that does not bind, as while a qualified cast is being typed, has no symbol.
+        ITypeSymbol? targetType = context.SemanticModel.GetTypeInfo(castExpression.Type).Type;
+        if (targetType is null || !IsEvaluateResultDerivedType(targetType))
         {
             return;
         }
@@ -71,12 +72,12 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
         {
             // A cast that cannot fail is not unsafe: one whose failure is caught, or one that runs
             // only after the operand's type has been established.
-            if (IsInProtectedTryBlock(context, castExpression) || IsGuardedByTypeTest(context, castExpression))
+            if (IsInProtectedTryBlock(context, castExpression) || IsGuardedByTypeTest(context, castExpression, targetType))
             {
                 return;
             }
 
-            Diagnostic diagnostic = Diagnostic.Create(Rule, castExpression.GetLocation(), targetType.Name);
+            Diagnostic diagnostic = Diagnostic.Create(Rule, castExpression.GetLocation(), targetType.Name, GetPatternVariableName(targetType));
             context.ReportDiagnostic(diagnostic);
         }
     }
@@ -85,6 +86,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
     {
         BinaryExpressionSyntax asExpression = (BinaryExpressionSyntax)context.Node;
 
+        // The right operand of 'as' binds as a type in any state of editing, to an error type if need be.
         ITypeSymbol targetType = context.SemanticModel.GetTypeInfo(asExpression.Right).Type!;
         if (!IsEvaluateResultDerivedType(targetType))
         {
@@ -98,7 +100,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
         {
             // 'as' expressions that are followed by null checks are safer, but still not ideal
             // Report the diagnostic to suggest pattern matching
-            Diagnostic diagnostic = Diagnostic.Create(Rule, asExpression.GetLocation(), targetType.Name);
+            Diagnostic diagnostic = Diagnostic.Create(Rule, asExpression.GetLocation(), targetType.Name, GetPatternVariableName(targetType));
             context.ReportDiagnostic(diagnostic);
         }
     }
@@ -110,12 +112,16 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
         return type is not null && type.Name == "EvaluateResult" && type.ContainingNamespace!.ToString() == "WebDriverBiDi.Script";
     }
 
-    private static bool IsEvaluateResultDerivedType(ITypeSymbol? type)
+    // EvaluateResultSuccess gives success, and EvaluateResultException gives exception.
+    private static string GetPatternVariableName(ITypeSymbol targetType)
     {
-        // Unlike the cast/'as' operand handled by IsEvaluateResultBaseType, the target type passed
-        // here comes from a type-name syntax and always resolves to a (possibly error) symbol, so no
-        // null guard is required.
-        if (type!.Name is "EvaluateResultSuccess" or "EvaluateResultException")
+        string suffix = targetType.Name.Substring("EvaluateResult".Length);
+        return char.ToLowerInvariant(suffix[0]) + suffix.Substring(1);
+    }
+
+    private static bool IsEvaluateResultDerivedType(ITypeSymbol type)
+    {
+        if (type.Name is "EvaluateResultSuccess" or "EvaluateResultException")
         {
             return type.ContainingNamespace!.ToString() == "WebDriverBiDi.Script";
         }
@@ -203,23 +209,24 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
     /// </summary>
     /// <param name="context">The analysis context.</param>
     /// <param name="castExpression">The cast.</param>
+    /// <param name="targetType">The type the cast converts to.</param>
     /// <returns><see langword="true"/> if a type test guards the cast; otherwise <see langword="false"/>.</returns>
     /// <remarks>
     /// Two tests establish the type: the discriminator the library exposes for exactly this purpose,
     /// <c>result.ResultType == EvaluateResultType.Success</c> (or <c>Exception</c>), and a type test,
     /// <c>result is EvaluateResultSuccess</c>. The test guards the cast when the cast sits in the
-    /// then-branch of an <c>if</c> on it, in the true arm of a conditional expression on it, on the
-    /// right of an <c>&amp;&amp;</c> whose left operand is it, in a <c>switch</c> section every label
+    /// then-branch of an <c>if</c> on it or the else-branch of an <c>if</c> on its negation, in the true arm of a
+    /// conditional expression on it or the false arm of one on its negation, on the right of an <c>&amp;&amp;</c> whose
+    /// left operand is it or of an <c>||</c> whose left operand is its negation, in a <c>switch</c> section every label
     /// of which selects it, in a <c>switch</c> expression arm that selects it, or after an <c>if</c> on
     /// its negation whose body leaves the enclosing block (a return, throw, break or continue guard). A
     /// label or arm selects it by its pattern, or by a <c>when</c> clause on it, which guards the
     /// section's statements or the arm's expression but not the clause itself. Only a syntactically identical operand counts:
     /// the test and the cast must name the same expression.
     /// </remarks>
-    private static bool IsGuardedByTypeTest(SyntaxNodeAnalysisContext context, CastExpressionSyntax castExpression)
+    private static bool IsGuardedByTypeTest(SyntaxNodeAnalysisContext context, CastExpressionSyntax castExpression, ITypeSymbol targetType)
     {
-        // The target type resolved when the cast was classified as an EvaluateResult-derived cast.
-        TypeTest test = new(context.SemanticModel, castExpression.Expression, context.SemanticModel.GetTypeInfo(castExpression.Type).Type!);
+        TypeTest test = new(context.SemanticModel, castExpression.Expression, targetType);
 
         SyntaxNode child = castExpression;
         for (SyntaxNode? current = castExpression.Parent; current is not null; child = current, current = current.Parent)
@@ -231,32 +238,33 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
                 break;
             }
 
-            ExpressionSyntax? condition = current switch
+            bool guarded = current switch
             {
-                IfStatementSyntax ifStatement when ifStatement.Statement == child => ifStatement.Condition,
-                ConditionalExpressionSyntax conditional when conditional.WhenTrue == child => conditional.Condition,
-                BinaryExpressionSyntax logicalAnd when logicalAnd.IsKind(SyntaxKind.LogicalAndExpression) && logicalAnd.Right == child => logicalAnd.Left,
-                _ => null,
+                IfStatementSyntax ifStatement when ifStatement.Statement == child => test.IsEstablishedBy(ifStatement.Condition),
+                IfStatementSyntax ifStatement when ifStatement.Else == child => test.IsNegatedBy(ifStatement.Condition),
+                ConditionalExpressionSyntax conditional when conditional.WhenTrue == child => test.IsEstablishedBy(conditional.Condition),
+                ConditionalExpressionSyntax conditional when conditional.WhenFalse == child => test.IsNegatedBy(conditional.Condition),
+                BinaryExpressionSyntax logicalAnd when logicalAnd.IsKind(SyntaxKind.LogicalAndExpression) && logicalAnd.Right == child => test.IsEstablishedBy(logicalAnd.Left),
+                BinaryExpressionSyntax logicalOr when logicalOr.IsKind(SyntaxKind.LogicalOrExpression) && logicalOr.Right == child => test.IsNegatedBy(logicalOr.Left),
+                _ => false,
             };
 
-            if (condition is not null && test.IsEstablishedBy(condition))
+            // A guard holds only while the operand keeps the value it tested: one assigned again between the guard
+            // and the cast may be of the other type. Every guard further out is earlier still, and fails with it.
+            if (guarded)
             {
-                return true;
+                return !test.IsOperandAssignedBetween(current, child.SpanStart, castExpression.SpanStart);
             }
 
-            if (current is SwitchSectionSyntax section && test.IsEstablishedBySwitchSection(section, child))
+            if ((current is SwitchSectionSyntax section && test.IsEstablishedBySwitchSection(section, child))
+                || (current is SwitchExpressionArmSyntax arm && test.IsEstablishedBySwitchExpressionArm(arm, child)))
             {
-                return true;
+                return !test.IsOperandAssignedBetween(current, current.SpanStart, castExpression.SpanStart);
             }
 
-            if (current is SwitchExpressionArmSyntax arm && test.IsEstablishedBySwitchExpressionArm(arm, child))
+            if (current is BlockSyntax block && child is StatementSyntax statement && test.GetEarlyExitBefore(block, statement) is { } earlyExit)
             {
-                return true;
-            }
-
-            if (current is BlockSyntax block && child is StatementSyntax statement && test.IsEstablishedByEarlyExitBefore(block, statement))
-            {
-                return true;
+                return !test.IsOperandAssignedBetween(current, earlyExit.Span.End, castExpression.SpanStart);
             }
         }
 
@@ -389,19 +397,41 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
         }
 
         /// <summary>
-        /// Determines whether a statement in a block is preceded by an <c>if</c> that leaves the block
-        /// whenever the operand is not of the target type.
+        /// Gets the last <c>if</c> before a statement in a block that leaves the block whenever the operand is
+        /// not of the target type.
         /// </summary>
         /// <param name="block">The block.</param>
         /// <param name="statement">The statement containing the cast.</param>
-        /// <returns><see langword="true"/> if an early exit guards the statement; otherwise <see langword="false"/>.</returns>
-        public bool IsEstablishedByEarlyExitBefore(BlockSyntax block, StatementSyntax statement)
+        /// <returns>The early exit that guards the statement, or <see langword="null"/> if there is none.</returns>
+        public IfStatementSyntax? GetEarlyExitBefore(BlockSyntax block, StatementSyntax statement)
         {
             return block.Statements
                 .TakeWhile(preceding => preceding != statement)
-                .Any(preceding => preceding is IfStatementSyntax { Else: null } guard
+                .OfType<IfStatementSyntax>()
+                .LastOrDefault(guard => guard.Else is null
                     && AlwaysExits(guard.Statement)
                     && this.IsNegatedBy(guard.Condition));
+        }
+
+        /// <summary>
+        /// Determines whether the operand is given a new value between two positions: assigned, or passed as a
+        /// <c>ref</c> or <c>out</c> argument.
+        /// </summary>
+        /// <param name="scope">A node that spans both positions.</param>
+        /// <param name="start">The position the guard holds from.</param>
+        /// <param name="end">The position of the cast.</param>
+        /// <returns><see langword="true"/> if the operand may no longer hold the value the guard tested; otherwise <see langword="false"/>.</returns>
+        public bool IsOperandAssignedBetween(SyntaxNode scope, int start, int end)
+        {
+            return scope.DescendantNodes(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction).Any(node =>
+                node.SpanStart >= start
+                && node.Span.End <= end
+                && node switch
+                {
+                    AssignmentExpressionSyntax assignment => this.IsOperand(assignment.Left),
+                    ArgumentSyntax argument => argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword && this.IsOperand(argument.Expression),
+                    _ => false,
+                });
         }
 
         private static ExpressionSyntax Unparenthesize(ExpressionSyntax expression)

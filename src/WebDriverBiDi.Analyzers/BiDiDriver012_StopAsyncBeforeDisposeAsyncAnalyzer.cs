@@ -14,7 +14,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 /// <summary>
-/// Analyzer that suggests calling StopAsync before DisposeAsync on BiDiDriver.
+/// Analyzer that suggests calling StopAsync before DisposeAsync on BiDiDriver (BIDI012), and
+/// warns when a Collect error behavior makes the omission discard errors (BIDI043).
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnalyzer
@@ -24,13 +25,25 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
     /// </summary>
     public const string DiagnosticId = "BIDI012";
 
+    /// <summary>
+    /// The diagnostic ID reported instead of <see cref="DiagnosticId"/> when the method also sets a
+    /// <c>TransportErrorBehavior</c> to <c>Collect</c>.
+    /// </summary>
+    public const string CollectModeDiagnosticId = "BIDI043";
+
     private const string Category = "Design";
+
+    private const string CollectModeCategory = "Reliability";
 
     private static readonly LocalizableString Title = "Call StopAsync before DisposeAsync";
 
     private static readonly LocalizableString MessageFormat = "Consider calling StopAsync on '{0}' before calling DisposeAsync for cleaner shutdown";
 
-    private static readonly LocalizableString Description = "While DisposeAsync internally calls StopAsync, explicitly calling StopAsync before DisposeAsync provides better error handling and distinguishes intentional shutdown from disposal errors. When any TransportErrorBehavior is set to Collect, the collected errors are thrown only by StopAsync; DisposeAsync catches, logs, and discards them.";
+    private static readonly LocalizableString Description = "While DisposeAsync internally calls StopAsync, explicitly calling StopAsync before DisposeAsync provides better error handling and distinguishes intentional shutdown from disposal errors.";
+
+    private static readonly LocalizableString CollectModeTitle = "Call StopAsync before DisposeAsync when errors are collected";
+
+    private static readonly LocalizableString CollectModeDescription = "When any TransportErrorBehavior is set to Collect, the collected errors are thrown only by StopAsync; DisposeAsync catches, logs, and discards them.";
 
     private static readonly LocalizableString CollectModeMessageFormat = "Call StopAsync on '{0}' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them";
 
@@ -44,18 +57,15 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
         description: Description,
         helpLinkUri: "https://webdriverbidi-net.github.io/webdriverbidi-net/articles/advanced/analyzers.html#bidi012");
 
-    // Same ID, category, and default severity as Rule (so release tracking is unchanged), but a
-    // message that explains the concrete consequence. It is reported with an effective severity of
-    // Warning, because losing collected errors is a silent data loss rather than a style preference.
     private static readonly DiagnosticDescriptor CollectModeRule = new(
-        DiagnosticId,
-        Title,
+        CollectModeDiagnosticId,
+        CollectModeTitle,
         CollectModeMessageFormat,
-        Category,
-        DiagnosticSeverity.Info,
+        CollectModeCategory,
+        DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: Description,
-        helpLinkUri: "https://webdriverbidi-net.github.io/webdriverbidi-net/articles/advanced/analyzers.html#bidi012");
+        description: CollectModeDescription,
+        helpLinkUri: "https://webdriverbidi-net.github.io/webdriverbidi-net/articles/advanced/analyzers.html#bidi043");
 
     /// <summary>
     /// The key of the diagnostic property that marks a diagnostic reported on an <c>await using</c>
@@ -113,7 +123,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             {
                 hasCollectBehaviorAssignment ??= HasCollectBehaviorAssignment(context.Node, context.SemanticModel);
                 Diagnostic diagnostic = hasCollectBehaviorAssignment.Value
-                    ? Diagnostic.Create(CollectModeRule, disposeAsyncCall.GetLocation(), DiagnosticSeverity.Warning, additionalLocations: null, properties: null, driverVariableName)
+                    ? Diagnostic.Create(CollectModeRule, disposeAsyncCall.GetLocation(), driverVariableName)
                     : Diagnostic.Create(Rule, disposeAsyncCall.GetLocation(), driverVariableName);
                 context.ReportDiagnostic(diagnostic);
             }
@@ -129,7 +139,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
                 hasCollectBehaviorAssignment ??= HasCollectBehaviorAssignment(context.Node, context.SemanticModel);
                 ImmutableDictionary<string, string?> properties = ImmutableDictionary<string, string?>.Empty.Add(FormPropertyName, AwaitUsingFormValue);
                 Diagnostic diagnostic = hasCollectBehaviorAssignment.Value
-                    ? Diagnostic.Create(CollectModeRule, driver.Location, DiagnosticSeverity.Warning, additionalLocations: null, properties: properties, driver.VariableName)
+                    ? Diagnostic.Create(CollectModeRule, driver.Location, properties, driver.VariableName)
                     : Diagnostic.Create(Rule, driver.Location, properties, driver.VariableName);
                 context.ReportDiagnostic(diagnostic);
             }
@@ -174,7 +184,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             }
 
             // The declared type covers both explicitly typed and `var` declarations.
-            if (!AnalyzerSymbolHelpers.IsCommandExecutorType(semanticModel.GetTypeInfo(declaration.Declaration.Type).Type))
+            if (!IsLifecycleManagerType(semanticModel.GetTypeInfo(declaration.Declaration.Type).Type))
             {
                 continue;
             }
@@ -194,7 +204,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
 
             if (usingStatement.Declaration is not null)
             {
-                if (AnalyzerSymbolHelpers.IsCommandExecutorType(semanticModel.GetTypeInfo(usingStatement.Declaration.Type).Type))
+                if (IsLifecycleManagerType(semanticModel.GetTypeInfo(usingStatement.Declaration.Type).Type))
                 {
                     foreach (VariableDeclaratorSyntax declarator in usingStatement.Declaration.Variables)
                     {
@@ -204,7 +214,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             }
             else if (usingStatement.Expression is { } expression
                 && GetReceiverName(expression) is string receiverName
-                && AnalyzerSymbolHelpers.IsCommandExecutorType(semanticModel.GetTypeInfo(expression).Type))
+                && IsLifecycleManagerType(semanticModel.GetTypeInfo(expression).Type))
             {
                 yield return new AwaitUsingDriver(expression.GetLocation(), receiverName, [usingStatement.Statement]);
             }
@@ -226,15 +236,34 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
     /// <returns><see langword="true"/> if the invocation stops the driver; otherwise <see langword="false"/>.</returns>
     private static bool IsStopAsyncOn(InvocationExpressionSyntax invocation, string variableName)
     {
-        return invocation.Expression is MemberAccessExpressionSyntax memberAccess
-            && memberAccess.Name.Identifier.ValueText == "StopAsync"
-            && GetReceiverName(memberAccess.Expression) == variableName;
+        ExpressionSyntax? receiver = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax { Name.Identifier.ValueText: "StopAsync" } memberAccess => memberAccess.Expression,
+
+            // driver?.StopAsync(): a member binding always sits inside the conditional access that supplies its receiver.
+            MemberBindingExpressionSyntax { Name.Identifier.ValueText: "StopAsync" } memberBinding => memberBinding.FirstAncestorOrSelf<ConditionalAccessExpressionSyntax>()!.Expression,
+            _ => null,
+        };
+
+        return receiver is not null && GetReceiverName(receiver) == variableName;
+    }
+
+    /// <summary>
+    /// Determines whether a type has the driver's lifecycle, and so a <c>StopAsync</c> to call before disposal:
+    /// <c>BiDiDriver</c>, a type deriving from it, or one implementing <c>IBiDiDriverLifecycleManager</c>.
+    /// </summary>
+    /// <param name="type">The type to inspect.</param>
+    /// <returns><see langword="true"/> if the type can be stopped; otherwise <see langword="false"/>.</returns>
+    private static bool IsLifecycleManagerType(ITypeSymbol? type)
+    {
+        return AnalyzerSymbolHelpers.HasTypeOrBaseOrInterface(type, "BiDiDriver", "IBiDiDriverLifecycleManager");
     }
 
     /// <summary>
     /// Gets the name a driver receiver is held under: <c>driver</c> for both <c>driver</c> and
     /// <c>this.driver</c>, so a field that is stopped and disposed through <c>this.</c> (the spelling
-    /// StyleCop's SA1101 enforces) is correlated the same way a local is.
+    /// StyleCop's SA1101 enforces) is correlated the same way a local is. A null-forgiving operator
+    /// (<c>this.driver!</c>) names the same driver.
     /// </summary>
     /// <param name="receiver">The receiver expression.</param>
     /// <returns>The name, or <see langword="null"/> when the receiver is neither a simple identifier nor a <c>this.</c> member.</returns>
@@ -244,6 +273,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
         {
             IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
             MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } memberAccess => memberAccess.Name.Identifier.ValueText,
+            PostfixUnaryExpressionSyntax postfix => GetReceiverName(postfix.Operand),
             _ => null,
         };
     }
@@ -267,7 +297,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             }
 
             if (semanticModel.GetSymbolInfo(assignment.Right).Symbol is IFieldSymbol { Name: "Collect" } field
-                && field.ContainingType.Name == "TransportErrorBehavior")
+                && AnalyzerSymbolHelpers.IsLibraryTypeNamed(field.ContainingType, "TransportErrorBehavior"))
             {
                 return true;
             }
@@ -302,7 +332,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
                     memberAccess.Name.Identifier.ValueText == "DisposeAsync")
                 {
                     ITypeSymbol? receiverType = semanticModel.GetTypeInfo(memberAccess.Expression).Type;
-                    if (AnalyzerSymbolHelpers.IsCommandExecutorType(receiverType))
+                    if (IsLifecycleManagerType(receiverType))
                     {
                         return true;
                     }
@@ -324,13 +354,9 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
         string variableName,
         InvocationExpressionSyntax disposeAsyncCall)
     {
-        // First, try to find StopAsync in the same containing block as DisposeAsync
-        SyntaxNode containingBlock = GetContainingBlock(disposeAsyncCall);
-        if (HasStopAsyncBeforeInBlock(containingBlock, variableName, disposeAsyncCall))
-        {
-            return true;
-        }
-
+        // A StopAsync earlier in any enclosing statement list runs first. A switch section is a statement
+        // list without a block, so it counts in its own right.
+        //
         // A DisposeAsync inside a finally clause runs after the associated try block, so a
         // StopAsync anywhere in that try block executes before it even though the two calls
         // share no containing block. A StopAsync that appears only in a catch block is
@@ -341,8 +367,13 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             if (!AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(ancestor))
             {
                 // The DisposeAsync call runs when the enclosing delegate is invoked, not at its
-                // textual position, so an outer try block's timing does not apply to it.
-                break;
+                // textual position, so a StopAsync written outside the function says nothing about it.
+                return false;
+            }
+
+            if (ancestor is BlockSyntax or SwitchSectionSyntax && HasStopAsyncBeforeInBlock(ancestor, variableName, disposeAsyncCall))
+            {
+                return true;
             }
 
             if (ancestor is FinallyClauseSyntax finallyClause &&
@@ -365,32 +396,9 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             .Any(invocation => IsStopAsyncOn(invocation, variableName));
     }
 
-    private static SyntaxNode GetContainingBlock(SyntaxNode node)
-    {
-        // A switch section is a statement list without a block, so it is a containing scope in its
-        // own right. Walking past it to the enclosing block would hide every statement of the section
-        // behind the switch statement as a whole, and a StopAsync written next to the disposal would
-        // go unseen.
-        SyntaxNode? current = node.Parent;
-        while (true)
-        {
-            if (current is BlockSyntax or SwitchSectionSyntax or MethodDeclarationSyntax or ConstructorDeclarationSyntax or CompilationUnitSyntax)
-            {
-                return current!;
-            }
-
-            current = current!.Parent;
-        }
-    }
-
     private static bool HasStopAsyncBeforeInBlock(SyntaxNode block, string variableName, InvocationExpressionSyntax disposeAsyncCall)
     {
-        IEnumerable<StatementSyntax> statements = block switch
-        {
-            BlockSyntax blockSyntax => blockSyntax.Statements,
-            SwitchSectionSyntax switchSection => switchSection.Statements,
-            _ => AnalyzerSymbolHelpers.GetTopLevelStatements(block),
-        };
+        IEnumerable<StatementSyntax> statements = block is BlockSyntax blockSyntax ? blockSyntax.Statements : ((SwitchSectionSyntax)block).Statements;
 
         return HasStopAsyncBeforeInStatements(statements, variableName, disposeAsyncCall);
     }

@@ -46,7 +46,7 @@ public abstract class BrowserLauncher : IAsyncDisposable
     /// <summary>
     /// Gets an observable event that notifies when a log message is emitted by the browser launcher.
     /// </summary>
-    public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.InvocableLogMessageObservableEvent;
+    public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.LogMessageEventSource.Event;
 
     /// <summary>
     /// Gets or sets a value indicating the time to wait for an initial connection before timing out.
@@ -121,9 +121,9 @@ public abstract class BrowserLauncher : IAsyncDisposable
     internal int CurrentLaunchId => this.launchCount;
 
     /// <summary>
-    /// Gets an ObservableEventInvocable that subclasses can use to raise the OnLogMessage event.
+    /// Gets the <see cref="ObservableEventSource{T}"/> that subclasses use to raise the <see cref="OnLogMessage"/> event.
     /// </summary>
-    protected abstract ObservableEventInvocable<LogMessageEventArgs> InvocableLogMessageObservableEvent { get; }
+    protected abstract ObservableEventSource<LogMessageEventArgs> LogMessageEventSource { get; }
 
     /// <summary>
     /// Creates a launcher for the specified browser using default settings.
@@ -421,7 +421,7 @@ public abstract class BrowserLauncher : IAsyncDisposable
     protected async Task LogAsync(string message, WebDriverBiDiLogLevel logLevel = WebDriverBiDiLogLevel.Info, string component = LoggerComponentName)
     {
         LogMessageEventArgs logMessageArgs = new(message, logLevel, component);
-        await this.InvocableLogMessageObservableEvent.InvokeNotifyObserversAsync(logMessageArgs).ConfigureAwait(false);
+        await this.LogMessageEventSource.NotifyObserversAsync(logMessageArgs).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -22,14 +22,14 @@ public class CustomModule : Module
     // "custom" is the protocol module name
     public const string CustomModuleName = "custom";
 
-    private readonly ObservableEventInvocable<CustomEventArgs> onCustomEvent =
-        new ObservableEventInvocable<CustomEventArgs>("custom.eventOccurred");
+    private readonly ObservableEventSource<CustomEventArgs> customEventSource =
+        new ObservableEventSource<CustomEventArgs>("custom.eventOccurred");
 
     public CustomModule(IBiDiModuleHost driver)
         : base(driver)
     {
         // Register custom events using the base class helper
-        this.RegisterObservableEvent(this.onCustomEvent);
+        this.RegisterObservableEvent(this.customEventSource);
     }
 
     public override string ModuleName => CustomModuleName;
@@ -43,7 +43,7 @@ public class CustomModule : Module
     }
 
     // Define custom events — expose as ObservableEvent<T> so callers cannot invoke it
-    public ObservableEvent<CustomEventArgs> OnCustomEvent => this.onCustomEvent;
+    public ObservableEvent<CustomEventArgs> OnCustomEvent => this.customEventSource.Event;
 }
 
 // Command parameters (mutable - sent to browser)
@@ -132,13 +132,13 @@ public class MyCustomModule : Module
 {
     public const string ModuleNameConst = "myModule";
 
-    private readonly ObservableEventInvocable<MyEventArgs> onMyEvent =
-        new ObservableEventInvocable<MyEventArgs>("myModule.myEvent");
+    private readonly ObservableEventSource<MyEventArgs> myEventSource =
+        new ObservableEventSource<MyEventArgs>("myModule.myEvent");
 
     public MyCustomModule(IBiDiModuleHost driver)
         : base(driver)
     {
-        this.RegisterObservableEvent(this.onMyEvent);
+        this.RegisterObservableEvent(this.myEventSource);
     }
 
     public override string ModuleName => ModuleNameConst;
@@ -148,7 +148,7 @@ public class MyCustomModule : Module
         return await this.Driver.ExecuteCommandAsync<MyCommandResult>(parameters);
     }
 
-    public ObservableEvent<MyEventArgs> OnMyEvent => this.onMyEvent;
+    public ObservableEvent<MyEventArgs> OnMyEvent => this.myEventSource.Event;
 }
 
 #pragma warning restore CS1591, CS0168, CS8618

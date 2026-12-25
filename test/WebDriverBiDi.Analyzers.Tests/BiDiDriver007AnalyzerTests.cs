@@ -522,12 +522,12 @@ public class BiDiDriver007AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that a handler wrapped in a cast expression with RunHandlerAsynchronously does not report a
-    /// diagnostic, because the handler body cannot be resolved through the cast.
+    /// Tests that a non-async handler wrapped in a cast expression with RunHandlerAsynchronously is reported as the
+    /// bare lambda is: the cast does not change the handler.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task EventHandler_CastLambda_WithRunHandlerAsynchronouslyOption_NoDiagnostic()
+    public async Task EventHandler_CastLambda_WithRunHandlerAsynchronouslyOption_ReportsSynchronousBodyWarning()
     {
         string test = """
             using System;
@@ -544,7 +544,7 @@ public class BiDiDriver007AnalyzerTests
                     {
                         var observer = driver.Log.OnEntryAdded.AddObserver((Func<EntryAddedEventArgs, Task>)(args =>
                         {
-                            Thread.Sleep(1000);
+                            {|#0:Thread.Sleep(1000)|};
                             return Task.CompletedTask;
                         }), ObservableEventHandlerOptions.RunHandlerAsynchronously);
                     }
@@ -556,6 +556,9 @@ public class BiDiDriver007AnalyzerTests
         {
             TestCode = test,
         };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithMessage("Blocking operation 'Sleep()' detected in event handler. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' does not offload the synchronous body of a Task-returning handler; make the handler 'async' and await before the blocking work, or move the work into Task.Run."));
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
@@ -2995,6 +2998,59 @@ public class BiDiDriver007AnalyzerTests
     }
 
     /// <summary>
+    /// Tests that a method-group handler declared in another file is reported once for each blocking operation it
+    /// names, however often it repeats one: every report sits at the same AddObserver argument, so a repeat would be
+    /// an identical diagnostic.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task MethodGroupHandlerDeclaredInAnotherFile_RepeatedOperation_ReportsOncePerOperationName()
+    {
+        string registrationSource = """
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        var observer = driver.Log.OnEntryAdded.AddObserver({|#0:Handlers.OnEntry|});
+                    }
+                }
+            }
+            """;
+
+        string handlerSource = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public static class Handlers
+                {
+                    public static void OnEntry(EntryAddedEventArgs args)
+                    {
+                        Thread.Sleep(500);
+                        Task.Delay(10).Wait();
+                        Thread.Sleep(600);
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer> testState = new();
+        testState.TestState.Sources.Add(("/0/Registration.cs", registrationSource));
+        testState.TestState.Sources.Add(("/0/Handlers.cs", handlerSource));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Sleep()"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Wait()"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
     /// Tests that a blocking call placed before an async handler's first await is reported with the option present, because it still runs on the dispatching thread.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
@@ -3031,7 +3087,7 @@ public class BiDiDriver007AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithMessage("Blocking operation 'Sleep()' runs before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
+            .WithMessage("Blocking operation 'Sleep()' can run before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
@@ -3074,7 +3130,7 @@ public class BiDiDriver007AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithMessage("Blocking operation 'Result' runs before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
+            .WithMessage("Blocking operation 'Result' can run before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
@@ -3153,7 +3209,7 @@ public class BiDiDriver007AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithMessage("Blocking operation 'Sleep()' runs before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
+            .WithMessage("Blocking operation 'Sleep()' can run before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
@@ -3197,7 +3253,7 @@ public class BiDiDriver007AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithMessage("Blocking operation 'Sleep()' runs before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
+            .WithMessage("Blocking operation 'Sleep()' can run before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
@@ -3290,7 +3346,7 @@ public class BiDiDriver007AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithMessage("Blocking operation 'Sleep()' runs before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
+            .WithMessage("Blocking operation 'Sleep()' can run before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
@@ -3373,7 +3429,7 @@ public class BiDiDriver007AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithMessage("Blocking operation 'Sleep()' runs before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
+            .WithMessage("Blocking operation 'Sleep()' can run before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
@@ -3958,4 +4014,198 @@ public class BiDiDriver007AnalyzerTests
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode);
     }
 
+
+    [Fact]
+    public async Task TaskResult_ReportedOnlyWhereItCanBlock()
+    {
+        // A task awaited by an earlier statement on the same path, directly or through Task.WhenAll, or guarded by
+        // IsCompleted or IsCompletedSuccessfully, is complete; nameof reads nothing. A conditional access still blocks.
+        string test = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, bool flag)
+                    {
+                        driver.Log.OnEntryAdded.AddObserver(async args =>
+                        {
+                            Task<int> first = Task.FromResult(1);
+                            Task<int> second = Task.FromResult(2);
+                            await Task.WhenAll(first, second);
+                            int sum = first.Result + second.Result;
+
+                            Task<int> awaited = Task.FromResult(3);
+                            int uninitialized;
+                            int direct = await (awaited);
+                            int again = awaited.Result;
+
+                            Task<int> guarded = Task.FromResult(4);
+                            if (guarded.IsCompletedSuccessfully)
+                            {
+                                int inside = guarded.Result;
+                            }
+
+                            int chosen = guarded.IsCompleted ? guarded.Result : 0;
+                            bool positive = (flag && guarded.IsCompleted) && guarded.Result > 0;
+                            string name = nameof(guarded.Result);
+
+                            if (guarded.IsCompleted && flag)
+                            {
+                                int both = guarded.Result;
+                            }
+
+                            if (guarded.IsCompleted)
+                            {
+                            }
+                            else
+                            {
+                                int otherBranch = {|#4:guarded.Result|};
+                            }
+
+                            bool left = {|#5:guarded.Result|} > 0 && guarded.IsCompleted;
+
+                            int unguarded = {|#0:guarded.Result|};
+                            int other = guarded.IsCompleted ? 0 : {|#1:guarded.Result|};
+
+                            Task<int> conditional = Task.FromResult(5);
+                            if (flag)
+                            {
+                                await conditional;
+                            }
+
+                            int maybeAwaited = {|#2:conditional.Result|};
+
+                            Task<int>? maybe = flag ? conditional : null;
+                            int? bound = maybe?{|#3:.Result|};
+                        });
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(
+            test,
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Result"),
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(1).WithArguments("Result"),
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(2).WithArguments("Result"),
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(3).WithArguments("Result"),
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(4).WithArguments("Result"),
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(5).WithArguments("Result"));
+    }
+
+    /// <summary>
+    /// Tests that a handler is analyzed when AddObserver is reached through a conditional access, and when the handler
+    /// is written under a cast or in parentheses.
+    /// </summary>
+    /// <param name="registration">The registration, with the reported operation marked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("maybe?.AddObserver(e => {|#0:Thread.Sleep(1)|})")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver((Action<EntryAddedEventArgs>)(e => {|#0:Thread.Sleep(1)|}))")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(((e) => {|#0:Thread.Sleep(1)|}))")]
+    public async Task ConditionalReceiverOrWrappedHandler_ReportsWarning(string registration)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private static readonly object Gate = new object();
+
+                    public void TestMethod(BiDiDriver driver, ObservableEvent<EntryAddedEventArgs>? maybe)
+                    {
+                        var observer = {{registration}};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Sleep()"));
+    }
+
+    /// <summary>
+    /// Tests that, with the option present, a blocking call after an await that sits in a branch is reported, because the
+    /// handler reaches it without awaiting when the branch is skipped, and that one after an await every path runs
+    /// is not.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task EventHandler_AsyncLambda_WithOption_AwaitInsideBranch_ReportsOnlyWhatMayRunBeforeIt()
+    {
+        string testCode = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private static readonly object Gate = new object();
+
+                    public void TestMethod(BiDiDriver driver, bool slow)
+                    {
+                        var observer = driver.Log.OnEntryAdded.AddObserver(
+                            async args =>
+                            {
+                                if (slow)
+                                {
+                                    await Task.Delay(100);
+                                }
+
+                                {|#0:Thread.Sleep(50)|};
+                                await Task.Yield();
+                                Thread.Sleep(50);
+                            },
+                            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+                .WithLocation(0)
+                .WithMessage("Blocking operation 'Sleep()' can run before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') or move the work into Task.Run."));
+    }
+
+    /// <summary>
+    /// Tests that an invocation that names no method, such as a call of a delegate a cast yields, is passed over.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task InvocationThatNamesNoMethod_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod()
+                    {
+                        ((Action)(() => { }))();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode);
+    }
 }

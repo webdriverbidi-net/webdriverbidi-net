@@ -338,7 +338,8 @@ public static class ConnectionManagementSamples
     public static async Task BestPracticeCleanup(string url)
     {
         #region BestPracticeCleanup
-        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+        // await using disposes the driver however the block is left
+        await using BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
         try
         {
             await driver.StartAsync(url);
@@ -346,10 +347,9 @@ public static class ConnectionManagementSamples
         }
         finally
         {
-            if (driver.IsStarted)
-            {
-                await driver.StopAsync();
-            }
+            // Unconditional: after a remote disconnect IsStarted is false, yet StopAsync still
+            // throws the errors collected under TransportErrorBehavior.Collect
+            await driver.StopAsync();
         }
         #endregion
     }
@@ -461,6 +461,7 @@ public static class ConnectionManagementSamples
         driver.OnLogMessage.AddObserver(
             async (e) =>
             {
+                await Task.Yield(); // Leave the dispatching thread before issuing a command
                 if (e.Level >= WebDriverBiDiLogLevel.Warn)
                 {
                     await driver.Session.StatusAsync();
@@ -682,15 +683,15 @@ public class CustomConnection : Connection
             await NotifyDataReceivedObserverAsync(messageBuffer);
 
             // When your transport reports that the remote end has closed the connection, end the loop by
-            // saying so. Reporting the end is what makes IsActive false while your channel may still be
-            // open, so a Transport starts this connection again on its next connect rather than adopting
-            // a connection that nothing reads.
+            // saying so. Reporting the end makes IsActive false before any observer is notified, so a
+            // Transport tearing its session down already sees a connection it must start again rather than
+            // adopt, even while your channel may still be open.
             await NotifyRemoteDisconnectedObserversAsync();
         }
         catch (IOException ex)
         {
             // When a read fails, end the loop by reporting the error, which logs the message and raises
-            // OnConnectionError. These two calls are the only way to raise those two events.
+            // OnConnectionError. An exception you do not catch is reported the same way on your behalf.
             await NotifyConnectionErrorObserversAsync($"Unexpected error during receive of data: {ex.Message}", ex);
         }
     }

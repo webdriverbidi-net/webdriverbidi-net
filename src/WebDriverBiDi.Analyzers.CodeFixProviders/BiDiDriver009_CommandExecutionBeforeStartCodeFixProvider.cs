@@ -5,6 +5,7 @@
 
 namespace WebDriverBiDi.Analyzers;
 
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Composition;
 using System.Linq;
@@ -29,7 +30,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
     /// <inheritdoc/>
     // Every diagnostic in a member moves its call to the same place, so the batch fixer would keep
     // one edit and drop the rest; the fixes are applied one after another instead.
-    public sealed override FixAllProvider GetFixAllProvider() => SequentialDocumentFixAllProvider.Create(this);
+    public sealed override FixAllProvider GetFixAllProvider() => SequentialDocumentFixAllProvider.Create(this, new BiDiDriver009_CommandExecutionBeforeStartAnalyzer(), SequentialFixOrder.ReverseDocumentOrder);
 
     /// <inheritdoc/>
     public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)
@@ -77,60 +78,101 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
         CancellationToken cancellationToken)
     {
         SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
-
-        // Find the statement containing the command
         StatementSyntax commandStatement = invocation.FirstAncestorOrSelf<StatementSyntax>()!;
-
-        // Find the method containing this statement
         MethodDeclarationSyntax method = invocation.FirstAncestorOrSelf<MethodDeclarationSyntax>()!;
 
-        // Find the StartAsync statement on the same driver variable as the command. Registration has
-        // already established that such a statement exists and that moving the command into its block
-        // is safe, so the search cannot come back empty here.
+        // Registration has already established that a StartAsync statement exists that the command can be
+        // moved after safely, so the search cannot come back empty here.
         StatementSyntax startAsyncStatement = FindMoveTargetStatement(method, invocation)!;
+        List<StatementSyntax> commandStatements = await GetCommandStatementsToMoveAsync(document, root, method, commandStatement, startAsyncStatement, cancellationToken).ConfigureAwait(false);
 
-        // Track both statements through the transformation
-        SyntaxNode trackedMethod = method.TrackNodes(commandStatement, startAsyncStatement);
+        // Track every statement involved through the removal so the insertion point survives it.
+        MethodDeclarationSyntax trackedMethod = method.TrackNodes(commandStatements.Append(startAsyncStatement));
+        List<StatementSyntax> trackedCommandStatements = commandStatements.Select(statement => trackedMethod.GetCurrentNode(statement)!).ToList();
+        MethodDeclarationSyntax methodWithoutCommands = trackedMethod.RemoveNodes(trackedCommandStatements, SyntaxRemoveOptions.KeepNoTrivia)!;
+        StatementSyntax updatedStartAsyncStatement = methodWithoutCommands.GetCurrentNode(startAsyncStatement)!;
 
-        // Get the current tracked command statement and remove it
-        StatementSyntax trackedCommandStatement = trackedMethod.GetCurrentNode(commandStatement)!;
-        SyntaxNode methodWithoutCommand = trackedMethod.RemoveNode(trackedCommandStatement, SyntaxRemoveOptions.KeepNoTrivia)!;
-
-        // Get the current tracked StartAsync statement
-        StatementSyntax updatedStartAsyncStatement = methodWithoutCommand.GetCurrentNode(startAsyncStatement)!;
-
-        // Insert the command into StartAsync's own enclosing block so that, when StartAsync is nested
-        // (for example inside a try block), the command lands immediately after it rather than after
-        // the whole nested statement.
+        // Insert the commands into StartAsync's own enclosing block so that, when StartAsync is nested
+        // (for example inside a try block), they land immediately after it rather than after the whole
+        // nested statement.
         BlockSyntax block = (BlockSyntax)updatedStartAsyncStatement.Parent!;
         int startAsyncIndex = block.Statements.IndexOf(updatedStartAsyncStatement);
 
-        // The moved command keeps its own comments. Its leading trivia is re-indented to match the
+        // Each moved command keeps its own comments. Its leading trivia is re-indented to match the
         // StartAsync statement it now follows, which matters when StartAsync is nested more deeply than
         // the command's original position (for example inside a try block); copying StartAsync's
         // leading trivia instead would duplicate any comment above StartAsync. A comment on the same
         // line as the command moves with it as well.
         string indentation = CodeFixHelpers.GetIndentation(updatedStartAsyncStatement);
-        StatementSyntax commandStatementCopy = trackedCommandStatement
-            .WithLeadingTrivia(trackedCommandStatement.GetLeadingTrivia().Select(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia) ? SyntaxFactory.Whitespace(indentation) : trivia))
-            .WithTrailingTrivia(CodeFixHelpers.GetTrailingTriviaForMove(trackedCommandStatement));
-        SyntaxNode newMethod;
+        List<StatementSyntax> commandStatementCopies = trackedCommandStatements
+            .Select(statement => statement
+                .WithLeadingTrivia(statement.GetLeadingTrivia().Select(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia) ? SyntaxFactory.Whitespace(indentation) : trivia))
+                .WithTrailingTrivia(CodeFixHelpers.GetTrailingTriviaForMove(statement)))
+            .ToList();
+        MethodDeclarationSyntax newMethod;
 
         if (startAsyncIndex < block.Statements.Count - 1)
         {
-            // Insert command after StartAsync (before the next statement)
+            // Insert the commands after StartAsync (before the next statement)
             StatementSyntax nextStatement = block.Statements[startAsyncIndex + 1];
-            newMethod = methodWithoutCommand.InsertNodesBefore(nextStatement, new[] { commandStatementCopy });
+            newMethod = methodWithoutCommands.InsertNodesBefore(nextStatement, commandStatementCopies);
         }
         else
         {
-            // StartAsync is the last statement; add command at the end
-            BlockSyntax newBlock = block.AddStatements(commandStatementCopy);
-            newMethod = methodWithoutCommand.ReplaceNode(block, newBlock);
+            // StartAsync is the last statement; add the commands at the end
+            BlockSyntax newBlock = block.AddStatements(commandStatementCopies.ToArray());
+            newMethod = methodWithoutCommands.ReplaceNode(block, newBlock);
         }
 
         SyntaxNode newRoot = root.ReplaceNode(method, newMethod);
         return document.WithSyntaxRoot(newRoot);
+    }
+
+    /// <summary>
+    /// Gets the statements to move after StartAsync: the command's own, followed by those of every later command
+    /// on its block, before StartAsync, that the analyzer reports and that would be moved after the same StartAsync.
+    /// </summary>
+    /// <param name="document">The document being fixed.</param>
+    /// <param name="root">The document's syntax root.</param>
+    /// <param name="method">The block-bodied method containing the command.</param>
+    /// <param name="commandStatement">The statement of the command the fix was offered for.</param>
+    /// <param name="startAsyncStatement">The StartAsync statement the command is moved after.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The statements to move, in the order they are written.</returns>
+    /// <remarks>
+    /// Moving one command past later commands that stay ahead of StartAsync would run it after them. Each moved
+    /// command lands directly after StartAsync, so those later commands, moved afterwards, would land ahead of it
+    /// as well. Moving the later commands with it keeps every one of them in the order it was written. Only the
+    /// commands the analyzer reports are taken; any other statement between them stays ahead of StartAsync.
+    /// </remarks>
+    private static async Task<List<StatementSyntax>> GetCommandStatementsToMoveAsync(
+        Document document,
+        SyntaxNode root,
+        MethodDeclarationSyntax method,
+        StatementSyntax commandStatement,
+        StatementSyntax startAsyncStatement,
+        CancellationToken cancellationToken)
+    {
+        List<StatementSyntax> commandStatements = new() { commandStatement };
+        ImmutableArray<Diagnostic> diagnostics = await CodeFixHelpers.GetAnalyzerDiagnosticsAsync(document, new BiDiDriver009_CommandExecutionBeforeStartAnalyzer(), cancellationToken).ConfigureAwait(false);
+        foreach (Diagnostic diagnostic in diagnostics.OrderBy(diagnostic => diagnostic.Location.SourceSpan.Start))
+        {
+            InvocationExpressionSyntax laterCommand = root.FindToken(diagnostic.Location.SourceSpan.Start)
+                .Parent!.AncestorsAndSelf()
+                .OfType<InvocationExpressionSyntax>()
+                .First();
+            StatementSyntax laterStatement = laterCommand.FirstAncestorOrSelf<StatementSyntax>()!;
+            if (laterStatement.Parent == commandStatement.Parent
+                && laterStatement.SpanStart > commandStatement.SpanStart
+                && laterStatement.SpanStart < startAsyncStatement.SpanStart
+                && !commandStatements.Contains(laterStatement)
+                && FindMoveTargetStatement(method, laterCommand) == startAsyncStatement)
+            {
+                commandStatements.Add(laterStatement);
+            }
+        }
+
+        return commandStatements;
     }
 
     /// <summary>
@@ -144,15 +186,18 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
     {
         StatementSyntax commandStatement = invocation.FirstAncestorOrSelf<StatementSyntax>()!;
         string? driverVariableName = CodeFixHelpers.GetRootIdentifierName(invocation.Expression);
+        // Only a later StartAsync can be moved after; one before the command means the command follows a StopAsync,
+        // and moving it up would reorder it ahead of the session's other work.
         StatementSyntax? startAsyncStatement = method.Body!.DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
-            .Where(inv => CodeFixHelpers.IsStartAsyncOn(inv, driverVariableName))
+            .Where(inv => inv.SpanStart > invocation.SpanStart && CodeFixHelpers.IsStartAsyncOn(inv, driverVariableName))
             .Select(inv => inv.FirstAncestorOrSelf<StatementSyntax>()!)
             .FirstOrDefault();
 
-        // The driver may never be started at all, which is the very thing the diagnostic reports.
-        // There is then nothing to move the command after.
-        if (startAsyncStatement is null)
+        // The driver may never be started after the command, which is the very thing the diagnostic reports.
+        // There is then nothing to move the command after. Nor is there when the start is written in the command's own
+        // statement, as a later argument of the same Task.WhenAll say.
+        if (startAsyncStatement is null || startAsyncStatement == commandStatement)
         {
             return null;
         }
@@ -170,7 +215,14 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
             return null;
         }
 
+        // A statement moved across a preprocessor directive would change which configuration compiles it.
+        if (commandStatement.Parent!.ContainsDirectives || destinationBlock.ContainsDirectives)
+        {
+            return null;
+        }
+
         return DeclaredLocalsRemainUsable(method, commandStatement, startAsyncStatement, destinationBlock)
+            && !AssignsLocalReadBeforeStart(commandStatement, startAsyncStatement)
             ? startAsyncStatement
             : null;
     }
@@ -203,6 +255,28 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the command statement assigns a variable that code it would move past reads:
+    /// <c>status = await driver.Session.StatusAsync(); Use(status);</c> ahead of the start would read it unassigned.
+    /// </summary>
+    /// <param name="commandStatement">The statement that would be moved.</param>
+    /// <param name="startAsyncStatement">The statement the command would be moved after.</param>
+    /// <returns><see langword="true"/> if moving the statement leaves a read ahead of its assignment; otherwise, <see langword="false"/>.</returns>
+    private static bool AssignsLocalReadBeforeStart(StatementSyntax commandStatement, StatementSyntax startAsyncStatement)
+    {
+        HashSet<string> assignedNames = new(commandStatement.DescendantNodes()
+            .OfType<AssignmentExpressionSyntax>()
+            .Select(assignment => assignment.Left)
+            .OfType<IdentifierNameSyntax>()
+            .Select(target => target.Identifier.ValueText));
+
+        return assignedNames.Count > 0
+            && commandStatement.Parent!.DescendantNodes().OfType<IdentifierNameSyntax>().Any(reference =>
+                reference.SpanStart >= commandStatement.Span.End
+                && reference.SpanStart < startAsyncStatement.Span.End
+                && assignedNames.Contains(reference.Identifier.ValueText));
     }
 
     /// <summary>

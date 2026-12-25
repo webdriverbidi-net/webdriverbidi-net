@@ -5,9 +5,11 @@
 
 namespace WebDriverBiDi.Analyzers.Tests;
 
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.Testing;
 
@@ -126,6 +128,52 @@ public class BiDiDriver037CodeFixProviderTests
             """;
 
         await VerifyFixAsync(testCode, fixedCode, "Value", "value", "its setter is not public", "MyResult");
+    }
+
+    /// <summary>
+    /// Tests that a partial property is fixed on the part that carries the name attribute, whichever
+    /// part that is.
+    /// </summary>
+    /// <param name="definitionAttributes">The attributes written on the defining part.</param>
+    /// <param name="implementationAttributes">The attributes written on the implementing part.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("[JsonPropertyName(\"value\")] ", "")]
+    [InlineData("", "[JsonPropertyName(\"value\")] ")]
+    public async Task PartialProperty_AddsJsonIncludeToThePartWithTheNameAttribute(string definitionAttributes, string implementationAttributes)
+    {
+        const string Template = """
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public partial record MyResult : CommandResult
+                {
+                    DEFINITIONpublic partial string Value { get; internal set; }
+                }
+
+                public partial record MyResult
+                {
+                    IMPLEMENTATIONpublic partial string Value { get => string.Empty; internal set { } }
+                }
+            }
+            """;
+
+        // A diagnostic on a symbol with two declarations is not local to either, which the fix-verification
+        // framework rejects, so the provider is invoked directly.
+        bool onDefinition = definitionAttributes.Length > 0;
+        string testCode = Template
+            .Replace("DEFINITION", definitionAttributes, StringComparison.Ordinal)
+            .Replace("IMPLEMENTATION", implementationAttributes, StringComparison.Ordinal);
+        string fixedCode = Template
+            .Replace("DEFINITION", onDefinition ? "[JsonPropertyName(\"value\")][JsonInclude] " : string.Empty, StringComparison.Ordinal)
+            .Replace("IMPLEMENTATION", onDefinition ? string.Empty : "[JsonPropertyName(\"value\")][JsonInclude] ", StringComparison.Ordinal);
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver037_UnsettableDeserializedPropertyAnalyzer, BiDiDriver037_UnsettableDeserializedPropertyCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        CodeAction action = Assert.Single(actions);
+        Assert.Equal(fixedCode, await AnalyzerTestHelpers.ApplyCodeActionAsync(action, document));
     }
 
     /// <summary>

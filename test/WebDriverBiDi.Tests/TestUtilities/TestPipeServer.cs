@@ -7,8 +7,6 @@ public class TestPipeServer : IPipeServerProcessProvider, IDisposable
 {
     private static readonly string TestPipeServerPath = GetTestPipeServerPath();
 
-    private static readonly TimeSpan ChildExitSafetyBound = TimeSpan.FromSeconds(30);
-
     private bool disposed;
 
     public Process? ServerProcess { get; private set; }
@@ -65,13 +63,12 @@ public class TestPipeServer : IPipeServerProcessProvider, IDisposable
         {
             this.ServerProcess.StandardInput.Write('\n');
 
-            // A safety bound, not a timing expectation: the wait ends when the child exits, so only a
-            // hang is slowed by it. The child is a cold `dotnet <dll>` start, which this file already
-            // allows 30 seconds for elsewhere.
-            bool exited = this.ServerProcess.WaitForExit(ChildExitSafetyBound);
+            // The wait ends when the child exits, so only a hang is slowed by the bound; the child is a cold
+            // `dotnet <dll>` start.
+            bool exited = this.ServerProcess.WaitForExit(TestTimeouts.SafetyBound);
             if (!exited)
             {
-                throw new WebDriverBiDiException($"Test pipe server did not exit within {ChildExitSafetyBound.TotalSeconds} seconds");
+                throw new WebDriverBiDiException($"Test pipe server did not exit within {TestTimeouts.SafetyBound.TotalSeconds} seconds");
             }
         }
     }

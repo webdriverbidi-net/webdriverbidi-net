@@ -5,7 +5,7 @@ using WebDriverBiDi.Protocol;
 
 public class TestPipeConnection : PipeConnection
 {
-    private readonly ObservableEventInvocable<WebDriverBiDiEventArgs> dataSendStartingInvocable = new("connection.dataSendStaring");
+    private readonly ObservableEventSource<WebDriverBiDiEventArgs> dataSendStartingEventSource = new("connection.dataSendStaring");
     private int receiveCallCount;
 
     public TestPipeConnection(IPipeServerProcessProvider pipeServerProcessProvider, TimeProvider? timeProvider = null)
@@ -63,8 +63,8 @@ public class TestPipeConnection : PipeConnection
     /// <remarks>
     /// The real receive loop catches every exception it expects to see, so under normal
     /// operation <c>dataReceiveTask</c> never faults. This seam simulates an unrecoverable
-    /// outer-loop fault so that the fault-observing continuation attached by
-    /// <c>Connection.ObserveReceiveLoopFault</c> can be exercised.
+    /// outer-loop fault so that the fault continuation <c>Connection.StartDataReceiveTask</c>
+    /// attaches can be exercised.
     /// </remarks>
     public Exception? ReceiveLoopOuterFault { get; set; }
 
@@ -118,7 +118,7 @@ public class TestPipeConnection : PipeConnection
         }
     }
 
-    public ObservableEvent<WebDriverBiDiEventArgs> OnDataSendStarting => this.dataSendStartingInvocable;
+    public ObservableEvent<WebDriverBiDiEventArgs> OnDataSendStarting => this.dataSendStartingEventSource.Event;
 
     protected override Task StopConnectionAsync(CancellationToken cancellationToken)
     {
@@ -154,7 +154,7 @@ public class TestPipeConnection : PipeConnection
     protected override async Task SendConnectionDataAsync(ReadOnlyMemory<byte> messageBuffer, CancellationToken cancellationToken = default)
     {
         this.LastSendCancellationToken = cancellationToken;
-        await this.dataSendStartingInvocable.InvokeNotifyObserversAsync(new WebDriverBiDiEventArgs());
+        await this.dataSendStartingEventSource.NotifyObserversAsync(new WebDriverBiDiEventArgs());
 
         if (this.SendBarrier is not null)
         {

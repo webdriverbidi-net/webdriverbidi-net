@@ -12,7 +12,7 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "prefers-color-scheme" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<PrefersColorSchemeMediaFeatureValue>))]
-[StringEnumNullSentinelValue<PrefersColorSchemeMediaFeatureValue>(Reset)]
+[StringEnumNullSentinelValue(Reset)]
 public enum PrefersColorSchemeMediaFeatureValue
 {
     /// <summary>

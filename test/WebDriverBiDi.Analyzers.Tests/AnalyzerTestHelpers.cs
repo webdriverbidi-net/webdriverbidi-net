@@ -162,6 +162,33 @@ public static class AnalyzerTestHelpers
         where TAnalyzer : DiagnosticAnalyzer, new()
         where TCodeFix : CodeFixProvider, new()
     {
+        CodeFixRun run = await RunCodeFixProviderAsync<TAnalyzer, TCodeFix>(source, referenceWebDriverBiDi, languageVersion, additionalSource);
+        return new CodeActionsResult(run.Actions, run.Document);
+    }
+
+    /// <summary>
+    /// Asserts that the analyzer reports a diagnostic in the source and that the code fix provider offers no action for
+    /// it.
+    /// </summary>
+    /// <typeparam name="TAnalyzer">The type of analyzer to run.</typeparam>
+    /// <typeparam name="TCodeFix">The type of code fix provider to invoke.</typeparam>
+    /// <param name="source">The source code to analyze.</param>
+    /// <param name="referenceWebDriverBiDi">Whether the analyzed source needs the library's real types.</param>
+    /// <param name="additionalSource">A second document in the same compilation, or <see langword="null"/>.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous assertion.</returns>
+    internal static async Task AssertNoCodeActionAsync<TAnalyzer, TCodeFix>(string source, bool referenceWebDriverBiDi = true, string? additionalSource = null)
+        where TAnalyzer : DiagnosticAnalyzer, new()
+        where TCodeFix : CodeFixProvider, new()
+    {
+        CodeFixRun run = await RunCodeFixProviderAsync<TAnalyzer, TCodeFix>(source, referenceWebDriverBiDi, LanguageVersion.Default, additionalSource);
+        Assert.NotEmpty(run.Diagnostics);
+        Assert.Empty(run.Actions);
+    }
+
+    private static async Task<CodeFixRun> RunCodeFixProviderAsync<TAnalyzer, TCodeFix>(string source, bool referenceWebDriverBiDi, LanguageVersion languageVersion, string? additionalSource)
+        where TAnalyzer : DiagnosticAnalyzer, new()
+        where TCodeFix : CodeFixProvider, new()
+    {
         ImmutableArray<MetadataReference> references = await ReferenceAssemblies.Net.Net100.ResolveAsync(LanguageNames.CSharp, CancellationToken.None);
         if (referenceWebDriverBiDi)
         {
@@ -195,7 +222,7 @@ public static class AnalyzerTestHelpers
             await provider.RegisterCodeFixesAsync(context);
         }
 
-        return new CodeActionsResult(actions, document);
+        return new CodeFixRun(diagnostics, actions, document);
     }
 
     /// <summary>
@@ -318,4 +345,6 @@ public static class AnalyzerTestHelpers
     /// <param name="Actions">The registered code actions.</param>
     /// <param name="Document">The analyzed document.</param>
     internal sealed record CodeActionsResult(IReadOnlyList<CodeAction> Actions, Document Document);
+
+    private sealed record CodeFixRun(ImmutableArray<Diagnostic> Diagnostics, IReadOnlyList<CodeAction> Actions, Document Document);
 }

@@ -20,7 +20,7 @@ Module commands fall into two categories based on their `CommandParameters`:
 
 [!code-csharp[Optional Parameters](../../code/api-design/TimeoutAndCancellationSamples.cs#OptionalParameters)]
 
-**Commands with required parameters** always require a parameters object, because the parameters type has required members. Some of them also expose a static "reset" property that clears a value on the remote end. Passing no parameters would be ambiguous—are you setting or resetting?
+**Commands with required parameters** always require a parameters object, either because the parameters type has required members, or because it exposes a static "reset" property that clears a value on the remote end. For the second kind, passing no parameters would be ambiguous—are you setting or resetting? The table's right-hand column lists the commands of that kind, whose parameters can otherwise be constructed with no arguments.
 
 [!code-csharp[Required Parameters](../../code/api-design/TimeoutAndCancellationSamples.cs#RequiredParameters)]
 
@@ -64,14 +64,14 @@ The static property returns a typed *value* to assign to a specific property on 
 
 Assigning C# `null` to either property omits it from the JSON payload entirely, leaving the current value on the remote end unchanged. The sentinel is the only way to emit an explicit JSON `null` for these fields.
 
-BIDI014 does **not** apply to property-level sentinel classes. Using `new SetViewportCommandParameters()` without any properties is valid — it sends a command that leaves both viewport and device pixel ratio at their current values.
+BIDI014 does **not** apply to property-level sentinel classes. The command still needs its scope: set exactly one of `BrowsingContextId` and `UserContexts`, or the remote end rejects it as an invalid argument. A command-level reset needs its scope too, as the `Contexts` list in the sample above shows.
 
 ### Optional List Properties
 
 Optional lists follow the cardinality the protocol gives them. The rules apply to every type serialized into a command payload, not only to the `CommandParameters` roots: a list nested inside a sent object (`CapabilitiesRequest.FirstMatch`, `ScanRecord.UUIDs`, `ClientHintsMetadata.Brands`) follows the same rules as one declared on the parameters type itself.
 
 - **Optional lists** (`Contexts`, `UserContexts`, `StartNodes`, `Arguments`, `UrlPatterns`, `PageRanges`, ...): the property is read-only and always initialized (`List<string> Contexts { get; }`). Populate it with a collection initializer or `.Add()`. While empty it is omitted from the JSON payload; an empty array is never sent. Where the CDDL is `[+x]` the browser would reject an empty array; where it is `[*x]` the specification treats an absent field and an empty array identically.
-- **The exception** — `Headers` and `Cookies` on `ContinueRequest`, `ContinueResponse` and `ProvideResponse`, and `Brands` and `FullVersionList` on `ClientHintsMetadata`: the property is nullable and settable, because the protocol gives a present-but-empty array a distinct meaning. `FormFactors` on `ClientHintsMetadata` shares that shape for parity with its two siblings, although the specification's client hints emulation does not yet use it. For the network lists, `[]` replaces the headers or cookies with none while omission keeps the originals; for the client hints, `[]` overrides the browser's own value with an empty one while omission leaves the browser's value in place. `null` omits the property; an empty list sends `[]`.
+- **The exception** — `Headers` and `Cookies` on `ContinueRequest`, `ContinueResponse` and `ProvideResponse`, and `Brands` and `FullVersionList` on `ClientHintsMetadata`: the property is nullable and settable, because the protocol gives a present-but-empty array a distinct meaning. For the network lists, `[]` replaces the headers or cookies with none while omission keeps the originals; for the client hints, `[]` overrides the browser's own value with an empty one while omission leaves the browser's value in place. `null` omits the property; an empty list sends `[]`.
 - **Required lists** (`Phases`, `Actions`, `Handles`, `Headers` on `SetExtraHeaders`, ...): read-only and always initialized, never settable.
 
 Always check the XML documentation on the property for the rationale. See [Core Concepts - Command Parameters](../core-concepts.md#command-parameters) for details.
@@ -140,7 +140,7 @@ Values are exposed as `ReceivedDataDictionary` entries: strings, `bool`, `long` 
 
 **Note:** The remote end must support the extension fields you send. Sending unknown properties may be ignored or cause an error depending on the implementation. Consult the protocol specification or your browser/driver documentation for supported extensions.
 
-**AOT and trimming:** Because `AdditionalData` is typed as `Dictionary<string, object?>`, values stored in it are serialized through reflection-based `JsonSerializer` overloads rather than the source-generated context. This is not compatible with native AOT or IL trimming unless every value's runtime type is registered via [`BiDiDriver.RegisterTypeInfoResolverAsync`](../../api/WebDriverBiDi.BiDiDriver.yml) before the command is sent. The [BIDI022](analyzers.md#available-analyzers) analyzer flags every write to `AdditionalData` as a reminder. See [AOT Compatibility](aot-compatibility.md) for the pattern.
+**AOT and trimming:** Because `AdditionalData` is typed as `Dictionary<string, object?>`, each value is serialized by its runtime type when the command is sent. The library's own context registers `string`, `bool`, `int`, `long`, `uint`, `ulong`, `double`, `decimal`, `DateTime`, `object`, `List<object?>` and `Dictionary<string, object?>`, so values of those types need nothing under native AOT or IL trimming; a value of any other type needs a context that includes it, registered via [`BiDiDriver.RegisterTypeInfoResolverAsync`](../../api/WebDriverBiDi.BiDiDriver.yml) before the command is sent. The [BIDI022](analyzers.md#available-analyzers) analyzer flags writes whose value is not one of those types. See [AOT Compatibility](aot-compatibility.md) for the pattern.
 
 ## Timeout and Cancellation
 
@@ -168,7 +168,7 @@ The library uses `TransportErrorBehavior` (Ignore, Collect, Terminate) to contro
 | Property | Default | Controls |
 |----------|---------|----------|
 | `EventHandlerExceptionBehavior` | Ignore | Exceptions thrown by event handlers |
-| `ProtocolErrorBehavior` | Ignore | An error response or registered event whose payload cannot be deserialized; an unexpected failure while processing a message |
+| `ProtocolErrorBehavior` | Ignore | An error response that matches no pending command, or a registered event, whose payload cannot be deserialized (a malformed error response for a pending command fails that command instead); an unexpected failure while processing a message |
 | `UnknownMessageBehavior` | Ignore | A message that is not valid JSON, or not a command response, error response or registered event |
 | `UnexpectedErrorBehavior` | Ignore | Error response with no corresponding command |
 

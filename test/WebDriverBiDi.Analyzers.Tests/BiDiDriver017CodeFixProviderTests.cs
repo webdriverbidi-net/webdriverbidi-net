@@ -40,7 +40,7 @@ public class BiDiDriver017CodeFixProviderTests
                     public void TestMethod()
                     {
                         ClientHintsMetadata parameters = new ClientHintsMetadata();
-                        parameters.FormFactors.Add("proxy1");
+                        parameters.Brands.Add(new BrandVersion("brand", "1"));
                     }
                 }
             }
@@ -69,7 +69,7 @@ public class BiDiDriver017CodeFixProviderTests
                     public void TestMethod()
                     {
                         ClientHintsMetadata parameters = new ClientHintsMetadata();
-                        {|#0:parameters.FormFactors|}.Add("proxy1");
+                        {|#0:parameters.Brands|}.Add(new BrandVersion("brand", "1"));
                     }
                 }
             }
@@ -87,7 +87,7 @@ public class BiDiDriver017CodeFixProviderTests
                     public void TestMethod()
                     {
                         ClientHintsMetadata parameters = new ClientHintsMetadata();
-                        (parameters.FormFactors ??= new List<string>()).Add("proxy1");
+                        (parameters.Brands ??= new List<BrandVersion>()).Add(new BrandVersion("brand", "1"));
                     }
                 }
             }
@@ -95,7 +95,7 @@ public class BiDiDriver017CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("string", "FormFactors");
+            .WithArguments("BrandVersion", "Brands");
 
         RealAssemblyCodeFixTest<BiDiDriver017_NullableListAddAnalyzer, BiDiDriver017_NullableListAddCodeFixProvider> testState = new()
         {
@@ -190,5 +190,101 @@ public class BiDiDriver017CodeFixProviderTests
         testState.ExpectedDiagnostics.Add(expected0);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task CodeFix_ReceiverStartingWithCallOrAfterDirective_RewritesTheReceiverOnly()
+    {
+        string testCode = """
+            #nullable enable
+            using WebDriverBiDi.Network;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private readonly Factory factory = new Factory();
+
+                    public void TestMethod(Header header)
+                    {
+                        {|#0:GetParameters().Headers|}.Add(header);
+                        {|#1:this.factory.Create().Headers|}.Add(header);
+            #if true
+                        {|#2:GetParameters().Headers|}.Add(header);
+            #endif
+                    }
+
+                    private static ContinueRequestCommandParameters GetParameters() => new ContinueRequestCommandParameters("requestId");
+                }
+
+                public class Factory
+                {
+                    public ContinueRequestCommandParameters Create() => new ContinueRequestCommandParameters("requestId");
+                }
+            }
+            """;
+
+        string fixedCode = """
+            #nullable enable
+            using WebDriverBiDi.Network;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private readonly Factory factory = new Factory();
+
+                    public void TestMethod(Header header)
+                    {
+                        (GetParameters().Headers ??= new System.Collections.Generic.List<Header>()).Add(header);
+                        (this.factory.Create().Headers ??= new System.Collections.Generic.List<Header>()).Add(header);
+            #if true
+                        (GetParameters().Headers ??= new System.Collections.Generic.List<Header>()).Add(header);
+            #endif
+                    }
+
+                    private static ContinueRequestCommandParameters GetParameters() => new ContinueRequestCommandParameters("requestId");
+                }
+
+                public class Factory
+                {
+                    public ContinueRequestCommandParameters Create() => new ContinueRequestCommandParameters("requestId");
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver017_NullableListAddAnalyzer, BiDiDriver017_NullableListAddCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        for (int location = 0; location < 3; location++)
+        {
+            testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(location).WithArguments("Header", "Headers"));
+        }
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task CodeFix_ReceiverThroughConditionalAccess_NotOffered()
+    {
+        string testCode = """
+            #nullable enable
+            using WebDriverBiDi.Network;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ContinueRequestCommandParameters? parameters, Header header)
+                    {
+                        parameters?.Headers.Add(header);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver017_NullableListAddAnalyzer, BiDiDriver017_NullableListAddCodeFixProvider>(testCode);
     }
 }

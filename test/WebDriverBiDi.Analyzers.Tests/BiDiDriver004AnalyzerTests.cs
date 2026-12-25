@@ -803,6 +803,9 @@ public class BiDiDriver004AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public delegate Task ScriptRunnerModule(string script, CancellationToken cancellationToken = default);
             }
 
@@ -929,4 +932,66 @@ public class BiDiDriver004AnalyzerTests
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
 
+
+    [Fact]
+    public async Task ModuleCall_WhoseTokenOverloadDoesNotTakeItsArguments_IsReportedOnlyWhereATokenFits()
+    {
+        // SendAsync(int) has no overload taking an int and a token, so no token can be added to the call as written;
+        // FetchAsync(int) has one, and is reported through a conditional access too.
+        string testCode = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class CustomModule : Module
+                {
+                    public CustomModule(IBiDiModuleHost host)
+                        : base(host)
+                    {
+                    }
+
+                    public override string ModuleName => "custom";
+
+                    public Task<int> SendAsync(int value) => Task.FromResult(value);
+
+                    public Task<int> SendAsync(string value, CancellationToken token) => Task.FromResult(1);
+
+                    public Task<int> SendManyAsync(params int[] values) => Task.FromResult(1);
+
+                    public Task<int> SendManyAsync(CancellationToken token, params int[] values) => Task.FromResult(1);
+
+                    public Task<int> FetchAsync(int value) => Task.FromResult(value);
+
+                    public Task<int> FetchAsync(int value, CancellationToken stop) => Task.FromResult(value);
+
+                    public Task<int> NavigateAsync(int value) => Task.FromResult(value);
+
+                    public Task<int> NavigateAsync(string value, CancellationToken token) => Task.FromResult(1);
+
+                    public Task<int> ReloadAsync(int value) => Task.FromResult(value);
+
+                    public Task<int> ReloadAsync(int value, CancellationToken stop) => Task.FromResult(value);
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(CustomModule module, CustomModule? maybe)
+                    {
+                        await module.SendAsync(1);
+                        await module.SendManyAsync(1, 2);
+                        await maybe?.SendAsync(1)!;
+                        await {|#0:module.FetchAsync(1)|};
+                        await maybe?{|#1:.FetchAsync(1)|}!;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver004_CancellationTokenSuggestionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(0).WithArguments("FetchAsync"),
+            new DiagnosticResult(BiDiDriver004_CancellationTokenSuggestionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(1).WithArguments("FetchAsync"));
+    }
 }

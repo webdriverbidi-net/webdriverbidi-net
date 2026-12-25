@@ -90,7 +90,7 @@ Connections have three timeout properties (default: 10 seconds each):
 
 [!code-csharp[Timeout Settings](../../code/advanced/ConnectionManagementSamples.cs#TimeoutSettings)]
 
-**StartupTimeout**: Connection establishment timeout. WebSocket connections retry every 500ms until the timeout elapses, and each individual connect attempt is bounded by the time remaining in the budget, so a host that never completes the handshake cannot hold `StartAsync` open past the timeout. When the budget is exhausted, `StartAsync` throws `WebDriverBiDiTimeoutException`.
+**StartupTimeout**: Connection establishment timeout. WebSocket connections retry every 500ms until the timeout elapses, and each individual connect attempt is bounded by the time remaining in the budget, so a host that never completes the handshake cannot hold `StartAsync` open past the timeout. When the budget is exhausted, `StartAsync` throws `WebDriverBiDiTimeoutException`, whose `InnerException` is the `WebSocketException` the last failed attempt raised, if any attempt failed.
 
 **ShutdownTimeout**: Bounds shutting the connection down. It bounds the transport's own close (e.g., the WebSocket close handshake), and it separately bounds the wait for the connection's receive loop to finish. That wait happens at both ends of a session: `StopAsync` waits for the loop it is ending, and `StartAsync` waits for a loop a previous `StopAsync` had to abandon, since a second loop must not run alongside it. A receive-loop wait that is not satisfied does not throw — it raises a `Warn` message on `OnLogMessage` and proceeds, leaving the loop running in the background; `StartAsync` then refuses to begin a new session while it is, throwing `WebDriverBiDiConnectionException`. Note that this is distinct from `Transport.ShutdownTimeout`, described below.
 
@@ -392,7 +392,9 @@ You can create custom connection implementations for experimental transports.
 `StartAsync`, `StopAsync` and `DisposeAsync` are implemented by `Connection` itself and cannot be
 overridden: the sequence each performs is the same for every transport, and several of its steps are
 required in a particular order, so the base class owns all of it. A custom connection supplies only
-the transport-specific parts, as `protected` overrides:
+the transport-specific parts: the public abstract `ConnectionKind` property, which names the transport (the
+library's own connections return `ConnectionKind.WebSocket` and `ConnectionKind.Pipes`), and these `protected`
+overrides:
 
 | Member | What it supplies |
 | --- | --- |
@@ -410,7 +412,7 @@ A custom connection also inherits members it does not have to supply, but will g
 | --- | --- |
 | `NotifyDataReceivedObserverAsync` | `protected`. Call from the receive loop to deliver a completed message, transferring ownership of its pooled memory. Does nothing when the accumulator is empty, so it is safe to call at every point a message may have completed. An overload takes an `IMemoryOwner<byte>` and a length instead, for a connection that already holds the complete message in pooled memory; it rejects a length outside that memory. Either way it is the only way to raise `OnDataReceived`. |
 | `LogAsync` | `protected`. Raises `OnLogMessage` at the given level, or at `Info` when no level is given, discarding a message that `LogLevel` excludes. It is the only way to raise that event. |
-| `NotifyConnectionErrorObserversAsync` | `protected`. Call from the receive loop, as its last act, when a failure ends it. Logs the message at `Error` and raises `OnConnectionError`, and is the only way to raise that event. The observers are notified even if logging the message fails. |
+| `NotifyConnectionErrorObserversAsync` | `protected`. Call from the receive loop, as its last act, when a failure ends it. Logs the message at `Error` and raises `OnConnectionError`. The observers are notified even if logging the message fails. An exception that escapes the receive loop outside a stop is reported through this method on the loop's behalf. |
 | `NotifyRemoteDisconnectedObserversAsync` | `protected`. Call from the receive loop, as its last act, when the remote end closes the connection. Raises `OnRemoteDisconnected`, and is the only way to raise that event. |
 | `ConnectionCancellationToken` | `protected`, read-only. The token cancelled when the connection stops. Use it rather than the cancellation source, which is disposed while the receive loop may still be running. |
 | `DataReceiveTask` | `protected`, read-only. The task the receive loop runs on, for a shutdown that needs to observe it. |
@@ -419,9 +421,10 @@ A custom connection also inherits members it does not have to supply, but will g
 | `DataSendSemaphore` | `protected`, read-only. Serializes sends: `SendDataAsync` holds it around `SendConnectionDataAsync`. A connection that writes to its transport from anywhere else must take it too, or the two writes can interleave. |
 
 `IsActive` is implemented by `Connection` itself. A connection is active while `IsConnectionOpen` reports it
-open and its receive loop has not reported that it ended. Both notification methods mark the connection
-inactive before they notify anyone, and it stays inactive until the next `StartAsync` starts a new loop,
-even though the underlying channel may still be open. That ordering is what lets a `Transport` recover from
+open and its receive loop is still running. Both notification methods mark the connection inactive before
+they notify anyone, a loop that has returned or thrown leaves it inactive whether or not it reported
+anything, and it stays inactive until the next `StartAsync` starts a new loop, even though the underlying
+channel may still be open. That ordering is what lets a `Transport` recover from
 the loss: its next connect starts the connection again instead of adopting it, because a connection that
 nothing reads can never answer a command. `DisposeAsync` still stops a connection whose channel is open,
 whatever the state of its loop.

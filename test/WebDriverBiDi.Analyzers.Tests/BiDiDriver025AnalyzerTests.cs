@@ -346,8 +346,7 @@ public class BiDiDriver025AnalyzerTests
     [Fact]
     public async Task AddObserverNoArguments_NoDiagnostic()
     {
-        // A same-named AddObserver returning EventObserver but taking no arguments has no handler
-        // argument to inspect. Cannot be reproduced against the real API.
+        // A same-named AddObserver on another type is not the library's.
         string testCode = """
             using WebDriverBiDi;
             using WebDriverBiDi.Log;
@@ -516,5 +515,88 @@ public class BiDiDriver025AnalyzerTests
         };
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task AsyncVoidLambdaWithExplicitReturnType_NamesItALambda()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        driver.Log.OnEntryAdded.AddObserver({|#0:async void (e) => await Task.Yield()|});
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver025_AsyncVoidEventHandlerAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver025_AsyncVoidEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("lambda"));
+    }
+
+    /// <summary>
+    /// Tests that an async void handler is reported when AddObserver is reached through a conditional access.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AsyncVoidMethodGroup_OnConditionalReceiver_ReportsWarning()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ObservableEvent<EntryAddedEventArgs>? maybe)
+                    {
+                        var observer = maybe?.AddObserver({|#0:HandleEntry|});
+                    }
+
+                    private async void HandleEntry(EntryAddedEventArgs e)
+                    {
+                        await Task.Yield();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver025_AsyncVoidEventHandlerAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver025_AsyncVoidEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("HandleEntry"));
+    }
+
+    /// <summary>
+    /// Tests that an invocation that names no method, such as a call of a delegate a cast yields, is passed over.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task InvocationThatNamesNoMethod_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod()
+                    {
+                        ((Action)(() => { }))();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver025_AsyncVoidEventHandlerAnalyzer>(testCode);
     }
 }

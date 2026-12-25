@@ -47,6 +47,7 @@ WebDriverBiDi.NET enables sophisticated browser automation scenarios:
 - [Your First WebDriverBiDi Application](articles/first-application.md)
 - [Browser Setup Guide](articles/browser-setup.md)
 - [Quick Reference](articles/quick-reference.md): a cheat sheet of the most-used commands
+- [Using with Coding Agents](articles/coding-agents.md)
 
 ### Core Concepts
 - [Understanding the Architecture](articles/architecture.md)
@@ -85,6 +86,7 @@ WebDriverBiDi.NET enables sophisticated browser automation scenarios:
 - [Roslyn Analyzers](articles/advanced/analyzers.md)
 - [Observability](articles/advanced/observability.md)
 - [Structured Logging (WebDriverBiDi.Logging)](articles/advanced/webdriverbidi-logging.md)
+- [Conveniences (WebDriverBiDi.Extensions)](articles/advanced/webdriverbidi-extensions.md)
 - [API Design Guide](articles/advanced/api-design.md)
 - [Error Handling](articles/advanced/error-handling.md)
 - [Performance Considerations](articles/advanced/performance.md)

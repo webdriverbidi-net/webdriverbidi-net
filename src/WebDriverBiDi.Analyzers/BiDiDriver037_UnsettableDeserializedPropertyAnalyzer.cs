@@ -9,6 +9,7 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 /// <summary>
@@ -72,14 +73,18 @@ public class BiDiDriver037_UnsettableDeserializedPropertyAnalyzer : DiagnosticAn
     private static void AnalyzeProperty(SymbolAnalysisContext context, DeserializedTypeSymbols symbols)
     {
         IPropertySymbol property = (IPropertySymbol)context.Symbol;
-        if (property.IsStatic || property.IsIndexer)
+
+        // A partial property is seen once for each of its two parts, which share their attributes and accessors; it
+        // is judged through its defining part.
+        if (property.IsStatic || property.IsIndexer || property.PartialDefinitionPart is not null)
         {
             return;
         }
 
         // The name attribute is what marks the property as one the remote end's payload fills. A
         // property without it may be anything, including state the type computes for itself.
-        string? jsonName = GetAttribute(property, symbols.PropertyName)?.ConstructorArguments.FirstOrDefault().Value as string;
+        AttributeData? nameAttribute = GetAttribute(property, symbols.PropertyName);
+        string? jsonName = nameAttribute?.ConstructorArguments.FirstOrDefault().Value as string;
         if (jsonName is null
             || GetAttribute(property, symbols.Include) is not null
             || IsAlwaysIgnored(GetAttribute(property, symbols.Ignore))
@@ -105,7 +110,10 @@ public class BiDiDriver037_UnsettableDeserializedPropertyAnalyzer : DiagnosticAn
             return;
         }
 
-        context.ReportDiagnostic(Diagnostic.Create(Rule, property.Locations[0], property.Name, jsonName, reason, property.ContainingType.Name));
+        // Reported on the declaration that carries the name attribute, which for a partial property may be either part;
+        // that is where the fix adds [JsonInclude]. A property with a setter to report is always declared as one.
+        PropertyDeclarationSyntax declaration = nameAttribute!.ApplicationSyntaxReference!.GetSyntax(context.CancellationToken).FirstAncestorOrSelf<PropertyDeclarationSyntax>()!;
+        context.ReportDiagnostic(Diagnostic.Create(Rule, declaration.Identifier.GetLocation(), property.Name, jsonName, reason, property.ContainingType.Name));
     }
 
     /// <summary>

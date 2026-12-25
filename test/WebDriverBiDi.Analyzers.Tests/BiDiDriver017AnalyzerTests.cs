@@ -33,7 +33,7 @@ public class BiDiDriver017AnalyzerTests
                     public void TestMethod()
                     {
                         ClientHintsMetadata parameters = new ClientHintsMetadata();
-                        {|#0:parameters.FormFactors|}.Add("proxy1");
+                        {|#0:parameters.Brands|}.Add(new BrandVersion("brand", "1"));
                     }
                 }
             }
@@ -41,7 +41,7 @@ public class BiDiDriver017AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("string", "FormFactors");
+            .WithArguments("BrandVersion", "Brands");
 
         RealAssemblyAnalyzerTest<BiDiDriver017_NullableListAddAnalyzer> testState = new()
         {
@@ -71,7 +71,7 @@ public class BiDiDriver017AnalyzerTests
                     public void TestMethod()
                     {
                         ClientHintsMetadata parameters = new ClientHintsMetadata();
-                        (parameters.FormFactors ??= new List<string>()).Add("proxy1");
+                        (parameters.Brands ??= new List<BrandVersion>()).Add(new BrandVersion("brand", "1"));
                     }
                 }
             }
@@ -172,6 +172,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class TestClass
                 {
                     public List<string>? Items { get; set; }
@@ -212,6 +215,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class TestClass
                 {
                     public List<string>? Items { get; set; }
@@ -252,6 +258,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class TestClass
                 {
                     public List<string>? Items { get; set; }
@@ -292,6 +301,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class TestClass
                 {
                     public IList<string>? Items { get; set; }
@@ -332,6 +344,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class TestClass
                 {
                     public ICollection<string>? Items { get; set; }
@@ -1055,7 +1070,7 @@ public class BiDiDriver017AnalyzerTests
                     {
                         ClientHintsMetadata p = new ClientHintsMetadata();
                         // null-conditional ?.Add — should be suppressed (line 84)
-                        p.FormFactors?.Add("item");
+                        p.Brands?.Add(new BrandVersion("brand", "1"));
                     }
                 }
             }
@@ -1090,8 +1105,8 @@ public class BiDiDriver017AnalyzerTests
                     public void TestMethod()
                     {
                         ClientHintsMetadata p = new ClientHintsMetadata();
-                        // (p.FormFactors ??= new List<string>()).Add(...) — suppressed (line 90)
-                        (p.FormFactors ??= new List<string>()).Add("item");
+                        // (p.Brands ??= new List<BrandVersion>()).Add(...) — suppressed (line 90)
+                        (p.Brands ??= new List<BrandVersion>()).Add(new BrandVersion("brand", "1"));
                     }
                 }
             }
@@ -1190,6 +1205,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters { }
 
                 public class TestCommandParameters : CommandParameters
@@ -1283,6 +1301,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public abstract class CommandParameters { }
 
                 public class TestCommandParameters : CommandParameters
@@ -1336,6 +1357,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class Parameters
                 {
                     public ICollection<string>? Contexts { get; set; }
@@ -1501,6 +1525,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class ListOwner
                 {
                     public List<string>? InitOnlyItems { get; init; }
@@ -1580,6 +1607,9 @@ public class BiDiDriver017AnalyzerTests
 
             namespace WebDriverBiDi.TestApp
             {
+                // Declaring the driver makes this compilation stand in for the library.
+                public class BiDiDriver { }
+
                 public class TestClass
                 {
                     public IList? Items { get; set; }
@@ -1599,5 +1629,375 @@ public class BiDiDriver017AnalyzerTests
         };
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task NullableEnabledContext_AddAfterCoalescingAssignment_NoDiagnostic()
+    {
+        // The compiler proves the list exists, as the common-pitfalls sample relies on.
+        string testCode = """
+            #nullable enable
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ContinueRequestCommandParameters parameters, Header header, List<Header> other, bool flag)
+                    {
+                        parameters.Headers ??= new List<Header>();
+                        parameters.Headers.Add(header);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task NullableEnabledContext_AddInsideNullCheck_NoDiagnostic()
+    {
+        string testCode = """
+            #nullable enable
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ContinueRequestCommandParameters parameters, Header header, List<Header> other, bool flag)
+                    {
+                        if (parameters.Headers is not null)
+                        {
+                            parameters.Headers.Add(header);
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task NullableDisabledContext_AddAfterCoalescingAssignment_NoDiagnostic()
+    {
+        // With nullable analysis off there is no flow state, so the earlier assignment is read from the block.
+        string testCode = """
+            #nullable disable
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ContinueRequestCommandParameters parameters, Header header, List<Header> other, bool flag)
+                    {
+                        parameters.Headers ??= new List<Header>();
+                        parameters.Headers.Add(header);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task NullableDisabledContext_AddAfterAssignmentOfNewList_NoDiagnostic()
+    {
+        string testCode = """
+            #nullable disable
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ContinueRequestCommandParameters parameters, Header header, List<Header> other, bool flag)
+                    {
+                        parameters.Headers = new List<Header>();
+                        parameters.Headers.Add(header);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task NullableDisabledContext_AddAfterAssignmentOfCollectionExpression_NoDiagnostic()
+    {
+        string testCode = """
+            #nullable disable
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ContinueRequestCommandParameters parameters, Header header, List<Header> other, bool flag)
+                    {
+                        parameters.Headers = [];
+                        parameters.Headers.Add(header);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task NullableDisabledContext_AddAfterAssignmentOfOtherValue_ReportsWarning()
+    {
+        // An assigned value other than a new list may still be null.
+        string testCode = """
+            #nullable disable
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ContinueRequestCommandParameters parameters, Header header, List<Header> other, bool flag)
+                    {
+                        parameters.Headers = other;
+                        {|#0:parameters.Headers|}.Add(header);
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("Header", "Headers");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode, expected);
+    }
+
+    [Fact]
+    public async Task NullableDisabledContext_AddAfterAssignmentOfOtherProperty_ReportsWarning()
+    {
+        string testCode = """
+            #nullable disable
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ContinueRequestCommandParameters parameters, Header header, List<Header> other, bool flag)
+                    {
+                        parameters.Cookies ??= new List<CookieHeader>();
+                        {|#0:parameters.Headers|}.Add(header);
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("Header", "Headers");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode, expected);
+    }
+
+    [Fact]
+    public async Task NullableDisabledContext_AddAsEmbeddedStatement_ReportsWarning()
+    {
+        string testCode = """
+            #nullable disable
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ContinueRequestCommandParameters parameters, Header header, List<Header> other, bool flag)
+                    {
+                        if (flag)
+                            {|#0:parameters.Headers|}.Add(header);
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("Header", "Headers");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode, expected);
+    }
+
+    [Fact]
+    public async Task NullableDisabledContext_AddInExpressionBodiedMethod_ReportsWarning()
+    {
+        string testCode = """
+            #nullable disable
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ContinueRequestCommandParameters parameters, Header header) => {|#0:parameters.Headers|}.Add(header);
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("Header", "Headers");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode, expected);
+    }
+
+    [Fact]
+    public async Task ConsumerTypeInNamespaceUnderLibraryName_ReportsNothing()
+    {
+        // A consumer's own assembly may use a namespace under WebDriverBiDi; its types are not the library's.
+        string test = """
+            #nullable enable
+            using System.Collections.Generic;
+
+            namespace WebDriverBiDi.Contrib
+            {
+                public class Batch
+                {
+                    public List<string>? Items { get; set; }
+
+                    public void Fill()
+                    {
+            #nullable disable
+                        Items.Add("item");
+            #nullable restore
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(test);
+    }
+
+    [Fact]
+    public async Task NullableDisabledContext_GuardedOrInitializedList_ReportedOnlyWhenNeither()
+    {
+        // With no flow state, a null test guarding the call, or a declaration whose object initializer assigns the list,
+        // shows the list exists.
+        string testCode = """
+            #nullable disable
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private const List<Header> NoHeaders = null;
+
+                    private ContinueRequestCommandParameters field = new ContinueRequestCommandParameters("requestId");
+
+                    public void TestMethod(ContinueRequestCommandParameters given, Header header, bool flag, List<Header> others)
+                    {
+                        if (given.Headers != null && flag)
+                        {
+                            given.Headers.Add(header);
+                        }
+
+                        if (given.Headers != others)
+                        {
+                            {|#2:given.Headers|}.Add(header);
+                        }
+
+                        if (others != given.Headers)
+                        {
+                            {|#3:given.Headers|}.Add(header);
+                        }
+
+                        if (others is not null)
+                        {
+                            {|#4:given.Headers|}.Add(header);
+                        }
+
+                        if (given.Headers is { })
+                        {
+                            {|#5:given.Headers|}.Add(header);
+                        }
+
+                        if (given.Headers is not NoHeaders)
+                        {
+                            {|#6:given.Headers|}.Add(header);
+                        }
+
+                        ContinueRequestCommandParameters unrelated = new ContinueRequestCommandParameters("requestId");
+                        {|#7:this.field.Headers|}.Add(header);
+
+                        if (given.Headers != null)
+                        {
+                            given.Headers.Add(header);
+                        }
+
+                        if (flag && given.Headers is not null)
+                        {
+                            given.Headers.Add(header);
+                        }
+
+                        if ((null != given.Headers))
+                        {
+                            given.Headers.Add(header);
+                        }
+
+                        ContinueRequestCommandParameters initialized = new ContinueRequestCommandParameters("requestId") { Headers = new List<Header>() };
+                        initialized.Headers.Add(header);
+
+                        ContinueRequestCommandParameters other = new ContinueRequestCommandParameters("requestId") { Cookies = new List<CookieHeader>() };
+                        {|#0:other.Headers|}.Add(header);
+
+                        if (given.Headers == null)
+                        {
+                            {|#1:given.Headers|}.Add(header);
+                        }
+                    }
+                }
+
+                public class DerivedParameters : ContinueRequestCommandParameters
+                {
+                    public DerivedParameters()
+                        : base("requestId")
+                    {
+                    }
+
+                    public void Fill(Header header)
+                    {
+                        ContinueRequestCommandParameters unrelated = new ContinueRequestCommandParameters("requestId");
+                        {|#8:Headers|}.Add(header);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Header", "Headers"),
+            new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(1).WithArguments("Header", "Headers"),
+            new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(2).WithArguments("Header", "Headers"),
+            new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(3).WithArguments("Header", "Headers"),
+            new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(4).WithArguments("Header", "Headers"),
+            new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(5).WithArguments("Header", "Headers"),
+            new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(6).WithArguments("Header", "Headers"),
+            new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(7).WithArguments("Header", "Headers"),
+            new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(8).WithArguments("Header", "Headers"));
     }
 }

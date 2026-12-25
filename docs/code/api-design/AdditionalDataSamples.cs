@@ -66,25 +66,28 @@ public static class AdditionalDataSamples
     /// <summary>
     /// Command-level reset: a static property returning a configured parameters instance.
     /// </summary>
-    public static async Task CommandLevelReset(BiDiDriver driver)
+    public static async Task CommandLevelReset(BiDiDriver driver, string contextId)
     {
         #region CommandLevelReset
-        // ResetTimeZoneOverride returns a SetTimeZoneOverrideCommandParameters instance
-        await driver.Emulation.SetTimeZoneOverrideAsync(
-            SetTimeZoneOverrideCommandParameters.ResetTimeZoneOverride);
+        // ResetTimeZoneOverride returns a new SetTimeZoneOverrideCommandParameters instance,
+        // which still needs the scope to reset: a context or a user-context list
+        SetTimeZoneOverrideCommandParameters reset = SetTimeZoneOverrideCommandParameters.ResetTimeZoneOverride;
+        reset.Contexts.Add(contextId);
+        await driver.Emulation.SetTimeZoneOverrideAsync(reset);
         #endregion
     }
 
     /// <summary>
     /// Property-level sentinel: a static value assigned to one property of the parameters object.
     /// </summary>
-    public static async Task PropertyLevelSentinel(BiDiDriver driver)
+    public static async Task PropertyLevelSentinel(BiDiDriver driver, string contextId)
     {
         #region PropertyLevelSentinel
         // Reset viewport only — leave device pixel ratio unchanged
         await driver.BrowsingContext.SetViewportAsync(
             new SetViewportCommandParameters
             {
+                BrowsingContextId = contextId,
                 Viewport = SetViewportCommandParameters.ResetToDefaultViewport,
             });
 
@@ -92,6 +95,7 @@ public static class AdditionalDataSamples
         await driver.BrowsingContext.SetViewportAsync(
             new SetViewportCommandParameters
             {
+                BrowsingContextId = contextId,
                 DevicePixelRatio = SetViewportCommandParameters.ResetToDefaultDevicePixelRatio,
             });
         #endregion

@@ -287,7 +287,7 @@ public static class BrowserModuleSamples
 
         foreach (ClientWindowInfo window in clientWindows.ClientWindows)
         {
-            // Tile windows side by side
+            // Restore each window to the same normal size
             await driver.Browser.SetClientWindowStateAsync(
                 new SetClientWindowStateCommandParameters(window.ClientWindowId)
                 {

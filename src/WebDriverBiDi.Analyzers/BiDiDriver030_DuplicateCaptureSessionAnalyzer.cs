@@ -39,6 +39,10 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
 
     private static readonly LocalizableString Description = "An EventObserver allows only one capture session at a time. Calling StartCapturingTasks() while a session is already active throws WebDriverBiDiException at runtime. End the session with StopCapturingTasks(), or let a completed WaitForCapturedTasksAsync or WaitForCapturedTasksCompleteAsync end it, before starting another.";
 
+    private static readonly Func<SyntaxNode, bool> ReportEverything = node => true;
+
+    private static readonly Func<SyntaxNode, bool> ReportNothing = node => false;
+
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
         Title,
@@ -49,7 +53,10 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         description: Description,
         helpLinkUri: "https://webdriverbidi-net.github.io/webdriverbidi-net/articles/advanced/analyzers.html#bidi030");
 
-    private static readonly string[] CaptureSessionMethodNames = ["StartCapturingTasks", "StopCapturingTasks"];
+    // Every method that opens or may end a session: a wait that collects its batch ends it, and disposal ends it.
+    private static readonly string[] CaptureSessionMethodNames = ["StartCapturingTasks", "StopCapturingTasks", "WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "Dispose", "DisposeAsync"];
+
+    private static readonly string[] SessionEndingMethodNames = ["StopCapturingTasks", "WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "Dispose", "DisposeAsync"];
 
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
@@ -83,14 +90,15 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         // for the result. A member that declares none never pays for them.
         Lazy<HashSet<string>> untrackableNames = new(() =>
         {
-            HashSet<string> names = AnalyzerSymbolHelpers.FindVariablesHandedToOtherCode(context.Node);
+            HashSet<string> names = AnalyzerSymbolHelpers.FindObserversHandedToOtherCode(context.Node);
             names.UnionWith(AnalyzerSymbolHelpers.FindVariablesChangedInsideNestedFunctions(context.Node, CaptureSessionMethodNames));
             return names;
         });
 
+        StateWalkTracker tracker = new(context.Node);
         foreach (StatementSyntax statement in AnalyzerSymbolHelpers.GetTopLevelStatements(context.Node))
         {
-            ProcessNode(statement, context, reportDiagnostics: true, capturingState, untrackableNames);
+            ProcessNode(statement, context, reportDiagnostics: ReportEverything, capturingState, untrackableNames, tracker);
         }
     }
 
@@ -98,10 +106,14 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         VariableDeclarationSyntax declaration,
         SemanticModel semanticModel,
         Dictionary<string, bool> capturingState,
-        Lazy<HashSet<string>> untrackableNames)
+        Lazy<HashSet<string>> untrackableNames,
+        StateWalkTracker tracker)
     {
         foreach (VariableDeclaratorSyntax variable in declaration.Variables)
         {
+            // A sibling scope may have declared a variable of the same name, whose state does not apply.
+            capturingState.Remove(variable.Identifier.ValueText);
+
             // The type test comes first so that the escape walks are forced only by a declaration that
             // is actually an observer, rather than by any local the member happens to declare.
             ILocalSymbol localSymbol = (ILocalSymbol)semanticModel.GetDeclaredSymbol(variable)!;
@@ -110,7 +122,7 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            if (!untrackableNames.Value.Contains(variable.Identifier.ValueText))
+            if (!untrackableNames.Value.Contains(variable.Identifier.ValueText) && !tracker.ContainsGoto)
             {
                 capturingState[variable.Identifier.ValueText] = false;
             }
@@ -120,9 +132,10 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
     private static void ProcessNode(
         SyntaxNode node,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         Dictionary<string, bool> capturingState,
-        Lazy<HashSet<string>> untrackableNames)
+        Lazy<HashSet<string>> untrackableNames,
+        StateWalkTracker tracker)
     {
         // Walk the node's descendants in document order, checking each invocation against the tracked
         // capturing state. The walk does not descend into the bodies of nested functions: their code
@@ -137,43 +150,58 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
             child is not TryStatementSyntax &&
             child is not ForStatementSyntax &&
             child is not CommonForEachStatementSyntax &&
-            child is not WhileStatementSyntax))
+            child is not WhileStatementSyntax &&
+            child is not DoStatementSyntax))
         {
             if (descendant is IfStatementSyntax ifStatement)
             {
-                ProcessIfStatement(ifStatement, context, reportDiagnostics, capturingState, untrackableNames);
+                ProcessIfStatement(ifStatement, context, reportDiagnostics, capturingState, untrackableNames, tracker);
             }
             else if (descendant is ForStatementSyntax forStatement)
             {
-                ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Incrementors, forStatement.Statement, context, reportDiagnostics, capturingState, untrackableNames);
+                ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Incrementors, forStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, capturingState, untrackableNames, tracker);
             }
             else if (descendant is CommonForEachStatementSyntax forEachStatement)
             {
-                ProcessLoop([forEachStatement.Expression], [], forEachStatement.Statement, context, reportDiagnostics, capturingState, untrackableNames);
+                AnalyzerSymbolHelpers.ForgetForEachVariables(forEachStatement, capturingState);
+                ProcessLoop([forEachStatement.Expression], [], forEachStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, capturingState, untrackableNames, tracker);
             }
             else if (descendant is WhileStatementSyntax whileStatement)
             {
-                ProcessLoop([whileStatement.Condition], [], whileStatement.Statement, context, reportDiagnostics, capturingState, untrackableNames);
+                ProcessLoop([whileStatement.Condition], [], whileStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, capturingState, untrackableNames, tracker);
+            }
+            else if (descendant is DoStatementSyntax doStatement)
+            {
+                ProcessLoop([], [doStatement.Condition], doStatement.Statement, bodyAlwaysRuns: true, context, reportDiagnostics, capturingState, untrackableNames, tracker);
             }
             else if (descendant is SwitchStatementSyntax switchStatement)
             {
-                ProcessSwitchStatement(switchStatement, context, reportDiagnostics, capturingState, untrackableNames);
+                ProcessSwitchStatement(switchStatement, context, reportDiagnostics, capturingState, untrackableNames, tracker);
             }
             else if (descendant is TryStatementSyntax tryStatement)
             {
-                ProcessTryStatement(tryStatement, context, reportDiagnostics, capturingState, untrackableNames);
+                ProcessTryStatement(tryStatement, context, reportDiagnostics, capturingState, untrackableNames, tracker);
             }
             else if (descendant is VariableDeclarationSyntax declaration)
             {
-                TrackObserverDeclarations(declaration, context.SemanticModel, capturingState, untrackableNames);
+                TrackObserverDeclarations(declaration, context.SemanticModel, capturingState, untrackableNames, tracker);
             }
             else if (descendant is AssignmentExpressionSyntax assignment)
             {
                 TrackObserverReassignment(assignment, capturingState);
             }
+            else if (descendant is SingleVariableDesignationSyntax designation)
+            {
+                // A pattern, out-variable or deconstruction can reuse a sibling scope's name.
+                capturingState.Remove(designation.Identifier.ValueText);
+            }
             else if (descendant is InvocationExpressionSyntax invocation)
             {
                 CheckInvocation(invocation, context, reportDiagnostics, capturingState);
+            }
+            else if (descendant is BreakStatementSyntax or ContinueStatementSyntax)
+            {
+                tracker.RecordJump((StatementSyntax)descendant, capturingState);
             }
         }
     }
@@ -181,26 +209,28 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
     private static void ProcessIfStatement(
         IfStatementSyntax ifStatement,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         Dictionary<string, bool> capturingState,
-        Lazy<HashSet<string>> untrackableNames)
+        Lazy<HashSet<string>> untrackableNames,
+        StateWalkTracker tracker)
     {
         // Invocations in the condition execute unconditionally, before either branch.
-        ProcessNode(ifStatement.Condition, context, reportDiagnostics, capturingState, untrackableNames);
+        ProcessNode(ifStatement.Condition, context, reportDiagnostics, capturingState, untrackableNames, tracker);
 
         Dictionary<string, bool> thenBranchState = new(capturingState);
-        ProcessNode(ifStatement.Statement, context, reportDiagnostics, thenBranchState, untrackableNames);
+        ProcessNode(ifStatement.Statement, context, reportDiagnostics, thenBranchState, untrackableNames, tracker);
 
         Dictionary<string, bool> elseBranchState = new(capturingState);
         if (ifStatement.Else is not null)
         {
-            ProcessNode(ifStatement.Else.Statement, context, reportDiagnostics, elseBranchState, untrackableNames);
+            ProcessNode(ifStatement.Else.Statement, context, reportDiagnostics, elseBranchState, untrackableNames, tracker);
         }
 
         // After the branch an observer counts as capturing only when every path through the branch
         // leaves a session active. This is the mirror image of the merge in BIDI020, and the polarity
         // follows from what is reported: a second start is a mistake only when a session is certainly
         // active already, so a conditional start must not condemn a later one.
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, [thenBranchState, elseBranchState]);
         foreach (string observerName in capturingState.Keys.ToList())
         {
             capturingState[observerName] = thenBranchState[observerName] && elseBranchState[observerName];
@@ -210,22 +240,24 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
     private static void ProcessTryStatement(
         TryStatementSyntax tryStatement,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         Dictionary<string, bool> capturingState,
-        Lazy<HashSet<string>> untrackableNames)
+        Lazy<HashSet<string>> untrackableNames,
+        StateWalkTracker tracker)
     {
         Dictionary<string, bool> tryState = new(capturingState);
-        ProcessNode(tryStatement.Block, context, reportDiagnostics, tryState, untrackableNames);
+        ProcessNode(tryStatement.Block, context, reportDiagnostics, tryState, untrackableNames, tracker);
 
         // A catch clause may begin after any prefix of the try block has run, so inside one a session counts
         // as certainly active only when every partial execution of the try leaves it active: the conjunction
         // of the state at try entry and the state after the whole try block. A StartCapturingTasks in the try
-        // may not have run yet, and a StopCapturingTasks in it may already have run. This is the mirror image
-        // of the same walk in BIDI020, as the if merge is.
+        // may not have run yet, and a call that ends the session may already have run, a wait among them: one
+        // that ends the session and then rethrows a handler's exception enters the catch. This is the mirror
+        // image of the same walk in BIDI020, as the if merge is.
         Dictionary<string, bool> partialTryState = [];
         foreach (string observerName in capturingState.Keys)
         {
-            bool everNotCapturing = AnalyzerSymbolHelpers.ContainsCallOnVariable(tryStatement.Block, observerName, "StopCapturingTasks")
+            bool everNotCapturing = SessionEndingMethodNames.Any(methodName => AnalyzerSymbolHelpers.ContainsCallOnVariable(tryStatement.Block, observerName, methodName))
                 || AnalyzerSymbolHelpers.ContainsRebinding(tryStatement.Block, observerName);
             partialTryState[observerName] = capturingState[observerName] && !everNotCapturing;
         }
@@ -238,13 +270,14 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
             Dictionary<string, bool> catchState = new(partialTryState);
             if (catchClause.Filter is not null)
             {
-                ProcessNode(catchClause.Filter.FilterExpression, context, reportDiagnostics, catchState, untrackableNames);
+                ProcessNode(catchClause.Filter.FilterExpression, context, reportDiagnostics, catchState, untrackableNames, tracker);
             }
 
-            ProcessNode(catchClause.Block, context, reportDiagnostics, catchState, untrackableNames);
+            ProcessNode(catchClause.Block, context, reportDiagnostics, catchState, untrackableNames, tracker);
             completionStates.Add(catchState);
         }
 
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, completionStates);
         foreach (string observerName in capturingState.Keys.ToList())
         {
             capturingState[observerName] = completionStates.All(completionState => completionState[observerName]);
@@ -263,43 +296,105 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
                 finallyEntryState[observerName] = capturingState[observerName] && partialTryState[observerName];
             }
 
-            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, finallyEntryState, untrackableNames);
-            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: false, capturingState, untrackableNames);
+            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, finallyEntryState, untrackableNames, tracker);
+            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, capturingState, untrackableNames, tracker);
+
+            // A break or a continue that leaves the statement runs the finally block on its way.
+            foreach (Dictionary<string, bool> jumpState in tracker.GetStatesOfJumpsLeaving(tryStatement))
+            {
+                ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, jumpState, untrackableNames, tracker);
+            }
         }
     }
 
     private static void ProcessLoop(
         IEnumerable<SyntaxNode> preamble,
-        IEnumerable<SyntaxNode> incrementors,
+        IEnumerable<SyntaxNode> afterBody,
         StatementSyntax body,
+        bool bodyAlwaysRuns,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         Dictionary<string, bool> capturingState,
-        Lazy<HashSet<string>> untrackableNames)
+        Lazy<HashSet<string>> untrackableNames,
+        StateWalkTracker tracker)
     {
         // A for loop's declaration or initializers, a foreach loop's collection expression, and the
         // loop condition all run before the first test of the condition, so they are walked against the
-        // state as it stands. The body may never run — a false condition at once, an empty collection —
-        // so it (and a for loop's incrementors, which run only after it) is walked as one path and the
-        // state at loop entry kept as the other, exactly as an if statement without an else is:
-        // a StartCapturingTasks inside the loop does not make a session
-        // certainly active after it. A do…while loop runs its body at least once and is walked
-        // straight through.
+        // state as it stands. The body of a for, foreach or while loop may never run — a false condition at
+        // once, an empty collection — so it (and a for loop's incrementors, which run only after it) is walked
+        // as one path and the state at loop entry kept as the other, exactly as an if statement without an
+        // else is: a StartCapturingTasks inside the loop does not make a session certainly active after it.
+        // A do…while body runs at least once, and its condition after it. A continue goes on from the end of
+        // the body, to a for loop's incrementors or a do…while loop's condition, and a break is another way out.
         foreach (SyntaxNode node in preamble)
         {
-            ProcessNode(node, context, reportDiagnostics, capturingState, untrackableNames);
+            ProcessNode(node, context, reportDiagnostics, capturingState, untrackableNames, tracker);
         }
 
-        Dictionary<string, bool> bodyState = new(capturingState);
-        ProcessNode(body, context, reportDiagnostics, bodyState, untrackableNames);
-        foreach (SyntaxNode incrementor in incrementors)
+        // With nothing tracked coming in, an observer the body declares is declared afresh on every iteration, so one
+        // walk finds everything the two below would.
+        if (capturingState.Count == 0)
         {
-            ProcessNode(incrementor, context, reportDiagnostics, bodyState, untrackableNames);
+            WalkLoopIteration(afterBody, body, context, reportDiagnostics, [], untrackableNames, tracker);
+            tracker.TakeBreakStates(body.Parent!);
+            return;
         }
 
+        // The loop is a branch of any loop around it, so either everything in it is reported or nothing is. What it
+        // leaves when nothing is depends only on the state it is entered with, so it is walked once for each such state,
+        // which keeps nested loops linear.
+        bool reports = reportDiagnostics(body);
+        string entryKey = StateWalkTracker.GetLoopEntryKey(body, capturingState);
+        if (!reports && tracker.TryRestoreLoopExit(entryKey, capturingState))
+        {
+            return;
+        }
+
+        // A start that runs on every iteration runs on the first, from the state on entry, and if it throws there no
+        // later iteration is reached, so it is judged against that state alone.
+        Dictionary<string, bool> iterationState = new(capturingState);
+        WalkLoopIteration(afterBody, body, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, iterationState, untrackableNames, tracker);
+
+        // Any other start may first run on a later iteration, entered from the end of an earlier one, so what that walk
+        // leaves joins the state on entry for the walk that reports them.
+        Dictionary<string, bool> bodyState = new(capturingState);
+        MergeAllPaths(bodyState, [bodyState, iterationState]);
+        WalkLoopIteration(afterBody, body, context, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, bodyState, untrackableNames, tracker);
+
+        List<Dictionary<string, bool>> exitStates = [bodyState, .. tracker.TakeBreakStates(body.Parent!)];
+        if (!bodyAlwaysRuns)
+        {
+            exitStates.Add(new Dictionary<string, bool>(capturingState));
+        }
+
+        MergeAllPaths(capturingState, exitStates);
+        tracker.SaveLoopExit(entryKey, capturingState);
+    }
+
+    private static void WalkLoopIteration(
+        IEnumerable<SyntaxNode> afterBody,
+        StatementSyntax body,
+        SyntaxNodeAnalysisContext context,
+        Func<SyntaxNode, bool> reportDiagnostics,
+        Dictionary<string, bool> iterationState,
+        Lazy<HashSet<string>> untrackableNames,
+        StateWalkTracker tracker)
+    {
+        ProcessNode(body, context, reportDiagnostics, iterationState, untrackableNames, tracker);
+        MergeAllPaths(iterationState, [iterationState, .. tracker.TakeContinueStates(body.Parent!)]);
+        foreach (SyntaxNode node in afterBody)
+        {
+            ProcessNode(node, context, reportDiagnostics, iterationState, untrackableNames, tracker);
+        }
+    }
+
+    private static void MergeAllPaths(Dictionary<string, bool> capturingState, List<Dictionary<string, bool>> pathStates)
+    {
+        // A session is certainly active after a join only when every path leaves it active.
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, pathStates);
         foreach (string observerName in capturingState.Keys.ToList())
         {
-            capturingState[observerName] = capturingState[observerName] && bodyState[observerName];
+            capturingState[observerName] = pathStates.All(pathState => pathState[observerName]);
         }
     }
 
@@ -317,20 +412,28 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
     private static void ProcessSwitchStatement(
         SwitchStatementSyntax switchStatement,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         Dictionary<string, bool> capturingState,
-        Lazy<HashSet<string>> untrackableNames)
+        Lazy<HashSet<string>> untrackableNames,
+        StateWalkTracker tracker)
     {
         // The governing expression executes unconditionally, before any section.
-        ProcessNode(switchStatement.Expression, context, reportDiagnostics, capturingState, untrackableNames);
+        ProcessNode(switchStatement.Expression, context, reportDiagnostics, capturingState, untrackableNames, tracker);
 
         List<Dictionary<string, bool>> sectionStates = [];
         foreach (SwitchSectionSyntax section in switchStatement.Sections)
         {
             Dictionary<string, bool> sectionState = new(capturingState);
+
+            // A label's pattern may declare a variable, and its when clause runs code.
+            foreach (SwitchLabelSyntax label in section.Labels)
+            {
+                ProcessNode(label, context, reportDiagnostics, sectionState, untrackableNames, tracker);
+            }
+
             foreach (StatementSyntax sectionStatement in section.Statements)
             {
-                ProcessNode(sectionStatement, context, reportDiagnostics, sectionState, untrackableNames);
+                ProcessNode(sectionStatement, context, reportDiagnostics, sectionState, untrackableNames, tracker);
             }
 
             sectionStates.Add(sectionState);
@@ -340,6 +443,9 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         // through it leaves a session active. The unchanged state at the switch is the path taken when
         // no section matches and participates in the merge; when a default section makes that path
         // impossible, including it can only suppress a report, never create a false positive.
+        // A break is a way out of the switch from wherever in a section it is written.
+        sectionStates.AddRange(tracker.TakeBreakStates(switchStatement));
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, sectionStates);
         foreach (string observerName in capturingState.Keys.ToList())
         {
             capturingState[observerName] = capturingState[observerName] && sectionStates.All(sectionState => sectionState[observerName]);
@@ -352,56 +458,60 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         // longer belongs to the name. The new observer's session is unknown unless it is created here, and
         // unknown is enough: a start after the assignment is no longer certain to be a duplicate, and this
         // rule reports only certain misuse.
-        if (assignment.Left is IdentifierNameSyntax target && capturingState.ContainsKey(target.Identifier.ValueText))
+        foreach (IdentifierNameSyntax target in AnalyzerSymbolHelpers.GetAssignedIdentifiers(assignment))
         {
-            capturingState[target.Identifier.ValueText] = false;
+            if (capturingState.ContainsKey(target.Identifier.ValueText))
+            {
+                capturingState[target.Identifier.ValueText] = false;
+            }
         }
     }
 
     private static void CheckInvocation(
         InvocationExpressionSyntax invocation,
         SyntaxNodeAnalysisContext context,
-        bool reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         Dictionary<string, bool> capturingState)
     {
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
+        // The receiver may be wrapped: observer!.StopCapturingTasks() or observer?.StopCapturingTasks().
+        string? methodName = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name.Identifier.ValueText,
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Name.Identifier.ValueText,
+            _ => null,
+        };
+
+        if (methodName != "StartCapturingTasks" && !SessionEndingMethodNames.Contains(methodName))
         {
             return;
         }
 
-        if (memberAccess.Expression is not IdentifierNameSyntax receiverIdentifier)
+        IdentifierNameSyntax? receiverIdentifier = AnalyzerSymbolHelpers.GetMemberChainRoot(invocation.Expression, out int memberDepth);
+        if (receiverIdentifier is null || memberDepth != 1 || !capturingState.ContainsKey(receiverIdentifier.Identifier.ValueText))
+        {
+            return;
+        }
+
+        // State is keyed by name, and once a local's scope ends the name can bind to a field.
+        if (context.SemanticModel.GetSymbolInfo(receiverIdentifier).Symbol is not ILocalSymbol)
         {
             return;
         }
 
         string receiverName = receiverIdentifier.Identifier.ValueText;
-        if (!capturingState.ContainsKey(receiverName))
+        if (methodName == "StartCapturingTasks")
         {
+            if (reportDiagnostics(invocation) && capturingState[receiverName])
+            {
+                context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), receiverName));
+            }
+
+            capturingState[receiverName] = true;
             return;
         }
 
-        switch (memberAccess.Name.Identifier.ValueText)
-        {
-            case "StartCapturingTasks":
-                if (reportDiagnostics && capturingState[receiverName])
-                {
-                    context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), receiverName));
-                }
-
-                capturingState[receiverName] = true;
-                break;
-
-            case "StopCapturingTasks":
-                capturingState[receiverName] = false;
-                break;
-
-            case "WaitForCapturedTasksAsync":
-            case "WaitForCapturedTasksCompleteAsync":
-                // A wait that collects its full batch ends the session itself, and one that times out
-                // leaves it open. Which of the two happened is a runtime outcome, so the session is no
-                // longer certainly active and a later start is not reported.
-                capturingState[receiverName] = false;
-                break;
-        }
+        // A stop or a disposal ends the session. A wait that collects its full batch ends it too, and one that times
+        // out leaves it open; which happened is a runtime outcome, so the session is no longer certainly active.
+        capturingState[receiverName] = false;
     }
 }

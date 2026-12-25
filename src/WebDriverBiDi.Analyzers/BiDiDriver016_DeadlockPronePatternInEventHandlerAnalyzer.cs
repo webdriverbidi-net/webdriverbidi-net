@@ -33,7 +33,7 @@ public class BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer : Diagnost
 
     private static readonly LocalizableString Description = "Synchronization primitives like lock statements, Monitor.Enter, SemaphoreSlim.Wait(), WaitHandle.WaitOne(), or SynchronizationContext.Send() in async event handlers can cause deadlocks. Use async alternatives (SemaphoreSlim.WaitAsync, async/await patterns) or configure the handler to run asynchronously with RunHandlerAsynchronously option.";
 
-    private static readonly LocalizableString BeforeFirstAwaitMessageFormat = "Deadlock-prone pattern '{0}' runs before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') or move the work into Task.Run.";
+    private static readonly LocalizableString BeforeFirstAwaitMessageFormat = "Deadlock-prone pattern '{0}' can run before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') or move the work into Task.Run.";
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
@@ -73,18 +73,14 @@ public class BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer : Diagnost
     {
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
 
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
-        {
-            return;
-        }
-
-        if (memberAccess.Name.Identifier.ValueText != "AddObserver")
+        // The receiver may be reached through a conditional access: observable?.AddObserver(handler).
+        if (AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText != "AddObserver")
         {
             return;
         }
 
         IMethodSymbol? methodSymbol = context.SemanticModel.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
-        if (methodSymbol == null)
+        if (methodSymbol == null || !AnalyzerSymbolHelpers.IsObservableEventMethod(methodSymbol))
         {
             return;
         }
@@ -108,7 +104,9 @@ public class BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer : Diagnost
             return;
         }
 
-        bool isAsyncHandler = IsAsyncHandler(handlerArgument.Expression);
+        // A handler written under a cast or in parentheses is the same handler.
+        ExpressionSyntax handler = AnalyzerSymbolHelpers.PeelParenthesesAndCasts(handlerArgument.Expression);
+        bool isAsyncHandler = IsAsyncHandler(handler);
         if (!isAsyncHandler)
         {
             return;
@@ -116,7 +114,7 @@ public class BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer : Diagnost
 
         // IsAsyncHandler above only returns true for async lambdas, whose Body is
         // always non-null, so GetHandlerBody is guaranteed to return a non-null body here.
-        SyntaxNode handlerBody = AnalyzerSymbolHelpers.GetHandlerBody(context, handlerArgument.Expression)!;
+        SyntaxNode handlerBody = AnalyzerSymbolHelpers.GetHandlerBody(context, handler)!;
 
         Func<SyntaxNode, bool> runsBeforeFirstYield = AnalyzerSymbolHelpers.GetRunsBeforeFirstYield(handlerBody);
         IEnumerable<HandlerOperation> deadlockPatterns = FindDeadlockPronePatterns(context, handlerBody);
@@ -151,8 +149,9 @@ public class BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer : Diagnost
         List<HandlerOperation> patterns = [];
 
         // Do not descend into a nested lambda, anonymous method or local function: its body runs only
-        // when that delegate is invoked, not on the dispatching thread that this rule is about.
-        IEnumerable<LockStatementSyntax> lockStatements = handlerBody.DescendantNodes(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction)
+        // when that delegate is invoked, not on the dispatching thread that this rule is about. An expression
+        // body is itself the operation.
+        IEnumerable<LockStatementSyntax> lockStatements = handlerBody.DescendantNodesAndSelf(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction)
             .OfType<LockStatementSyntax>();
 
         foreach (LockStatementSyntax lockStmt in lockStatements)
@@ -160,7 +159,7 @@ public class BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer : Diagnost
             patterns.Add(new HandlerOperation(lockStmt, "lock statement"));
         }
 
-        IEnumerable<InvocationExpressionSyntax> invocations = handlerBody.DescendantNodes(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction)
+        IEnumerable<InvocationExpressionSyntax> invocations = handlerBody.DescendantNodesAndSelf(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction)
             .OfType<InvocationExpressionSyntax>();
 
         foreach (InvocationExpressionSyntax invocation in invocations)

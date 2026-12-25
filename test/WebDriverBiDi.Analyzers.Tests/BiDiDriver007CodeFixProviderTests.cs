@@ -510,7 +510,7 @@ public class BiDiDriver007CodeFixProviderTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     /// <remarks>
-    /// Synthetic by necessity: this drives the code fix through <see cref="AnalyzerTestHelpers.GetCodeActionsAsync{TAnalyzer, TCodeFix}"/>,
+    /// Synthetic by necessity: this drives the code fix through <see cref="AnalyzerTestHelpers.AssertNoCodeActionAsync{TAnalyzer, TCodeFix}"/>,
     /// which builds an ad-hoc workspace that references only the base framework assemblies (not the real
     /// <c>WebDriverBiDi</c> assembly), so the analyzed source must supply its own stub types.
     /// </remarks>
@@ -540,10 +540,7 @@ public class BiDiDriver007CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, _) = await AnalyzerTestHelpers
-            .GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(source);
-
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(source, referenceWebDriverBiDi: false);
     }
 
     /// <summary>
@@ -553,7 +550,7 @@ public class BiDiDriver007CodeFixProviderTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     /// <remarks>
-    /// Synthetic by necessity: this drives the code fix through <see cref="AnalyzerTestHelpers.GetCodeActionsAsync{TAnalyzer, TCodeFix}"/>,
+    /// Synthetic by necessity: this drives the code fix through <see cref="AnalyzerTestHelpers.AssertNoCodeActionAsync{TAnalyzer, TCodeFix}"/>,
     /// which builds an ad-hoc workspace that references only the base framework assemblies (not the real
     /// <c>WebDriverBiDi</c> assembly), so the analyzed source must supply its own stub types.
     /// </remarks>
@@ -583,10 +580,7 @@ public class BiDiDriver007CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, _) = await AnalyzerTestHelpers
-            .GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(source);
-
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(source, referenceWebDriverBiDi: false);
     }
 
     /// <summary>
@@ -917,12 +911,7 @@ public class BiDiDriver007CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(
-            registrationSource,
-            referenceWebDriverBiDi: true,
-            additionalSource: handlerSource);
-
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(registrationSource, additionalSource: handlerSource);
     }
 
     /// <summary>
@@ -979,7 +968,7 @@ public class BiDiDriver007CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithMessage("Blocking operation 'Sleep()' runs before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
+            .WithMessage("Blocking operation 'Sleep()' can run before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
 
         RealAssemblyCodeFixTest<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider> testState = new()
         {
@@ -1173,7 +1162,7 @@ public class BiDiDriver007CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithMessage("Blocking operation 'Result' runs before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
+            .WithMessage("Blocking operation 'Result' can run before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') or move the work into Task.Run.");
 
         RealAssemblyCodeFixTest<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider> testState = new()
         {
@@ -1249,4 +1238,185 @@ public class BiDiDriver007CodeFixProviderTests
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>
+    /// Tests that the option the fix adds compiles in a file that has no using of the library's namespace.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task EventHandler_InFileWithoutLibraryUsing_CodeFixQualifiesTheOption()
+    {
+        string testCode = """
+            using System.Threading;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(WebDriverBiDi.BiDiDriver driver)
+                    {
+                        driver.Log.OnEntryAdded.AddObserver(args => {|#0:Thread.Sleep(10)|});
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System.Threading;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(WebDriverBiDi.BiDiDriver driver)
+                    {
+                        driver.Log.OnEntryAdded.AddObserver(args => Thread.Sleep(10), WebDriverBiDi.ObservableEventHandlerOptions.RunHandlerAsynchronously);
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("Sleep()");
+
+        RealAssemblyCodeFixTest<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(expected);
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task EventHandler_WithOptionsInVariable_CodeFixKeepsTheVariable()
+    {
+        string testCode = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, ObservableEventHandlerOptions options)
+                    {
+                        var observer = driver.Log.OnEntryAdded.AddObserver(args =>
+                        {
+                            {|#0:Thread.Sleep(1000)|};
+                            return Task.CompletedTask;
+                        }, options);
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, ObservableEventHandlerOptions options)
+                    {
+                        var observer = driver.Log.OnEntryAdded.AddObserver(async args =>
+                        {
+                            await Task.Yield();
+                            Thread.Sleep(1000);
+                        }, options);
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Sleep()"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task EventHandler_ReturningTaskInsideLock_MakeAsyncNotOffered()
+    {
+        string testCode = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private readonly object gate = new object();
+
+                    public void TestMethod(BiDiDriver driver, Task pending)
+                    {
+                        var observer = driver.Log.OnEntryAdded.AddObserver(args =>
+                        {
+                            lock (this.gate)
+                            {
+                                Thread.Sleep(1000);
+                                return pending;
+                            }
+                        });
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode);
+    }
+
+
+    /// <summary>
+    /// Tests that the fix is offered when the call is made through a conditional access, and when the
+    /// handler lambda is written inside parentheses or a cast.
+    /// </summary>
+    /// <param name="call">The AddObserver call.</param>
+    /// <param name="title">The title of the action expected.</param>
+    /// <param name="expected">Text the fixed call must contain.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("maybe?.AddObserver(e => Thread.Sleep(1))", "Add RunHandlerAsynchronously option", "maybe?.AddObserver(e => Thread.Sleep(1), ")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver((Action<EntryAddedEventArgs>)(e => Thread.Sleep(1)))", "Add RunHandlerAsynchronously option", "(Action<EntryAddedEventArgs>)(e => Thread.Sleep(1)), ")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver((Func<EntryAddedEventArgs, Task>)(e => { Thread.Sleep(1); return Task.CompletedTask; }))", "Make handler async and add RunHandlerAsynchronously option", "(Func<EntryAddedEventArgs, Task>)(async e => { await ")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver((async e => { Thread.Sleep(1); await Task.Delay(1); }))", "Await Task.Yield() first and add RunHandlerAsynchronously option", "(async e => { await ")]
+    public async Task ConditionalAccessCallOrWrappedLambda_IsFixed(string call, string title, string expected)
+    {
+        string source = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, ObservableEvent<EntryAddedEventArgs>? maybe)
+                    {
+                        {{call}};
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(source, referenceWebDriverBiDi: true);
+
+        CodeAction action = Assert.Single(actions);
+        Assert.Equal(title, action.Title);
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(action, document);
+        Assert.Contains(expected, fixedText);
+        Assert.Contains("ObservableEventHandlerOptions.RunHandlerAsynchronously)", fixedText);
+    }
 }

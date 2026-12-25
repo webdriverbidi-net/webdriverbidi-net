@@ -49,9 +49,9 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer : DiagnosticA
     /// <summary>
     /// The library types whose asynchronous operations are as damaging to discard as a command's.
     /// A wait for captured tasks that is never awaited returns nothing the caller can act on; an
-    /// un-awaited <c>DisposeAsync</c> leaves an observer subscribed, a collector's channel open, or a
-    /// connection and its receive loop running; and an un-awaited connect, disconnect or send races
-    /// whatever the caller does next, with any failure going unobserved.
+    /// un-awaited <c>DisposeAsync</c> of a transport or connection leaves it and its receive loop running,
+    /// and one of an observer or collector, synchronous today, may not stay so; and an un-awaited connect, disconnect or
+    /// send races whatever the caller does next, with any failure going unobserved.
     /// </summary>
     private static readonly string[] AsyncOperationOwnerTypeNames =
     [

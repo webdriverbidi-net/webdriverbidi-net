@@ -15,9 +15,8 @@ public class TransportTests
     // Mirrors the transport's internal MaxJsonDepth constant.
     private const int MaxJsonDepth = 512;
 
-    // The 5-second bound below is a deadlock detector, not a timing assumption;
-    // a correct implementation completes effectively immediately.
-    private static readonly TimeSpan DeadlockDetectionTimeout = TimeSpan.FromSeconds(5);
+    // A deadlock detector, not a timing assumption: a correct implementation completes effectively immediately.
+    private static readonly TimeSpan DeadlockDetectionTimeout = TestTimeouts.SafetyBound;
 
     [Fact]
     public async Task TestTransportCanSendCommand()
@@ -97,7 +96,7 @@ public class TransportTests
                 await connection.RaiseDataReceivedEventAsync(json);
             },
             TestContext.Current.CancellationToken);
-        await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Awaited here so that a fault inside the Task is reported as itself rather
         // than as whichever assertion below fails first.
@@ -141,7 +140,7 @@ public class TransportTests
                 await connection.RaiseDataReceivedEventAsync(json);
             },
             TestContext.Current.CancellationToken);
-        await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Awaited here so that a fault inside the Task is reported as itself rather
         // than as whichever assertion below fails first.
@@ -189,7 +188,7 @@ public class TransportTests
                 await connection.RaiseDataReceivedEventAsync(json);
             },
             TestContext.Current.CancellationToken);
-        await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Awaited here so that a fault inside the Task is reported as itself rather
         // than as whichever assertion below fails first.
@@ -235,7 +234,7 @@ public class TransportTests
                 await connection.RaiseDataReceivedEventAsync(json);
             },
             TestContext.Current.CancellationToken);
-        bool commandCompleted = await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        bool commandCompleted = await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.True(commandCompleted);
 
         // Awaited here, where the wait above has already proved the producer delivered, so that a
@@ -272,7 +271,7 @@ public class TransportTests
                 await connection.RaiseDataReceivedEventAsync(json);
             },
             TestContext.Current.CancellationToken);
-        await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Awaited here, where the wait above has already proved the producer delivered, so that a
         // fault inside it is reported as itself rather than as whichever assertion below fails first.
@@ -374,7 +373,7 @@ public class TransportTests
 
         TestCommandParameters commandParameters = new("module.command");
         Task<Command> sendTask = transport.SendCommandAsync(commandParameters, cancellationTokenSource.Token);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         cancellationTokenSource.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await sendTask);
@@ -410,7 +409,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal("protocol.event", receivedName);
         Assert.IsType<TestEventArgs>(receivedData);
@@ -444,7 +443,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.IsType<ErrorResult>(receivedData);
         ErrorResult? convertedData = receivedData as ErrorResult;
@@ -483,7 +482,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // An event with a null method is not an error response; it is reported verbatim
         // as an unknown message and never reaches the error observers.
@@ -551,7 +550,7 @@ public class TransportTests
                 await connection.RaiseDataReceivedEventAsync(json);
             },
             TestContext.Current.CancellationToken);
-        await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Awaited here so that a fault inside the Task is reported as itself rather
         // than as whichever assertion below fails first.
@@ -567,7 +566,7 @@ public class TransportTests
         TestCommandResult? convertedResult = actualResult as TestCommandResult;
         Assert.NotNull(convertedResult);
         Assert.Equal("response value", convertedResult.Value);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // The connection delivers the response the way a real receive loop does, so at Trace it logs the received
         // message before the transport reads it. The transport's own command messages bracket that entry.
@@ -609,7 +608,7 @@ public class TransportTests
             }
         });
 
-        Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.NotNull(command);
         Assert.NotNull(reentrantCommand);
@@ -636,7 +635,7 @@ public class TransportTests
             return Task.CompletedTask;
         });
         await connection.RaiseDataReceivedEventAsync("{ { }");
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Single(logs);
         Assert.Contains("Unexpected error parsing JSON message", logs[0].Message);
@@ -666,7 +665,7 @@ public class TransportTests
         });
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal(json, loggedEvent);
     }
@@ -695,7 +694,7 @@ public class TransportTests
         });
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal(json, loggedEvent);
     }
@@ -723,7 +722,7 @@ public class TransportTests
         });
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal(json, loggedEvent);
     }
@@ -752,7 +751,7 @@ public class TransportTests
         });
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal(json, loggedEvent);
     }
@@ -781,7 +780,7 @@ public class TransportTests
         });
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal(json, loggedEvent);
     }
@@ -824,7 +823,7 @@ public class TransportTests
             return Task.CompletedTask;
         });
         await connection.RaiseDataReceivedEventAsync(json);
-        await logTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await logTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Single(logs);
         Assert.Contains("Unexpected error parsing error JSON", logs[0].Message);
@@ -876,7 +875,7 @@ public class TransportTests
             return Task.CompletedTask;
         });
         await connection.RaiseDataReceivedEventAsync(json);
-        await logTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await logTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Single(logs);
         Assert.Contains("Unexpected error parsing error JSON", logs[0].Message);
@@ -928,7 +927,7 @@ public class TransportTests
             return Task.CompletedTask;
         });
         await connection.RaiseDataReceivedEventAsync(json);
-        await logTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await logTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Single(logs);
         Assert.Contains("Unexpected error parsing error JSON", logs[0].Message);
@@ -965,7 +964,7 @@ public class TransportTests
         });
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal(json, loggedEvent);
     }
@@ -991,7 +990,7 @@ public class TransportTests
         });
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal(json, loggedEvent);
     }
@@ -1020,7 +1019,7 @@ public class TransportTests
         });
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal(json, loggedEvent);
     }
@@ -1066,7 +1065,7 @@ public class TransportTests
             return Task.CompletedTask;
         });
         await connection.RaiseDataReceivedEventAsync(json);
-        await logTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await logTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Single(logs);
         Assert.Contains("Unexpected error parsing event JSON", logs[0].Message);
@@ -1124,7 +1123,7 @@ public class TransportTests
             return Task.CompletedTask;
         });
         await connection.RaiseDataReceivedEventAsync(json);
-        await logTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await logTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Single(logs);
         Assert.Contains("Unexpected error parsing event JSON", logs[0].Message);
@@ -1179,7 +1178,7 @@ public class TransportTests
             return Task.CompletedTask;
         });
         await connection.RaiseDataReceivedEventAsync(json);
-        await logTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await logTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Single(logs);
         Assert.Contains("Deserialization of event message returned null", logs[0].Message);
@@ -1206,7 +1205,7 @@ public class TransportTests
 
         await using Transport transport = new();
         await transport.ConnectAsync($"ws://localhost:{server.Port}", TestContext.Current.CancellationToken);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await transport.DisconnectAsync(TestContext.Current.CancellationToken);
 
         await server.StopAsync();
@@ -1299,7 +1298,7 @@ public class TransportTests
         });
 
         connection.EndReceiveLoopWithConnectionError(new IOException("Simulated read failure"));
-        await connectionErrorHandled.Task.WaitAsync(TimeSpan.FromSeconds(5), testCancellationToken);
+        await connectionErrorHandled.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         Assert.Equal(TransportState.Disconnected, transport.State);
         Assert.True(connection.IsOpen);
         Assert.False(connection.IsActive);
@@ -1309,6 +1308,69 @@ public class TransportTests
 
         Assert.Equal(TransportState.Connected, transport.State);
         Assert.Equal(2, connection.StartConnectionCallCount);
+        Assert.True(connection.IsActive);
+    }
+
+    /// <summary>
+    /// A custom connection whose receive loop lets an exception escape has ended without reporting it. Before the
+    /// connection reported such an end on the loop's behalf, the transport stayed connected, the pending command
+    /// waited out its whole timeout, and the connection kept reporting itself active.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task TestUnreportedReceiveLoopFaultTearsDownTheSessionAndFailsPendingCommands()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TestReportingConnection connection = new();
+        await using Transport transport = new(connection);
+        await transport.ConnectAsync("custom://remote", testCancellationToken);
+
+        // Added after the transport's own observer, so it is notified once the transport has torn the session down.
+        TaskCompletionSource connectionErrorHandled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        connection.OnConnectionError.AddObserver(e =>
+        {
+            connectionErrorHandled.TrySetResult();
+        });
+
+        // No timeout bounds the wait, so only the loss of the connection can complete the command.
+        Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), testCancellationToken);
+        InvalidOperationException fault = new("Simulated unhandled receive failure");
+        connection.EndReceiveLoopWithUnreportedFault(fault);
+        await connectionErrorHandled.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+
+        Assert.Equal(TransportState.Disconnected, transport.State);
+        Assert.False(connection.IsActive);
+        Assert.True(await command.WaitForCompletionAsync(Timeout.InfiniteTimeSpan, testCancellationToken));
+        WebDriverBiDiConnectionException exception = Assert.IsType<WebDriverBiDiConnectionException>(command.ThrownException);
+        Assert.Same(fault, exception.InnerException);
+    }
+
+    /// <summary>
+    /// A stop whose close handshake the remote end never answers can leave the channel reporting itself open after
+    /// the receive loop has exited on the stop's cancellation, with the connection string already cleared. Before a
+    /// connection's activity accounted for the receive loop's completion, every later connect adopted that
+    /// connection and threw an <see cref="ArgumentException"/> naming an empty connection string.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task TestConnectAfterStopLeftTheChannelOpenStartsTheConnectionAgain()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TestReportingConnection connection = new()
+        {
+            KeepOpenWhenStopped = true,
+        };
+        await using Transport transport = new(connection);
+        await transport.ConnectAsync("custom://remote", testCancellationToken);
+        await transport.DisconnectAsync(testCancellationToken);
+        Assert.True(connection.IsOpen);
+        Assert.Equal(string.Empty, connection.ConnectionString);
+
+        await transport.ConnectAsync("custom://other", testCancellationToken);
+
+        Assert.Equal(TransportState.Connected, transport.State);
+        Assert.Equal(2, connection.StartConnectionCallCount);
+        Assert.Equal("custom://other", connection.ConnectionString);
         Assert.True(connection.IsActive);
     }
 
@@ -1904,11 +1966,11 @@ public class TransportTests
         // The event is held inside the processing loop when the disconnect begins, so the disconnect
         // must process it before completing; releasing the gate afterwards lets that happen without
         // a timed delay.
-        await processingReached.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await processingReached.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Task disconnectTask = transport.DisconnectAsync(TestContext.Current.CancellationToken);
         gate.TrySetResult();
-        await disconnectTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await disconnectTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal("protocol.event", receivedName);
         Assert.IsType<TestEventArgs>(receivedData);
@@ -1981,7 +2043,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
         Assert.Contains("Normal shutdown", exception.Message);
         Assert.IsType<WebDriverBiDiException>(exception.InnerException);
@@ -2030,9 +2092,9 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await firstEventTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await firstEventTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await secondEventTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await secondEventTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
         Assert.Contains("Normal shutdown", exception.Message);
         Assert.Equal(2, exception.InnerExceptions.Count);
@@ -2092,7 +2154,7 @@ public class TransportTests
 
         // The original handler failure is captured after the error event is raised; the
         // error observer's own asynchronous fault is captured without re-raising.
-        await secondCaptureTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await secondCaptureTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal(1, Volatile.Read(ref errorObserverInvocationCount));
         Assert.Equal(2, Volatile.Read(ref capturedErrorCount));
 
@@ -2151,7 +2213,7 @@ public class TransportTests
 
         // Both the original handler failure and the error observer's own failure are
         // captured, the latter without re-raising the error event.
-        await secondCaptureTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await secondCaptureTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal(1, Volatile.Read(ref errorObserverInvocationCount));
         Assert.Equal(2, Volatile.Read(ref capturedErrorCount));
 
@@ -2214,18 +2276,18 @@ public class TransportTests
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
         await connection.RaiseDataReceivedEventAsync(json);
-        await bothCapturedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await bothCapturedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // The wait consumes one buffered task and auto-closes; the drain attaches a
         // reporting continuation to the surplus one.
-        Task[] capturedTasks = await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Task[] capturedTasks = await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         _ = Assert.Single(capturedTasks);
 
         // Release the gate so both handler tasks fault late. The caller-owned task's
         // fault stays with the caller; the surplus task's fault is reported through the
         // drain-attached continuation, attributed to the concrete protocol event name.
         handlerGate.TrySetResult();
-        EventObserverErrorInfo errorInfo = await reportedErrorTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        EventObserverErrorInfo errorInfo = await reportedErrorTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal("protocol.event", errorInfo.ObservableEventName);
         Assert.Contains("late handler failure", errorInfo.Exception.Message);
 
@@ -2285,7 +2347,7 @@ public class TransportTests
         await transport.ConnectAsync("ws://localhost", cancellationToken);
 
         Task disconnectTask = Task.Run(() => transport.DisconnectAsync(cancellationToken), cancellationToken);
-        await disconnectHoldingLock.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await disconnectHoldingLock.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         Assert.Equal(TransportState.Disconnected, transport.State);
 
         Task disposeTask = transport.DisposeAsync().AsTask();
@@ -2329,7 +2391,7 @@ public class TransportTests
         await transport.ConnectAsync("ws://localhost", cancellationToken);
 
         Task disconnectTask = Task.Run(() => transport.DisconnectAsync(cancellationToken), cancellationToken);
-        await disconnectHoldingLock.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await disconnectHoldingLock.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
         Task disposeTask = transport.DisposeAsync().AsTask();
         await timeProvider.AdvanceUntilCompletedAsync(disposeTask, transport.ShutdownTimeout + TimeSpan.FromMilliseconds(1), cancellationToken);
@@ -2371,7 +2433,7 @@ public class TransportTests
         await transport.ConnectAsync("ws://localhost", cancellationToken);
 
         Task disconnectTask = Task.Run(() => transport.DisconnectAsync(cancellationToken), cancellationToken);
-        await disconnectHoldingLock.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await disconnectHoldingLock.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
         transport.BeforeAcquireLockCallback = () =>
         {
@@ -2379,7 +2441,7 @@ public class TransportTests
             return Task.CompletedTask;
         };
         Task connectTask = transport.ConnectAsync("ws://localhost", cancellationToken);
-        await connectWaitingForLock.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await connectWaitingForLock.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         transport.BeforeAcquireLockCallback = null;
         lock (messages)
         {
@@ -2567,7 +2629,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         string commandName = "module.command";
         TestCommandParameters commandParameters = new(commandName);
@@ -2611,8 +2673,8 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await handlerCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        bool errorPropagated = await transport.WaitForCollectedEventHandlerExceptionAsync(TimeSpan.FromSeconds(5), TransportErrorBehavior.Collect);
+        await handlerCompleted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        bool errorPropagated = await transport.WaitForCollectedEventHandlerExceptionAsync(TestTimeouts.SafetyBound, TransportErrorBehavior.Collect);
         Assert.True(errorPropagated);
 
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
@@ -2655,8 +2717,8 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await handlerCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        bool errorPropagated = await transport.WaitForCollectedEventHandlerExceptionAsync(TimeSpan.FromSeconds(5), TransportErrorBehavior.Terminate);
+        await handlerCompleted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        bool errorPropagated = await transport.WaitForCollectedEventHandlerExceptionAsync(TestTimeouts.SafetyBound, TransportErrorBehavior.Terminate);
         Assert.True(errorPropagated);
 
         string commandName = "module.command";
@@ -2738,7 +2800,7 @@ public class TransportTests
                 await connection.RaiseDataReceivedEventAsync(json);
             },
             TestContext.Current.CancellationToken);
-        await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Awaited here so that a fault inside the Task is reported as itself rather
         // than as whichever assertion below fails first.
@@ -2808,7 +2870,7 @@ public class TransportTests
         // running the handler. At this point the reader is blocked inside the handler
         // and will not consume additional queued messages until the gate is released.
         await connection.RaiseDataReceivedEventAsync(json);
-        await handlerStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await handlerStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Enqueue two more messages while the reader is stalled. Writer.WriteAsync
         // completes synchronously for an unbounded channel, so these are observable
@@ -2857,13 +2919,13 @@ public class TransportTests
         // Complete the first command by delivering its matching success response.
         string firstResponseJson = $$$"""{"type":"success","id":{{{firstCommand.CommandId}}},"result":{"parameterName":"parameterValue"}}""";
         await connection.RaiseDataReceivedEventAsync(firstResponseJson);
-        await firstCommand.WaitForCompletionAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await firstCommand.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal(1, transport.PendingCommandCount);
 
         // Complete the second command similarly.
         string secondResponseJson = $$$"""{"type":"success","id":{{{secondCommand.CommandId}}},"result":{"parameterName":"parameterValue"}}""";
         await connection.RaiseDataReceivedEventAsync(secondResponseJson);
-        await secondCommand.WaitForCompletionAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await secondCommand.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal(0, transport.PendingCommandCount);
     }
 
@@ -2908,15 +2970,13 @@ public class TransportTests
     public async Task TestMessageProcessingTaskFaultIsCapturedAsUnhandledError()
     {
         // This test exercises the fault continuation attached to
-        // messageQueueProcessingTask in Transport.ConnectAsync. Under normal operation
-        // the outer await in ReadIncomingMessagesAsync never faults — the per-message
-        // try/catch inside that method handles everything else. The continuation is
-        // defence-in-depth; this test simulates an unrecoverable outer-loop fault by
-        // having TestTransport.ReadIncomingMessagesAsync return an already-faulted task.
+        // messageQueueProcessingTask in Transport.ConnectAsync. The reader catches every
+        // exception a message throws, so it faults only when reporting such a failure
+        // throws, which an override of CaptureUnhandledError can do; TestTransport's
+        // ReaderFault makes its override do exactly that for one failing message.
         //
-        // The fault propagation is asynchronous: Task.Run(() => ...) schedules the
-        // lambda on the thread pool, so the returned messageQueueProcessingTask
-        // transitions to Faulted on a pool thread after ConnectAsync returns. The
+        // The fault propagation is asynchronous: the reader runs on the thread pool, so
+        // messageQueueProcessingTask transitions to Faulted on a pool thread. The
         // fault-capture continuation runs at that moment. We use the existing polling
         // helper to wait deterministically (bounded by a safety timeout) for the fault
         // to appear in the UnhandledErrors collection.
@@ -2924,13 +2984,15 @@ public class TransportTests
         TestWebSocketConnection connection = new();
         await using TestTransport transport = new(connection)
         {
-            ReadLoopOuterFault = [injectedFault],
+            ReaderFault = injectedFault,
+            DeserializeThrowCount = 1,
             ProtocolErrorBehavior = TransportErrorBehavior.Collect,
         };
 
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        await connection.RaiseDataReceivedEventAsync("{}");
         bool faultCaptured = await transport.WaitForCollectedEventHandlerExceptionAsync(
-            TimeSpan.FromSeconds(5),
+            TestTimeouts.SafetyBound,
             TransportErrorBehavior.Collect);
         if (!faultCaptured)
         {
@@ -2945,49 +3007,6 @@ public class TransportTests
         Assert.NotNull(caught);
         Assert.Single(caught.InnerExceptions);
         Assert.Same(injectedFault, caught.InnerExceptions[0]);
-    }
-
-    [Fact]
-    public async Task TestMessageProcessingTaskFaultWithMultipleInnerExceptionsIsCapturedAsAggregate()
-    {
-        // Companion to TestMessageProcessingTaskFaultIsCapturedAsUnhandledError.
-        // Covers the Count != 1 branch in Transport.LogMessageProcessingFault,
-        // where the faulted processing task carries more than one inner
-        // exception. In that branch the continuation forwards the whole
-        // AggregateException rather than unwrapping to a single inner.
-        InvalidOperationException firstFault = new("first simulated outer-loop fault");
-        ArgumentException secondFault = new("second simulated outer-loop fault");
-        TestWebSocketConnection connection = new();
-        await using TestTransport transport = new(connection)
-        {
-            ReadLoopOuterFault = [firstFault, secondFault],
-            ProtocolErrorBehavior = TransportErrorBehavior.Collect,
-        };
-
-        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
-        bool faultCaptured = await transport.WaitForCollectedEventHandlerExceptionAsync(
-            TimeSpan.FromSeconds(5),
-            TransportErrorBehavior.Collect);
-        if (!faultCaptured)
-        {
-            throw new XunitException("the fault-capture continuation should record the injected faults before the safety timeout");
-        }
-
-        // Under Collect mode, DisconnectAsync surfaces the captured fault as an
-        // outer AggregateException. Because the captured fault was already an
-        // AggregateException with multiple inner exceptions, the library
-        // forwarded it whole — so the outer aggregate has a single inner that
-        // is itself an AggregateException containing both injected faults.
-        AggregateException? caught = await Assert.ThrowsAsync<AggregateException>(
-            async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
-        Assert.NotNull(caught);
-        Assert.Single(caught.InnerExceptions);
-        AggregateException? forwardedAggregate = caught.InnerExceptions[0] as AggregateException;
-        Assert.NotNull(forwardedAggregate);
-
-        Assert.Equal(2, forwardedAggregate.InnerExceptions.Count);
-        Assert.Contains(firstFault, forwardedAggregate.InnerExceptions);
-        Assert.Contains(secondFault, forwardedAggregate.InnerExceptions);
     }
 
     [Fact]
@@ -3025,7 +3044,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await handlerStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await handlerStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // The shutdown timeout is elapsed on the virtual clock as soon as the disconnect arms it.
         Task disconnectTask = transport.DisconnectAsync(TestContext.Current.CancellationToken);
@@ -3079,7 +3098,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await handlerStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await handlerStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // With the reader task suspended in the hanging handler, this second
         // message is guaranteed to remain unread in the incoming message queue,
@@ -3174,7 +3193,7 @@ public class TransportTests
         // Hold the connect inside the connection, so that the transport is provably Connecting rather
         // than merely likely to be.
         Task connectTask = transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
-        await startReached.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await startReached.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal(TransportState.Connecting, transport.State);
 
         // The first disposal waits for the attempt, bounded by ShutdownTimeout on the virtual clock,
@@ -3364,7 +3383,7 @@ public class TransportTests
 
         transport.DeserializeThrowCount = 1;
         await connection.RaiseDataReceivedEventAsync("this message will cause the exception");
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
         Assert.Contains("Normal shutdown", exception.Message);
@@ -4059,13 +4078,15 @@ public class TransportTests
         TestWebSocketConnection connection = new();
         await using TestTransport transport = new(connection)
         {
-            ReadLoopOuterFault = [injectedFault],
+            ReaderFault = injectedFault,
+            DeserializeThrowCount = 1,
             ProtocolErrorBehavior = TransportErrorBehavior.Collect,
         };
 
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        await connection.RaiseDataReceivedEventAsync("{}");
         bool faultCaptured = await transport.WaitForCollectedEventHandlerExceptionAsync(
-            TimeSpan.FromSeconds(5),
+            TestTimeouts.SafetyBound,
             TransportErrorBehavior.Collect);
         if (!faultCaptured)
         {
@@ -4100,13 +4121,15 @@ public class TransportTests
         TestWebSocketConnection connection = new();
         await using TestTransport transport = new(connection)
         {
-            ReadLoopOuterFault = [injectedFault],
+            ReaderFault = injectedFault,
+            DeserializeThrowCount = 1,
             ProtocolErrorBehavior = TransportErrorBehavior.Collect,
         };
 
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        await connection.RaiseDataReceivedEventAsync("{}");
         bool faultCaptured = await transport.WaitForCollectedEventHandlerExceptionAsync(
-            TimeSpan.FromSeconds(5),
+            TestTimeouts.SafetyBound,
             TransportErrorBehavior.Collect);
         if (!faultCaptured)
         {
@@ -4118,7 +4141,7 @@ public class TransportTests
 
         // The new session's read loop must not fault, or the disconnect below would throw the new
         // session's own collected error rather than prove the old one was discarded.
-        transport.ReadLoopOuterFault = null;
+        transport.ReaderFault = null;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         Assert.Equal(TransportState.Connected, transport.State);
 
@@ -4138,13 +4161,15 @@ public class TransportTests
         TestWebSocketConnection connection = new();
         await using TestTransport transport = new(connection)
         {
-            ReadLoopOuterFault = [injectedFault],
+            ReaderFault = injectedFault,
+            DeserializeThrowCount = 1,
             ProtocolErrorBehavior = TransportErrorBehavior.Collect,
         };
 
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        await connection.RaiseDataReceivedEventAsync("{}");
         bool faultCaptured = await transport.WaitForCollectedEventHandlerExceptionAsync(
-            TimeSpan.FromSeconds(5),
+            TestTimeouts.SafetyBound,
             TransportErrorBehavior.Collect);
         if (!faultCaptured)
         {
@@ -4184,7 +4209,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Ignored means neither effect of the other behaviors: the transport is not
         // terminated (a command is still accepted) and nothing is collected (disconnect
@@ -4219,7 +4244,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
         Assert.Contains("Normal shutdown", exception.Message);
         Assert.IsType<WebDriverBiDiException>(exception.InnerException);
@@ -4246,7 +4271,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await transport.WaitForCollectedEventHandlerExceptionAsync(TimeSpan.FromSeconds(5), TransportErrorBehavior.Terminate);
+        await transport.WaitForCollectedEventHandlerExceptionAsync(TestTimeouts.SafetyBound, TransportErrorBehavior.Terminate);
 
         string commandName = "module.command";
         TestCommandParameters commandParameters = new(commandName);
@@ -4279,7 +4304,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Ignored means neither effect of the other behaviors: the transport is not
         // terminated (a command is still accepted) and nothing is collected (disconnect
@@ -4311,7 +4336,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
         Assert.Contains("Normal shutdown", exception.Message);
         Assert.IsType<WebDriverBiDiException>(exception.InnerException);
@@ -4340,7 +4365,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         string commandName = "module.command";
         TestCommandParameters commandParameters = new(commandName);
@@ -4415,7 +4440,7 @@ public class TransportTests
         // not fail the command that happened to emit the log message.
         Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken);
         Assert.NotNull(command);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Ignored means neither effect of the other behaviors: the transport is not terminated
         // and nothing is collected, so disconnect does not throw.
@@ -4442,7 +4467,7 @@ public class TransportTests
             throw new WebDriverBiDiException("Log message handler exception");
         });
         await connection.RaiseLogMessageEventAsync("test log message", WebDriverBiDiLogLevel.Warn);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
         Assert.Contains("Normal shutdown", exception.Message);
@@ -4468,7 +4493,7 @@ public class TransportTests
             throw new WebDriverBiDiException("Log message handler exception");
         });
         await connection.RaiseLogMessageEventAsync("test log message", WebDriverBiDiLogLevel.Warn);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         TestCommandParameters commandParameters = new("module.command");
         WebDriverBiDiException exception = await Assert.ThrowsAnyAsync<WebDriverBiDiException>(async () => await transport.SendCommandAsync(commandParameters, TestContext.Current.CancellationToken));
@@ -4499,7 +4524,7 @@ public class TransportTests
         await connection.RaiseLogMessageEventAsync("test log message", WebDriverBiDiLogLevel.Warn);
 
         // The report identifies the observer that failed, as it does for an asynchronously-run handler.
-        EventHandlerErrorOccurredEventArgs eventArgs = await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        EventHandlerErrorOccurredEventArgs eventArgs = await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal("transport.logMessage", eventArgs.ErrorInfo.ObservableEventName);
         Assert.Equal(throwingObserver.Id, eventArgs.ErrorInfo.ObserverId);
         Assert.Equal("throwing log observer", eventArgs.ErrorInfo.ObserverDescription);
@@ -4534,7 +4559,7 @@ public class TransportTests
         // The connection's own logging completes, rather than throwing the observer's exception.
         await connection.RaiseLogMessageEventAsync("connection log message", WebDriverBiDiLogLevel.Warn);
 
-        EventHandlerErrorOccurredEventArgs eventArgs = await errorReported.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        EventHandlerErrorOccurredEventArgs eventArgs = await errorReported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal(failingObserver.Id, eventArgs.ErrorInfo.ObserverId);
         Assert.Equal("failing connection log observer", eventArgs.ErrorInfo.ObserverDescription);
         Assert.Equal("connection log observer failure", eventArgs.ErrorInfo.Exception.Message);
@@ -4580,9 +4605,9 @@ public class TransportTests
                       }
                       """;
         await connection.RaiseDataReceivedEventAsync(json);
-        bool commandCompleted = await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        bool commandCompleted = await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.True(commandCompleted);
-        await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Exception? disconnectException = await Record.ExceptionAsync(async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
         Assert.Null(disconnectException);
@@ -4614,11 +4639,11 @@ public class TransportTests
         await connection.RaiseDataReceivedEventAsync("""{"method":"CDP.someEvent","params":{}}""");
 
         // Wait for the filtered message to be processed by the transport.
-        await filteredTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await filteredTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Send a sentinel unknown message to confirm the transport is still processing normally.
         await connection.RaiseDataReceivedEventAsync("""{"type":"sentinel"}""");
-        await sentinelTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await sentinelTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.False(unknownMessageRaised);
     }
@@ -5082,7 +5107,7 @@ public class TransportTests
         Assert.Equal(0, transport.PendingCommandCount);
 
         await connection.RaiseDataReceivedEventAsync($$$"""{"type":"success","id":{{{command.CommandId}}},"result":{"parameterName":"parameterValue"}}""");
-        await discardedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await discardedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.False(unknownMessageReceived);
         Assert.True(command.IsCanceled);
@@ -5125,7 +5150,7 @@ public class TransportTests
         transport.CancelCommand(command);
 
         await connection.RaiseDataReceivedEventAsync($$$"""{"type":"error","id":{{{command.CommandId}}},"error":"unknown error","message":"late error"}""");
-        await discardedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await discardedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.False(errorEventReceived);
         Assert.True(command.IsCanceled);
@@ -5146,7 +5171,7 @@ public class TransportTests
             await connection.RaiseDataReceivedEventAsync("""{"type":"success","id":1,"result":{"value":"fallback"}}""");
         });
         await using Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         TestCommandResult result = await driver.ExecuteCommandAsync<TestCommandResult>(new NonGenericCommandParameters(), cancellationToken: TestContext.Current.CancellationToken);
@@ -5167,7 +5192,7 @@ public class TransportTests
 
         // Valid JSON that matches no protocol message shape.
         await connection.RaiseDataReceivedEventAsync("""{"someProperty":"someValue"}""");
-        await captured.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await captured.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Collect mode does not terminate the transport: commands still go through.
         await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken);
@@ -5200,7 +5225,7 @@ public class TransportTests
 
         await connection.RaiseDataReceivedEventAsync("""{"first":"unknown"}""");
         await connection.RaiseDataReceivedEventAsync("""{"second":"unknown"}""");
-        await bothCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await bothCaptured.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
         Assert.Equal(2, exception.InnerExceptions.Count);
@@ -5222,7 +5247,7 @@ public class TransportTests
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
 
         await connection.RaiseDataReceivedEventAsync("""{"someProperty":"someValue"}""");
-        await captured.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await captured.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Terminate mode surfaces the error on the next command.
         WebDriverBiDiException exception = await Assert.ThrowsAnyAsync<WebDriverBiDiException>(async () => await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken));
@@ -5248,7 +5273,7 @@ public class TransportTests
 
         // Structurally an event, but its params cannot be deserialized as TestEventArgs.
         await connection.RaiseDataReceivedEventAsync("""{"type":"event","method":"protocol.event","params":"not an object"}""");
-        await captured.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await captured.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.False(eventReceived);
 
@@ -5275,7 +5300,7 @@ public class TransportTests
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
 
         await connection.RaiseDataReceivedEventAsync("""{"type":"event","method":"protocol.event","params":"not an object"}""");
-        await captured.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await captured.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         WebDriverBiDiException exception = await Assert.ThrowsAnyAsync<WebDriverBiDiException>(async () => await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken));
         Assert.Contains("Invalid JSON in event message", exception.Message);
@@ -5296,12 +5321,12 @@ public class TransportTests
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
 
         await connection.RaiseDataReceivedEventAsync("""{"type":"error","id":999,"error":"unknown error","message":"no such command"}""");
-        await errorTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await errorTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // The transport notifies OnUnexpectedErrorReceived observers before it records the error in
         // its unhandled-error collection, so the observer firing is not sufficient to guarantee
         // the Terminate behavior is armed. Wait for the error to actually be captured.
-        bool errorCaptured = await transport.WaitForCollectedEventHandlerExceptionAsync(TimeSpan.FromSeconds(5), TransportErrorBehavior.Terminate);
+        bool errorCaptured = await transport.WaitForCollectedEventHandlerExceptionAsync(TestTimeouts.SafetyBound, TransportErrorBehavior.Terminate);
         Assert.True(errorCaptured);
 
         WebDriverBiDiException exception = await Assert.ThrowsAnyAsync<WebDriverBiDiException>(async () => await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken));
@@ -5321,7 +5346,7 @@ public class TransportTests
     public async Task TestMaxTrackedCanceledCommandsIsReachableThroughDriverConfiguration()
     {
         TestTransport transport = new(new TestWebSocketConnection());
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), transport);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
 
         driver.TransportConfiguration.MaxTrackedCanceledCommands = 7;
 
@@ -5374,7 +5399,7 @@ public class TransportTests
         transport.CancelCommand(second, CommandCancellationReason.TimedOut);
 
         await connection.RaiseDataReceivedEventAsync($$$"""{"type":"success","id":{{{first.CommandId}}},"result":{"parameterName":"parameterValue"}}""");
-        await unknownTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await unknownTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.NotNull(unknownMessage);
         Assert.Contains($"\"id\":{first.CommandId}", unknownMessage);
@@ -5419,7 +5444,7 @@ public class TransportTests
         transport.CancelCommand(second, CommandCancellationReason.TimedOut);
 
         await connection.RaiseDataReceivedEventAsync($$$"""{"type":"success","id":{{{first.CommandId}}},"result":{"parameterName":"parameterValue"}}""");
-        await unknownTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await unknownTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.NotNull(unknownMessage);
         Assert.Contains($"\"id\":{first.CommandId}", unknownMessage);
@@ -5480,7 +5505,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await handlerStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await handlerStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // The remote end closes the connection while the handler is still executing.
         await connection.RaiseRemoteDisconnectedEventAsync();
@@ -5491,15 +5516,15 @@ public class TransportTests
         // it proves the reconnect is blocked on the reader rather than pending for some other
         // reason.
         Task reconnectTask = transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
-        await reconnectWaitingTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await reconnectWaitingTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.False(reconnectTask.IsCompleted);
 
         releaseHandlerTaskCompletionSource.TrySetResult();
-        await reconnectTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await reconnectTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         // Messages for the new session are processed by the new reader, exactly once.
         await connection.RaiseDataReceivedEventAsync(json);
-        await secondEventProcessedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await secondEventProcessedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal(2, eventCount);
         Assert.Equal(0, transport.IncomingQueueDepth);
 
@@ -5553,7 +5578,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await handlerStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await handlerStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         await connection.RaiseRemoteDisconnectedEventAsync();
 
@@ -5567,7 +5592,7 @@ public class TransportTests
                    && log.Level == WebDriverBiDiLogLevel.Warn);
 
         await connection.RaiseDataReceivedEventAsync(json);
-        await secondEventProcessedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await secondEventProcessedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal(2, eventCount);
         Assert.Equal(0, transport.IncomingQueueDepth);
 
@@ -5626,7 +5651,7 @@ public class TransportTests
         // Two messages reach the first connection's queue. The reader takes the first, decrementing
         // that queue's depth, and then blocks in the handler, so the second is left unread on it.
         await connection.RaiseDataReceivedEventAsync(json);
-        await firstHandlerBlockedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await firstHandlerBlockedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
 
         await connection.RaiseRemoteDisconnectedEventAsync();
@@ -5640,7 +5665,7 @@ public class TransportTests
 
         // Releasing the handler lets the previous connection's reader drain that unread message.
         releaseFirstHandlerTaskCompletionSource.SetResult();
-        await staleMessageProcessedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await staleMessageProcessedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
         // The drain belonged to the previous connection's queue, so the current connection's depth
         // is untouched by it.
@@ -5688,7 +5713,7 @@ public class TransportTests
 
         await transport.ConnectAsync("ws://localhost", cancellationToken);
         await connection.RaiseDataReceivedEventAsync("""{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""");
-        await handlerBlockedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await handlerBlockedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         await connection.RaiseRemoteDisconnectedEventAsync();
 
         // The first reconnect waits for the stuck reader, gives up, and then fails to connect.
@@ -5725,7 +5750,7 @@ public class TransportTests
 
         await connection.RaiseDataReceivedEventAsync($$"""{ "type": "error", "id": {{command.CommandId}}, "error": "unknown error", "message": "error message", "goog:channel": "channelValue" }""");
 
-        Assert.True(await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), cancellationToken));
+        Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, cancellationToken));
         Assert.True(command.TryGetResult(out CommandResult? result));
         ErrorResult errorResult = Assert.IsType<ErrorResult>(result);
         Assert.Equal("channelValue", errorResult.AdditionalResponseProperties["goog:channel"]);
@@ -5770,7 +5795,7 @@ public class TransportTests
         // unread on the first session's queue. It carries ID 1, which the first session never issued
         // and the second session is about to.
         await connection.RaiseDataReceivedEventAsync("""{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""");
-        await firstHandlerBlockedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await firstHandlerBlockedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         string staleResponse = """{ "type": "success", "id": 1, "result": { "value": "previous session" } }""";
         await connection.RaiseDataReceivedEventAsync(staleResponse);
         await connection.RaiseRemoteDisconnectedEventAsync();
@@ -5785,7 +5810,7 @@ public class TransportTests
         // matches nothing in the previous session, so it is reported as an unknown message, and the
         // new session's command is left pending.
         releaseFirstHandlerTaskCompletionSource.SetResult();
-        string unknownMessage = await unknownMessageTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        string unknownMessage = await unknownMessageTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         Assert.Equal(staleResponse, unknownMessage);
         Assert.False(command.TryGetResult(out _));
         Assert.Null(command.ThrownException);
@@ -5822,7 +5847,7 @@ public class TransportTests
         string lateResponse = $$"""{ "type": "success", "id": {{previousSessionCommand.CommandId}}, "result": { "value": "previous session" } }""";
         await connection.RaiseDataReceivedEventAsync(lateResponse);
 
-        string unknownMessage = await unknownMessageTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        string unknownMessage = await unknownMessageTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         Assert.Equal(lateResponse, unknownMessage);
         Assert.False(command.TryGetResult(out _));
         Assert.Null(command.ThrownException);
@@ -5871,7 +5896,7 @@ public class TransportTests
         // The reader blocks in the handler for an event, leaving an unknown message unread on the
         // first session's queue, and the reconnect gives up waiting for it.
         await connection.RaiseDataReceivedEventAsync("""{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""");
-        await firstHandlerBlockedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await firstHandlerBlockedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         await connection.RaiseDataReceivedEventAsync("""{ "type": "unknown" }""");
         await connection.RaiseRemoteDisconnectedEventAsync();
 
@@ -5882,7 +5907,7 @@ public class TransportTests
         // Releasing the handler lets the previous session's reader process the unknown message, which
         // would terminate the session under Terminate. It is discarded instead.
         releaseFirstHandlerTaskCompletionSource.SetResult();
-        string discardedMessage = await discardedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        string discardedMessage = await discardedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         Assert.Contains("Received unknown message from protocol connection", discardedMessage);
 
         // The new session was not terminated: a command is sent normally.
@@ -5929,12 +5954,12 @@ public class TransportTests
 
         await transport.ConnectAsync("ws://localhost", cancellationToken);
         await connection.RaiseDataReceivedEventAsync("""{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""");
-        await handlerStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await handlerStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         await transport.DisconnectAsync(cancellationToken);
         await transport.ConnectAsync("ws://localhost", cancellationToken);
 
         releaseHandlerTaskCompletionSource.SetResult();
-        string discardedMessage = await discardedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        string discardedMessage = await discardedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         Assert.Contains("previous session handler failure", discardedMessage);
 
         // Nothing was collected for the new session, so stopping it does not throw.
@@ -5972,7 +5997,7 @@ public class TransportTests
         await transport.ConnectAsync("ws://localhost", cancellationToken);
 
         await connection.RaiseDataReceivedEventAsync("""{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""");
-        Assert.True(await otherTransport.WaitForCollectedEventHandlerExceptionAsync(TimeSpan.FromSeconds(5), TransportErrorBehavior.Collect));
+        Assert.True(await otherTransport.WaitForCollectedEventHandlerExceptionAsync(TestTimeouts.SafetyBound, TransportErrorBehavior.Collect));
 
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(
             async () => await otherTransport.DisconnectAsync(cancellationToken));
@@ -6041,7 +6066,7 @@ public class TransportTests
         await connection.RaiseDataReceivedEventAsync(owner, owner.Length);
 
         // The message is now held inside the processing loop, so the reader cannot complete.
-        await processingReached.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await processingReached.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await connection.RaiseRemoteDisconnectedEventAsync();
 
         // The shutdown timeout is elapsed on the virtual clock as soon as disposal arms it.
@@ -6086,7 +6111,7 @@ public class TransportTests
         TrackingMemoryOwner owner = new(Encoding.UTF8.GetBytes("""{"type":"event","method":"protocol.event","params":{}}"""));
         await connection.RaiseDataReceivedEventAsync(owner, owner.Length);
 
-        await processingReached.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await processingReached.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await connection.RaiseRemoteDisconnectedEventAsync();
 
         // Release the held message, then dispose: the reader drains and disposal returns without timing out.
@@ -6129,13 +6154,13 @@ public class TransportTests
         TrackingMemoryOwner owner = new(Encoding.UTF8.GetBytes("""{"type":"event","method":"protocol.event","params":{}}"""));
         await connection.RaiseDataReceivedEventAsync(owner, owner.Length);
 
-        await processingReached.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await processingReached.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await connection.RaiseRemoteDisconnectedEventAsync();
 
         // Disposal must still be waiting on the held message; releasing it is what lets disposal finish.
         ValueTask disposeTask = transport.DisposeAsync();
         gate.TrySetResult();
-        await disposeTask.AsTask().WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await disposeTask.AsTask().WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         lock (logMessages)
         {
@@ -6392,7 +6417,7 @@ public class TransportTests
                       """;
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(json);
-        await handlerStartedTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await handlerStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         try
         {
@@ -6569,7 +6594,7 @@ public class TransportTests
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
 
         await connection.RaiseLogMessageEventAsync("connection log message", WebDriverBiDiLogLevel.Warn);
-        await errorReported.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await errorReported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.NotNull(reportedError);
         Assert.Equal(observer.Id, reportedError.ErrorInfo.ObserverId);
@@ -6605,7 +6630,7 @@ public class TransportTests
         });
 
         await connection.RaiseLogMessageEventAsync("connection log message", WebDriverBiDiLogLevel.Warn);
-        await errorReported.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await errorReported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.NotNull(reportedError);
         Assert.Equal(observer.Id, reportedError.ErrorInfo.ObserverId);
@@ -6629,7 +6654,7 @@ public class TransportTests
         connection.OnLogMessage.AddObserver(throwingHandler, ObservableEventHandlerOptions.RunHandlerAsynchronously);
 
         await connection.RaiseLogMessageEventAsync("connection log message", WebDriverBiDiLogLevel.Warn);
-        Assert.True(await transport.WaitForCollectedEventHandlerExceptionAsync(TimeSpan.FromSeconds(5), TransportErrorBehavior.Collect));
+        Assert.True(await transport.WaitForCollectedEventHandlerExceptionAsync(TestTimeouts.SafetyBound, TransportErrorBehavior.Collect));
 
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(
             async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
@@ -6655,7 +6680,7 @@ public class TransportTests
         await connection.RaiseLogMessageEventAsync("connection log message", WebDriverBiDiLogLevel.Warn);
 
         // The event still fires for observability; only the unhandled-error collection is skipped.
-        await errorReported.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await errorReported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await transport.DisconnectAsync(TestContext.Current.CancellationToken);
     }
 
@@ -6682,10 +6707,13 @@ public class TransportTests
     public async Task TestResponseNestedBeyondTheLimitFailsTheCommand(string shape)
     {
         // The response is still recognized as the command's response, so the command fails at once rather
-        // than waiting for a response that was discarded as an unknown message.
-        Command command = await SendEvaluateAndReceiveAsync(CreateNestedRemoteValue(shape, MaximumLevels(shape) + 1, isMalformed: false));
+        // than waiting for a response that was discarded as an unknown message, and the message names the limit.
+        string nested = CreateNestedRemoteValue(shape, MaximumLevels(shape) + 1, isMalformed: false);
+        Command command = await SendEvaluateAndReceiveAsync(nested);
 
         WebDriverBiDiSerializationException exception = Assert.IsType<WebDriverBiDiSerializationException>(command.ThrownException);
+        int depth = MeasureJsonDepth(CreateEvaluateResponse(1, nested));
+        Assert.StartsWith($"Response is nested {depth} levels of JSON deep, beyond the limit of {MaxJsonDepth} levels the library reads", exception.Message);
         JsonException innerException = Assert.IsType<JsonException>(exception.InnerException, exactMatch: false);
         Assert.Contains($"maximum configured depth of {MaxJsonDepth}", innerException.Message);
     }
@@ -6744,7 +6772,7 @@ public class TransportTests
 
         await connection.RaiseDataReceivedEventAsync(CreateEvaluateResponse(command.CommandId, remoteValueJson));
 
-        Assert.True(await command.WaitForCompletionAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken), "Command did not complete");
+        Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken), "Command did not complete");
         return command;
     }
 

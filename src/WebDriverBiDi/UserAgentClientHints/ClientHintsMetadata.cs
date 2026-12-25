@@ -8,7 +8,7 @@ namespace WebDriverBiDi.UserAgentClientHints;
 using System.Text.Json.Serialization;
 
 /// <summary>
-/// Provides parameters for the overriding client hints for the browser.
+/// Provides the client hints metadata with which to override the values the browser reports.
 /// </summary>
 public class ClientHintsMetadata
 {
@@ -90,16 +90,33 @@ public class ClientHintsMetadata
     public bool? Wow64 { get; set; }
 
     /// <summary>
-    /// Gets or sets the list of form factors for overriding client hints.
+    /// Gets the list of form factors for overriding client hints.
     /// </summary>
     /// <remarks>
-    /// This list is nullable and settable for parity with <see cref="Brands"/> and
-    /// <see cref="FullVersionList"/>, which the protocol defines alike. Unlike those two, form factors
-    /// are not yet part of the emulated client hints the specification defines, so the specification
-    /// gives this member no effect, whether it is absent or present. Leave this property
-    /// <see langword="null"/> to omit it; set it to a list, which may be empty, to send it.
+    /// When the list is empty, the property is omitted from the JSON payload entirely; an empty
+    /// array is never sent. Unlike <see cref="Brands"/> and <see cref="FullVersionList"/>, form factors
+    /// are not part of the emulated client hints the specification defines, so an absent member and an
+    /// empty one have the same effect.
     /// </remarks>
+    [JsonIgnore]
+    public List<string> FormFactors { get; } = [];
+
+    /// <summary>
+    /// Gets the list of form factors for serialization purposes.
+    /// </summary>
     [JsonPropertyName("formFactors")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public List<string>? FormFactors { get; set; }
+    [JsonInclude]
+    internal List<string>? SerializableFormFactors
+    {
+        get
+        {
+            if (this.FormFactors.Count == 0)
+            {
+                return null;
+            }
+
+            return this.FormFactors;
+        }
+    }
 }

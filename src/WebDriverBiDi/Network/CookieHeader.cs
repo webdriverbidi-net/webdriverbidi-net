@@ -15,7 +15,6 @@ public class CookieHeader
     /// <summary>
     /// Initializes a new instance of the <see cref="CookieHeader"/> class.
     /// </summary>
-    [JsonConstructor]
     public CookieHeader()
     {
     }
@@ -23,8 +22,8 @@ public class CookieHeader
     /// <summary>
     /// Initializes a new instance of the <see cref="CookieHeader"/> class with the specified name and string value.
     /// </summary>
-    /// <param name="name">The name of the header.</param>
-    /// <param name="value">The string value of the header.</param>
+    /// <param name="name">The name of the cookie.</param>
+    /// <param name="value">The string value of the cookie.</param>
     public CookieHeader(string name, string value)
     {
         this.Name = name;
@@ -32,16 +31,14 @@ public class CookieHeader
     }
 
     /// <summary>
-    /// Gets or sets the name of the header.
+    /// Gets or sets the name of the cookie.
     /// </summary>
     [JsonPropertyName("name")]
-    [JsonRequired]
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the value of the header.
+    /// Gets or sets the value of the cookie.
     /// </summary>
     [JsonPropertyName("value")]
-    [JsonRequired]
     public BytesValue Value { get; set; } = BytesValue.Empty;
 }

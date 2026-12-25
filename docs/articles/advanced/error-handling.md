@@ -66,7 +66,7 @@ WebDriverBiDi.NET allows you to configure how transport-layer errors are handled
 
 **Important:** Command errors always throw exceptions immediately, regardless of this setting. This behavior only affects:
 - Exceptions thrown by event handlers (`EventHandlerExceptionBehavior`)
-- Protocol errors: an error response or registered event whose payload cannot be deserialized, or an unexpected failure while processing a message (`ProtocolErrorBehavior`)
+- Protocol errors: an error response that matches no pending command, or a registered event, whose payload cannot be deserialized, or an unexpected failure while processing a message (`ProtocolErrorBehavior`)
 - Unknown messages: a message that is not valid JSON, or not a command response, error response or registered event (`UnknownMessageBehavior`)
 - Unexpected error responses without matching commands (`UnexpectedErrorBehavior`)
 
@@ -199,7 +199,7 @@ This includes exceptions from handlers being run asynchronously unless you have 
 the resulting `AggregateException`, logs it at `Warn` level through `OnLogMessage`, and does not rethrow. If you rely on
 `await using` (or a bare `DisposeAsync()`) without calling `StopAsync()` first, every collected error is discarded after that single log message.
 Always call `await driver.StopAsync()` inside a `try` block and observe the `AggregateException` there, as the sample above
-does; the [BIDI012](analyzers.md#available-analyzers) analyzer reports a warning when a `Collect` behavior is configured
+does; the [BIDI043](analyzers.md#available-analyzers) analyzer reports a warning when a `Collect` behavior is configured
 in a method that disposes the driver without stopping it first.
 
 **Errors belong to the session they arose in.** An error that arises while the transport processes a message received
@@ -235,7 +235,7 @@ Terminate mode stores exceptions from event handlers and throws them when you se
 
 | Mode | Event Handler Exceptions | Protocol Errors | Command Errors | When Error Surfaces |
 |------|-------------------------|-----------------|----------------|---------------------|
-| **Ignore (default)** | Discarded and logged, including exceptions from asynchronously run handlers when those tasks are not capture-session-owned | Discarded and logged | Always throws immediately | Never |
+| **Ignore (default)** | Neither stored nor thrown; raised on `OnEventHandlerErrorOccurred`, including exceptions from asynchronously run handlers when those tasks are not capture-session-owned | Discarded and logged | Always throws immediately | Never |
 | **Collect** | Stored in list, including exceptions from asynchronously run handlers when those tasks are not capture-session-owned | Stored in list | Always throws immediately | When driver stopped |
 | **Terminate** | Throws on next command, including exceptions from asynchronously run handlers when those tasks are not capture-session-owned | Throws on next command | Always throws immediately | Synchronization point (next command); `WebDriverBiDiException` for one error, `AggregateException` for several |
 

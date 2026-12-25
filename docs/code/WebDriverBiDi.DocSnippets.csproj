@@ -9,10 +9,14 @@
     <!-- The advisory analyzers (Info/Warning severity) suggest best practices that focused
          documentation snippets deliberately omit for brevity — passing a CancellationToken to every
          call (BIDI004/013), pairing every AddObserver with a Session.SubscribeAsync (BIDI005), disposing
-         every observer (BIDI006), keeping the observer AddObserver returns (BIDI031), etc.
+         every observer (BIDI006) and every driver, transport or connection (BIDI041), keeping the
+         observer AddObserver returns (BIDI031), etc.
          BIDI015 is not suppressed: the articles tell readers to name events through
          ObservableEvent.EventName rather than string literals, so a sample that did otherwise would
          teach the opposite of the guidance, and the analyzer keeps every sample honest about it.
+         BIDI017 is not suppressed either: the samples initialize every nullable list before adding to it.
+         BIDI023 is not suppressed: the articles tell readers to await before issuing a module command from
+         a handler, and every sample that does so awaits first.
 
          BIDI009 is suppressed for the same reason, not because it misfires: a snippet that exists to
          show a timeout override or a method signature constructs its driver with `new BiDiDriver()` and
@@ -22,11 +26,12 @@
          that shape needs no suppression.)
 
          The remaining Error-level rules (BIDI001/002/003/010/020/024/026/027/029/033/035) stay active so a
-         genuine lifecycle mistake in a sample still fails the build, as do BIDI012, BIDI025, BIDI028
-         and BIDI030, whose subjects — disposing without stopping, an async void handler, a value
-         outside the specification range, and starting a capture session twice — a sample has no
+         genuine lifecycle mistake in a sample still fails the build, as do BIDI012, BIDI025, BIDI028,
+         BIDI030, BIDI043, BIDI044 and BIDI045, whose subjects — disposing without stopping, an async void
+         handler, a value outside the specification range, starting a capture session twice, subscribing
+         before observing, and mutating a shared collection from overlapping handlers — a sample has no
          reason to exhibit. -->
-    <NoWarn>$(NoWarn);CS1998;BIDI004;BIDI005;BIDI006;BIDI007;BIDI008;BIDI009;BIDI013;BIDI014;BIDI016;BIDI017;BIDI021;BIDI022;BIDI023;BIDI031</NoWarn>
+    <NoWarn>$(NoWarn);CS1998;BIDI004;BIDI005;BIDI006;BIDI007;BIDI008;BIDI009;BIDI013;BIDI014;BIDI016;BIDI021;BIDI022;BIDI031;BIDI041</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

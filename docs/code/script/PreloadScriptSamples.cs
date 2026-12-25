@@ -113,11 +113,6 @@ public static class PreloadScriptSamples
     public static async Task PreloadScriptWithChannel(BiDiDriver driver, string contextId)
     {
         #region PreloadScriptwithChannel
-        // Subscribe to script messages
-        SubscribeCommandParameters subscribe =
-            new SubscribeCommandParameters(driver.Script.OnMessage.EventName);
-        await driver.Session.SubscribeAsync(subscribe);
-
         // Set up message handler
         TaskCompletionSource<string> pageLoadedSignal = new TaskCompletionSource<string>();
 
@@ -138,6 +133,11 @@ public static class PreloadScriptSamples
                 }
             }
         });
+
+        // Subscribe to script messages
+        SubscribeCommandParameters subscribe =
+            new SubscribeCommandParameters(driver.Script.OnMessage.EventName);
+        await driver.Session.SubscribeAsync(subscribe);
 
         // Add preload script with channel
         string preloadScript = """
@@ -261,6 +261,9 @@ public static class PreloadScriptSamples
         // This preload script waits for a specific element to appear
         string waitForElementScript = """
             (channel) => {
+                // A global that only scripts in the same sandbox can see
+                globalThis.elementWatcherInstalled = true;
+
                 const checkForElement = () => {
                     const element = document.querySelector('.dynamic-content');
                     if (element) {
@@ -331,10 +334,10 @@ public static class PreloadScriptSamples
         }
 
         // A later evaluation that must see the preload script's globals has to target the same
-        // sandbox; evaluated against the page instead, checkForElement is undefined.
+        // sandbox; evaluated against the page instead, elementWatcherInstalled is undefined.
         EvaluateResult sandboxState = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(
-                "typeof checkForElement",
+                "typeof elementWatcherInstalled",
                 new ContextTarget(contextId) { Sandbox = "elementWatcherSandbox" },
                 true));
         #endregion
@@ -366,17 +369,9 @@ public static class PreloadScriptSamples
             }
             """;
 
-        List<RemoteValueDictionary> fetchCalls = new List<RemoteValueDictionary>();
-
-        driver.Script.OnMessage.AddObserver((MessageEventArgs e) =>
-        {
-            if (e.ChannelId == "fetchInterceptor" &&
-                e.Data.As<KeyValuePairCollectionRemoteValue>().Value is RemoteValueDictionary data)
-            {
-                fetchCalls.Add(data);
-                Console.WriteLine($"🌐 Fetch intercepted: {data["url"].As<StringRemoteValue>().Value}");
-            }
-        });
+        // A data collector accumulates the channel's messages safely for later inspection
+        using EventDataCollector<MessageEventArgs> fetchCollector =
+            driver.Script.OnMessage.AddDataCollector(e => e.ChannelId == "fetchInterceptor");
 
         ChannelValue channel = new ChannelValue(new ChannelProperties("fetchInterceptor"));
 
@@ -391,7 +386,15 @@ public static class PreloadScriptSamples
             new NavigateCommandParameters(contextId, "https://jsonplaceholder.typicode.com")
             { Wait = ReadinessState.Complete });
 
-        await Task.Delay(2000);  // Wait for fetch calls
+        // Fetches made while the page loaded have been reported by now; later ones are collected too
+        IReadOnlyList<MessageEventArgs> fetchCalls = fetchCollector.GetCollectedEventData();
+        foreach (MessageEventArgs e in fetchCalls)
+        {
+            if (e.Data.As<KeyValuePairCollectionRemoteValue>().Value is RemoteValueDictionary data)
+            {
+                Console.WriteLine($"🌐 Fetch intercepted: {data["url"].As<StringRemoteValue>().Value}");
+            }
+        }
 
         Console.WriteLine($"\n📊 Total fetch calls: {fetchCalls.Count}");
         #endregion
@@ -406,14 +409,17 @@ public static class PreloadScriptSamples
         string performanceMonitorScript = """
             (channel) => {
                 window.addEventListener('load', () => {
-                    const perfData = performance.getEntriesByType('navigation')[0];
-                    
-                    channel({
-                        domContentLoaded: perfData.domContentLoadedEventEnd - perfData.domContentLoadedEventStart,
-                        loadComplete: perfData.loadEventEnd - perfData.loadEventStart,
-                        domInteractive: perfData.domInteractive - perfData.fetchStart,
-                        totalTime: perfData.loadEventEnd - perfData.fetchStart
-                    });
+                    // loadEventEnd stays 0 until the load handlers have returned, so read it afterward
+                    setTimeout(() => {
+                        const perfData = performance.getEntriesByType('navigation')[0];
+
+                        channel({
+                            domContentLoaded: perfData.domContentLoadedEventEnd - perfData.domContentLoadedEventStart,
+                            loadComplete: perfData.loadEventEnd - perfData.loadEventStart,
+                            domInteractive: perfData.domInteractive - perfData.fetchStart,
+                            totalTime: perfData.loadEventEnd - perfData.fetchStart
+                        });
+                    }, 0);
                 });
             }
             """;

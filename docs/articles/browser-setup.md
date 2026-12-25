@@ -13,7 +13,7 @@ WebDriverBiDi.NET connects to a browser over a WebSocket (or, for Chromium, a pi
 
 > **Important:** the `ws://localhost:9222/devtools/browser/<id>` URL that Chrome prints at startup and reports from `http://localhost:9222/json/version` is a **CDP** endpoint. A `BiDiDriver` connected to it will open the socket successfully and then fail on its first command, because the browser does not understand WebDriver BiDi messages on that endpoint. Do not use it.
 
-The library supports two connection types, both usable with any of the above:
+The library supports two connection types:
 
 - **WebSocket Connection** (default): connects to a WebSocket URL
 - **Pipe Connection**: connects over anonymous pipes to a browser you launched with `--remote-debugging-pipe` (Chromium only; see [Connection Types](#connection-types))
@@ -289,12 +289,13 @@ Error: Port 9515 already in use
 ### StartAsync Cannot Connect
 
 ```
-WebDriverBiDiTimeoutException: Could not connect to remote WebSocket server within 10 seconds
+WebDriverBiDiTimeoutException: Could not connect to remote WebSocket server within 10 seconds; the last attempt failed: Unable to connect to the remote server
 ```
 
 A connection that is refused, or fails for any other reason, is retried every 500 milliseconds until the
 connection's `StartupTimeout` (10 seconds by default) runs out, so an endpoint that is not listening surfaces as this
-timeout rather than as a refusal.
+timeout rather than as a refusal. The last failure is the exception's `InnerException`, and its message ends the
+timeout's own.
 
 **Solutions:**
 - Verify the driver (or Firefox with `--remote-debugging-port`) is running

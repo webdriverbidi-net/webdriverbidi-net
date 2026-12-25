@@ -46,7 +46,7 @@ public class StorageModuleTests()
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         StorageModule module = driver.Storage;
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
@@ -88,7 +88,7 @@ public class StorageModuleTests()
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         StorageModule module = driver.Storage;
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
@@ -116,7 +116,7 @@ public class StorageModuleTests()
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         StorageModule module = driver.Storage;
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
@@ -146,7 +146,7 @@ public class StorageModuleTests()
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         StorageModule module = driver.Storage;
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
@@ -179,7 +179,7 @@ public class StorageModuleTests()
             await connection.RaiseDataReceivedEventAsync(responseJson);
         });
 
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new Transport(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         StorageModule module = driver.Storage;
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 

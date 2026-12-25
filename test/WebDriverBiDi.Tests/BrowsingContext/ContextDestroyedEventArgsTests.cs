@@ -32,6 +32,7 @@ public class ContextDestroyedEventArgsTests
         Assert.NotNull(eventArgs.Children);
         Assert.Empty(eventArgs.Children);
         Assert.Null(eventArgs.Parent);
+        Assert.Null(eventArgs.Title);
     }
 
     [Fact]
@@ -93,6 +94,31 @@ public class ContextDestroyedEventArgsTests
 
         Assert.Equal("myContextId", eventArgs.BrowsingContextId);
         Assert.Equal("parentContextId", eventArgs.Parent);
+    }
+
+    [Fact]
+    public async Task TestCanDeserializeWithOptionalTitle()
+    {
+        string json = """
+                      {
+                        "type": "event",
+                        "method": "browsingContext.contextDestroyed",
+                        "params": {
+                          "context": "myContextId",
+                          "clientWindow": "myClientWindowId",
+                          "url": "http://example.com",
+                          "userContext": "myUserContextId",
+                          "originalOpener": "openerContext",
+                          "children": [],
+                          "title": "myTitle"
+                        }
+                      }
+                      """;
+        ContextDestroyedEventArgs? eventArgs = await this.GenerateEventArgs(json);
+        Assert.NotNull(eventArgs);
+
+        Assert.Equal("myContextId", eventArgs.BrowsingContextId);
+        Assert.Equal("myTitle", eventArgs.Title);
     }
 
     [Fact]
@@ -169,7 +195,7 @@ public class ContextDestroyedEventArgsTests
     private async Task<ContextDestroyedEventArgs?> GenerateEventArgs(string json)
     {
         TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TimeSpan.FromSeconds(5), new(connection));
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
         ContextDestroyedEventArgs? eventArgs = null;
@@ -177,7 +203,7 @@ public class ContextDestroyedEventArgsTests
 
         observer.StartCapturingTasks();
         await connection.RaiseDataReceivedEventAsync(json);
-        Assert.True(await observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        Assert.True(await observer.WaitForCapturedTasksCompleteAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
         return eventArgs;
     }
 }

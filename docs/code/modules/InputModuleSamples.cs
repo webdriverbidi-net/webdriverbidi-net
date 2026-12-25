@@ -277,6 +277,7 @@ public static class InputModuleSamples
         #region FileDialogOpened
         driver.Input.OnFileDialogOpened.AddObserver(async (FileDialogOpenedEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             Console.WriteLine($"File dialog opened in context {e.BrowsingContextId}");
             Console.WriteLine($"Multiple files: {e.IsMultiple}");
 

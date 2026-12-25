@@ -5,6 +5,7 @@
 
 namespace WebDriverBiDi.Analyzers;
 
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Composition;
 using System.Linq;
@@ -40,15 +41,14 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
     /// <inheritdoc/>
     public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
-        SyntaxNode? root = await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
+        SyntaxNode root = (await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false))!;
 
         Diagnostic diagnostic = context.Diagnostics.First();
         TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
 
-        InvocationExpressionSyntax invocation = root!.FindToken(diagnosticSpan.Start)
-            .Parent!.AncestorsAndSelf()
-            .OfType<InvocationExpressionSyntax>()
-            .First();
+        // The diagnostic covers the reported call exactly; the first call above its first token may be an inner one
+        // (driver.GetModule<M>("m").DoAsync(), GetDriver(token).Session.StatusAsync()).
+        InvocationExpressionSyntax invocation = root.FindNode(diagnosticSpan, getInnermostNodeForTie: true).FirstAncestorOrSelf<InvocationExpressionSyntax>()!;
 
         SemanticModel semanticModel = (await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
         INamedTypeSymbol? tokenType = semanticModel.Compilation.GetTypeByMetadataName("System.Threading.CancellationToken");
@@ -64,28 +64,42 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
                 : SyntaxFactory.ParseExpression("System.Threading.CancellationToken"),
             SyntaxFactory.IdentifierName("None"));
 
-        string tokenParameterName = FindTokenParameterName(semanticModel, invocation, context.CancellationToken);
-
-        context.RegisterCodeFix(
-            CodeAction.Create(
-                title: "Add CancellationToken.None parameter",
-                createChangedDocument: c => AddTokenArgumentAsync(
-                    context.Document, invocation, noneExpression, tokenParameterName, c),
-                equivalenceKey: "AddCancellationTokenNone"),
-            diagnostic);
-
         // Offer to pass an existing token only when there is one in scope to pass. Inserting a bare
         // cancellationToken identifier where no such symbol exists produces code that does not compile,
         // and the name used is the one actually in scope rather than an assumed "cancellationToken".
-        if (FindCancellationTokenInScope(semanticModel, tokenType, invocation.SpanStart) is string tokenName)
+        string? tokenName = FindCancellationTokenInScope(semanticModel, tokenType, invocation.SpanStart);
+
+        // Each action is offered only when the call it produces binds. On a user-written Module subclass the token
+        // may belong to an overload the existing arguments do not fit, so each overload's token parameter is tried
+        // in turn, and a token that lookup finds may still not be nameable at the call, as an instance field is not
+        // in a field initializer.
+        foreach (string tokenParameterName in FindTokenParameterNames(semanticModel, invocation, context.CancellationToken))
         {
+            Document? withNone = await TryAddTokenArgumentAsync(context.Document, root, invocation, noneExpression, tokenParameterName, context.CancellationToken).ConfigureAwait(false);
+            if (withNone is null)
+            {
+                continue;
+            }
+
             context.RegisterCodeFix(
                 CodeAction.Create(
-                    title: $"Add {tokenName} parameter",
-                    createChangedDocument: c => AddTokenArgumentAsync(
-                        context.Document, invocation, SyntaxFactory.IdentifierName(tokenName), tokenParameterName, c),
-                    equivalenceKey: "AddCancellationTokenParameter"),
+                    title: "Add CancellationToken.None parameter",
+                    createChangedDocument: _ => Task.FromResult(withNone),
+                    equivalenceKey: "AddCancellationTokenNone"),
                 diagnostic);
+
+            if (tokenName is not null
+                && await TryAddTokenArgumentAsync(context.Document, root, invocation, SyntaxFactory.IdentifierName(tokenName), tokenParameterName, context.CancellationToken).ConfigureAwait(false) is { } withToken)
+            {
+                context.RegisterCodeFix(
+                    CodeAction.Create(
+                        title: $"Add {tokenName} parameter",
+                        createChangedDocument: _ => Task.FromResult(withToken),
+                        equivalenceKey: "AddCancellationTokenParameter"),
+                    diagnostic);
+            }
+
+            return;
         }
     }
 
@@ -134,7 +148,7 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
                 _ => null,
             };
 
-            if (!SymbolEqualityComparer.Default.Equals(symbolType, tokenType))
+            if (!SymbolEqualityComparer.Default.Equals(symbolType, tokenType) || !IsUsableAt(semanticModel, symbol, position))
             {
                 continue;
             }
@@ -151,38 +165,93 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
     }
 
     /// <summary>
-    /// Finds the name of the cancellation-token parameter the inserted argument has to name.
+    /// Determines whether a symbol that lookup returns at a position can be named there.
+    /// </summary>
+    /// <param name="semanticModel">The semantic model for the document.</param>
+    /// <param name="symbol">The symbol.</param>
+    /// <param name="position">The position.</param>
+    /// <returns><see langword="true"/> if naming the symbol at the position compiles; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// Lookup returns a local of the enclosing block even before its declaration (CS0841), an instance member
+    /// even in a static context (CS0120), and a local or parameter of the code around a static lambda or local function
+    /// (CS8820, CS8421).
+    /// </remarks>
+    private static bool IsUsableAt(SemanticModel semanticModel, ISymbol symbol, int position)
+    {
+        if (symbol is ILocalSymbol or IParameterSymbol)
+        {
+            return !IsCapturedAcrossStaticFunction(semanticModel, symbol, position)
+                && (symbol is IParameterSymbol || symbol.Locations[0].SourceSpan.Start < position);
+        }
+
+        return symbol.IsStatic || !IsInStaticContext(semanticModel, position);
+    }
+
+    private static bool IsCapturedAcrossStaticFunction(SemanticModel semanticModel, ISymbol symbol, int position)
+    {
+        for (ISymbol current = semanticModel.GetEnclosingSymbol(position)!;
+            current is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction } function;
+            current = function.ContainingSymbol)
+        {
+            if (SymbolEqualityComparer.Default.Equals(symbol.ContainingSymbol, function))
+            {
+                return false;
+            }
+
+            if (function.IsStatic)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsInStaticContext(SemanticModel semanticModel, int position)
+    {
+        // A lambda or local function not itself declared static can reach whatever the member enclosing it can.
+        // Every position in a call being fixed lies within some member, so there is always an enclosing symbol.
+        ISymbol enclosingSymbol = semanticModel.GetEnclosingSymbol(position)!;
+        while (enclosingSymbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction, IsStatic: false })
+        {
+            enclosingSymbol = enclosingSymbol.ContainingSymbol;
+        }
+
+        return enclosingSymbol.IsStatic;
+    }
+
+    /// <summary>
+    /// Finds the names the inserted argument may have to carry: the cancellation-token parameter of the method the
+    /// call binds to, or failing that of each of its overloads.
     /// </summary>
     /// <param name="semanticModel">The semantic model for the document.</param>
     /// <param name="invocation">The call being fixed.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>The parameter's name.</returns>
+    /// <returns>The parameter names, in the order to try them.</returns>
     /// <remarks>
     /// Both analyzers that this fix serves report calls on a <c>Module</c> subclass as well as on the
     /// driver, and a user-written module declares its own methods, whose token parameter can be called
     /// anything. Naming the argument <c>cancellationToken</c> regardless produces CS1739 on such a
-    /// method. The name is read from whichever overload supplies the parameter, matching how the
-    /// analyzer decided to report in the first place.
+    /// method.
     /// </remarks>
-    private static string FindTokenParameterName(
+    private static IEnumerable<string> FindTokenParameterNames(
         SemanticModel semanticModel,
         InvocationExpressionSyntax invocation,
         CancellationToken cancellationToken)
     {
-        // The analyzer resolved this call and confirmed that some overload of it takes a token, so both
-        // the method symbol and the parameter are there to be found.
+        // The analyzer resolved this call, so the method symbol is there to be found.
         IMethodSymbol method = (IMethodSymbol)semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol!;
+        if (FindTokenParameter(method) is { } ownParameter)
+        {
+            return [ownParameter.Name];
+        }
 
-        // The call binds either to a method with an optional token parameter of its own or to one whose
-        // sibling overload takes the token; the first is preferred, because that is the parameter the
-        // argument will actually bind to.
-        IParameterSymbol tokenParameter = FindTokenParameter(method)
-            ?? method.ContainingType.GetMembers(method.Name)
-                .OfType<IMethodSymbol>()
-                .Select(FindTokenParameter)
-                .First(parameter => parameter is not null)!;
-
-        return tokenParameter.Name;
+        return method.ContainingType.GetMembers(method.Name)
+            .OfType<IMethodSymbol>()
+            .Select(FindTokenParameter)
+            .OfType<IParameterSymbol>()
+            .Select(parameter => parameter.Name)
+            .Distinct();
     }
 
     /// <summary>
@@ -195,15 +264,24 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
         return method.Parameters.FirstOrDefault(parameter => parameter.Type.Name == "CancellationToken");
     }
 
-    private static async Task<Document> AddTokenArgumentAsync(
+    /// <summary>
+    /// Adds the token argument to the call, and binds the result.
+    /// </summary>
+    /// <param name="document">The document being fixed.</param>
+    /// <param name="root">The document's syntax root.</param>
+    /// <param name="invocation">The call being fixed.</param>
+    /// <param name="tokenExpression">The token to pass.</param>
+    /// <param name="tokenParameterName">The name of the parameter the token is passed to.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The changed document, or <see langword="null"/> when the rewritten call does not compile.</returns>
+    private static async Task<Document?> TryAddTokenArgumentAsync(
         Document document,
+        SyntaxNode root,
         InvocationExpressionSyntax invocation,
         ExpressionSyntax tokenExpression,
         string tokenParameterName,
         CancellationToken cancellationToken)
     {
-        SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
-
         // Add the token as a named argument. The target methods declare an optional parameter (for
         // example a TimeSpan? timeout) before the trailing cancellationToken, so a positional append
         // would bind to that parameter and fail to compile; naming the argument targets the token
@@ -211,10 +289,17 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
         ArgumentSyntax tokenArgument = SyntaxFactory.Argument(tokenExpression)
             .WithNameColon(SyntaxFactory.NameColon(tokenParameterName));
 
-        ArgumentListSyntax newArgumentList = invocation.ArgumentList.AddArguments(tokenArgument);
-        InvocationExpressionSyntax newInvocation = invocation.WithArgumentList(newArgumentList);
+        SyntaxAnnotation rewritten = new();
+        InvocationExpressionSyntax newInvocation = invocation
+            .WithArgumentList(invocation.ArgumentList.AddArguments(tokenArgument))
+            .WithAdditionalAnnotations(rewritten);
 
-        SyntaxNode newRoot = root.ReplaceNode(invocation, newInvocation);
-        return document.WithSyntaxRoot(newRoot);
+        Document changedDocument = document.WithSyntaxRoot(root.ReplaceNode(invocation, newInvocation));
+        SyntaxNode changedRoot = (await changedDocument.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
+        SemanticModel changedModel = (await changedDocument.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
+        TextSpan rewrittenSpan = changedRoot.GetAnnotatedNodes(rewritten).Single().Span;
+        return changedModel.GetDiagnostics(rewrittenSpan, cancellationToken).Any(compilerDiagnostic => compilerDiagnostic.Severity == DiagnosticSeverity.Error)
+            ? null
+            : changedDocument;
     }
 }

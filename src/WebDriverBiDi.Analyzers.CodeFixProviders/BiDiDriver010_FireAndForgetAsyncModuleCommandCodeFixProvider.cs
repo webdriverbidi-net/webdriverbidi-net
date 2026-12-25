@@ -36,11 +36,10 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider : Code
         SyntaxNode root = (await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false))!;
 
         Diagnostic diagnostic = context.Diagnostics.First();
-        InvocationExpressionSyntax invocation = root.FindToken(diagnostic.Location.SourceSpan.Start)
-            .Parent!
-            .AncestorsAndSelf()
-            .OfType<InvocationExpressionSyntax>()
-            .First();
+
+        // The diagnostic covers the reported call exactly; the first call above its first token may be an inner one
+        // (GetDriver().Session.StatusAsync(), holder?.GetDriver().Session.StatusAsync()).
+        InvocationExpressionSyntax invocation = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true).FirstAncestorOrSelf<InvocationExpressionSyntax>()!;
 
         // Only offer the fix where `await` is legal. Adding it inside a synchronous method would
         // replace one compile error's worth of trouble with another (CS4033), so a caller that has to
@@ -58,6 +57,20 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider : Code
         while (target.Parent is ConditionalAccessExpressionSyntax conditionalAccess && conditionalAccess.WhenNotNull == target)
         {
             target = conditionalAccess;
+        }
+
+        // A call further inside a conditional access's chain, driver?.StopAsync().ConfigureAwait(false), cannot be
+        // awaited on its own.
+        if (target.Ancestors().OfType<ConditionalAccessExpressionSyntax>().Any(conditionalAccess => conditionalAccess.WhenNotNull.Span.Contains(target.Span)))
+        {
+            return;
+        }
+
+        // A call that a longer chain continues from, driver.Session.StatusAsync().ConfigureAwait(false), is awaited
+        // through the end of the chain, which is what `await` written in front of it means.
+        while (target.Parent is MemberAccessExpressionSyntax or InvocationExpressionSyntax)
+        {
+            target = (ExpressionSyntax)target.Parent;
         }
 
         // A conditional access over a value-type awaitable yields that type's nullable form, which only

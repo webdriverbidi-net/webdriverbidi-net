@@ -72,8 +72,7 @@ public class BiDiDriver012CodeFixProviderTests
     }
 
     /// <summary>
-    /// Tests that the code fix also applies to the Warning-severity Collect-mode variant of the
-    /// diagnostic, which shares the diagnostic ID.
+    /// Tests that the code fix also applies to BIDI043, the Collect-mode variant of the diagnostic.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
@@ -121,7 +120,7 @@ public class BiDiDriver012CodeFixProviderTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithMessage("Call StopAsync on 'driver' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them");
@@ -1403,7 +1402,7 @@ public class BiDiDriver012CodeFixProviderTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");
@@ -1416,5 +1415,139 @@ public class BiDiDriver012CodeFixProviderTests
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task FixAll_TwoAwaitUsingDriversInOneScope_StopsBoth()
+    {
+        string testCode = """
+            using WebDriverBiDi;
+            using System.Threading.Tasks;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        await using BiDiDriver {|#0:first|} = new();
+                        await using BiDiDriver {|#1:second|} = new();
+                        await first.StartAsync("ws://localhost:9222");
+                        await second.StartAsync("ws://localhost:9223");
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using WebDriverBiDi;
+            using System.Threading.Tasks;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        await using BiDiDriver first = new();
+                        await using BiDiDriver second = new();
+                        await first.StartAsync("ws://localhost:9222");
+                        await second.StartAsync("ws://localhost:9223");
+                        await first.StopAsync();
+                        await second.StopAsync();
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+            BatchFixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Info).WithLocation(0).WithArguments("first"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Info).WithLocation(1).WithArguments("second"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+
+    /// <summary>
+    /// Tests that no fix is offered for a DisposeAsync that is the expression body of a member, a lambda
+    /// or a local function, which has no statement to insert StopAsync before.
+    /// </summary>
+    /// <param name="member">The member holding the expression-bodied DisposeAsync.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("public async ValueTask DisposeAsync() => await this.driver.DisposeAsync();")]
+    [InlineData("public async Task TestMethod() { Func<Task> cleanup = async () => await this.driver.DisposeAsync(); await cleanup(); }")]
+    [InlineData("public Task TestMethod() { Func<Task> cleanup = async () => await this.driver.DisposeAsync(); return cleanup(); }")]
+    [InlineData("public async Task TestMethod() { async Task Cleanup() => await this.driver.DisposeAsync(); await Cleanup(); }")]
+    public async Task ExpressionBodiedDisposeAsync_OffersNoCodeFix(string member)
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private readonly BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+
+                    MEMBER
+                }
+            }
+            """.Replace("MEMBER", member, StringComparison.Ordinal);
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode);
+    }
+
+
+    /// <summary>
+    /// Tests that no fix is offered when the return that ends an <c>await using</c> scope calls or awaits
+    /// something, which may reach the driver through a wrapper or a task started earlier; StopAsync in
+    /// front of it would change what it returns.
+    /// </summary>
+    /// <param name="returnStatement">The statement that ends the scope.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("return await wrapper.GetTitleAsync();")]
+    [InlineData("return wrapper.GetTitleAsync().GetAwaiter().GetResult();")]
+    [InlineData("return await pending;")]
+    public async Task AwaitUsingScopeEndingInReturnThatCallsOrAwaits_OffersNoCodeFix(string returnStatement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class Wrapper
+                {
+                    public Wrapper(BiDiDriver driver)
+                    {
+                    }
+
+                    public Task<string> GetTitleAsync() => Task.FromResult(string.Empty);
+                }
+
+                public class TestClass
+                {
+                    public async Task<string> TestMethod()
+                    {
+                        await using BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        Wrapper wrapper = new Wrapper(driver);
+                        Task<string> pending = wrapper.GetTitleAsync();
+                        {{returnStatement}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode);
     }
 }

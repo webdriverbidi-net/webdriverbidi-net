@@ -237,4 +237,35 @@ public class BiDiDriver003CodeFixProviderTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+
+    /// <summary>
+    /// Tests that no fix is offered when the registration is written in the statement that starts the
+    /// driver, where it has no statement of its own to move.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task RegisterTypeInfoResolverAsync_InTheStatementThatStartsTheDriver_NoFixOffered()
+    {
+        string testCode = """
+            using System;
+            using System.Text.Json.Serialization.Metadata;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(IJsonTypeInfoResolver resolver)
+                    {
+                        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        await Task.WhenAll(driver.StartAsync("ws://localhost:9222"), driver.RegisterTypeInfoResolverAsync(resolver));
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer, BiDiDriver003_TypeInfoResolverRegistrationAfterStartCodeFixProvider>(testCode);
+    }
 }

@@ -17,17 +17,19 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 /// <summary>
-/// Code fix provider for BIDI012 that inserts StopAsync before DisposeAsync.
+/// Code fix provider for BIDI012 and BIDI043 that inserts StopAsync before DisposeAsync.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider))]
 [Shared]
 public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixProvider
 {
     /// <inheritdoc/>
-    public sealed override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId);
+    public sealed override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId);
 
     /// <inheritdoc/>
-    public sealed override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
+    // Fixes for drivers disposed at the end of the same scope insert at the same position, where the batch fixer
+    // would keep one edit and drop the rest; the fixes are applied one after another instead.
+    public sealed override FixAllProvider GetFixAllProvider() => SequentialDocumentFixAllProvider.Create(this, new BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer(), SequentialFixOrder.DocumentOrder);
 
     /// <inheritdoc/>
     public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)
@@ -75,6 +77,13 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
             return;
         }
 
+        // An expression-bodied member, local function or lambda has no statement to insert before; the nearest
+        // enclosing statement, if there is one, belongs to the code that declares the function.
+        if (GetDisposeStatement(invocation) is not { } disposeStatement)
+        {
+            return;
+        }
+
         // The analyzer reports only a receiver that is a simple identifier or a `this.` member, so
         // the receiver expression is reused as written: `this.driver` stays `this.driver`.
         ExpressionSyntax disposedReceiver = ((MemberAccessExpressionSyntax)invocation.Expression).Expression;
@@ -82,20 +91,30 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: "Insert StopAsync before DisposeAsync",
-                createChangedDocument: c => InsertStopAsyncBeforeDisposeAsync(context.Document, invocation, disposedReceiver, c),
+                createChangedDocument: c => InsertStopAsyncBeforeDisposeAsync(context.Document, disposeStatement, disposedReceiver, c),
                 equivalenceKey: "InsertStopAsyncBeforeDisposeAsync"),
             diagnostic);
     }
 
+    /// <summary>
+    /// Gets the statement that holds a DisposeAsync call, in the function that makes the call.
+    /// </summary>
+    /// <param name="disposeAsyncInvocation">The DisposeAsync invocation.</param>
+    /// <returns>The statement, or <see langword="null"/> when the call is the expression body of its function.</returns>
+    private static StatementSyntax? GetDisposeStatement(InvocationExpressionSyntax disposeAsyncInvocation)
+    {
+        return disposeAsyncInvocation.Ancestors()
+            .FirstOrDefault(ancestor => ancestor is StatementSyntax or ArrowExpressionClauseSyntax or AnonymousFunctionExpressionSyntax) as StatementSyntax;
+    }
+
     private static async Task<Document> InsertStopAsyncBeforeDisposeAsync(
         Document document,
-        InvocationExpressionSyntax disposeAsyncInvocation,
+        StatementSyntax disposeStatement,
         ExpressionSyntax receiver,
         CancellationToken cancellationToken)
     {
         SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
 
-        StatementSyntax disposeStatement = disposeAsyncInvocation.FirstAncestorOrSelf<StatementSyntax>()!;
         StatementSyntax stopAsyncStatement = CreateStopAsyncStatement(receiver);
 
         // A DisposeAsync in a top-level statement has a global statement, not a block, as the
@@ -216,7 +235,9 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
     /// would answer <see langword="false"/> instead of <see langword="true"/>, and
     /// <c>return await driver.Session.StatusAsync();</c> would fail outright. There is no position that
     /// both runs and preserves the result, so no fix is offered and the diagnostic is left for the
-    /// author to resolve.
+    /// author to resolve. The driver may also be reached without being named, through a module or a
+    /// wrapper held in another variable (<c>return await page.GetTitleAsync();</c>), so an expression
+    /// that calls or awaits anything is treated the same way.
     /// </remarks>
     private static bool CanInsertStopAsyncIntoScope(SemanticModel semanticModel, SyntaxNode reportedNode, ExpressionSyntax receiver)
     {
@@ -240,7 +261,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
         };
 
         return exitExpression is null
-            || !exitExpression.DescendantNodesAndSelf().Any(node => SyntaxFactory.AreEquivalent(node, receiver));
+            || !exitExpression.DescendantNodesAndSelf().Any(node => node is InvocationExpressionSyntax or AwaitExpressionSyntax || SyntaxFactory.AreEquivalent(node, receiver));
     }
 
     /// <summary>

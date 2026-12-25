@@ -225,4 +225,38 @@ public class BiDiDriver027AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task RegisterEvent_OnImplicitThisOrConditionalReceiver_ReportsError()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class CustomDriver : BiDiDriver
+                {
+                    public void Configure()
+                    {
+                        RegisterEvent<int>({|#0:"log.entryAdded"|}, info => Task.CompletedTask);
+                    }
+                }
+
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver? driver, System.Func<System.Action> make)
+                    {
+                        make()();
+                        driver?.RegisterEvent<int>({|#1:"log.entryAdded"|}, info => Task.CompletedTask);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver027_RegisterEventWithBuiltInNameAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver027_RegisterEventWithBuiltInNameAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("log.entryAdded"),
+            new DiagnosticResult(BiDiDriver027_RegisterEventWithBuiltInNameAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("log.entryAdded"));
+    }
 }
