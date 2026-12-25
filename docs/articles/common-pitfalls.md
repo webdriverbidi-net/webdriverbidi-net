@@ -280,7 +280,7 @@ are missed even if they arrive before the consumer is ready
 
 [!code-csharp[Thread Safety Example](../code/common-pitfalls/CommonPitfallsSamples.cs#ThreadSafetyExample)]
 
-**Key Takeaway:** Transport processing, command execution, and observer registration/removal are thread-safe. You can parallelize those operations, but still protect any shared mutable application state used by handlers.
+**Key Takeaway:** Transport processing, command execution, and observer registration/removal are thread-safe. You can parallelize those operations, but still protect any shared mutable application state used by handlers. The [BIDI045](advanced/analyzers.md#bidi045) analyzer reports the commonest case: a `List<T>` or `Dictionary<TKey, TValue>` mutated by a handler registered with `RunHandlerAsynchronously`.
 
 ---
 
