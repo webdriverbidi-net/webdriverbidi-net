@@ -1075,8 +1075,7 @@ public class BiDiDriver001CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode);
     }
 
     /// <summary>
@@ -1110,8 +1109,7 @@ public class BiDiDriver001CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode);
     }
 
     /// <summary>
@@ -1145,8 +1143,7 @@ public class BiDiDriver001CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode);
     }
 
     [Fact]

@@ -335,10 +335,7 @@ public class BiDiDriver023CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, _) = await AnalyzerTestHelpers
-            .GetCodeActionsAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer, BiDiDriver023_ModuleCommandInEventHandlerCodeFixProvider>(source);
-
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer, BiDiDriver023_ModuleCommandInEventHandlerCodeFixProvider>(source, referenceWebDriverBiDi: false);
     }
 
     /// <summary>

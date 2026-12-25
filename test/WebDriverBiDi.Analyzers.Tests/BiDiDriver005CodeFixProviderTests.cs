@@ -757,8 +757,7 @@ public class BiDiDriver005CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider>(testCode);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider>(testCode, referenceWebDriverBiDi: false);
     }
 
     /// <summary>
@@ -1193,100 +1192,34 @@ public class BiDiDriver005CodeFixProviderTests
     }
 
     /// <summary>
-    /// Tests that the code fix leaves a single-event constructor argument that cannot be bound
-    /// (and therefore has no type) unchanged, rather than failing.
+    /// Tests that a single-event constructor argument that cannot be bound is not reported, so the code
+    /// fix is never asked to extend it.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task UnresolvableSingleArgument_OffersNoCodeAction()
+    public async Task UnresolvableSingleArgument_IsNotReported()
     {
-        // SYNTHETIC: keeps a hand-written stub. This test drives the fix through
-        // AnalyzerTestHelpers.GetCodeActionsAsync, an ad-hoc workspace that references only the .NET
-        // base assemblies (not the real WebDriverBiDi assembly), so the analyzed source must define its
-        // own WebDriverBiDi-shaped types; it also relies on an undefined identifier argument.
         string testCode = """
             using System;
             using System.Threading.Tasks;
-
-            namespace WebDriverBiDi
-            {
-                public interface IBiDiDriver { }
-
-                public class BiDiDriver : IBiDiDriver
-                {
-                    public BiDiDriver(TimeSpan timeout) { }
-                    public LogModule Log { get; } = new LogModule();
-                    public NetworkModule Network { get; } = new NetworkModule();
-                    public SessionModule Session { get; } = new SessionModule();
-                }
-
-                public class LogModule
-                {
-                    [ObservableEventName("log.entryAdded")]
-                    public ObservableEvent<EntryAddedEventArgs> OnEntryAdded { get; } = new ObservableEvent<EntryAddedEventArgs>("log.entryAdded");
-                }
-
-                public class NetworkModule
-                {
-                    [ObservableEventName("network.beforeRequestSent")]
-                    public ObservableEvent<BeforeRequestSentEventArgs> OnBeforeRequestSent { get; } = new ObservableEvent<BeforeRequestSentEventArgs>("network.beforeRequestSent");
-                }
-
-                public class SessionModule
-                {
-                    public Task<SubscribeCommandResult> SubscribeAsync(SubscribeCommandParameters parameters) => Task.FromResult(new SubscribeCommandResult());
-                }
-
-                public class SubscribeCommandParameters
-                {
-                    public SubscribeCommandParameters(string eventName) { }
-                    public SubscribeCommandParameters(string[] events) { }
-                }
-
-                public class SubscribeCommandResult { }
-
-                public class WebDriverBiDiEventArgs { }
-                public class EntryAddedEventArgs : WebDriverBiDiEventArgs { }
-                public class BeforeRequestSentEventArgs : WebDriverBiDiEventArgs { }
-
-                public class ObservableEvent<T> where T : WebDriverBiDiEventArgs
-                {
-                    public ObservableEvent(string eventName) { EventName = eventName; }
-                    public string EventName { get; }
-                    public EventObserver<T> AddObserver(Func<T, Task> handler) => null!;
-                }
-
-                public class EventObserver<T> where T : WebDriverBiDiEventArgs
-                {
-                    public void Dispose() { }
-                }
-
-                [AttributeUsage(AttributeTargets.Property)]
-                public class ObservableEventNameAttribute : Attribute
-                {
-                    public ObservableEventNameAttribute(string eventName) { EventName = eventName; }
-                    public string EventName { get; }
-                }
-            }
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
 
             namespace TestApp
             {
-                using WebDriverBiDi;
-
                 public class TestClass
                 {
                     public async Task TestMethod()
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         driver.Log.OnEntryAdded.AddObserver(async (e) => { });
-                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(undefinedEventName));
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters({|CS0103:undefinedEventName|}));
                     }
                 }
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider>(testCode);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode);
     }
 
     /// <summary>
@@ -1386,8 +1319,7 @@ public class BiDiDriver005CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider>(testCode);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider>(testCode, referenceWebDriverBiDi: false);
     }
 
     /// <summary>
@@ -1484,8 +1416,7 @@ public class BiDiDriver005CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider>(testCode);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider>(testCode, referenceWebDriverBiDi: false);
     }
 
     /// <summary>

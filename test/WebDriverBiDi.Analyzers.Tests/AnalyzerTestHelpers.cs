@@ -173,12 +173,14 @@ public static class AnalyzerTestHelpers
     /// <typeparam name="TAnalyzer">The type of analyzer to run.</typeparam>
     /// <typeparam name="TCodeFix">The type of code fix provider to invoke.</typeparam>
     /// <param name="source">The source code to analyze.</param>
+    /// <param name="referenceWebDriverBiDi">Whether the analyzed source needs the library's real types.</param>
+    /// <param name="additionalSource">A second document in the same compilation, or <see langword="null"/>.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous assertion.</returns>
-    internal static async Task AssertNoCodeActionAsync<TAnalyzer, TCodeFix>(string source)
+    internal static async Task AssertNoCodeActionAsync<TAnalyzer, TCodeFix>(string source, bool referenceWebDriverBiDi = true, string? additionalSource = null)
         where TAnalyzer : DiagnosticAnalyzer, new()
         where TCodeFix : CodeFixProvider, new()
     {
-        CodeFixRun run = await RunCodeFixProviderAsync<TAnalyzer, TCodeFix>(source, referenceWebDriverBiDi: true, LanguageVersion.Default, additionalSource: null);
+        CodeFixRun run = await RunCodeFixProviderAsync<TAnalyzer, TCodeFix>(source, referenceWebDriverBiDi, LanguageVersion.Default, additionalSource);
         Assert.NotEmpty(run.Diagnostics);
         Assert.Empty(run.Actions);
     }
