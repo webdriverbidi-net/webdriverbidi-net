@@ -2995,6 +2995,59 @@ public class BiDiDriver007AnalyzerTests
     }
 
     /// <summary>
+    /// Tests that a method-group handler declared in another file is reported once for each blocking operation it
+    /// names, however often it repeats one: every report sits at the same AddObserver argument, so a repeat would be
+    /// an identical diagnostic.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task MethodGroupHandlerDeclaredInAnotherFile_RepeatedOperation_ReportsOncePerOperationName()
+    {
+        string registrationSource = """
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        var observer = driver.Log.OnEntryAdded.AddObserver({|#0:Handlers.OnEntry|});
+                    }
+                }
+            }
+            """;
+
+        string handlerSource = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public static class Handlers
+                {
+                    public static void OnEntry(EntryAddedEventArgs args)
+                    {
+                        Thread.Sleep(500);
+                        Task.Delay(10).Wait();
+                        Thread.Sleep(600);
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer> testState = new();
+        testState.TestState.Sources.Add(("/0/Registration.cs", registrationSource));
+        testState.TestState.Sources.Add(("/0/Handlers.cs", handlerSource));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Sleep()"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Wait()"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
     /// Tests that a blocking call placed before an async handler's first await is reported with the option present, because it still runs on the dispatching thread.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>

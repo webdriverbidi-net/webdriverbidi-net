@@ -27,7 +27,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
 
     private static readonly LocalizableString Title = "Use pattern matching or TryAs for EvaluateResult type checking";
 
-    private static readonly LocalizableString MessageFormat = "Unsafe cast to '{0}' detected. Use pattern matching (e.g., 'if (result is {0} success)') or TryAs (e.g., 'if (result.TryAs(out {0}? success))') to safely check the result type.";
+    private static readonly LocalizableString MessageFormat = "Unsafe cast to '{0}' detected. Use pattern matching (e.g., 'if (result is {0} {1})') or TryAs (e.g., 'if (result.TryAs(out {0}? {1}))') to safely check the result type.";
 
     private static readonly LocalizableString Description = "EvaluateResult can be either EvaluateResultSuccess or EvaluateResultException. Direct casting without type checking can cause InvalidCastException. Use pattern matching or TryAs<T>() to safely handle both cases, or As<T>() when the result type is known, which throws a WebDriverBiDiException if it is not.";
 
@@ -77,7 +77,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
-            Diagnostic diagnostic = Diagnostic.Create(Rule, castExpression.GetLocation(), targetType.Name);
+            Diagnostic diagnostic = Diagnostic.Create(Rule, castExpression.GetLocation(), targetType.Name, GetPatternVariableName(targetType));
             context.ReportDiagnostic(diagnostic);
         }
     }
@@ -100,7 +100,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
         {
             // 'as' expressions that are followed by null checks are safer, but still not ideal
             // Report the diagnostic to suggest pattern matching
-            Diagnostic diagnostic = Diagnostic.Create(Rule, asExpression.GetLocation(), targetType.Name);
+            Diagnostic diagnostic = Diagnostic.Create(Rule, asExpression.GetLocation(), targetType.Name, GetPatternVariableName(targetType));
             context.ReportDiagnostic(diagnostic);
         }
     }
@@ -110,6 +110,13 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
         // The operand of a cast or 'as' can have no type (for example a null literal), so guard
         // against a null symbol rather than dereferencing it (which would surface as AD0001).
         return type is not null && type.Name == "EvaluateResult" && type.ContainingNamespace!.ToString() == "WebDriverBiDi.Script";
+    }
+
+    // EvaluateResultSuccess gives success, and EvaluateResultException gives exception.
+    private static string GetPatternVariableName(ITypeSymbol targetType)
+    {
+        string suffix = targetType.Name.Substring("EvaluateResult".Length);
+        return char.ToLowerInvariant(suffix[0]) + suffix.Substring(1);
     }
 
     private static bool IsEvaluateResultDerivedType(ITypeSymbol type)

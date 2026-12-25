@@ -173,11 +173,18 @@ public class BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer : Diagnosti
         Func<SyntaxNode, bool> runsBeforeFirstYield = asyncHandler ? AnalyzerSymbolHelpers.GetRunsBeforeFirstYield(handlerBody) : static _ => true;
         DiagnosticDescriptor rule = collectorFilter ? CollectorFilterRule : !optionPresent ? Rule : asyncHandler ? BeforeFirstAwaitRule : SynchronousBodyRule;
         IEnumerable<HandlerOperation> blockingOperations = FindBlockingOperations(semanticModel, handlerBody, includeSynchronizationPrimitives);
+        HashSet<string> namesReportedAtHandlerArgument = new(StringComparer.Ordinal);
         foreach (HandlerOperation operation in blockingOperations)
         {
             SyntaxNode node = operation.Node;
             bool beforeFirstYield = runsBeforeFirstYield(node);
             if (optionPresent && !beforeFirstYield)
+            {
+                continue;
+            }
+
+            // Reports at the handler argument share a location, so a second of the same name would be a duplicate.
+            if (reportAtHandlerArgument && !namesReportedAtHandlerArgument.Add(operation.Name))
             {
                 continue;
             }

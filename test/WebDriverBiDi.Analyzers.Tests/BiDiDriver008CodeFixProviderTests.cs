@@ -80,7 +80,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -121,7 +121,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -177,7 +177,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -238,7 +238,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -294,7 +294,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -356,7 +356,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -409,7 +409,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -453,7 +453,7 @@ public class BiDiDriver008CodeFixProviderTests
             BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId,
             Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -512,7 +512,7 @@ public class BiDiDriver008CodeFixProviderTests
             BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId,
             Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -571,7 +571,7 @@ public class BiDiDriver008CodeFixProviderTests
             BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId,
             Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -699,7 +699,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -733,7 +733,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -994,7 +994,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -1052,7 +1052,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -1098,10 +1098,10 @@ public class BiDiDriver008CodeFixProviderTests
         
         DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
         DiagnosticResult expected1 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(1)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -1161,7 +1161,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -1201,7 +1201,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -1249,15 +1249,15 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected1 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(1)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected2 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(2)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -1294,7 +1294,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -1328,7 +1328,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -1391,7 +1391,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -1432,7 +1432,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -1472,7 +1472,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -1533,7 +1533,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -1574,7 +1574,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -1641,7 +1641,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
         {
@@ -1938,7 +1938,7 @@ public class BiDiDriver008CodeFixProviderTests
             TestCode = testCode,
             FixedCode = fixedCode,
         };
-        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EvaluateResultSuccess"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EvaluateResultSuccess", "success"));
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
@@ -2007,7 +2007,7 @@ public class BiDiDriver008CodeFixProviderTests
         };
         for (int location = 0; location < 3; location++)
         {
-            testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(location).WithArguments("EvaluateResultSuccess"));
+            testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(location).WithArguments("EvaluateResultSuccess", "success"));
         }
 
         await testState.RunAsync(TestContext.Current.CancellationToken);

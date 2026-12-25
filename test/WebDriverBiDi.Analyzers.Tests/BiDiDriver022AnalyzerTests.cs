@@ -424,7 +424,7 @@ public class BiDiDriver022AnalyzerTests
             BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("CommandParameters", "AdditionalData");
+            .WithArguments("GetTreeCommandParameters", "AdditionalData");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(testCode, expected);
     }
@@ -885,7 +885,7 @@ public class BiDiDriver022AnalyzerTests
             BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("CommandParameters", "AdditionalData");
+            .WithArguments("GetTreeCommandParameters", "AdditionalData");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(testCode, expected);
     }
@@ -945,7 +945,7 @@ public class BiDiDriver022AnalyzerTests
             BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("CommandParameters", "AdditionalData");
+            .WithArguments("GetTreeCommandParameters", "AdditionalData");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(testCode, expected);
     }
@@ -1238,5 +1238,79 @@ public class BiDiDriver022AnalyzerTests
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(
             testCode,
             new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("GetTreeCommandParameters", "AdditionalData"));
+    }
+
+    /// <summary>
+    /// Tests that the message names the type of the receiver however the access is wrapped, and the declaring type
+    /// only for an unqualified access, which has no receiver.
+    /// </summary>
+    /// <param name="write">The write, with the reported expression marked.</param>
+    /// <param name="typeName">The type the message names.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("{|#0:cmd.AdditionalData[\"k\"] = uri|};", "GetTreeCommandParameters")]
+    [InlineData("{|#0:cmd!.AdditionalData![\"k\"] = uri|};", "GetTreeCommandParameters")]
+    [InlineData("{|#0:((cmd).AdditionalData)[\"k\"] = uri|};", "GetTreeCommandParameters")]
+    [InlineData("{|#0:(cmd!.AdditionalData)!.Add(\"k\", uri)|};", "GetTreeCommandParameters")]
+    [InlineData("maybe?{|#0:.AdditionalData![\"k\"] = uri|};", "GetTreeCommandParameters")]
+    [InlineData("holder?.Inner?{|#0:.AdditionalData.Add(\"k\", uri)|};", "GetTreeCommandParameters")]
+    [InlineData("holder?{|#0:.Inner.AdditionalData.Add(\"k\", uri)|};", "GetTreeCommandParameters")]
+    public async Task WrappedReceiver_MessageNamesTheReceiverType(string write, string typeName)
+    {
+        string testCode = $$"""
+            using System;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class Holder
+                {
+                    public GetTreeCommandParameters? Inner { get; set; }
+                }
+
+                public class TestClass
+                {
+                    public void TestMethod(GetTreeCommandParameters cmd, GetTreeCommandParameters? maybe, Holder? holder, Uri uri)
+                    {
+                        {{write}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments(typeName, "AdditionalData"));
+    }
+
+    /// <summary>
+    /// Tests that an unqualified write inside a derived parameters type, which has no receiver, names the type that
+    /// declares the dictionary.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task UnqualifiedWriteInsideDerivedType_MessageNamesTheDeclaringType()
+    {
+        string testCode = """
+            using System;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class CustomParameters : CommandParameters<EmptyResult>
+                {
+                    public override string MethodName => "custom.command";
+
+                    public void SetLink(Uri uri)
+                    {
+                        {|#0:AdditionalData["link"] = uri|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("CommandParameters", "AdditionalData"));
     }
 }
