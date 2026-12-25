@@ -94,7 +94,7 @@ public class BiDiDriver042AnalyzerTests
             }
             """;
 
-        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("CustomParameters", "command parameters type"), Expect("CustomResult", "command result type", 1), Expect("CustomEventArgs", "event payload type", 2));
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("CustomParameters", "a command parameters type"), Expect("CustomResult", "a command result type", 1), Expect("CustomEventArgs", "an event payload type", 2));
     }
 
     [Fact]
@@ -142,7 +142,7 @@ public class BiDiDriver042AnalyzerTests
             }
             """;
 
-        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = false\nbuild_property.EnableTrimAnalyzer = true\n", Expect("CustomEventArgs", "event payload type"));
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = false\nbuild_property.EnableTrimAnalyzer = true\n", Expect("CustomEventArgs", "an event payload type"));
     }
 
     [Fact]
@@ -272,7 +272,7 @@ public class BiDiDriver042AnalyzerTests
             }
             """;
 
-        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("ConcreteRawParameters", "command parameters type"));
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("ConcreteRawParameters", "a command parameters type"));
     }
 
     [Fact]
@@ -328,7 +328,7 @@ public class BiDiDriver042AnalyzerTests
             }
             """;
 
-        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("CustomEventData", "event payload type"), Expect("DriverEventData", "event payload type", 1));
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("CustomEventData", "an event payload type"), Expect("DriverEventData", "an event payload type", 1));
     }
 
     [Fact]
@@ -520,7 +520,7 @@ public class BiDiDriver042AnalyzerTests
             }
             """;
 
-        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("UnreachedResult", "command result type"));
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("UnreachedResult", "a command result type"));
     }
 
     private static DiagnosticResult Expect(string typeName, string kind, int location = 0)

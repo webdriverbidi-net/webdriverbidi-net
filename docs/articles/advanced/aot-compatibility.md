@@ -118,7 +118,7 @@ See [Observability](observability.md) for the events this restores.
 `object?` values, so the serializer must look their runtime types up when the command is sent, rather than knowing
 them from a generated contract. Under Native AOT, a type nothing has registered fails the send with
 `WebDriverBiDiSerializationException` wrapping a `NotSupportedException` naming the type. The
-[BIDI022](analyzers.md#available-analyzers) analyzer flags every write to these dictionaries as a reminder.
+[BIDI022](analyzers.md#available-analyzers) analyzer flags every write to these dictionaries whose value is not one of the types listed below.
 
 The library's own context already registers the types these dictionaries usually hold: `string`, `bool`, `int`,
 `long`, `uint`, `ulong`, `double`, `decimal`, `DateTime`, `object`, `List<object?>` and `Dictionary<string, object?>`.

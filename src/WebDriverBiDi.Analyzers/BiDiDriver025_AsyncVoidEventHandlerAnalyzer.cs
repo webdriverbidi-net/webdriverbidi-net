@@ -84,7 +84,8 @@ public class BiDiDriver025_AsyncVoidEventHandlerAnalyzer : DiagnosticAnalyzer
         // (ReturnsVoid is false) and is correct, so it is not reported.
         if (context.SemanticModel.GetSymbolInfo(handlerArgument.Expression).Symbol is IMethodSymbol { IsAsync: true, ReturnsVoid: true } handlerMethod)
         {
-            Diagnostic diagnostic = Diagnostic.Create(Rule, handlerArgument.Expression.GetLocation(), handlerMethod.Name);
+            // A lambda with an explicit void return type has no name of its own.
+            Diagnostic diagnostic = Diagnostic.Create(Rule, handlerArgument.Expression.GetLocation(), handlerMethod.Name.Length > 0 ? handlerMethod.Name : "lambda");
             context.ReportDiagnostic(diagnostic);
             return;
         }
