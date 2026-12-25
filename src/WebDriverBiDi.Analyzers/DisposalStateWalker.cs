@@ -46,6 +46,14 @@ internal static class DisposalStateWalker
     /// <param name="handler">Receives every call made on a disposed instance.</param>
     internal static void Walk(SyntaxNodeAnalysisContext context, DisposalRules rules, DisposedUseHandler handler)
     {
+        // Nothing is disposed in a member that neither names a disposal method nor holds a using, and the test costs a
+        // token scan.
+        if (!context.Node.DescendantTokens().Any(token => token.IsKind(SyntaxKind.UsingKeyword)
+            || (token.IsKind(SyntaxKind.IdentifierToken) && rules.DisposalMethodNames.Contains(token.ValueText))))
+        {
+            return;
+        }
+
         SemanticModel semanticModel = context.SemanticModel;
 
         // Tracks, for each local of the tracked type, whether it is disposed at the current point of the walk.
@@ -413,6 +421,14 @@ internal static class DisposalStateWalker
         foreach (SyntaxNode node in preamble)
         {
             ProcessNode(node, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler);
+        }
+
+        // With nothing tracked coming in, a variable the body declares is declared afresh on every iteration, so one walk
+        // finds everything the three below would, and nested loops stay linear.
+        if (disposedStatus.Count == 0)
+        {
+            WalkLoopIteration(incrementors, body, context, reportDiagnostics, semanticModel, [], untrackableNames, rules, handler);
+            return;
         }
 
         // A use that runs on every iteration runs on the first, from the state on entry, and if it throws there no
