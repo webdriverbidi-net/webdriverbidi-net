@@ -2012,4 +2012,178 @@ public class BiDiDriver008CodeFixProviderTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+
+    /// <summary>
+    /// Tests that no fix is offered where moving statements into the <c>if</c> block would stop the code compiling or
+    /// change what it does: a local function or a label left out of scope, a variable left unassigned, a local whose
+    /// type would narrow, and a <c>using</c> declaration that would dispose earlier.
+    /// </summary>
+    /// <param name="statements">The statements.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("var success = (EvaluateResultSuccess)result; void Local() { Console.WriteLine(); } Console.WriteLine(success); Local();")]
+    [InlineData("var success = (EvaluateResultSuccess)result; again: Console.WriteLine(success); if (DateTime.Now.Ticks == 0) { goto again; }")]
+    [InlineData("string text; var success = (EvaluateResultSuccess)result; text = success.ToString(); Console.WriteLine(text);")]
+    [InlineData("EvaluateResult success = (EvaluateResultSuccess)result; Console.WriteLine(success); success = result; Console.WriteLine(success);")]
+    [InlineData("var success = (EvaluateResultSuccess)result; using var scope = new System.IO.MemoryStream(); Console.WriteLine(success); Console.WriteLine(scope.Length);")]
+    public async Task CodeFix_WhereMovingStatementsBreaksOrChangesTheCode_NotOffered(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result)
+                    {
+                        {{statements}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered for a cast its statement evaluates only on some paths, or only when a delegate is
+    /// invoked: guarding the whole statement would skip it where it used to run to completion.
+    /// </summary>
+    /// <param name="statement">The statement holding the cast.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("Console.WriteLine(flag ? ((EvaluateResultSuccess)result).Result : null);")]
+    [InlineData("Console.WriteLine(flag && ((EvaluateResultSuccess)result).Result != null);")]
+    [InlineData("Console.WriteLine(flag || ((EvaluateResultSuccess)result).Result != null);")]
+    [InlineData("Console.WriteLine(text ?? ((EvaluateResultSuccess)result).RealmId);")]
+    [InlineData("Console.WriteLine(text?.Insert(0, ((EvaluateResultSuccess)result).RealmId));")]
+    [InlineData("Console.WriteLine(flag switch { true => ((EvaluateResultSuccess)result).RealmId, false => text });")]
+    [InlineData("Console.WriteLine((from item in new[] { 1 } select ((EvaluateResultSuccess)result).RealmId).Count());")]
+    [InlineData("Action log = () => Console.WriteLine(((EvaluateResultSuccess)result).RealmId);")]
+    [InlineData("this.cached ??= ((EvaluateResultSuccess)result).RealmId;")]
+    public async Task CodeFix_ForCastEvaluatedConditionally_NotOffered(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Linq;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private string? cached;
+
+                    public void TestMethod(EvaluateResult result, bool flag, string? text)
+                    {
+                        {{statement}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a cast its statement always evaluates is still converted when it sits beside a conditional
+    /// construct rather than inside its conditional part.
+    /// </summary>
+    /// <param name="statement">The statement holding the cast.</param>
+    /// <param name="expected">The statement expected inside the generated <c>if</c> block.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("Console.WriteLine(((EvaluateResultSuccess)result).RealmId == null ? 1 : 2);", "Console.WriteLine((success).RealmId == null ? 1 : 2);")]
+    [InlineData("Console.WriteLine(((EvaluateResultSuccess)result).RealmId?.Length);", "Console.WriteLine((success).RealmId?.Length);")]
+    [InlineData("Console.WriteLine(text + ((EvaluateResultSuccess)result).RealmId);", "Console.WriteLine(text + (success).RealmId);")]
+    public async Task CodeFix_ForCastBesideAConditionalConstruct_StillWraps(string statement, string expected)
+    {
+        string testCode = $$"""
+            using System;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result, string? text)
+                    {
+                        {{statement}}
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        CodeAction action = Assert.Single(actions);
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(action, document);
+        Assert.Contains("if (result is EvaluateResultSuccess success)", fixedText);
+        Assert.Contains(expected, fixedText);
+    }
+
+    /// <summary>
+    /// Tests that a statement which uses only a local declared before the cast stays outside the <c>if</c> block.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CodeFix_StatementUsingOnlyAnEarlierLocal_StaysOutsideTheBlock()
+    {
+        string testCode = """
+            using System;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result)
+                    {
+                        int count = 0;
+                        var success = {|#0:(EvaluateResultSuccess)result|};
+                        Console.WriteLine(success);
+                        Console.WriteLine("unrelated");
+                        Console.WriteLine(count);
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result)
+                    {
+                        int count = 0;
+                        if (result is EvaluateResultSuccess success)
+                        {
+                            Console.WriteLine(success);
+                        }
+                        Console.WriteLine("unrelated");
+                        Console.WriteLine(count);
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("EvaluateResultSuccess", "success");
+
+        RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(expected);
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
 }

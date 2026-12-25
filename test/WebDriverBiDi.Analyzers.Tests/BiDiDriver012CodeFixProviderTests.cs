@@ -1504,4 +1504,50 @@ public class BiDiDriver012CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode);
     }
+
+
+    /// <summary>
+    /// Tests that no fix is offered when the return that ends an <c>await using</c> scope calls or awaits
+    /// something, which may reach the driver through a wrapper or a task started earlier; StopAsync in
+    /// front of it would change what it returns.
+    /// </summary>
+    /// <param name="returnStatement">The statement that ends the scope.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("return await wrapper.GetTitleAsync();")]
+    [InlineData("return wrapper.GetTitleAsync().GetAwaiter().GetResult();")]
+    [InlineData("return await pending;")]
+    public async Task AwaitUsingScopeEndingInReturnThatCallsOrAwaits_OffersNoCodeFix(string returnStatement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class Wrapper
+                {
+                    public Wrapper(BiDiDriver driver)
+                    {
+                    }
+
+                    public Task<string> GetTitleAsync() => Task.FromResult(string.Empty);
+                }
+
+                public class TestClass
+                {
+                    public async Task<string> TestMethod()
+                    {
+                        await using BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        Wrapper wrapper = new Wrapper(driver);
+                        Task<string> pending = wrapper.GetTitleAsync();
+                        {{returnStatement}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode);
+    }
 }
