@@ -110,3 +110,16 @@ BIDI036 | Usage       | Warning  | BiDiDriver036_InvalidWebSocketConnectionStrin
 BIDI037 | Usage       | Warning  | BiDiDriver037_UnsettableDeserializedPropertyAnalyzer
 BIDI038 | Usage       | Error    | BiDiDriver038_ObserverUseAfterDisposalAnalyzer
 BIDI039 | Usage       | Error    | BiDiDriver039_DataCollectorUseAfterDisposalAnalyzer
+
+## Release 0.0.67
+
+### New Rules
+
+Rule ID | Category    | Severity | Notes
+--------|-------------|----------|--------------------
+BIDI040 | Usage       | Error    | BiDiDriver040_TransportOrConnectionUseAfterDisposalAnalyzer
+BIDI041 | Reliability | Warning  | BiDiDriver041_UndisposedDriverResourceAnalyzer
+BIDI042 | Reliability | Warning  | BiDiDriver042_UnregisteredSerializableTypeAnalyzer
+BIDI043 | Reliability | Warning  | BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer
+BIDI044 | Reliability | Warning  | BiDiDriver044_SubscriptionBeforeObserverAnalyzer
+BIDI045 | Reliability | Warning  | BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer
