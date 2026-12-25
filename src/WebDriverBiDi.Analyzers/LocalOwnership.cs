@@ -9,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 /// <summary>
@@ -60,6 +61,47 @@ internal static class LocalOwnership
             identifier.Identifier.ValueText == variableName && IsHandOffPosition(identifier, isOwnershipTransfer));
     }
 
+    /// <summary>
+    /// Determines whether the local's <c>ConfigureAwait</c> result is an <c>await using</c> resource, the form CA2007
+    /// asks library code to write: <c>await using (local.ConfigureAwait(false))</c> or
+    /// <c>await using ConfiguredAsyncDisposable resource = local.ConfigureAwait(false);</c>.
+    /// </summary>
+    /// <param name="scopeNodes">The nodes of the local's scope.</param>
+    /// <param name="variableName">The local's name.</param>
+    /// <returns><see langword="true"/> if the local is disposed that way; otherwise <see langword="false"/>.</returns>
+    internal static bool IsDisposedThroughConfigureAwait(IEnumerable<SyntaxNode> scopeNodes, string variableName)
+    {
+        return scopeNodes.OfType<InvocationExpressionSyntax>().Any(invocation =>
+            AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText == "ConfigureAwait"
+            && AnalyzerSymbolHelpers.GetMemberChainRoot(invocation.Expression, out int memberDepth)?.Identifier.ValueText == variableName
+            && memberDepth == 1
+            && AnalyzerSymbolHelpers.PeelExpressionWrappers(invocation).Parent switch
+            {
+                UsingStatementSyntax => true,
+                EqualsValueClauseSyntax { Parent.Parent.Parent: LocalDeclarationStatementSyntax resourceDeclaration } => resourceDeclaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword),
+                EqualsValueClauseSyntax { Parent.Parent.Parent: UsingStatementSyntax } => true,
+                _ => false,
+            });
+    }
+
+    /// <summary>
+    /// Determines whether the local receives a method neither the library nor the framework declares: a derived
+    /// type's own method, or a consumer's extension method, either of which may dispose it.
+    /// </summary>
+    /// <param name="scopeNodes">The nodes of the local's scope.</param>
+    /// <param name="variableName">The local's name.</param>
+    /// <param name="semanticModel">The semantic model.</param>
+    /// <returns><see langword="true"/> if such a method is called on the local; otherwise <see langword="false"/>.</returns>
+    internal static bool IsReceiverOfNonLibraryMethod(IEnumerable<SyntaxNode> scopeNodes, string variableName, SemanticModel semanticModel)
+    {
+        return scopeNodes.OfType<InvocationExpressionSyntax>().Any(invocation =>
+            AnalyzerSymbolHelpers.GetMemberChainRoot(invocation.Expression, out int memberDepth)?.Identifier.ValueText == variableName
+            && memberDepth == 1
+            && semanticModel.GetSymbolInfo(invocation).Symbol is IMethodSymbol method
+            && !AnalyzerSymbolHelpers.IsInWebDriverBiDiNamespace(method.ContainingType)
+            && !IsInSystemNamespace(method.ContainingType));
+    }
+
     private static bool IsHandOffPosition(IdentifierNameSyntax identifier, Func<ArgumentSyntax, bool> isOwnershipTransfer)
     {
         SyntaxNode mention = AnalyzerSymbolHelpers.PeelExpressionWrappers(identifier);
@@ -72,6 +114,9 @@ internal static class LocalOwnership
 
             // Returned by a lambda: () => local.
             AnonymousFunctionExpressionSyntax function => function.ExpressionBody == mention,
+
+            // Returned by an expression-bodied local function, or placed in an anonymous object: new { local }.
+            ArrowExpressionClauseSyntax or AnonymousObjectMemberDeclaratorSyntax => true,
             _ => false,
         };
     }
@@ -82,5 +127,16 @@ internal static class LocalOwnership
             && AnalyzerSymbolHelpers.GetMemberChainRoot(member, out int memberDepth) is { } receiver
             && memberDepth == 1
             && receiver.Identifier.ValueText == variableName;
+    }
+
+    private static bool IsInSystemNamespace(INamedTypeSymbol type)
+    {
+        INamespaceSymbol current = type.ContainingNamespace;
+        while (current.ContainingNamespace is { IsGlobalNamespace: false } outer)
+        {
+            current = outer;
+        }
+
+        return current.Name == "System";
     }
 }

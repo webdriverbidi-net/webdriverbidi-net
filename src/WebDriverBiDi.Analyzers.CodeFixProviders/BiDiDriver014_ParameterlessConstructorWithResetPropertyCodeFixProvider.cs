@@ -49,14 +49,13 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyCodeFixProvi
         string typeName = diagnostic.Properties["TypeName"]!;
         string resetPropertyName = diagnostic.Properties["ResetPropertyName"]!;
         string declaringTypeName = diagnostic.Properties["DeclaringTypeName"]!;
-        string resetPropertyTypeName = diagnostic.Properties["ResetPropertyTypeName"]!;
         string declaringTypeFullName = diagnostic.Properties[BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DeclaringTypeFullNamePropertyName]!;
 
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: $"Use '{declaringTypeName}.{resetPropertyName}' instead",
                 createChangedDocument: c => ReplaceWithResetPropertyAsync(
-                    context.Document, objectCreation, typeName, declaringTypeName, declaringTypeFullName, resetPropertyName, resetPropertyTypeName, c),
+                    context.Document, objectCreation, typeName, declaringTypeName, declaringTypeFullName, resetPropertyName, c),
                 equivalenceKey: "UseResetProperty"),
             diagnostic);
     }
@@ -68,7 +67,6 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyCodeFixProvi
         string declaringTypeName,
         string declaringTypeFullName,
         string resetPropertyName,
-        string resetPropertyTypeName,
         CancellationToken cancellationToken)
     {
         SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
@@ -95,44 +93,9 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyCodeFixProvi
             .WithLeadingTrivia(objectCreation.GetLeadingTrivia())
             .WithTrailingTrivia(objectCreation.GetTrailingTrivia());
 
-        // A local initialized from the reset property must be able to hold what the property returns.
-        // The declaring type does not answer that: the library's one base-declared helper,
-        // SetGeolocationOverrideCommandParameters.ResetGeolocationOverride, returns the *derived*
-        // SetGeolocationOverrideCoordinatesCommandParameters, so a local declared with the derived
-        // type still compiles and retyping it to the base would needlessly widen it. Retype only when
-        // the property's own return type differs from the declared type, and retype to that return
-        // type rather than to the declaring type. `var` locals, qualified type names, and inline
-        // arguments need no change.
-        if (resetPropertyTypeName != typeName
-            && objectCreation.Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax declaration } }
-            && GetDeclaredTypeIdentifier(declaration.Type) is IdentifierNameSyntax declaredType
-            && declaredType.Identifier.ValueText == typeName)
-        {
-            IdentifierNameSyntax newDeclaredType = SyntaxFactory.IdentifierName(resetPropertyTypeName).WithTriviaFrom(declaredType);
-            SyntaxNode retypedRoot = root.ReplaceNodes(
-                new SyntaxNode[] { objectCreation, declaredType },
-                (original, _) => original == objectCreation ? resetPropertyAccess : newDeclaredType);
-            return document.WithSyntaxRoot(retypedRoot);
-        }
-
-        // Replace the object creation with the reset property access
+        // The reset property returns the constructed type, so the declaration that receives it needs no change.
         SyntaxNode newRoot = root.ReplaceNode(objectCreation, resetPropertyAccess);
 
         return document.WithSyntaxRoot(newRoot);
-    }
-
-    private static IdentifierNameSyntax? GetDeclaredTypeIdentifier(TypeSyntax declaredType)
-    {
-        // Locate the identifier that names the declared type so it can be swapped for the
-        // declaring type: `Derived x`, `Ns.Derived x`, and `Derived? x` are all retyped;
-        // `var`, predefined types such as `object`, and anything else are left alone
-        // (`var` is an IdentifierNameSyntax whose text never equals the constructed type name).
-        return declaredType switch
-        {
-            IdentifierNameSyntax identifier => identifier,
-            QualifiedNameSyntax qualified => qualified.Right as IdentifierNameSyntax,
-            NullableTypeSyntax nullable => GetDeclaredTypeIdentifier(nullable.ElementType),
-            _ => null,
-        };
     }
 }

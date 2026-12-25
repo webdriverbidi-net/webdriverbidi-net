@@ -120,7 +120,7 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
             // Skip when the observer is disposed, released by id, returned, or stored elsewhere. Only the local's own
             // scope is searched, which is everywhere this local can be mentioned.
             string variableName = variable.Identifier.ValueText;
-            if (IsObserverHandled(AnalyzerSymbolHelpers.GetLocalScopeDescendantNodes(variable), variableName))
+            if (IsObserverHandled(AnalyzerSymbolHelpers.GetLocalScopeDescendantNodes(variable), variableName, context.SemanticModel))
             {
                 continue;
             }
@@ -143,12 +143,14 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static bool IsObserverHandled(IEnumerable<SyntaxNode> scopeNodes, string variableName)
+    private static bool IsObserverHandled(IEnumerable<SyntaxNode> scopeNodes, string variableName, SemanticModel semanticModel)
     {
         // The observer is not leaked when it is disposed, handed to another owner (returned, stored, or passed on), or
         // when its Id is: ObservableEvent.RemoveObserver(observer.Id) releases it, and an Id kept elsewhere can.
         return LocalOwnership.IsDisposed(scopeNodes, variableName, HandleDisposalMethodNames)
+            || LocalOwnership.IsDisposedThroughConfigureAwait(scopeNodes, variableName)
             || LocalOwnership.IsHandedOff(scopeNodes, variableName, argument => true)
+            || LocalOwnership.IsReceiverOfNonLibraryMethod(scopeNodes, variableName, semanticModel)
             || IsIdHandedOn(scopeNodes, variableName);
     }
 

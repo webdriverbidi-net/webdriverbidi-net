@@ -462,6 +462,71 @@ public class BiDiDriver041AnalyzerTests
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver041_UndisposedDriverResourceAnalyzer>(CreateLaterAssignmentTestCode(statements));
     }
 
+    [Fact]
+    public async Task DriverPlacedInAnonymousObjectOrReturnedByLocalFunction_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public object TestMethod()
+                    {
+                        BiDiDriver local = new BiDiDriver();
+                        BiDiDriver GetLocal() => local;
+
+                        BiDiDriver named = new BiDiDriver();
+                        BiDiDriver anonymous = new BiDiDriver();
+                        return new { anonymous, Named = named, Getter = (Func<BiDiDriver>)GetLocal };
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver041_UndisposedDriverResourceAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task DriverDeclaredUnderLabel_IsJudgedInTheEnclosingBlock()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task Disposed(bool again)
+                    {
+                        top: BiDiDriver driver = new BiDiDriver();
+                        await driver.DisposeAsync();
+                        if (again)
+                        {
+                            goto top;
+                        }
+                    }
+
+                    public void Leaked(bool again)
+                    {
+                        top: BiDiDriver {|#0:driver|} = new BiDiDriver();
+                        if (again)
+                        {
+                            goto top;
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver041_UndisposedDriverResourceAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver041_UndisposedDriverResourceAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("BiDiDriver", "driver"));
+    }
+
     private static string CreateLaterAssignmentTestCode(string statements)
     {
         return $$"""

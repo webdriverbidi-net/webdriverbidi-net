@@ -502,17 +502,12 @@ public class BiDiDriver014CodeFixProviderTests
     }
 
     /// <summary>
-    /// Runs a code-fix verification over a consumer-defined command-parameters hierarchy whose base
-    /// declares a reset property returning the base type. This is the one shape in which the fix must
-    /// retype the local, because the replacement cannot be assigned to a local declared with the
-    /// constructed type. No type in the library has it — the library's one inherited reset property
-    /// returns the derived type — but BIDI014 applies to any type deriving from the library's
-    /// <c>CommandParameters</c>, so a consumer's own hierarchy can.
+    /// Tests that a consumer's own command parameters, whose reset property returns the constructed type,
+    /// are fixed like the library's.
     /// </summary>
-    /// <param name="declaration">The declared type and variable name, as written before the fix.</param>
-    /// <param name="fixedDeclaration">The declared type and variable name expected after the fix.</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous verification.</returns>
-    private static async Task VerifyResetReturningBaseTypeFixAsync(string declaration, string fixedDeclaration)
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CodeFix_ConsumerTypeWithOwnResetProperty_ReplacesConstructor()
     {
         const string Template = """
             #nullable enable
@@ -520,22 +515,18 @@ public class BiDiDriver014CodeFixProviderTests
             {
                 using WebDriverBiDi;
 
-                public class BaseParameters : CommandParameters<EmptyResult>
+                public class CustomParameters : CommandParameters<EmptyResult>
                 {
                     public override string MethodName => "custom.command";
 
-                    public static BaseParameters ResetCustom => new BaseParameters();
-                }
-
-                public class DerivedParameters : BaseParameters
-                {
+                    public static CustomParameters ResetCustom => new CustomParameters();
                 }
 
                 public class TestClass
                 {
                     public void TestMethod()
                     {
-                        DECLARATION = INITIALIZER;
+                        CustomParameters parameters = INITIALIZER;
                     }
                 }
             }
@@ -545,61 +536,15 @@ public class BiDiDriver014CodeFixProviderTests
             BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId,
             Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("DerivedParameters", "ResetCustom");
+            .WithArguments("CustomParameters", "ResetCustom");
 
         RealAssemblyCodeFixTest<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer, BiDiDriver014_ParameterlessConstructorWithResetPropertyCodeFixProvider> testState = new()
         {
-            TestCode = Template
-                .Replace("DECLARATION", declaration, StringComparison.Ordinal)
-                .Replace("INITIALIZER", "{|#0:new DerivedParameters()|}", StringComparison.Ordinal),
-            FixedCode = Template
-                .Replace("DECLARATION", fixedDeclaration, StringComparison.Ordinal)
-                .Replace("INITIALIZER", "BaseParameters.ResetCustom", StringComparison.Ordinal),
+            TestCode = Template.Replace("INITIALIZER", "{|#0:new CustomParameters()|}", StringComparison.Ordinal),
+            FixedCode = Template.Replace("INITIALIZER", "CustomParameters.ResetCustom", StringComparison.Ordinal),
         };
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
-    }
-
-    /// <summary>
-    /// Tests that a local declared with the constructed type is retyped to the reset property's own
-    /// return type.
-    /// </summary>
-    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
-    [Fact]
-    public async Task CodeFix_ResetReturningBaseType_RetypesExplicitlyTypedLocal()
-    {
-        await VerifyResetReturningBaseTypeFixAsync("DerivedParameters parameters", "BaseParameters parameters");
-    }
-
-    /// <summary>
-    /// Tests that a namespace-qualified declared type has only its rightmost identifier retyped.
-    /// </summary>
-    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
-    [Fact]
-    public async Task CodeFix_ResetReturningBaseType_RetypesQualifiedLocalDeclaration()
-    {
-        await VerifyResetReturningBaseTypeFixAsync("TestApp.DerivedParameters parameters", "TestApp.BaseParameters parameters");
-    }
-
-    /// <summary>
-    /// Tests that a nullable declared type is retyped inside the nullable annotation.
-    /// </summary>
-    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
-    [Fact]
-    public async Task CodeFix_ResetReturningBaseType_RetypesNullableLocalDeclaration()
-    {
-        await VerifyResetReturningBaseTypeFixAsync("DerivedParameters? parameters", "BaseParameters? parameters");
-    }
-
-    /// <summary>
-    /// Tests that a declared type that names no identifier to swap — a predefined type such as
-    /// <c>object</c>, which already holds the replacement — has only its initializer replaced.
-    /// </summary>
-    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
-    [Fact]
-    public async Task CodeFix_ResetReturningBaseType_LeavesPredefinedDeclaredTypeUnchanged()
-    {
-        await VerifyResetReturningBaseTypeFixAsync("object parameters", "object parameters");
     }
 }

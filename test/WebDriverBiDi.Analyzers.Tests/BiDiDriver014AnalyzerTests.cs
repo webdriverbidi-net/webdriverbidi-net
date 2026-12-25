@@ -1463,4 +1463,106 @@ public class BiDiDriver014AnalyzerTests
             test,
             new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride"));
     }
+
+
+    [Fact]
+    public async Task ParameterlessConstructor_OfSubclassWhoseBaseResetReturnsTheBase_NoDiagnostic()
+    {
+        // A subclass may be configured by its own constructor and is not what its base's reset property returns, so
+        // the property cannot stand in for it.
+        string test = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Emulation;
+
+            namespace TestApp
+            {
+                public class LocalTimeZoneParameters : SetTimeZoneOverrideCommandParameters
+                {
+                    public int Extra;
+
+                    public LocalTimeZoneParameters()
+                    {
+                        this.TimeZone = "Europe/London";
+                    }
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        LocalTimeZoneParameters parameters = new LocalTimeZoneParameters();
+                        parameters.Extra = 1;
+                        await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+                        await driver.Emulation.SetTimeZoneOverrideAsync(new LocalTimeZoneParameters());
+
+                        SetTimeZoneOverrideCommandParameters widened = new LocalTimeZoneParameters();
+                        await driver.Emulation.SetTimeZoneOverrideAsync(widened);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(test);
+    }
+
+    [Fact]
+    public async Task ParameterlessConstructor_ConfiguredThroughWrappedReceiver_NoDiagnostic()
+    {
+        string test = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Emulation;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        var forgiven = new SetTimeZoneOverrideCommandParameters();
+                        forgiven!.TimeZone = "UTC";
+                        await driver.Emulation.SetTimeZoneOverrideAsync(forgiven);
+
+                        var parenthesized = new SetTimeZoneOverrideCommandParameters();
+                        (parenthesized).TimeZone = "UTC";
+                        await driver.Emulation.SetTimeZoneOverrideAsync(parenthesized);
+
+                        var member = new SetTimeZoneOverrideCommandParameters();
+                        member.Contexts!.Add("context");
+                        await driver.Emulation.SetTimeZoneOverrideAsync(member);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(test);
+    }
+
+    [Fact]
+    public async Task ParameterlessConstructor_WrappedButNotConfigured_ReportsWarning()
+    {
+        string test = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Emulation;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        var parameters = {|#0:new SetTimeZoneOverrideCommandParameters()|};
+                        string? zone = (parameters!).TimeZone;
+                        await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(
+            test,
+            new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride"));
+    }
 }
