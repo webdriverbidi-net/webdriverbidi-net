@@ -162,11 +162,18 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
         Func<SyntaxNode, bool> runsBeforeFirstYield = asyncHandler ? AnalyzerSymbolHelpers.GetRunsBeforeFirstYield(handlerBody) : static _ => true;
         DiagnosticDescriptor rule = collectorFilter ? CollectorFilterRule : !optionPresent ? Rule : asyncHandler ? BeforeFirstAwaitRule : SynchronousBodyRule;
         IEnumerable<HandlerOperation> moduleCommands = FindModuleCommandInvocations(semanticModel, handlerBody);
+        HashSet<string> namesReportedAtHandlerArgument = new(StringComparer.Ordinal);
         foreach (HandlerOperation command in moduleCommands)
         {
             SyntaxNode node = command.Node;
             bool beforeFirstYield = runsBeforeFirstYield(node);
             if (optionPresent && !beforeFirstYield)
+            {
+                continue;
+            }
+
+            // Reports at the handler argument share a location, so a second of the same name would be a duplicate.
+            if (reportAtHandlerArgument && !namesReportedAtHandlerArgument.Add(command.Name))
             {
                 continue;
             }

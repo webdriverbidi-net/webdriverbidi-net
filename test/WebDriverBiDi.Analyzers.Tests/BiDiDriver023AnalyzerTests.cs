@@ -1675,6 +1675,63 @@ public class BiDiDriver023AnalyzerTests
     }
 
     /// <summary>
+    /// Tests that a method-group handler declared in another file is reported once for each module command it names,
+    /// however often it issues one: every report sits at the same AddObserver argument, so a repeat would be an
+    /// identical diagnostic.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task MethodGroupHandlerDeclaredInAnotherFile_RepeatedCommand_ReportsOncePerCommandName()
+    {
+        string registrationSource = """
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        Handlers.Driver = driver;
+                        var observer = driver.Log.OnEntryAdded.AddObserver({|#0:Handlers.OnEntry|});
+                    }
+                }
+            }
+            """;
+
+        string handlerSource = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public static class Handlers
+                {
+                    public static BiDiDriver Driver { get; set; } = null!;
+
+                    public static async Task OnEntry(EntryAddedEventArgs args)
+                    {
+                        await Driver.BrowsingContext.NavigateAsync(new NavigateCommandParameters("ctx", "https://example.com"));
+                        await Driver.BrowsingContext.GetTreeAsync(new GetTreeCommandParameters());
+                        await Driver.BrowsingContext.NavigateAsync(new NavigateCommandParameters("ctx", "https://example.org"));
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer> testState = new();
+        testState.TestState.Sources.Add(("/0/Registration.cs", registrationSource));
+        testState.TestState.Sources.Add(("/0/Handlers.cs", handlerSource));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver023_ModuleCommandInEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("NavigateAsync"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver023_ModuleCommandInEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("GetTreeAsync"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
     /// Tests that a module command that is itself the first thing an async handler awaits is reported with the option present, because the command is issued before the handler yields.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>

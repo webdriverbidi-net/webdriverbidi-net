@@ -87,13 +87,7 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
         // Only the wrappers a bind sees through are peeled: parentheses and the null-forgiving operator.
         // A cast is not peeled, because binding one yields a conversion rather than the property, so a
         // cast receiver is rejected here exactly as it was rejected by the bind before.
-        ExpressionSyntax receiver = expression;
-        while (receiver is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax)
-        {
-            receiver = receiver is ParenthesizedExpressionSyntax parenthesized
-                ? parenthesized.Expression
-                : ((PostfixUnaryExpressionSyntax)receiver).Operand;
-        }
+        ExpressionSyntax receiver = PeelWrappers(expression);
 
         if (receiver is not (MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or IdentifierNameSyntax)
             || !AnalyzerSymbolHelpers.ExtensionDataPropertyNames.Contains(receiver.GetLastToken().ValueText))
@@ -144,20 +138,40 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
         return typeArg.SpecialType == SpecialType.System_Object;
     }
 
-    // Returns the static type name of the receiver object (i.e. the thing before `.AdditionalData`).
-    // `additionalDataExpr` is expected to be a MemberAccessExpressionSyntax naming the dictionary property.
+    // Returns the static type name of the receiver object (i.e. the thing before `.AdditionalData`), however the
+    // access is wrapped: `cmd.AdditionalData`, `(cmd.AdditionalData)`, `cmd!.AdditionalData!` and `cmd?.AdditionalData`
+    // all name the type of `cmd`.
     private static string ReceiverTypeName(SyntaxNodeAnalysisContext context, ExpressionSyntax additionalDataExpr)
     {
-        if (additionalDataExpr is MemberAccessExpressionSyntax memberAccess)
+        ExpressionSyntax? receiver = PeelWrappers(additionalDataExpr) switch
         {
-            return context.SemanticModel.GetTypeInfo(memberAccess.Expression).Type!.Name;
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Expression,
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Ancestors().OfType<ConditionalAccessExpressionSyntax>().First(conditionalAccess => conditionalAccess.WhenNotNull.Span.Contains(memberBinding.Span)).Expression,
+            _ => null,
+        };
+        if (receiver is not null)
+        {
+            return context.SemanticModel.GetTypeInfo(receiver).Type!.Name;
         }
 
-        // Fallback for unqualified or parenthesized access (e.g. `AdditionalData[key]` inside the
-        // declaring type, or `(cmd.AdditionalData)[key]`). Every caller has already run
-        // GetExtensionDataProperty on this expression, so it binds to a property symbol here.
+        // An unqualified access (`AdditionalData[key]` inside the declaring type or one derived from it) has no
+        // receiver to name. Every caller has already run GetExtensionDataProperty on this expression, so it binds
+        // to a property symbol here.
         IPropertySymbol property = (IPropertySymbol)context.SemanticModel.GetSymbolInfo(additionalDataExpr).Symbol!;
         return property.ContainingType.Name;
+    }
+
+    // Peels the wrappers a bind sees through: parentheses and the null-forgiving operator.
+    private static ExpressionSyntax PeelWrappers(ExpressionSyntax expression)
+    {
+        while (expression is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax)
+        {
+            expression = expression is ParenthesizedExpressionSyntax parenthesized
+                ? parenthesized.Expression
+                : ((PostfixUnaryExpressionSyntax)expression).Operand;
+        }
+
+        return expression;
     }
 
     private static void AnalyzeAssignment(SyntaxNodeAnalysisContext context, INamedTypeSymbol? extensionDataAttribute)

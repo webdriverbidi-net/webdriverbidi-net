@@ -41,7 +41,7 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyAnalyzerTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer> testState = new()
         {
@@ -81,7 +81,7 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyAnalyzerTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer> testState = new()
         {
@@ -152,7 +152,7 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultException");
+            .WithArguments("EvaluateResultException", "exception");
 
         RealAssemblyAnalyzerTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer> testState = new()
         {
@@ -345,7 +345,7 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyAnalyzerTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer> testState = new()
         {
@@ -413,7 +413,7 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyAnalyzerTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer> testState = new()
         {
@@ -453,7 +453,7 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyAnalyzerTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer> testState = new()
         {
@@ -490,7 +490,7 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultException");
+            .WithArguments("EvaluateResultException", "exception");
 
         RealAssemblyAnalyzerTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer> testState = new()
         {
@@ -530,7 +530,7 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyAnalyzerTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer> testState = new()
         {
@@ -994,7 +994,7 @@ public class BiDiDriver008AnalyzerTests
             BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId,
             Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyAnalyzerTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer> testState = new()
         {
@@ -1226,7 +1226,7 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyAnalyzerTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer> testState = new()
         {
@@ -1271,7 +1271,7 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyAnalyzerTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer> testState = new()
         {
@@ -1315,7 +1315,7 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         RealAssemblyAnalyzerTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer> testState = new()
         {
@@ -1631,35 +1631,35 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected1 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(1)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected2 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(2)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected3 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(3)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected4 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(4)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected5 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(5)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected6 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(6)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected7 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(7)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode, expected0, expected1, expected2, expected3, expected4, expected5, expected6, expected7);
     }
@@ -1692,7 +1692,7 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode, expected0);
     }
@@ -1782,39 +1782,39 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected1 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(1)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected2 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(2)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected3 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(3)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected4 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(4)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected5 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(5)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected6 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(6)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected7 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(7)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         DiagnosticResult expected8 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(8)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode, expected0, expected1, expected2, expected3, expected4, expected5, expected6, expected7, expected8);
     }
@@ -1853,7 +1853,7 @@ public class BiDiDriver008AnalyzerTests
 
         DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode, expected0);
     }
@@ -1925,7 +1925,7 @@ public class BiDiDriver008AnalyzerTests
             BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("EvaluateResultSuccess");
+            .WithArguments("EvaluateResultSuccess", "success");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode, expected);
     }
@@ -2035,7 +2035,7 @@ public class BiDiDriver008AnalyzerTests
         {
             expected[i] = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
                 .WithLocation(i)
-                .WithArguments("EvaluateResultSuccess");
+                .WithArguments("EvaluateResultSuccess", "success");
         }
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode, expected);
@@ -2108,6 +2108,6 @@ public class BiDiDriver008AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(
             test,
-            new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EvaluateResultSuccess"));
+            new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EvaluateResultSuccess", "success"));
     }
 }
