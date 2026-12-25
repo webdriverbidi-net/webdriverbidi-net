@@ -4257,4 +4257,87 @@ public class BiDiDriver009AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode, expected);
     }
+
+    [Fact]
+    public async Task Command_InNestedLoops_JudgedByTheIterationsOfEveryLoopAndReportedOnce()
+    {
+        // A loop inside a loop is walked again for each walk of the outer one. A command in it is still reported once, and
+        // still allows for a later iteration of any loop around it.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task NeverStarted(int count, bool flag)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        for (int i = 0; i < count; i++)
+                        {
+                            for (int j = 0; j < count; j++)
+                            {
+                                for (int k = 0; k < count; k++)
+                                {
+                                    if (flag)
+                                    {
+                                        await {|#0:driver.Session.StatusAsync()|};
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    public async Task StartedByAnEarlierIterationOfTheOutermostLoop(string url, int count, bool flag)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        for (int i = 0; i < count; i++)
+                        {
+                            for (int j = 0; j < count; j++)
+                            {
+                                for (int k = 0; k < count; k++)
+                                {
+                                    await driver.Session.StatusAsync();
+                                }
+                            }
+
+                            if (flag)
+                            {
+                                await driver.StartAsync(url);
+                            }
+                        }
+                    }
+
+                    public async Task StoppedByEveryIterationOfTheInnermostLoop(string url, int count, bool flag)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.StartAsync(url);
+                        foreach (int outer in new int[count])
+                        {
+                            foreach (int middle in new int[count])
+                            {
+                                do
+                                {
+                                    if (flag)
+                                    {
+                                        await driver.Session.StatusAsync();
+                                    }
+
+                                    await driver.StopAsync();
+                                    await {|#1:driver.Session.StatusAsync()|};
+                                }
+                                while (flag);
+                            }
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StatusAsync"),
+            new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("StatusAsync"));
+    }
 }

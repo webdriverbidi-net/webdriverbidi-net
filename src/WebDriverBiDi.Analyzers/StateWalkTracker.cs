@@ -5,6 +5,7 @@
 
 namespace WebDriverBiDi.Analyzers;
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -12,7 +13,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 /// <summary>
 /// What one walk of a member body keeps beside the state of the path it is on: the state at each
-/// <c>break</c> and <c>continue</c>, until the statement the jump leaves collects it.
+/// <c>break</c> and <c>continue</c>, until the statement the jump leaves collects it, and what each loop leaves for
+/// each state it has been entered with.
 /// </summary>
 /// <remarks>
 /// The walks follow a member's statements in source order, forking the state at each branch and joining the
@@ -25,6 +27,7 @@ internal sealed class StateWalkTracker
     private readonly SyntaxNode member;
     private readonly Dictionary<SyntaxNode, List<Dictionary<string, bool>>> breakStates = [];
     private readonly Dictionary<SyntaxNode, List<Dictionary<string, bool>>> continueStates = [];
+    private readonly Dictionary<string, Dictionary<string, bool>> loopExitStates = [];
     private bool? containsGoto;
 
     /// <summary>
@@ -87,6 +90,51 @@ internal sealed class StateWalkTracker
     internal List<Dictionary<string, bool>> TakeContinueStates(SyntaxNode loop)
     {
         return Take(this.continueStates, loop);
+    }
+
+    /// <summary>
+    /// Gets a key naming a loop together with the state it is entered with, which is all that what it leaves depends on.
+    /// </summary>
+    /// <param name="loopBody">The body of the loop.</param>
+    /// <param name="state">The state on entry to the loop, after whatever runs before its first iteration.</param>
+    /// <returns>The key.</returns>
+    internal static string GetLoopEntryKey(StatementSyntax loopBody, Dictionary<string, bool> state)
+    {
+        // An identifier holds neither separator.
+        IEnumerable<string> entries = state.OrderBy(entry => entry.Key, StringComparer.Ordinal).Select(entry => entry.Key + (entry.Value ? "+" : "-"));
+        return loopBody.SpanStart + ":" + string.Join(";", entries);
+    }
+
+    /// <summary>
+    /// Replaces a state with what a loop left when it was last walked from it, if it has been.
+    /// </summary>
+    /// <param name="entryKey">The key from <see cref="GetLoopEntryKey"/>.</param>
+    /// <param name="state">The state on entry to the loop, replaced by the state after it.</param>
+    /// <returns><see langword="true"/> if the loop has been walked from this state; otherwise <see langword="false"/>.</returns>
+    internal bool TryRestoreLoopExit(string entryKey, Dictionary<string, bool> state)
+    {
+        if (!this.loopExitStates.TryGetValue(entryKey, out Dictionary<string, bool>? exitState))
+        {
+            return false;
+        }
+
+        state.Clear();
+        foreach (KeyValuePair<string, bool> entry in exitState)
+        {
+            state[entry.Key] = entry.Value;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Records what a loop leaves when it is entered with a state.
+    /// </summary>
+    /// <param name="entryKey">The key from <see cref="GetLoopEntryKey"/>.</param>
+    /// <param name="exitState">The state after the loop, which is copied.</param>
+    internal void SaveLoopExit(string entryKey, Dictionary<string, bool> exitState)
+    {
+        this.loopExitStates[entryKey] = new Dictionary<string, bool>(exitState);
     }
 
     private static List<Dictionary<string, bool>> Take(Dictionary<SyntaxNode, List<Dictionary<string, bool>>> jumpStates, SyntaxNode target)
