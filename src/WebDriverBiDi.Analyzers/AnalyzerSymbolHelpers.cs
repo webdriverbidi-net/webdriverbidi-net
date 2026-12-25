@@ -1390,39 +1390,37 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Collects the names of variables on which one of the given methods is called from inside a
-    /// nested function (a lambda, an anonymous method, or a local function).
+    /// Collects the names of variables that a nested function (a lambda, an anonymous method, or a local
+    /// function) assigns to, or calls one of the given methods on.
     /// </summary>
     /// <param name="body">The member body being analyzed.</param>
     /// <param name="methodNames">The names of the methods that change the state being tracked.</param>
     /// <returns>The set of names whose state a nested function can change.</returns>
     /// <remarks>
-    /// A nested function runs when its delegate is invoked, not where it is written, so a call inside
-    /// one changes the variable's state at a point a textual walk cannot place. Only calls that change
-    /// the tracked state count: treating every capture as unknown would stop a rule reporting a genuine
-    /// problem elsewhere in the same member.
+    /// A nested function runs when its delegate is invoked, not where it is written, so a call or a rebinding
+    /// inside one changes the variable's state at a point a textual walk cannot place. Only those count:
+    /// treating every capture as unknown would stop a rule reporting a genuine problem elsewhere in the same
+    /// member.
     /// </remarks>
     internal static HashSet<string> FindVariablesChangedInsideNestedFunctions(SyntaxNode body, string[] methodNames)
     {
         HashSet<string> changedNames = [];
-        foreach (InvocationExpressionSyntax invocation in GetBodyDescendantNodes(body).OfType<InvocationExpressionSyntax>())
+        foreach (SyntaxNode node in GetBodyDescendantNodes(body))
         {
             // The receiver may be wrapped: observer!.StartCapturingTasks() or observer?.StartCapturingTasks().
-            if (GetDirectReceiver(invocation) is not { } receiver ||
-                !methodNames.Contains(GetInvokedName(invocation)!.Identifier.ValueText))
+            IEnumerable<IdentifierNameSyntax> changed = node switch
             {
-                continue;
-            }
+                InvocationExpressionSyntax invocation when GetDirectReceiver(invocation) is { } receiver
+                    && methodNames.Contains(GetInvokedName(invocation)!.Identifier.ValueText) => [receiver],
+                AssignmentExpressionSyntax assignment => GetAssignedIdentifiers(assignment),
+                _ => [],
+            };
 
-            // The invocation came from the body's descendants, so the body is always an ancestor and
-            // always stops the walk.
-            bool insideNestedFunction = invocation.Ancestors()
-                .TakeWhile(ancestor => ancestor != body)
-                .Any(ancestor => !DoesNotBeginNestedFunction(ancestor));
-
-            if (insideNestedFunction)
+            // The node came from the body's descendants, so the body is always an ancestor and always stops
+            // the walk.
+            if (changed.Any() && node.Ancestors().TakeWhile(ancestor => ancestor != body).Any(ancestor => !DoesNotBeginNestedFunction(ancestor)))
             {
-                changedNames.Add(receiver.Identifier.ValueText);
+                changedNames.UnionWith(changed.Select(identifier => identifier.Identifier.ValueText));
             }
         }
 

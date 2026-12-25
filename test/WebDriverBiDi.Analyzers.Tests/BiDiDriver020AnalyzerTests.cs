@@ -2492,4 +2492,75 @@ public class BiDiDriver020AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode, expected);
     }
+
+    [Fact]
+    public async Task Wait_OnObserverReboundInsideNestedFunction_ReportsNothing()
+    {
+        // A nested function runs when its delegate is invoked, so an observer it rebinds may be one with a session open by
+        // the time of the wait.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        Action swap = () => observer = CreateStarted(navigated);
+                        swap();
+                        await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                    }
+
+                    private static EventObserver<NavigationEventArgs> CreateStarted(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> started = navigated.AddObserver(args => { });
+                        started.StartCapturingTasks();
+                        return started;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task Wait_OnObserverWhenNestedFunctionAssignsSomethingElse_ReportsError()
+    {
+        // An assignment inside a nested function stops the tracking of the variable it assigns to, not of the observer.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        int count = 0;
+                        Action increment = () => count = count + 1;
+                        increment();
+                        await {|#0:observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5))|};
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(
+            BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("WaitForCapturedTasksAsync", "observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode, expected);
+    }
 }

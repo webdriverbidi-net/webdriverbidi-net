@@ -1758,4 +1758,34 @@ public class BiDiDriver030AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode, expected);
     }
+
+    [Fact]
+    public async Task StartAfterStartOnObserverReboundInsideNestedFunction_ReportsNothing()
+    {
+        // A nested function runs when its delegate is invoked, so an observer it rebinds may be a new one, with no
+        // session, by the time of the second start.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        Action swap = () => observer = navigated.AddObserver(args => { });
+                        observer.StartCapturingTasks();
+                        swap();
+                        observer.StartCapturingTasks();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
 }
