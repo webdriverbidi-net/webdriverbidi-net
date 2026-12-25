@@ -2042,4 +2042,91 @@ public class BiDiDriver029AnalyzerTests
             testCode,
             new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "driver"));
     }
+
+    [Fact]
+    public async Task UseInNestedLoops_JudgedByTheIterationsOfEveryLoopAndReportedOnce()
+    {
+        // A loop inside a loop is walked again for each walk of the outer one. A use in it is still reported once, and
+        // still allows for a later iteration of any loop around it.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task AlreadyDisposed(string url, int count, bool flag)
+                    {
+                        BiDiDriver driver = new();
+                        await driver.DisposeAsync();
+                        for (int i = 0; i < count; i++)
+                        {
+                            for (int j = 0; j < count; j++)
+                            {
+                                for (int k = 0; k < count; k++)
+                                {
+                                    if (flag)
+                                    {
+                                        await {|#0:driver.StartAsync(url)|};
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    public async Task ReplacedByAnEarlierIterationOfTheOutermostLoop(string url, int count, bool flag)
+                    {
+                        BiDiDriver driver = new();
+                        await driver.DisposeAsync();
+                        for (int i = 0; i < count; i++)
+                        {
+                            for (int j = 0; j < count; j++)
+                            {
+                                for (int k = 0; k < count; k++)
+                                {
+                                    if (flag)
+                                    {
+                                        await driver.StartAsync(url);
+                                    }
+                                }
+                            }
+
+                            if (flag)
+                            {
+                                driver = new BiDiDriver();
+                            }
+                        }
+                    }
+
+                    public async Task DisposedByEveryIterationOfTheInnermostLoop(string url, int count, bool flag)
+                    {
+                        BiDiDriver driver = new();
+                        foreach (int outer in new int[count])
+                        {
+                            foreach (int middle in new int[count])
+                            {
+                                do
+                                {
+                                    if (flag)
+                                    {
+                                        driver = new BiDiDriver();
+                                    }
+
+                                    await driver.DisposeAsync();
+                                    await {|#1:driver.StartAsync(url)|};
+                                }
+                                while (flag);
+                            }
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "driver"),
+            new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("StartAsync", "driver"));
+    }
 }

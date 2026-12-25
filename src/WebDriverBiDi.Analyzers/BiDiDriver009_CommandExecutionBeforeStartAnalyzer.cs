@@ -34,9 +34,9 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
     private static readonly LocalizableString Description = "Every command requires an active connection, which StartAsync() establishes and StopAsync() ends. A command executed before StartAsync(), or after StopAsync() without a new StartAsync(), fails.";
 
-    private static readonly Func<InvocationExpressionSyntax, bool> ReportEverything = invocation => true;
+    private static readonly Func<SyntaxNode, bool> ReportEverything = node => true;
 
-    private static readonly Func<InvocationExpressionSyntax, bool> ReportNothing = invocation => false;
+    private static readonly Func<SyntaxNode, bool> ReportNothing = node => false;
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
@@ -204,7 +204,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     private static void ProcessNode(
         SyntaxNode node,
         SyntaxNodeAnalysisContext context,
-        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames,
@@ -309,7 +309,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     private static void ProcessIfStatement(
         IfStatementSyntax ifStatement,
         SyntaxNodeAnalysisContext context,
-        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames,
@@ -352,7 +352,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     private static void ProcessTryStatement(
         TryStatementSyntax tryStatement,
         SyntaxNodeAnalysisContext context,
-        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames,
@@ -433,7 +433,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     private static void ProcessConditionalExpression(
         ConditionalExpressionSyntax conditional,
         SyntaxNodeAnalysisContext context,
-        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames,
@@ -460,7 +460,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     private static void ProcessSwitchExpression(
         SwitchExpressionSyntax switchExpression,
         SyntaxNodeAnalysisContext context,
-        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames,
@@ -502,7 +502,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         ExpressionSyntax right,
         AssignmentExpressionSyntax? coalesceAssignment,
         SyntaxNodeAnalysisContext context,
-        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames,
@@ -534,7 +534,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         StatementSyntax body,
         bool bodyAlwaysRuns,
         SyntaxNodeAnalysisContext context,
-        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames,
@@ -552,11 +552,21 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         }
 
         // With nothing tracked coming in, a driver the body declares is declared afresh on every iteration, so one walk
-        // finds everything the three below would, and nested loops stay linear.
+        // finds everything the two below would.
         if (driverStartedStatus.Count == 0)
         {
             WalkLoopIteration(afterBody, body, context, reportDiagnostics, semanticModel, [], escapedNames, tracker);
             tracker.TakeBreakStates(body.Parent!);
+            return;
+        }
+
+        // The loop is a branch of any loop around it, so either everything in it is reported or nothing is. What it
+        // leaves when nothing is depends only on the state it is entered with, so it is walked once for each such state,
+        // which keeps nested loops linear.
+        bool reports = reportDiagnostics(body);
+        string entryKey = StateWalkTracker.GetLoopEntryKey(body, driverStartedStatus);
+        if (!reports && tracker.TryRestoreLoopExit(entryKey, driverStartedStatus))
+        {
             return;
         }
 
@@ -568,14 +578,11 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
         // A command that runs on every iteration runs on the first, from the state on entry, and if it throws there no
         // later iteration is reached, so it is judged against that state alone.
-        Dictionary<string, bool> firstIterationStatus = new(entryStatus);
-        WalkLoopIteration(afterBody, body, context, invocation => reportDiagnostics(invocation) && AnalyzerSymbolHelpers.RunsOnEveryIteration(invocation, body), semanticModel, firstIterationStatus, escapedNames, tracker);
-
-        // Any other command may first run on a later iteration, entered from the end of an earlier one, so a walk that
-        // reports nothing finds what one iteration can leave, and that joins the state on entry. One walk is enough:
-        // each driver's state after an iteration depends only on its own state before it.
         Dictionary<string, bool> iterationStatus = new(entryStatus);
-        WalkLoopIteration(afterBody, body, context, reportDiagnostics: ReportNothing, semanticModel, iterationStatus, escapedNames, tracker);
+        WalkLoopIteration(afterBody, body, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, iterationStatus, escapedNames, tracker);
+
+        // Any other command may first run on a later iteration, entered from the end of an earlier one, so what that
+        // walk leaves joins the state on entry for the walk that reports them.
         if (condition is not null)
         {
             DriverStartStateWalker.SeedGuardedPath(condition, true, iterationStatus);
@@ -587,7 +594,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             bodyStatus[driverName] = bodyStatus[driverName] || iterationStatus[driverName];
         }
 
-        WalkLoopIteration(afterBody, body, context, invocation => reportDiagnostics(invocation) && !AnalyzerSymbolHelpers.RunsOnEveryIteration(invocation, body), semanticModel, bodyStatus, escapedNames, tracker);
+        WalkLoopIteration(afterBody, body, context, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, bodyStatus, escapedNames, tracker);
 
         foreach (string driverName in DropDriversUntrackedOnAnyPath(driverStartedStatus, [bodyStatus]))
         {
@@ -600,13 +607,15 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         {
             driverStartedStatus[driverName] = exitStatuses.Any(exitStatus => exitStatus[driverName]);
         }
+
+        tracker.SaveLoopExit(entryKey, driverStartedStatus);
     }
 
     private static void WalkLoopIteration(
         IEnumerable<SyntaxNode> afterBody,
         StatementSyntax body,
         SyntaxNodeAnalysisContext context,
-        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> iterationStatus,
         Lazy<HashSet<string>> escapedNames,
@@ -641,7 +650,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     private static void ProcessSwitchStatement(
         SwitchStatementSyntax switchStatement,
         SyntaxNodeAnalysisContext context,
-        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
         Lazy<HashSet<string>> escapedNames,
@@ -691,7 +700,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
     private static void CheckInvocation(
         InvocationExpressionSyntax invocation,
         SyntaxNodeAnalysisContext context,
-        Func<InvocationExpressionSyntax, bool> reportDiagnostics,
+        Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus)
     {
