@@ -217,6 +217,13 @@ internal static class AnalyzerSymbolHelpers
         // declarator → variable declaration → declaring statement → the statement's container. Every local is
         // declared inside a statement, and every statement has a container, so the chain is always complete.
         SyntaxNode scope = declarator.Parent!.Parent!.Parent!;
+
+        // A label is not a scope: the local lives in whatever contains the labeled statement.
+        while (scope is LabeledStatementSyntax)
+        {
+            scope = scope.Parent!;
+        }
+
         if (scope is SwitchSectionSyntax or GlobalStatementSyntax)
         {
             scope = scope.Parent!;

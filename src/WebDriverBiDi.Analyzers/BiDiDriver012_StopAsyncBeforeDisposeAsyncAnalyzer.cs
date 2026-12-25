@@ -184,7 +184,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             }
 
             // The declared type covers both explicitly typed and `var` declarations.
-            if (!AnalyzerSymbolHelpers.IsCommandExecutorType(semanticModel.GetTypeInfo(declaration.Declaration.Type).Type))
+            if (!IsLifecycleManagerType(semanticModel.GetTypeInfo(declaration.Declaration.Type).Type))
             {
                 continue;
             }
@@ -204,7 +204,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
 
             if (usingStatement.Declaration is not null)
             {
-                if (AnalyzerSymbolHelpers.IsCommandExecutorType(semanticModel.GetTypeInfo(usingStatement.Declaration.Type).Type))
+                if (IsLifecycleManagerType(semanticModel.GetTypeInfo(usingStatement.Declaration.Type).Type))
                 {
                     foreach (VariableDeclaratorSyntax declarator in usingStatement.Declaration.Variables)
                     {
@@ -214,7 +214,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             }
             else if (usingStatement.Expression is { } expression
                 && GetReceiverName(expression) is string receiverName
-                && AnalyzerSymbolHelpers.IsCommandExecutorType(semanticModel.GetTypeInfo(expression).Type))
+                && IsLifecycleManagerType(semanticModel.GetTypeInfo(expression).Type))
             {
                 yield return new AwaitUsingDriver(expression.GetLocation(), receiverName, [usingStatement.Statement]);
             }
@@ -236,15 +236,34 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
     /// <returns><see langword="true"/> if the invocation stops the driver; otherwise <see langword="false"/>.</returns>
     private static bool IsStopAsyncOn(InvocationExpressionSyntax invocation, string variableName)
     {
-        return invocation.Expression is MemberAccessExpressionSyntax memberAccess
-            && memberAccess.Name.Identifier.ValueText == "StopAsync"
-            && GetReceiverName(memberAccess.Expression) == variableName;
+        ExpressionSyntax? receiver = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax { Name.Identifier.ValueText: "StopAsync" } memberAccess => memberAccess.Expression,
+
+            // driver?.StopAsync(): a member binding always sits inside the conditional access that supplies its receiver.
+            MemberBindingExpressionSyntax { Name.Identifier.ValueText: "StopAsync" } memberBinding => memberBinding.FirstAncestorOrSelf<ConditionalAccessExpressionSyntax>()!.Expression,
+            _ => null,
+        };
+
+        return receiver is not null && GetReceiverName(receiver) == variableName;
+    }
+
+    /// <summary>
+    /// Determines whether a type has the driver's lifecycle, and so a <c>StopAsync</c> to call before disposal:
+    /// <c>BiDiDriver</c>, a type deriving from it, or one implementing <c>IBiDiDriverLifecycleManager</c>.
+    /// </summary>
+    /// <param name="type">The type to inspect.</param>
+    /// <returns><see langword="true"/> if the type can be stopped; otherwise <see langword="false"/>.</returns>
+    private static bool IsLifecycleManagerType(ITypeSymbol? type)
+    {
+        return AnalyzerSymbolHelpers.HasTypeOrBaseOrInterface(type, "BiDiDriver", "IBiDiDriverLifecycleManager");
     }
 
     /// <summary>
     /// Gets the name a driver receiver is held under: <c>driver</c> for both <c>driver</c> and
     /// <c>this.driver</c>, so a field that is stopped and disposed through <c>this.</c> (the spelling
-    /// StyleCop's SA1101 enforces) is correlated the same way a local is.
+    /// StyleCop's SA1101 enforces) is correlated the same way a local is. A null-forgiving operator
+    /// (<c>this.driver!</c>) names the same driver.
     /// </summary>
     /// <param name="receiver">The receiver expression.</param>
     /// <returns>The name, or <see langword="null"/> when the receiver is neither a simple identifier nor a <c>this.</c> member.</returns>
@@ -254,6 +273,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
         {
             IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
             MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } memberAccess => memberAccess.Name.Identifier.ValueText,
+            PostfixUnaryExpressionSyntax postfix => GetReceiverName(postfix.Operand),
             _ => null,
         };
     }
@@ -277,7 +297,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             }
 
             if (semanticModel.GetSymbolInfo(assignment.Right).Symbol is IFieldSymbol { Name: "Collect" } field
-                && field.ContainingType.Name == "TransportErrorBehavior")
+                && AnalyzerSymbolHelpers.IsLibraryTypeNamed(field.ContainingType, "TransportErrorBehavior"))
             {
                 return true;
             }
@@ -312,7 +332,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
                     memberAccess.Name.Identifier.ValueText == "DisposeAsync")
                 {
                     ITypeSymbol? receiverType = semanticModel.GetTypeInfo(memberAccess.Expression).Type;
-                    if (AnalyzerSymbolHelpers.IsCommandExecutorType(receiverType))
+                    if (IsLifecycleManagerType(receiverType))
                     {
                         return true;
                     }

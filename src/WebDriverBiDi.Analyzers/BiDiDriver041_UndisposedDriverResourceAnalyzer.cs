@@ -108,66 +108,14 @@ public class BiDiDriver041_UndisposedDriverResourceAnalyzer : DiagnosticAnalyzer
         string variableName = variable.Identifier.ValueText;
         SyntaxNode[] scopeNodes = AnalyzerSymbolHelpers.GetLocalScopeDescendantNodes(variable).ToArray();
         if (LocalOwnership.IsDisposed(scopeNodes, variableName, DisposalMethodNames)
-            || IsDisposedThroughConfigureAwait(scopeNodes, variableName)
+            || LocalOwnership.IsDisposedThroughConfigureAwait(scopeNodes, variableName)
             || LocalOwnership.IsHandedOff(scopeNodes, variableName, argument => !AnalyzerSymbolHelpers.IsModuleConstructionArgument(argument, context.SemanticModel))
-            || IsReceiverOfNonLibraryMethod(scopeNodes, variableName, context.SemanticModel))
+            || LocalOwnership.IsReceiverOfNonLibraryMethod(scopeNodes, variableName, context.SemanticModel))
         {
             return;
         }
 
         context.ReportDiagnostic(Diagnostic.Create(Rule, location, resourceTypeName, variableName));
-    }
-
-    /// <summary>
-    /// Determines whether the local's <c>ConfigureAwait</c> result is an <c>await using</c> resource, the form CA2007
-    /// asks library code to write: <c>await using (driver.ConfigureAwait(false))</c> or
-    /// <c>await using ConfiguredAsyncDisposable resource = driver.ConfigureAwait(false);</c>.
-    /// </summary>
-    /// <param name="scopeNodes">The nodes of the local's scope.</param>
-    /// <param name="variableName">The local's name.</param>
-    /// <returns><see langword="true"/> if the local is disposed that way; otherwise <see langword="false"/>.</returns>
-    private static bool IsDisposedThroughConfigureAwait(IEnumerable<SyntaxNode> scopeNodes, string variableName)
-    {
-        return scopeNodes.OfType<InvocationExpressionSyntax>().Any(invocation =>
-            AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText == "ConfigureAwait"
-            && AnalyzerSymbolHelpers.GetMemberChainRoot(invocation.Expression, out int memberDepth)?.Identifier.ValueText == variableName
-            && memberDepth == 1
-            && AnalyzerSymbolHelpers.PeelExpressionWrappers(invocation).Parent switch
-            {
-                UsingStatementSyntax => true,
-                EqualsValueClauseSyntax { Parent.Parent.Parent: LocalDeclarationStatementSyntax resourceDeclaration } => resourceDeclaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword),
-                EqualsValueClauseSyntax { Parent.Parent.Parent: UsingStatementSyntax } => true,
-                _ => false,
-            });
-    }
-
-    /// <summary>
-    /// Determines whether the local receives a method neither the library nor the framework declares: a derived
-    /// driver's own method, or a consumer's extension method, either of which may stop and dispose it.
-    /// </summary>
-    /// <param name="scopeNodes">The nodes of the local's scope.</param>
-    /// <param name="variableName">The local's name.</param>
-    /// <param name="semanticModel">The semantic model.</param>
-    /// <returns><see langword="true"/> if such a method is called on the local; otherwise <see langword="false"/>.</returns>
-    private static bool IsReceiverOfNonLibraryMethod(IEnumerable<SyntaxNode> scopeNodes, string variableName, SemanticModel semanticModel)
-    {
-        return scopeNodes.OfType<InvocationExpressionSyntax>().Any(invocation =>
-            AnalyzerSymbolHelpers.GetMemberChainRoot(invocation.Expression, out int memberDepth)?.Identifier.ValueText == variableName
-            && memberDepth == 1
-            && semanticModel.GetSymbolInfo(invocation).Symbol is IMethodSymbol method
-            && !AnalyzerSymbolHelpers.IsInWebDriverBiDiNamespace(method.ContainingType)
-            && !IsInSystemNamespace(method.ContainingType));
-    }
-
-    private static bool IsInSystemNamespace(INamedTypeSymbol type)
-    {
-        INamespaceSymbol current = type.ContainingNamespace;
-        while (current.ContainingNamespace is { IsGlobalNamespace: false } outer)
-        {
-            current = outer;
-        }
-
-        return current.Name == "System";
     }
 
     /// <summary>

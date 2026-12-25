@@ -2284,4 +2284,132 @@ public class BiDiDriver006AnalyzerTests
             testCode,
             new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EventObserver", "observer"));
     }
+
+
+    [Fact]
+    public async Task HandleDisposedThroughConfigureAwaitOrHandedToConsumerCode_NoDiagnostic()
+    {
+        // A consumer's extension method, the ConfigureAwait forms of await using, an anonymous object and an
+        // expression-bodied local function each dispose the handle or hand it on.
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Runtime.CompilerServices;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public static class DisposableExtensions
+                {
+                    public static void DisposeWith(this IDisposable disposable, List<IDisposable> bag) => bag.Add(disposable);
+                }
+
+                public class TestClass
+                {
+                    private readonly List<IDisposable> bag = new List<IDisposable>();
+
+                    public async Task<object> TestMethod(BiDiDriver driver)
+                    {
+                        EventObserver<EntryAddedEventArgs> extended = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        extended.DisposeWith(this.bag);
+
+                        EventDataCollector<EntryAddedEventArgs> statement = driver.Log.OnEntryAdded.AddDataCollector();
+                        await using (statement.ConfigureAwait(false))
+                        {
+                        }
+
+                        EventObserver<EntryAddedEventArgs> declared = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        await using ConfiguredAsyncDisposable resource = declared.ConfigureAwait(false);
+
+                        EventObserver<EntryAddedEventArgs> local = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        EventObserver<EntryAddedEventArgs> GetLocal() => local;
+
+                        EventObserver<EntryAddedEventArgs> named = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        EventObserver<EntryAddedEventArgs> anonymous = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        return new { anonymous, Named = named, Getter = (Func<EventObserver<EntryAddedEventArgs>>)GetLocal };
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task HandleReceivingOnlyFrameworkOrLibraryMethods_ReportsWarning()
+    {
+        string testCode = """
+            using System;
+            using System.Runtime.CompilerServices;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        EventObserver<EntryAddedEventArgs> {|#0:printed|} = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        Console.WriteLine(printed.ToString());
+
+                        EventObserver<EntryAddedEventArgs> {|#1:configured|} = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        ConfiguredAsyncDisposable kept = configured.ConfigureAwait(false);
+
+                        EventObserver<EntryAddedEventArgs> {|#2:capturing|} = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        capturing.StartCapturingTasks();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EventObserver", "printed"),
+            new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(1).WithArguments("EventObserver", "configured"),
+            new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(2).WithArguments("EventObserver", "capturing"));
+    }
+
+    [Fact]
+    public async Task HandleDeclaredUnderLabel_IsJudgedInTheEnclosingBlock()
+    {
+        // A label is not a scope, so the disposal after a labeled declaration is found, and a labeled handle that is
+        // never disposed is still reported.
+        string testCode = """
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void Disposed(BiDiDriver driver, bool again)
+                    {
+                        top: EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        observer.Dispose();
+                        if (again)
+                        {
+                            goto top;
+                        }
+                    }
+
+                    public void Leaked(BiDiDriver driver, bool again)
+                    {
+                        top: EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        if (again)
+                        {
+                            goto top;
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EventObserver", "observer"));
+    }
 }

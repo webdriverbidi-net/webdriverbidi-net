@@ -112,7 +112,7 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
                 Diagnostic diagnostic = Diagnostic.Create(
                     Rule,
                     kvp.Value.ConstructorLocation,
-                    CreateDiagnosticProperties(kvp.Value.TypeName, kvp.Value.ResetPropertyName, kvp.Value.DeclaringTypeName, kvp.Value.DeclaringTypeFullName, kvp.Value.ResetPropertyTypeName),
+                    CreateDiagnosticProperties(kvp.Value.TypeName, kvp.Value.ResetPropertyName, kvp.Value.DeclaringTypeName, kvp.Value.DeclaringTypeFullName),
                     kvp.Value.TypeName,
                     kvp.Value.ResetPropertyName);
 
@@ -179,7 +179,7 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
             context.ReportDiagnostic(Diagnostic.Create(
                 Rule,
                 objectCreation.GetLocation(),
-                CreateDiagnosticProperties(type.Name, resetProperty.PropertyName, resetProperty.DeclaringTypeName, resetProperty.DeclaringTypeFullName, resetProperty.PropertyTypeName),
+                CreateDiagnosticProperties(type.Name, resetProperty.PropertyName, resetProperty.DeclaringTypeName, resetProperty.DeclaringTypeFullName),
                 type.Name,
                 resetProperty.PropertyName));
         }
@@ -210,17 +210,13 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
         }
     }
 
-    private static ImmutableDictionary<string, string?> CreateDiagnosticProperties(string typeName, string resetPropertyName, string declaringTypeName, string declaringTypeFullName, string resetPropertyTypeName)
+    private static ImmutableDictionary<string, string?> CreateDiagnosticProperties(string typeName, string resetPropertyName, string declaringTypeName, string declaringTypeFullName)
     {
         ImmutableDictionary<string, string?>.Builder properties = ImmutableDictionary.CreateBuilder<string, string?>();
         properties.Add("TypeName", typeName);
         properties.Add("ResetPropertyName", resetPropertyName);
         properties.Add("DeclaringTypeName", declaringTypeName);
         properties.Add(DeclaringTypeFullNamePropertyName, declaringTypeFullName);
-
-        // The code fix retypes a local only when the property cannot be assigned to the declared
-        // type, which the declaring type alone does not say; see ResetPropertyInfo.PropertyTypeName.
-        properties.Add("ResetPropertyTypeName", resetPropertyTypeName);
         return properties.ToImmutable();
     }
 
@@ -269,7 +265,6 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
                 ResetPropertyName = resetProperty.PropertyName,
                 DeclaringTypeName = resetProperty.DeclaringTypeName,
                 DeclaringTypeFullName = resetProperty.DeclaringTypeFullName,
-                ResetPropertyTypeName = resetProperty.PropertyTypeName,
                 ConstructorLocation = objectCreation.GetLocation(),
                 HasPropertyAssignment = hasObjectInitializer,
             };
@@ -294,21 +289,35 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
                 continue;
             }
 
+            // The chain is read through the wrappers it may carry: parameters!.TimeZone, parameters.Contexts!.Add(id).
             ExpressionSyntax chainTop = mention;
-            while (chainTop.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Expression == chainTop
-                || chainTop.Parent is ElementAccessExpressionSyntax elementAccess && elementAccess.Expression == chainTop)
+            ExpressionSyntax? receiver = null;
+            while (true)
             {
-                chainTop = (ExpressionSyntax)chainTop.Parent;
+                SyntaxNode parent = chainTop.Parent!;
+                bool readsMember = (parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Expression == chainTop)
+                    || (parent is ElementAccessExpressionSyntax elementAccess && elementAccess.Expression == chainTop);
+                if (!readsMember && parent is not (ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax))
+                {
+                    break;
+                }
+
+                if (readsMember)
+                {
+                    receiver ??= chainTop;
+                }
+
+                chainTop = (ExpressionSyntax)parent;
             }
 
-            if (chainTop != mention && IsConfiguringUse(chainTop, mention, semanticModel))
+            if (receiver is not null && IsConfiguringUse(chainTop, receiver, semanticModel))
             {
                 state.HasPropertyAssignment = true;
             }
         }
     }
 
-    private static bool IsConfiguringUse(ExpressionSyntax chainTop, IdentifierNameSyntax mention, SemanticModel semanticModel)
+    private static bool IsConfiguringUse(ExpressionSyntax chainTop, ExpressionSyntax mention, SemanticModel semanticModel)
     {
         if (chainTop.Parent is InvocationExpressionSyntax invocation && invocation.Expression == chainTop)
         {
@@ -365,14 +374,14 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
 
     private static ResetPropertyInfo? GetResetProperty(ITypeSymbol type)
     {
-        // Look for a public static property that starts with "Reset" and returns the constructed
-        // type or one of its base types. The property may be declared on the constructed type or
-        // inherited from a base class; ITypeSymbol.GetMembers() returns declared members only, so
-        // the base-type chain is walked explicitly. A reset helper declared on an abstract base
-        // that returns the base type (e.g. SetGeolocationOverrideCommandParameters.
-        // ResetGeolocationOverride, used with the derived
-        // SetGeolocationOverrideCoordinatesCommandParameters) is therefore recognized, while
-        // property-level sentinels that return an unrelated type (e.g. Viewport, double) are not.
+        // Look for a public static property that starts with "Reset" and returns the constructed type itself, so that
+        // it can stand in for the constructor call wherever that is written. The property may be declared on the
+        // constructed type or inherited from a base class; ITypeSymbol.GetMembers() returns declared members only, so
+        // the base-type chain is walked explicitly. A reset helper declared on an abstract base that returns the
+        // derived type (SetGeolocationOverrideCommandParameters.ResetGeolocationOverride, used with the derived
+        // SetGeolocationOverrideCoordinatesCommandParameters) is therefore recognized. One that returns a base of the
+        // constructed type is not: a consumer's subclass is a different object from what its base's reset property
+        // returns. Property-level sentinels that return an unrelated type (Viewport, double) are not either.
         for (ITypeSymbol? current = type; current != null; current = current.BaseType)
         {
             IEnumerable<IPropertySymbol> properties = current.GetMembers()
@@ -381,27 +390,14 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
 
             foreach (IPropertySymbol property in properties)
             {
-                if (property.Name.StartsWith("Reset", System.StringComparison.Ordinal) && IsSameTypeOrBaseTypeOf(property.Type, type))
+                if (property.Name.StartsWith("Reset", System.StringComparison.Ordinal) && SymbolEqualityComparer.Default.Equals(property.Type, type))
                 {
-                    return new ResetPropertyInfo(property.Name, current.Name, current.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), property.Type.Name);
+                    return new ResetPropertyInfo(property.Name, current.Name, current.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
                 }
             }
         }
 
         return null;
-    }
-
-    private static bool IsSameTypeOrBaseTypeOf(ITypeSymbol candidate, ITypeSymbol type)
-    {
-        for (ITypeSymbol? current = type; current != null; current = current.BaseType)
-        {
-            if (SymbolEqualityComparer.Default.Equals(candidate, current))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private class VariableState
@@ -414,8 +410,6 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
 
         public string DeclaringTypeFullName { get; set; } = string.Empty;
 
-        public string ResetPropertyTypeName { get; set; } = string.Empty;
-
         public Location ConstructorLocation { get; set; } = Location.None;
 
         public bool HasPropertyAssignment { get; set; }
@@ -423,12 +417,11 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
 
     private class ResetPropertyInfo
     {
-        public ResetPropertyInfo(string propertyName, string declaringTypeName, string declaringTypeFullName, string propertyTypeName)
+        public ResetPropertyInfo(string propertyName, string declaringTypeName, string declaringTypeFullName)
         {
             this.PropertyName = propertyName;
             this.DeclaringTypeName = declaringTypeName;
             this.DeclaringTypeFullName = declaringTypeFullName;
-            this.PropertyTypeName = propertyTypeName;
         }
 
         public string PropertyName { get; }
@@ -441,15 +434,5 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
         /// resolves whether or not the declaring type's namespace is imported at the fix site.
         /// </summary>
         public string DeclaringTypeFullName { get; }
-
-        /// <summary>
-        /// Gets the name of the type the reset property returns. This is what a local initialized
-        /// from the property must be able to hold, and it is not implied by the declaring type: a
-        /// helper declared on a base class commonly returns the derived type (as
-        /// SetGeolocationOverrideCommandParameters.ResetGeolocationOverride returns
-        /// SetGeolocationOverrideCoordinatesCommandParameters), in which case a local declared with
-        /// the derived type needs no change.
-        /// </summary>
-        public string PropertyTypeName { get; }
     }
 }
