@@ -10,3 +10,4 @@ BIDI041 | Reliability | Warning  | BiDiDriver041_UndisposedDriverResourceAnalyze
 BIDI042 | Reliability | Warning  | BiDiDriver042_UnregisteredSerializableTypeAnalyzer
 BIDI043 | Reliability | Warning  | BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer
 BIDI044 | Reliability | Warning  | BiDiDriver044_SubscriptionBeforeObserverAnalyzer
+BIDI045 | Reliability | Warning  | BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer
