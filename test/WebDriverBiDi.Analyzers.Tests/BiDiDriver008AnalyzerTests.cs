@@ -682,13 +682,13 @@ public class BiDiDriver008AnalyzerTests
     /// Tests GetFixAllProvider property.
     /// </summary>
     [Fact]
-    public void GetFixAllProvider_ReturnsBatchFixer()
+    public void GetFixAllProvider_ReturnsSequentialFixer()
     {
         BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider provider = new();
         Microsoft.CodeAnalysis.CodeFixes.FixAllProvider fixAllProvider = provider.GetFixAllProvider();
 
         Assert.NotNull(fixAllProvider);
-        Assert.Equal(Microsoft.CodeAnalysis.CodeFixes.WellKnownFixAllProviders.BatchFixer, fixAllProvider);
+        Assert.NotEqual(Microsoft.CodeAnalysis.CodeFixes.WellKnownFixAllProviders.BatchFixer, fixAllProvider);
     }
 
     /// <summary>

@@ -29,7 +29,9 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
     public sealed override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId);
 
     /// <inheritdoc/>
-    public sealed override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
+    // Each fix picks a pattern variable name free at the time; computed together, two fixes in one block would pick
+    // the same one, so the fixes are applied one after another instead.
+    public sealed override FixAllProvider GetFixAllProvider() => SequentialDocumentFixAllProvider.Create(this, new BiDiDriver008_UnsafeEvaluateResultCastAnalyzer(), SequentialFixOrder.DocumentOrder);
 
     /// <inheritdoc/>
     public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)
@@ -185,8 +187,9 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
 
         if (statement is not LocalDeclarationStatementSyntax declaration || statement.Parent is not BlockSyntax containingBlock)
         {
-            // An expression statement is wrapped on its own.
-            return EndPointIsReachable(semanticModel, statement, statement);
+            // An expression statement is wrapped on its own, and its end point is always reachable. A local it assigns
+            // that is declared outside it would no longer be definitely assigned after it (CS0165).
+            return !semanticModel.AnalyzeDataFlow(statement)!.WrittenInside.Any(written => written is ILocalSymbol && !statement.Span.Contains(written.Locations[0].SourceSpan));
         }
 
         int declarationIndex = containingBlock.Statements.IndexOf(declaration);
@@ -204,7 +207,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
 
         // A declarator in a document that compiles always has a symbol.
         ISymbol declaredVariable = semanticModel.GetDeclaredSymbol(declaration.Declaration.Variables[0], cancellationToken)!;
-        return !HasExitingNullGuard(containingBlock, declarationIndex, lastReplacedIndex, declaredVariable, semanticModel, cancellationToken);
+        return !HandlesNull(containingBlock, declarationIndex, lastReplacedIndex, declaredVariable, semanticModel, cancellationToken);
     }
 
     /// <summary>
@@ -270,8 +273,9 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
     }
 
     /// <summary>
-    /// Determines whether any statement that would move into the <c>if</c> block tests the declared
-    /// variable for null and leaves the member when the test succeeds.
+    /// Determines whether any statement that would move into the <c>if</c> block has code for the declared variable
+    /// being null: an <c>if</c> on a null test with a branch the null case takes, any other null test, a conditional
+    /// access, or a coalescing.
     /// </summary>
     /// <param name="containingBlock">The block holding the declaration.</param>
     /// <param name="declarationIndex">The index of the declaration.</param>
@@ -279,8 +283,13 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
     /// <param name="declaredVariable">The local the conversion initializes.</param>
     /// <param name="semanticModel">The semantic model for the document.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns><see langword="true"/> if such a guard is present; otherwise, <see langword="false"/>.</returns>
-    private static bool HasExitingNullGuard(
+    /// <returns><see langword="true"/> if the null case has code of its own; otherwise, <see langword="false"/>.</returns>
+    /// <remarks>
+    /// The pattern variable is never null inside the block, so code for the null case would never run: the failing
+    /// case skips the whole block instead. A guard that only wraps the work, <c>if (success != null) { ... }</c>, has no
+    /// such code, and still converts.
+    /// </remarks>
+    private static bool HandlesNull(
         BlockSyntax containingBlock,
         int declarationIndex,
         int lastReplacedIndex,
@@ -288,12 +297,22 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
         SemanticModel semanticModel,
         CancellationToken cancellationToken)
     {
+        bool IsVariable(ExpressionSyntax expression) => SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(expression, cancellationToken).Symbol, declaredVariable);
+
         for (int i = declarationIndex + 1; i <= lastReplacedIndex; i++)
         {
-            foreach (IfStatementSyntax ifStatement in containingBlock.Statements[i].DescendantNodesAndSelf().OfType<IfStatementSyntax>())
+            foreach (SyntaxNode node in containingBlock.Statements[i].DescendantNodesAndSelf())
             {
-                if (IsNullTestOf(ifStatement.Condition, declaredVariable, semanticModel, cancellationToken)
-                    && !EndPointIsReachable(semanticModel, ifStatement.Statement, ifStatement.Statement))
+                bool handlesNull = node switch
+                {
+                    ExpressionSyntax test when IsNullTestOf(test, declaredVariable, semanticModel, cancellationToken, out bool trueWhenNull)
+                        => test.Parent is not IfStatementSyntax ifStatement || ifStatement.Condition != test || trueWhenNull || ifStatement.Else is not null,
+                    ConditionalAccessExpressionSyntax conditionalAccess => IsVariable(conditionalAccess.Expression),
+                    BinaryExpressionSyntax coalesce when coalesce.IsKind(SyntaxKind.CoalesceExpression) => IsVariable(coalesce.Left),
+                    _ => false,
+                };
+
+                if (handlesNull)
                 {
                     return true;
                 }
@@ -310,23 +329,38 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
     /// <param name="declaredVariable">The local the conversion initializes.</param>
     /// <param name="semanticModel">The semantic model for the document.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
+    /// <param name="trueWhenNull">When this method returns <see langword="true"/>, whether the test holds for null.</param>
     /// <returns><see langword="true"/> if the expression is such a test; otherwise, <see langword="false"/>.</returns>
     private static bool IsNullTestOf(
         ExpressionSyntax condition,
         ISymbol declaredVariable,
         SemanticModel semanticModel,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        out bool trueWhenNull)
     {
-        // Both spellings of the test, in either operand order: `success == null` and `success is null`.
-        ExpressionSyntax? tested = condition switch
+        // Every spelling of the test, in either operand order: `success == null`, `success != null`, `success is null`
+        // and `success is not null`. The only constant a reference of the result's type can match is null.
+        ExpressionSyntax? tested;
+        switch (condition)
         {
-            BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.EqualsExpression) =>
-                binary.Right.IsKind(SyntaxKind.NullLiteralExpression) ? binary.Left
-                    : binary.Left.IsKind(SyntaxKind.NullLiteralExpression) ? binary.Right : null,
-            IsPatternExpressionSyntax { Pattern: ConstantPatternSyntax constant } isPattern
-                when constant.Expression.IsKind(SyntaxKind.NullLiteralExpression) => isPattern.Expression,
-            _ => null,
-        };
+            case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression):
+                tested = binary.Right.IsKind(SyntaxKind.NullLiteralExpression) ? binary.Left
+                    : binary.Left.IsKind(SyntaxKind.NullLiteralExpression) ? binary.Right : null;
+                trueWhenNull = binary.IsKind(SyntaxKind.EqualsExpression);
+                break;
+            case IsPatternExpressionSyntax { Pattern: ConstantPatternSyntax } isPattern:
+                tested = isPattern.Expression;
+                trueWhenNull = true;
+                break;
+            case IsPatternExpressionSyntax { Pattern: UnaryPatternSyntax { Pattern: ConstantPatternSyntax } } isPattern:
+                tested = isPattern.Expression;
+                trueWhenNull = false;
+                break;
+            default:
+                tested = null;
+                trueWhenNull = false;
+                break;
+        }
 
         return tested is not null
             && SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(tested, cancellationToken).Symbol, declaredVariable);
@@ -374,11 +408,17 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
             // An expression statement declares nothing that later statements could use, so wrapping
             // just that statement keeps every name in scope.
             StatementSyntax newStatement = statement.ReplaceNode(conversion, SyntaxFactory.IdentifierName(variableName));
-            IfStatementSyntax wrapped = SyntaxFactory.IfStatement(
+            StatementSyntax wrapped = SyntaxFactory.IfStatement(
                 isPattern,
-                SyntaxFactory.Block(SyntaxFactory.SingletonList(newStatement.WithoutLeadingTrivia().WithoutTrailingTrivia())))
-                .WithLeadingTrivia(statement.GetLeadingTrivia())
-                .WithTrailingTrivia(statement.GetTrailingTrivia());
+                SyntaxFactory.Block(SyntaxFactory.SingletonList(newStatement.WithoutLeadingTrivia().WithoutTrailingTrivia())));
+
+            // As the unbraced body of an if that has an else, a bare if would take that else for its own.
+            if (statement.Parent is IfStatementSyntax { Else: not null } outerIf && outerIf.Statement == statement)
+            {
+                wrapped = SyntaxFactory.Block(wrapped).WithAdditionalAnnotations(Formatter.Annotation);
+            }
+
+            wrapped = wrapped.WithLeadingTrivia(statement.GetLeadingTrivia()).WithTrailingTrivia(statement.GetTrailingTrivia());
             return document.WithSyntaxRoot(root.ReplaceNode(statement, wrapped));
         }
 
@@ -395,6 +435,8 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
         int declarationIndex = containingBlock.Statements.IndexOf(declaration);
         int lastReferencingIndex = FindLastMovedStatementIndex(declaration, containingBlock, semanticModel, cancellationToken);
 
+        // Every comment stays once. The declaration's leading trivia leads the if; a replaced declaration's trailing
+        // comment follows the condition; the moved statements keep their own.
         List<StatementSyntax> ifBlockStatements = [];
         if (directDeclaration is null)
         {
@@ -403,17 +445,22 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
 
         for (int i = declarationIndex + 1; i <= lastReferencingIndex; i++)
         {
-            ifBlockStatements.Add(containingBlock.Statements[i].WithoutLeadingTrivia());
+            ifBlockStatements.Add(containingBlock.Statements[i]);
         }
 
         // The if statement replaces the declaration and every statement through the last
         // referencing one; with no referencing statement it replaces the declaration alone.
         int lastReplacedIndex = lastReferencingIndex >= 0 ? lastReferencingIndex : declarationIndex;
+        SyntaxTriviaList closeParenTrivia = directDeclaration is null ? SyntaxFactory.TriviaList() : declaration.GetTrailingTrivia();
         IfStatementSyntax ifStatement = SyntaxFactory.IfStatement(
+            SyntaxFactory.Token(SyntaxKind.IfKeyword),
+            SyntaxFactory.Token(SyntaxKind.OpenParenToken),
             isPattern,
-            SyntaxFactory.Block(SyntaxFactory.List(ifBlockStatements)))
+            SyntaxFactory.Token(SyntaxKind.CloseParenToken).WithTrailingTrivia(closeParenTrivia),
+            SyntaxFactory.Block(SyntaxFactory.List(ifBlockStatements)),
+            null)
             .WithLeadingTrivia(declaration.GetLeadingTrivia())
-            .WithTrailingTrivia(containingBlock.Statements[lastReplacedIndex].GetTrailingTrivia())
+            .WithTrailingTrivia(containingBlock.Statements[lastReplacedIndex].GetTrailingTrivia().Where(trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia)))
             .WithAdditionalAnnotations(Formatter.Annotation);
 
         List<StatementSyntax> newStatements = [];

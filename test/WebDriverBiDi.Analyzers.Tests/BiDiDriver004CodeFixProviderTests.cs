@@ -943,4 +943,145 @@ public class BiDiDriver004CodeFixProviderTests
         Assert.Equal(2, actions.Count);
         Assert.Equal("Add sharedToken parameter", actions[1].Title);
     }
+
+    [Fact]
+    public async Task CodeFix_EditsTheReportedCallWhenItsReceiverIsAnotherCall()
+    {
+        string testCode = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, CancellationToken token)
+                    {
+                        await {|#0:driver.GetModule<CustomModule>("custom").DoAsync()|};
+                        await {|#1:GetDriver(token).Session.StatusAsync()|};
+                    }
+
+                    private static BiDiDriver GetDriver(CancellationToken token) => new BiDiDriver();
+                }
+
+                public class CustomModule : Module
+                {
+                    public CustomModule(IBiDiModuleHost driver)
+                        : base(driver)
+                    {
+                    }
+
+                    public override string ModuleName => "custom";
+
+                    public Task<StatusCommandResult> DoAsync(CancellationToken requestToken = default) => Task.FromResult<StatusCommandResult>(null!);
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, CancellationToken token)
+                    {
+                        await driver.GetModule<CustomModule>("custom").DoAsync(requestToken: CancellationToken.None);
+                        await GetDriver(token).Session.StatusAsync(cancellationToken: CancellationToken.None);
+                    }
+
+                    private static BiDiDriver GetDriver(CancellationToken token) => new BiDiDriver();
+                }
+
+                public class CustomModule : Module
+                {
+                    public CustomModule(IBiDiModuleHost driver)
+                        : base(driver)
+                    {
+                    }
+
+                    public override string ModuleName => "custom";
+
+                    public Task<StatusCommandResult> DoAsync(CancellationToken requestToken = default) => Task.FromResult<StatusCommandResult>(null!);
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+            CodeActionEquivalenceKey = "AddCancellationTokenNone",
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver004_CancellationTokenSuggestionAnalyzer.DiagnosticId, DiagnosticSeverity.Info).WithLocation(0).WithArguments("DoAsync"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver004_CancellationTokenSuggestionAnalyzer.DiagnosticId, DiagnosticSeverity.Info).WithLocation(1).WithArguments("StatusAsync"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task CodeFix_InStaticFunction_PassesOnlyATokenTheFunctionCanReach()
+    {
+        string testCode = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, CancellationToken cancellationToken)
+                    {
+                        static async Task RunAsync(BiDiDriver target, CancellationToken inner) => await {|#0:target.Session.StatusAsync()|};
+                        Func<BiDiDriver, CancellationToken, Task> run = static async (target, inner) => await {|#1:target.Session.StatusAsync()|};
+                        Func<Task> capturing = async () => await {|#2:driver.Session.StatusAsync()|};
+                        await RunAsync(driver, cancellationToken);
+                        await run(driver, cancellationToken);
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, CancellationToken cancellationToken)
+                    {
+                        static async Task RunAsync(BiDiDriver target, CancellationToken inner) => await target.Session.StatusAsync(cancellationToken: inner);
+                        Func<BiDiDriver, CancellationToken, Task> run = static async (target, inner) => await target.Session.StatusAsync(cancellationToken: inner);
+                        Func<Task> capturing = async () => await driver.Session.StatusAsync(cancellationToken: cancellationToken);
+                        await RunAsync(driver, cancellationToken);
+                        await run(driver, cancellationToken);
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+            CodeActionEquivalenceKey = "AddCancellationTokenParameter",
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver004_CancellationTokenSuggestionAnalyzer.DiagnosticId, DiagnosticSeverity.Info).WithLocation(0).WithArguments("StatusAsync"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver004_CancellationTokenSuggestionAnalyzer.DiagnosticId, DiagnosticSeverity.Info).WithLocation(1).WithArguments("StatusAsync"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver004_CancellationTokenSuggestionAnalyzer.DiagnosticId, DiagnosticSeverity.Info).WithLocation(2).WithArguments("StatusAsync"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
 }

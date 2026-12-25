@@ -267,8 +267,7 @@ public class BiDiDriver010CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider>(testCode);
     }
 
     /// <summary>
@@ -308,8 +307,7 @@ public class BiDiDriver010CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider>(testCode);
     }
 
     /// <summary>
@@ -376,8 +374,7 @@ public class BiDiDriver010CodeFixProviderTests
             }
             """;
 
-        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
-        Assert.Empty(actions);
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider>(testCode);
     }
 
     /// <summary>
@@ -432,5 +429,30 @@ public class BiDiDriver010CodeFixProviderTests
         (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
         CodeAction action = Assert.Single(actions);
         Assert.Equal("Await the command", action.Title);
+    }
+
+    [Fact]
+    public async Task CodeFix_InsideConditionalAccessChain_NotOffered()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private BiDiDriver? driver;
+
+                    public async Task TestMethod()
+                    {
+                        this.driver?.StopAsync().ConfigureAwait(false);
+                        await Task.CompletedTask;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider>(testCode);
     }
 }

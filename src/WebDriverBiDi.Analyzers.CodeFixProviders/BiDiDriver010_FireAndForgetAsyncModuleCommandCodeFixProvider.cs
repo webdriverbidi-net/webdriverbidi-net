@@ -60,6 +60,13 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider : Code
             target = conditionalAccess;
         }
 
+        // A call further inside a conditional access's chain, driver?.StopAsync().ConfigureAwait(false), cannot be
+        // awaited on its own.
+        if (target.Ancestors().OfType<ConditionalAccessExpressionSyntax>().Any(conditionalAccess => conditionalAccess.WhenNotNull.Span.Contains(target.Span)))
+        {
+            return;
+        }
+
         // A conditional access over a value-type awaitable yields that type's nullable form, which only
         // `default` stands in for; the reference-typed awaitables take Task.CompletedTask. The analyzer
         // reports an invocation only once it has bound the called method, so the symbol is present and

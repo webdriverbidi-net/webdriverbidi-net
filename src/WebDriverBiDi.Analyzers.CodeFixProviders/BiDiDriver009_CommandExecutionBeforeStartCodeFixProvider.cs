@@ -214,7 +214,14 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
             return null;
         }
 
+        // A statement moved across a preprocessor directive would change which configuration compiles it.
+        if (commandStatement.Parent!.ContainsDirectives || destinationBlock.ContainsDirectives)
+        {
+            return null;
+        }
+
         return DeclaredLocalsRemainUsable(method, commandStatement, startAsyncStatement, destinationBlock)
+            && !AssignsLocalReadBeforeStart(commandStatement, startAsyncStatement)
             ? startAsyncStatement
             : null;
     }
@@ -247,6 +254,28 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the command statement assigns a variable that code it would move past reads:
+    /// <c>status = await driver.Session.StatusAsync(); Use(status);</c> ahead of the start would read it unassigned.
+    /// </summary>
+    /// <param name="commandStatement">The statement that would be moved.</param>
+    /// <param name="startAsyncStatement">The statement the command would be moved after.</param>
+    /// <returns><see langword="true"/> if moving the statement leaves a read ahead of its assignment; otherwise, <see langword="false"/>.</returns>
+    private static bool AssignsLocalReadBeforeStart(StatementSyntax commandStatement, StatementSyntax startAsyncStatement)
+    {
+        HashSet<string> assignedNames = new(commandStatement.DescendantNodes()
+            .OfType<AssignmentExpressionSyntax>()
+            .Select(assignment => assignment.Left)
+            .OfType<IdentifierNameSyntax>()
+            .Select(target => target.Identifier.ValueText));
+
+        return assignedNames.Count > 0
+            && commandStatement.Parent!.DescendantNodes().OfType<IdentifierNameSyntax>().Any(reference =>
+                reference.SpanStart >= commandStatement.Span.End
+                && reference.SpanStart < startAsyncStatement.Span.End
+                && assignedNames.Contains(reference.Identifier.ValueText));
     }
 
     /// <summary>

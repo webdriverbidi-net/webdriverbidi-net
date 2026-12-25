@@ -28,7 +28,8 @@ public class BiDiDriver020_CaptureSessionNotStartedCodeFixProvider : CodeFixProv
     public sealed override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId);
 
     /// <inheritdoc/>
-    public sealed override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
+    // A start inserted for one wait may make another's unnecessary, which only re-analysis between the fixes shows.
+    public sealed override FixAllProvider GetFixAllProvider() => SequentialDocumentFixAllProvider.Create(this, new BiDiDriver020_CaptureSessionNotStartedAnalyzer(), SequentialFixOrder.DocumentOrder);
 
     /// <inheritdoc/>
     public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)

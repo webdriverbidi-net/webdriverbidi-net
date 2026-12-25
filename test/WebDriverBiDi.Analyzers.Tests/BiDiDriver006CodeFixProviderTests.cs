@@ -343,4 +343,33 @@ public class BiDiDriver006CodeFixProviderTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>
+    /// Tests that no using is added where the declared type cannot be disposed by a plain using.
+    /// </summary>
+    /// <param name="declaration">The declaration.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("object observer = driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("IAsyncDisposable collector = driver.Log.OnEntryAdded.AddDataCollector();")]
+    public async Task CodeFix_ForTypeAPlainUsingCannotDispose_NotOffered(string declaration)
+    {
+        string testCode = $$"""
+            using System;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        {{declaration}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver006_ObserverDisposalAnalyzer, BiDiDriver006_ObserverDisposalCodeFixProvider>(testCode);
+    }
 }

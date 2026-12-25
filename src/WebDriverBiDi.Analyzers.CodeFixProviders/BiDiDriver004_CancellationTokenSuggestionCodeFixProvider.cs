@@ -45,10 +45,9 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
         Diagnostic diagnostic = context.Diagnostics.First();
         TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
 
-        InvocationExpressionSyntax invocation = root!.FindToken(diagnosticSpan.Start)
-            .Parent!.AncestorsAndSelf()
-            .OfType<InvocationExpressionSyntax>()
-            .First();
+        // The diagnostic covers the reported call exactly; the first call above its first token may be an inner one
+        // (driver.GetModule<M>("m").DoAsync(), GetDriver(token).Session.StatusAsync()).
+        InvocationExpressionSyntax invocation = root!.FindNode(diagnosticSpan, getInnermostNodeForTie: true).FirstAncestorOrSelf<InvocationExpressionSyntax>()!;
 
         SemanticModel semanticModel = (await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
         INamedTypeSymbol? tokenType = semanticModel.Compilation.GetTypeByMetadataName("System.Threading.CancellationToken");
@@ -158,17 +157,39 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
     /// <param name="position">The position.</param>
     /// <returns><see langword="true"/> if naming the symbol at the position compiles; otherwise <see langword="false"/>.</returns>
     /// <remarks>
-    /// Lookup returns a local of the enclosing block even before its declaration (CS0841), and an instance member
-    /// even in a static context (CS0120).
+    /// Lookup returns a local of the enclosing block even before its declaration (CS0841), an instance member
+    /// even in a static context (CS0120), and a local or parameter of the code around a static lambda or local function
+    /// (CS8820, CS8421).
     /// </remarks>
     private static bool IsUsableAt(SemanticModel semanticModel, ISymbol symbol, int position)
     {
-        if (symbol is ILocalSymbol)
+        if (symbol is ILocalSymbol or IParameterSymbol)
         {
-            return symbol.Locations[0].SourceSpan.Start < position;
+            return !IsCapturedAcrossStaticFunction(semanticModel, symbol, position)
+                && (symbol is IParameterSymbol || symbol.Locations[0].SourceSpan.Start < position);
         }
 
-        return symbol.IsStatic || symbol is IParameterSymbol || !IsInStaticContext(semanticModel, position);
+        return symbol.IsStatic || !IsInStaticContext(semanticModel, position);
+    }
+
+    private static bool IsCapturedAcrossStaticFunction(SemanticModel semanticModel, ISymbol symbol, int position)
+    {
+        for (ISymbol current = semanticModel.GetEnclosingSymbol(position)!;
+            current is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction } function;
+            current = function.ContainingSymbol)
+        {
+            if (SymbolEqualityComparer.Default.Equals(symbol.ContainingSymbol, function))
+            {
+                return false;
+            }
+
+            if (function.IsStatic)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsInStaticContext(SemanticModel semanticModel, int position)
