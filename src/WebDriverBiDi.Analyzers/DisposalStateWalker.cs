@@ -635,6 +635,12 @@ internal static class DisposalStateWalker
 
             ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, semanticModel, finallyEntryStatus, untrackableNames, rules, handler, tracker);
             ProcessNode(tryStatement.Finally.Block, context, ReportNothing, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+
+            // A break or a continue that leaves the statement runs the finally block on its way.
+            foreach (Dictionary<string, bool> jumpStatus in tracker.GetStatesOfJumpsLeaving(tryStatement))
+            {
+                ProcessNode(tryStatement.Finally.Block, context, ReportNothing, semanticModel, jumpStatus, untrackableNames, rules, handler, tracker);
+            }
         }
     }
 

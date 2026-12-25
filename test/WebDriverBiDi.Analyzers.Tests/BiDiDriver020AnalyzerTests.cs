@@ -2442,4 +2442,54 @@ public class BiDiDriver020AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
     }
+
+    [Fact]
+    public async Task Wait_AfterLoopLeftByBreakThroughFinallyThatStops_ReportsError()
+    {
+        // A break or a continue that leaves a try statement runs its finally block on the way, so what the block does
+        // holds where the jump lands.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(ObservableEvent<NavigationEventArgs> navigated, bool more, bool done)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        observer.StartCapturingTasks();
+                        do
+                        {
+                            try
+                            {
+                                if (done)
+                                {
+                                    break;
+                                }
+                            }
+                            finally
+                            {
+                                observer.StopCapturingTasks();
+                            }
+                        }
+                        while (more);
+
+                        await {|#0:observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5))|};
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(
+            BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("WaitForCapturedTasksAsync", "observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode, expected);
+    }
 }

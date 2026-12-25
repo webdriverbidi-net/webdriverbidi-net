@@ -19,14 +19,15 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 /// <remarks>
 /// The walks follow a member's statements in source order, forking the state at each branch and joining the
 /// forks after it. A <c>break</c> or a <c>continue</c> carries the state it is reached with to somewhere other
-/// than the end of its branch, so that state is recorded here and joined where the jump lands. A <c>goto</c>
+/// than the end of its branch, so that state is recorded here and joined where the jump lands, after any
+/// <c>finally</c> block the jump runs on its way. A <c>goto</c>
 /// can land anywhere, so a member that contains one is not tracked at all.
 /// </remarks>
 internal sealed class StateWalkTracker
 {
     private readonly SyntaxNode member;
-    private readonly Dictionary<SyntaxNode, List<Dictionary<string, bool>>> breakStates = [];
-    private readonly Dictionary<SyntaxNode, List<Dictionary<string, bool>>> continueStates = [];
+    private readonly Dictionary<SyntaxNode, List<RecordedJump>> breakStates = [];
+    private readonly Dictionary<SyntaxNode, List<RecordedJump>> continueStates = [];
     private readonly Dictionary<string, Dictionary<string, bool>> loopExitStates = [];
     private bool? containsGoto;
 
@@ -61,14 +62,36 @@ internal sealed class StateWalkTracker
             return;
         }
 
-        Dictionary<SyntaxNode, List<Dictionary<string, bool>>> jumpStates = isBreak ? this.breakStates : this.continueStates;
-        if (!jumpStates.TryGetValue(target, out List<Dictionary<string, bool>>? states))
+        Dictionary<SyntaxNode, List<RecordedJump>> jumpStates = isBreak ? this.breakStates : this.continueStates;
+        if (!jumpStates.TryGetValue(target, out List<RecordedJump>? jumps))
         {
-            states = [];
-            jumpStates[target] = states;
+            jumps = [];
+            jumpStates[target] = jumps;
         }
 
-        states.Add(new Dictionary<string, bool>(state));
+        jumps.Add(new RecordedJump(jump, new Dictionary<string, bool>(state)));
+    }
+
+    /// <summary>
+    /// Gets the states recorded at each <c>break</c> and <c>continue</c> that leaves a <c>try</c> statement, and
+    /// so runs its <c>finally</c> block on the way, for the caller to walk that block from. Each is given once.
+    /// </summary>
+    /// <param name="tryStatement">The <c>try</c> statement, whose blocks have been walked.</param>
+    /// <returns>The states, which the caller updates in place.</returns>
+    internal List<Dictionary<string, bool>> GetStatesOfJumpsLeaving(TryStatementSyntax tryStatement)
+    {
+        List<Dictionary<string, bool>> states = [];
+        // A loop or a switch inside the statement has collected its own jumps by now, so every jump still recorded
+        // lands on a statement around this one, and leaves it when it is written inside it.
+        foreach (RecordedJump jump in this.breakStates.Values.Concat(this.continueStates.Values).SelectMany(jumps => jumps))
+        {
+            if (tryStatement.Span.Contains(jump.Jump.Span) && jump.FinallyBlocksRun.Add(tryStatement))
+            {
+                states.Add(jump.State);
+            }
+        }
+
+        return states;
     }
 
     /// <summary>
@@ -137,14 +160,30 @@ internal sealed class StateWalkTracker
         this.loopExitStates[entryKey] = new Dictionary<string, bool>(exitState);
     }
 
-    private static List<Dictionary<string, bool>> Take(Dictionary<SyntaxNode, List<Dictionary<string, bool>>> jumpStates, SyntaxNode target)
+    private static List<Dictionary<string, bool>> Take(Dictionary<SyntaxNode, List<RecordedJump>> jumpStates, SyntaxNode target)
     {
-        if (!jumpStates.TryGetValue(target, out List<Dictionary<string, bool>>? states))
+        if (!jumpStates.TryGetValue(target, out List<RecordedJump>? jumps))
         {
             return [];
         }
 
         jumpStates.Remove(target);
-        return states;
+        return jumps.Select(jump => jump.State).ToList();
+    }
+
+    private sealed class RecordedJump
+    {
+        internal RecordedJump(StatementSyntax jump, Dictionary<string, bool> state)
+        {
+            this.Jump = jump;
+            this.State = state;
+        }
+
+        internal StatementSyntax Jump { get; }
+
+        internal Dictionary<string, bool> State { get; }
+
+        // The try statements whose finally block has been applied to the state.
+        internal HashSet<SyntaxNode> FinallyBlocksRun { get; } = [];
     }
 }

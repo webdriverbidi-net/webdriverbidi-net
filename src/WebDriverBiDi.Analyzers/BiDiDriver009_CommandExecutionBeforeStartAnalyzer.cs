@@ -427,6 +427,12 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
             ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, semanticModel, finallyEntryStatus, escapedNames, tracker);
             ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, semanticModel, driverStartedStatus, escapedNames, tracker);
+
+            // A break or a continue that leaves the statement runs the finally block on its way.
+            foreach (Dictionary<string, bool> jumpStatus in tracker.GetStatesOfJumpsLeaving(tryStatement))
+            {
+                ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, semanticModel, jumpStatus, escapedNames, tracker);
+            }
         }
     }
 
