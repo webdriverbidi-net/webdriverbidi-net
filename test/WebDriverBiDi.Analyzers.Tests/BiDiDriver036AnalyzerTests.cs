@@ -23,6 +23,7 @@ public class BiDiDriver036AnalyzerTests
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Theory]
     [InlineData("BiDiDriver driver = new(); await driver.StartAsync({|#0:\"http://localhost:9222\"|});", "http://localhost:9222")]
+    [InlineData("BiDiDriver driver = new(); await driver?.StartAsync({|#0:\"http://localhost:9222\"|});", "http://localhost:9222")]
     [InlineData("BiDiDriver driver = new(TimeSpan.FromSeconds(5)); await driver.StartAsync({|#0:\"localhost:9222/session\"|});", "localhost:9222/session")]
     [InlineData("await using BiDiDriver driver = new BiDiDriver(); await driver!.StartAsync(connectionString: {|#0:\"not a url\"|});", "not a url")]
     [InlineData("await using (BiDiDriver driver = new()) { await (driver).StartAsync({|#0:\"ftp://localhost\"|}); }", "ftp://localhost")]
@@ -161,6 +162,58 @@ public class BiDiDriver036AnalyzerTests
                 public class Browser
                 {
                     public Task StartAsync(string url) => Task.CompletedTask;
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver036_InvalidWebSocketConnectionStringAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that an invocation that names no method, such as a call of a delegate a cast yields, is passed over.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task InvocationThatNamesNoMethod_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod()
+                    {
+                        ((Action)(() => { }))();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver036_InvalidWebSocketConnectionStringAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that StartAsync called on the implicit this of a derived driver, which has no construction to judge, is
+    /// not reported.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task StartAsyncOnImplicitThis_NoDiagnostic()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class DerivedDriver : BiDiDriver
+                {
+                    public async Task ConnectAsync()
+                    {
+                        await StartAsync("http://localhost:9222");
+                    }
                 }
             }
             """;

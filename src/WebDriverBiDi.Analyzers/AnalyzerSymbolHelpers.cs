@@ -477,55 +477,85 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Gets a predicate telling whether a node of an <c>async</c> handler's body runs before the handler first
+    /// Gets a predicate telling whether a node of an <c>async</c> handler's body may run before the handler first
     /// yields, which is to say on the thread that invoked the handler.
     /// </summary>
     /// <param name="handlerBody">The body of the <c>async</c> handler.</param>
-    /// <returns>A predicate that is <see langword="true"/> for a node that runs before the handler first yields.</returns>
+    /// <returns>A predicate that is <see langword="true"/> for a node that may run before the handler first yields.</returns>
     /// <remarks>
     /// <para>
     /// An <c>async</c> handler runs synchronously until it awaits something that has not completed, and
     /// <c>RunHandlerAsynchronously</c> detaches only what follows. Whether a particular <c>await</c> completes
-    /// synchronously is decided at run time, so the first one is taken as the point the handler yields. Its
-    /// operand is evaluated before it yields, so a node inside the operand runs before that point, while a node
-    /// that contains the <c>await</c> (a call taking the awaited value as an argument, say) runs only after it.
-    /// An <c>await foreach</c> yields once its collection expression has been evaluated.
+    /// synchronously is decided at run time, so each one is taken as a point the handler yields. Its operand is
+    /// evaluated before it yields, so a node inside the operand runs before that point, while a node that contains
+    /// the <c>await</c> (a call taking the awaited value as an argument, say) runs only after it. An
+    /// <c>await foreach</c> yields once its collection expression has been evaluated.
     /// </para>
     /// <para>
-    /// The first yield is the one whose operand is finished earliest, which for an <c>await</c> nested inside
-    /// another is the inner one. An <c>await</c> inside a nested function does not make the handler yield, and
-    /// an <c>await using</c> declaration yields only when its scope ends, so neither counts. The first
-    /// <c>await</c> may sit in a branch that does not run, in which case code after it is treated as offloaded
-    /// although it may not be; that can only miss a report, never make a wrong one.
+    /// A node runs after the handler has yielded only when some <c>await</c> is finished before the node begins
+    /// and runs on every path to it. An <c>await</c> in a part of a statement or expression that may be skipped
+    /// (a branch of an <c>if</c> or a conditional expression, a <c>switch</c> section or arm, the right operand of
+    /// <c>&amp;&amp;</c>, <c>||</c>, <c>??</c> or <c>??=</c>, what follows a <c>?.</c>, the body of a
+    /// <c>while</c>, <c>for</c> or <c>foreach</c> loop, a <c>catch</c> clause, or a <c>try</c> block that has
+    /// one) counts only for nodes inside that same part. An <c>await</c> inside a nested function does not make
+    /// the handler yield, and an <c>await using</c> yields only when its scope ends, so neither counts. A jump
+    /// that skips an <c>await</c> (<c>break</c>, <c>continue</c>, <c>goto</c>) is not followed.
     /// </para>
     /// </remarks>
     internal static Func<SyntaxNode, bool> GetRunsBeforeFirstYield(SyntaxNode handlerBody)
     {
-        SyntaxNode? firstYield = null;
-        int firstYieldPosition = int.MaxValue;
-        foreach (SyntaxNode node in handlerBody.DescendantNodesAndSelf(DoesNotBeginNestedFunction))
-        {
-            int yieldPosition = node switch
-            {
-                AwaitExpressionSyntax awaitExpression => awaitExpression.Span.End,
-                CommonForEachStatementSyntax forEachStatement when forEachStatement.AwaitKeyword.IsKind(SyntaxKind.AwaitKeyword) => forEachStatement.Expression.Span.End,
-                _ => int.MaxValue,
-            };
+        List<SyntaxNode> yields = handlerBody.DescendantNodesAndSelf(DoesNotBeginNestedFunction)
+            .Where(node => node is AwaitExpressionSyntax || (node is CommonForEachStatementSyntax forEachStatement && forEachStatement.AwaitKeyword.IsKind(SyntaxKind.AwaitKeyword)))
+            .ToList();
+        return node => !yields.Any(yield => HasYieldedBefore(yield, node));
+    }
 
-            if (yieldPosition < firstYieldPosition)
+    private static bool HasYieldedBefore(SyntaxNode yield, SyntaxNode node)
+    {
+        int yieldPosition = yield is CommonForEachStatementSyntax forEachStatement ? forEachStatement.Expression.Span.End : yield.Span.End;
+        if (node.SpanStart < yieldPosition && !node.Span.Contains(yield.Span))
+        {
+            return false;
+        }
+
+        // Climb from the yield to the nearest node that holds both. The handler body does, so one always exists.
+        SyntaxNode current = yield;
+        while (!current.Span.Contains(node.Span))
+        {
+            SyntaxNode parent = current.Parent!;
+            if (MaySkip(parent, current, node))
             {
-                firstYield = node;
-                firstYieldPosition = yieldPosition;
+                return false;
             }
+
+            current = parent;
         }
 
-        if (firstYield is null)
+        return true;
+    }
+
+    // Whether execution may reach the node without running this child of the parent.
+    private static bool MaySkip(SyntaxNode parent, SyntaxNode child, SyntaxNode node)
+    {
+        return parent switch
         {
-            return static _ => true;
-        }
+            IfStatementSyntax ifStatement => child != ifStatement.Condition,
+            ConditionalExpressionSyntax conditional => child != conditional.Condition,
+            SwitchStatementSyntax => child is SwitchSectionSyntax,
+            SwitchExpressionSyntax => child is SwitchExpressionArmSyntax,
+            BinaryExpressionSyntax binary => child == binary.Right && binary.Kind() is SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression or SyntaxKind.CoalesceExpression,
+            AssignmentExpressionSyntax assignment => child == assignment.Right && assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression),
+            ConditionalAccessExpressionSyntax conditionalAccess => child == conditionalAccess.WhenNotNull,
+            WhileStatementSyntax whileStatement => child == whileStatement.Statement,
+            ForStatementSyntax forStatement => child == forStatement.Statement || forStatement.Incrementors.Any(incrementor => incrementor == child),
+            CommonForEachStatementSyntax forEach => child == forEach.Statement,
 
-        TextSpan firstYieldSpan = firstYield.Span;
-        return node => node.SpanStart < firstYieldPosition && !node.Span.Contains(firstYieldSpan);
+            // An exception thrown before the await reaches a catch clause, the finally clause, and, once caught,
+            // the code after the statement.
+            TryStatementSyntax tryStatement => child is CatchClauseSyntax
+                || (child == tryStatement.Block && (tryStatement.Catches.Count > 0 || tryStatement.Span.Contains(node.Span))),
+            _ => false,
+        };
     }
 
     /// <summary>
@@ -809,6 +839,22 @@ internal static class AnalyzerSymbolHelpers
     internal static MemberBindingExpressionSyntax? GetReceiverMemberBinding(ConditionalAccessExpressionSyntax conditionalAccess)
     {
         return conditionalAccess.WhenNotNull.GetFirstToken().Parent as MemberBindingExpressionSyntax;
+    }
+
+    /// <summary>
+    /// Peels the parentheses and casts an expression is written under: <c>e =&gt; { }</c> for
+    /// <c>(Action&lt;EntryAddedEventArgs&gt;)(e =&gt; { })</c>.
+    /// </summary>
+    /// <param name="expression">The expression.</param>
+    /// <returns>The expression inside every enclosing pair of parentheses and every cast.</returns>
+    internal static ExpressionSyntax PeelParenthesesAndCasts(ExpressionSyntax expression)
+    {
+        while (expression is ParenthesizedExpressionSyntax or CastExpressionSyntax)
+        {
+            expression = expression is ParenthesizedExpressionSyntax parenthesized ? parenthesized.Expression : ((CastExpressionSyntax)expression).Expression;
+        }
+
+        return expression;
     }
 
     /// <summary>
@@ -1383,8 +1429,16 @@ internal static class AnalyzerSymbolHelpers
     /// <returns><see langword="true"/> if the receiver is such an observable; otherwise <see langword="false"/>.</returns>
     private static bool IsLibraryEventObservable(SemanticModel semanticModel, InvocationExpressionSyntax invocation)
     {
-        return invocation.Expression is MemberAccessExpressionSyntax memberAccess
-            && semanticModel.GetTypeInfo(memberAccess.Expression).Type is INamedTypeSymbol { Name: "IObservable", TypeArguments.Length: 1 } observable
+        // The receiver of observable.Subscribe(observer), or of observable?.Subscribe(observer).
+        ExpressionSyntax? receiver = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Expression,
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Ancestors().OfType<ConditionalAccessExpressionSyntax>().First(conditionalAccess => conditionalAccess.WhenNotNull.Span.Contains(memberBinding.Span)).Expression,
+            _ => null,
+        };
+
+        return receiver is not null
+            && semanticModel.GetTypeInfo(receiver).Type is INamedTypeSymbol { Name: "IObservable", TypeArguments.Length: 1 } observable
             && observable.TypeArguments[0] is INamedTypeSymbol eventArgsType
             && IsInWebDriverBiDiNamespace(eventArgsType);
     }

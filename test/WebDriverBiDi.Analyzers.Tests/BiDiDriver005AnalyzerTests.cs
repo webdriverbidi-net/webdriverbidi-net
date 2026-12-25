@@ -2813,6 +2813,17 @@ public class BiDiDriver005AnalyzerTests
                 {
                     public BiDiDriver(TimeSpan timeout) { }
                     public LogModule Log { get; } = new LogModule();
+                    public SessionModule Session { get; } = new SessionModule();
+                }
+
+                public class SessionModule
+                {
+                    public Task SubscribeAsync(SubscribeCommandParameters commandParameters) => Task.CompletedTask;
+                }
+
+                public class SubscribeCommandParameters
+                {
+                    public SubscribeCommandParameters(string eventName) { }
                 }
 
                 public class LogModule
@@ -2854,6 +2865,7 @@ public class BiDiDriver005AnalyzerTests
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         {|#0:driver.Log.OnHeartbeat.AddObserver(async (e) => { })|};
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters("pulse"));
                     }
                 }
             }
@@ -3963,5 +3975,94 @@ public class BiDiDriver005AnalyzerTests
             .WithArguments("log.entryAdded"));
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that a subscription sent through one driver does not satisfy an observer on another: each driver has its
+    /// own session with the remote end.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task ObserverOnSecondDriver_SubscriptionOnFirstDriver_ReportsWarning()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver first = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        BiDiDriver second = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        await first.Session.SubscribeAsync(new SubscribeCommandParameters("log.entryAdded"));
+                        await second.ExecuteCommandAsync(new SubscribeCommandParameters("network.beforeRequestSent"));
+                        first.Log.OnEntryAdded.AddObserver(e => { });
+                        {|#0:second.Log.OnEntryAdded.AddObserver(e => { })|};
+                        second.Network.OnBeforeRequestSent.AddObserver(e => { });
+                        {|#1:new BiDiDriver(TimeSpan.FromSeconds(30)).Log.OnEntryAdded.AddObserver(e => { })|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("log.entryAdded"),
+            new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(1).WithArguments("log.entryAdded"));
+    }
+
+    /// <summary>
+    /// Tests that a subscription that cannot be tied to one driver the body creates counts for every driver: one sent
+    /// through a session module held in a local, through another name for a driver, through a driver the body did not
+    /// create, or through a driver reached from some other object.
+    /// </summary>
+    /// <param name="subscription">The statements that send the subscription.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("SessionModule session = first.Session; await session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"));")]
+    [InlineData("BiDiDriver alias = first; await alias.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"));")]
+    [InlineData("await other.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"));")]
+    [InlineData("Holder holder = new Holder(); await holder.Driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"));")]
+    [InlineData("await this.Shared.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"));")]
+    [InlineData("BiDiDriver late; late = other; await late.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"));")]
+    [InlineData("Find(out BiDiDriver found); await found.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"));")]
+    public async Task ObserverOnSecondDriver_SubscriptionNotTiedToOneCreatedDriver_NoDiagnostic(string subscription)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class Holder
+                {
+                    public BiDiDriver Driver { get; } = new BiDiDriver(TimeSpan.FromSeconds(30));
+                }
+
+                public class TestClass
+                {
+                    public BiDiDriver Shared { get; } = new BiDiDriver(TimeSpan.FromSeconds(30));
+
+                    public async Task TestMethod(BiDiDriver other)
+                    {
+                        BiDiDriver first = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        BiDiDriver second = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        {{subscription}}
+                        second.Log.OnEntryAdded.AddObserver(e => { });
+                    }
+
+                    private void Find(out BiDiDriver found) => found = this.Shared;
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode);
     }
 }

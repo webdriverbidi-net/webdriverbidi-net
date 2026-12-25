@@ -2110,4 +2110,73 @@ public class BiDiDriver008AnalyzerTests
             test,
             new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EvaluateResultSuccess", "success"));
     }
+
+    /// <summary>
+    /// Tests that a guard does not excuse a cast when the operand is given a new value between the two: assigned, or
+    /// passed as a ref or out argument.
+    /// </summary>
+    /// <param name="statements">The statements, with the reported cast marked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("if (result is EvaluateResultSuccess) { result = other; var success = {|#0:(EvaluateResultSuccess)result|}; }")]
+    [InlineData("if (result is not EvaluateResultSuccess) { return; } result = other; var success = {|#0:(EvaluateResultSuccess)result|};")]
+    [InlineData("if (result is not EvaluateResultSuccess) { return; } Replace(ref result); var success = {|#0:(EvaluateResultSuccess)result|};")]
+    [InlineData("if (result is not EvaluateResultSuccess) { return; } Fetch(out result); var success = {|#0:(EvaluateResultSuccess)result|};")]
+    [InlineData("switch (result) { case EvaluateResultSuccess: result = other; var success = {|#0:(EvaluateResultSuccess)result|}; break; }")]
+    [InlineData("var success = result is EvaluateResultSuccess ? Use(result = other, {|#0:(EvaluateResultSuccess)result|}) : null;")]
+    public async Task GuardedCast_OperandReassignedAfterTheGuard_ReportsWarning(string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(
+            CreateReassignmentTestCode(statements),
+            new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EvaluateResultSuccess", "success"));
+    }
+
+    /// <summary>
+    /// Tests that a guard still excuses a cast when the operand keeps its value from the guard to the cast: it is
+    /// assigned before the guard or after the cast, only read, or assigned inside a nested function.
+    /// </summary>
+    /// <param name="statements">The statements.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("result = other; if (result is not EvaluateResultSuccess) { return; } var success = (EvaluateResultSuccess)result;")]
+    [InlineData("if (result is EvaluateResultSuccess) { other = result; Read(in result); Use(result, null); var success = (EvaluateResultSuccess)result; }")]
+    [InlineData("if (result is not EvaluateResultSuccess) { return; } Action later = () => result = other; var success = (EvaluateResultSuccess)result;")]
+    [InlineData("if (result is not EvaluateResultSuccess) { return; } result = other; if (result is not EvaluateResultSuccess) { return; } var success = (EvaluateResultSuccess)result;")]
+    [InlineData("if (result is EvaluateResultSuccess) { var success = (EvaluateResultSuccess)result; result = other; }")]
+    [InlineData("var success = result switch { EvaluateResultSuccess => (EvaluateResultSuccess)result, _ => null };")]
+    public async Task GuardedCast_OperandUnchangedBetweenGuardAndCast_NoDiagnostic(string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(CreateReassignmentTestCode(statements));
+    }
+
+    private static string CreateReassignmentTestCode(string statements)
+    {
+        return $$"""
+            using System;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result, EvaluateResult other)
+                    {
+                        {{statements}}
+                    }
+
+                    private static object? Use(EvaluateResult first, EvaluateResultSuccess? second) => second;
+
+                    private static void Read(in EvaluateResult value)
+                    {
+                    }
+
+                    private static void Replace(ref EvaluateResult value)
+                    {
+                    }
+
+                    private static void Fetch(out EvaluateResult value) => value = null!;
+                }
+            }
+            """;
+    }
 }

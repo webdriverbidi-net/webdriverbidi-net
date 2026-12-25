@@ -130,7 +130,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
             escapedNames ??= FindDriversThatMayBeSubscribedElsewhere(context.Node, context.SemanticModel);
             if (IsDriverCreatedInBody(context.SemanticModel, driverExpression!, escapedNames))
             {
-                subscriptionCalls.Add(new SubscriptionCall(invocation, eventName!, methodName));
+                subscriptionCalls.Add(new SubscriptionCall(invocation, eventName!, methodName, (driverExpression as IdentifierNameSyntax)?.Identifier.ValueText));
             }
         }
 
@@ -142,21 +142,26 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
         // Get all subscribed event names from Session.SubscribeAsync calls. When any such
         // call's parameters cannot be inspected at the call site, the subscription set is
         // unknowable and no missing-subscription warning may be reported.
-        if (!TryGetSubscribedEventNames(context, context.Node, out System.Collections.Generic.HashSet<string> subscribedEvents, out ExpressionSyntax? amendableEventsArgument))
+        if (!TryGetRemoteSubscriptions(context, context.Node, out System.Collections.Generic.List<RemoteSubscription> remoteSubscriptions))
         {
             return;
         }
 
-        // Hand the code fix the events argument this pass already located and validated, so the fix
-        // does not repeat the search — and cannot disagree with it about which calls count or which
-        // shapes can be amended.
-        ImmutableDictionary<string, string?> properties = CreateDiagnosticProperties(amendableEventsArgument);
-
         // Report diagnostics for local subscriptions without a matching remote one
         foreach (SubscriptionCall call in subscriptionCalls)
         {
-            if (!IsEventSubscribed(call.EventName, subscribedEvents))
+            // Only a subscription sent through the observed driver, or through one this pass cannot tell apart from
+            // it, makes the remote end send that driver the event.
+            System.Collections.Generic.List<RemoteSubscription> driverSubscriptions = remoteSubscriptions
+                .Where(subscription => subscription.DriverName is null || subscription.DriverName == call.DriverName)
+                .ToList();
+            if (!driverSubscriptions.Any(subscription => IsEventSubscribed(call.EventName, subscription.EventNames)))
             {
+                // Hand the code fix the events argument this pass already located and validated, so the fix
+                // does not repeat the search — and cannot disagree with it about which calls count or which
+                // shapes can be amended.
+                ImmutableDictionary<string, string?> properties = CreateDiagnosticProperties(
+                    driverSubscriptions.Select(subscription => subscription.AmendableEventsArgument).FirstOrDefault(argument => argument is not null));
                 Diagnostic diagnostic = call.MethodName == "AddObserver"
                     ? Diagnostic.Create(Rule, call.Invocation.GetLocation(), properties, call.EventName)
                     : Diagnostic.Create(OtherShapeRule, call.Invocation.GetLocation(), properties, call.EventName, call.MethodName);
@@ -354,14 +359,12 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
         return null;
     }
 
-    private static bool TryGetSubscribedEventNames(
+    private static bool TryGetRemoteSubscriptions(
         SyntaxNodeAnalysisContext context,
         SyntaxNode node,
-        out System.Collections.Generic.HashSet<string> subscribedEvents,
-        out ExpressionSyntax? amendableEventsArgument)
+        out System.Collections.Generic.List<RemoteSubscription> remoteSubscriptions)
     {
-        subscribedEvents = [];
-        amendableEventsArgument = null;
+        remoteSubscriptions = [];
 
         foreach (InvocationExpressionSyntax invocation in AnalyzerSymbolHelpers.GetBodyDescendantNodes(node).OfType<InvocationExpressionSyntax>())
         {
@@ -411,6 +414,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
                 return false;
             }
 
+            System.Collections.Generic.HashSet<string> subscribedEvents = [];
             if (!ExtractEventNamesFromSubscribeParameters(context, objectCreation, subscribedEvents))
             {
                 // At least one subscribed event name could not be determined, so the
@@ -419,10 +423,30 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
                 return false;
             }
 
-            amendableEventsArgument ??= GetAmendableEventsArgument(context, objectCreation);
+            remoteSubscriptions.Add(new RemoteSubscription(GetSubscribingDriverName(context.SemanticModel, invocation), subscribedEvents, GetAmendableEventsArgument(context, objectCreation)));
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Gets the name of the driver a subscription is sent through, when it is a local this body creates.
+    /// </summary>
+    /// <param name="semanticModel">The semantic model for the body.</param>
+    /// <param name="subscription">The <c>SubscribeAsync</c> or <c>ExecuteCommandAsync</c> call.</param>
+    /// <returns>The local's name, or <see langword="null"/> when the call cannot be tied to one such driver.</returns>
+    /// <remarks>
+    /// A subscription sent through anything else (a session module held in a local, a driver that is another name for
+    /// a created one) may be for any driver, and counts for all of them.
+    /// </remarks>
+    private static string? GetSubscribingDriverName(SemanticModel semanticModel, InvocationExpressionSyntax subscription)
+    {
+        return AnalyzerSymbolHelpers.GetMemberChainRoot(subscription.Expression, out _) is { } root
+            && semanticModel.GetSymbolInfo(root).Symbol is ILocalSymbol local
+            && AnalyzerSymbolHelpers.IsCommandExecutorType(local.Type)
+            && local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax }
+            ? root.Identifier.ValueText
+            : null;
     }
 
     /// <summary>
@@ -616,11 +640,12 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     /// </summary>
     private sealed class SubscriptionCall
     {
-        public SubscriptionCall(InvocationExpressionSyntax invocation, string eventName, string methodName)
+        public SubscriptionCall(InvocationExpressionSyntax invocation, string eventName, string methodName, string? driverName)
         {
             this.Invocation = invocation;
             this.EventName = eventName;
             this.MethodName = methodName;
+            this.DriverName = driverName;
         }
 
         public InvocationExpressionSyntax Invocation { get; }
@@ -628,5 +653,28 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
         public string EventName { get; }
 
         public string MethodName { get; }
+
+        // Null for a driver constructed in the event access itself, which nothing else can name.
+        public string? DriverName { get; }
+    }
+
+    /// <summary>
+    /// A subscription sent to the remote end, with the events it names.
+    /// </summary>
+    private sealed class RemoteSubscription
+    {
+        public RemoteSubscription(string? driverName, System.Collections.Generic.HashSet<string> eventNames, ExpressionSyntax? amendableEventsArgument)
+        {
+            this.DriverName = driverName;
+            this.EventNames = eventNames;
+            this.AmendableEventsArgument = amendableEventsArgument;
+        }
+
+        // Null when the subscription cannot be tied to one driver this body creates.
+        public string? DriverName { get; }
+
+        public System.Collections.Generic.HashSet<string> EventNames { get; }
+
+        public ExpressionSyntax? AmendableEventsArgument { get; }
     }
 }

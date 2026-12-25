@@ -60,12 +60,8 @@ public class BiDiDriver025_AsyncVoidEventHandlerAnalyzer : DiagnosticAnalyzer
     {
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
 
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
-        {
-            return;
-        }
-
-        if (memberAccess.Name.Identifier.ValueText != "AddObserver")
+        // The receiver may be reached through a conditional access: observable?.AddObserver(handler).
+        if (AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText != "AddObserver")
         {
             return;
         }

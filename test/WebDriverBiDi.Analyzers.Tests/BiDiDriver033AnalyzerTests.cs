@@ -69,6 +69,7 @@ public class BiDiDriver033AnalyzerTests
     [InlineData("SetTimeZoneOverrideCommandParameters parameters = new(); parameters.AdditionalData[{|#0:\"timezone\"|}] = \"UTC\";", "timezone", "SetTimeZoneOverrideCommandParameters")]
     [InlineData("SetTimeZoneOverrideCommandParameters parameters = new(); parameters.AdditionalData.Add({|#0:\"timezone\"|}, null);", "timezone", "SetTimeZoneOverrideCommandParameters")]
     [InlineData("SetTimeZoneOverrideCommandParameters parameters = new(); parameters.AdditionalData.TryAdd({|#0:TimeZoneName|}, null);", "timezone", "SetTimeZoneOverrideCommandParameters")]
+    [InlineData("SetTimeZoneOverrideCommandParameters parameters = new(); parameters.AdditionalData.Add(value: null, key: {|#0:\"timezone\"|});", "timezone", "SetTimeZoneOverrideCommandParameters")]
     [InlineData("SetTimeZoneOverrideCommandParameters parameters = new() { AdditionalData = { [{|#0:\"timezone\"|}] = \"UTC\" } };", "timezone", "SetTimeZoneOverrideCommandParameters")]
     [InlineData("SetTimeZoneOverrideCommandParameters parameters = new() { AdditionalData = { { {|#0:\"timezone\"|}, null } } };", "timezone", "SetTimeZoneOverrideCommandParameters")]
     [InlineData("SetCookieCommandParameters parameters = new(new PartialCookie(\"name\", BytesValue.FromString(\"value\"), \"example.com\")) { Cookie = { AdditionalData = { [{|#0:\"domain\"|}] = \"other.example.com\" } } };", "domain", "PartialCookie")]

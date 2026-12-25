@@ -249,24 +249,22 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
                 _ => false,
             };
 
+            // A guard holds only while the operand keeps the value it tested: one assigned again between the guard
+            // and the cast may be of the other type. Every guard further out is earlier still, and fails with it.
             if (guarded)
             {
-                return true;
+                return !test.IsOperandAssignedBetween(current, child.SpanStart, castExpression.SpanStart);
             }
 
-            if (current is SwitchSectionSyntax section && test.IsEstablishedBySwitchSection(section, child))
+            if ((current is SwitchSectionSyntax section && test.IsEstablishedBySwitchSection(section, child))
+                || (current is SwitchExpressionArmSyntax arm && test.IsEstablishedBySwitchExpressionArm(arm, child)))
             {
-                return true;
+                return !test.IsOperandAssignedBetween(current, current.SpanStart, castExpression.SpanStart);
             }
 
-            if (current is SwitchExpressionArmSyntax arm && test.IsEstablishedBySwitchExpressionArm(arm, child))
+            if (current is BlockSyntax block && child is StatementSyntax statement && test.GetEarlyExitBefore(block, statement) is { } earlyExit)
             {
-                return true;
-            }
-
-            if (current is BlockSyntax block && child is StatementSyntax statement && test.IsEstablishedByEarlyExitBefore(block, statement))
-            {
-                return true;
+                return !test.IsOperandAssignedBetween(current, earlyExit.Span.End, castExpression.SpanStart);
             }
         }
 
@@ -399,19 +397,41 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
         }
 
         /// <summary>
-        /// Determines whether a statement in a block is preceded by an <c>if</c> that leaves the block
-        /// whenever the operand is not of the target type.
+        /// Gets the last <c>if</c> before a statement in a block that leaves the block whenever the operand is
+        /// not of the target type.
         /// </summary>
         /// <param name="block">The block.</param>
         /// <param name="statement">The statement containing the cast.</param>
-        /// <returns><see langword="true"/> if an early exit guards the statement; otherwise <see langword="false"/>.</returns>
-        public bool IsEstablishedByEarlyExitBefore(BlockSyntax block, StatementSyntax statement)
+        /// <returns>The early exit that guards the statement, or <see langword="null"/> if there is none.</returns>
+        public IfStatementSyntax? GetEarlyExitBefore(BlockSyntax block, StatementSyntax statement)
         {
             return block.Statements
                 .TakeWhile(preceding => preceding != statement)
-                .Any(preceding => preceding is IfStatementSyntax { Else: null } guard
+                .OfType<IfStatementSyntax>()
+                .LastOrDefault(guard => guard.Else is null
                     && AlwaysExits(guard.Statement)
                     && this.IsNegatedBy(guard.Condition));
+        }
+
+        /// <summary>
+        /// Determines whether the operand is given a new value between two positions: assigned, or passed as a
+        /// <c>ref</c> or <c>out</c> argument.
+        /// </summary>
+        /// <param name="scope">A node that spans both positions.</param>
+        /// <param name="start">The position the guard holds from.</param>
+        /// <param name="end">The position of the cast.</param>
+        /// <returns><see langword="true"/> if the operand may no longer hold the value the guard tested; otherwise <see langword="false"/>.</returns>
+        public bool IsOperandAssignedBetween(SyntaxNode scope, int start, int end)
+        {
+            return scope.DescendantNodes(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction).Any(node =>
+                node.SpanStart >= start
+                && node.Span.End <= end
+                && node switch
+                {
+                    AssignmentExpressionSyntax assignment => this.IsOperand(assignment.Left),
+                    ArgumentSyntax argument => argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword && this.IsOperand(argument.Expression),
+                    _ => false,
+                });
         }
 
         private static ExpressionSyntax Unparenthesize(ExpressionSyntax expression)

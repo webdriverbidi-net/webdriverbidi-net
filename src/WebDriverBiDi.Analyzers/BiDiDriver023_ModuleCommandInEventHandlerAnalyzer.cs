@@ -60,7 +60,7 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
         description: Description,
         helpLinkUri: HelpLinkUri);
 
-    private static readonly LocalizableString BeforeFirstAwaitMessageFormat = "Module command '{0}' is issued before the handler's first 'await', on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows that 'await'; await first (for example 'await Task.Yield()') so the command is issued from a continuation.";
+    private static readonly LocalizableString BeforeFirstAwaitMessageFormat = "Module command '{0}' can be issued before the handler has awaited anything, on the thread dispatching the event. 'ObservableEventHandlerOptions.RunHandlerAsynchronously' offloads only what follows the first 'await' the handler reaches; await first (for example 'await Task.Yield()') so the command is issued from a continuation.";
 
     // Same ID, category, and severity as Rule; used when the RunHandlerAsynchronously option is present and
     // the handler is async, for a module command issued before the handler's first await and so not from a
@@ -105,12 +105,8 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
     {
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
 
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
-        {
-            return;
-        }
-
-        if (memberAccess.Name.Identifier.ValueText is not ("AddObserver" or "AddDataCollector"))
+        // The receiver may be reached through a conditional access: observable?.AddObserver(handler).
+        if (AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText is not ("AddObserver" or "AddDataCollector"))
         {
             return;
         }
@@ -142,9 +138,11 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
             return;
         }
 
-        bool asyncHandler = AnalyzerSymbolHelpers.IsAsyncHandler(context, handlerArgument.Expression);
+        // A handler written under a cast or in parentheses is the same handler.
+        ExpressionSyntax handler = AnalyzerSymbolHelpers.PeelParenthesesAndCasts(handlerArgument.Expression);
+        bool asyncHandler = AnalyzerSymbolHelpers.IsAsyncHandler(context, handler);
 
-        SyntaxNode? handlerBody = AnalyzerSymbolHelpers.GetHandlerBody(context, handlerArgument.Expression);
+        SyntaxNode? handlerBody = AnalyzerSymbolHelpers.GetHandlerBody(context, handler);
         if (handlerBody == null)
         {
             return;

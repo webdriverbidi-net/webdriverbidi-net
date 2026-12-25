@@ -1622,4 +1622,84 @@ public class BiDiDriver005CodeFixProviderTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>
+    /// Tests that, with two drivers, the fix amends the subscription sent through the observed driver, not the first
+    /// subscription in the body.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task TwoDrivers_FixAmendsTheSubscriptionOfTheObservedDriver()
+    {
+        string testCode = """
+            using System;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            BiDiDriver first = new BiDiDriver(TimeSpan.FromSeconds(30));
+            BiDiDriver second = new BiDiDriver(TimeSpan.FromSeconds(30));
+            await first.Session.SubscribeAsync(new SubscribeCommandParameters(new[] { "network.beforeRequestSent" }));
+            await second.Session.SubscribeAsync(new SubscribeCommandParameters(new[] { "network.responseStarted" }));
+            {|#0:second.Log.OnEntryAdded.AddObserver(async (e) => { })|};
+            """;
+
+        string fixedCode = """
+            using System;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            BiDiDriver first = new BiDiDriver(TimeSpan.FromSeconds(30));
+            BiDiDriver second = new BiDiDriver(TimeSpan.FromSeconds(30));
+            await first.Session.SubscribeAsync(new SubscribeCommandParameters(new[] { "network.beforeRequestSent" }));
+            await second.Session.SubscribeAsync(new SubscribeCommandParameters(new[] { "network.responseStarted", second.Log.OnEntryAdded.EventName }));
+            second.Log.OnEntryAdded.AddObserver(async (e) => { });
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("log.entryAdded");
+
+        RealAssemblyCodeFixTest<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+            TestState = { OutputKind = Microsoft.CodeAnalysis.OutputKind.ConsoleApplication },
+            FixedState = { OutputKind = Microsoft.CodeAnalysis.OutputKind.ConsoleApplication },
+        };
+        testState.ExpectedDiagnostics.Add(expected);
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered when the only subscription in the body is sent through another driver: amending
+    /// it would subscribe the wrong session.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task TwoDrivers_OnlyTheOtherDriverSubscribes_NoFixOffered()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver first = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        BiDiDriver second = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        await first.Session.SubscribeAsync(new SubscribeCommandParameters(new[] { "network.beforeRequestSent" }));
+                        second.Log.OnEntryAdded.AddObserver(e => { });
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider>(testCode);
+    }
 }
