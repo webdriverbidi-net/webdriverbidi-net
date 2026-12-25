@@ -53,6 +53,8 @@ public class BiDiDriver005_MissingEventSubscriptionCodeFixProvider : CodeFixProv
 
         // The subscription is extended only when it is sent through the driver whose event is observed. Another
         // driver's subscription does nothing for this one, and naming this driver's event there may not even compile.
+        // An event or a subscription reached through a conditional access starts from no variable, and gets no fix:
+        // the event name could not be written from it as it stands.
         SyntaxNode root = (await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false))!;
         SemanticModel semanticModel = (await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
         InvocationExpressionSyntax addObserverCall = (InvocationExpressionSyntax)root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
@@ -86,9 +88,9 @@ public class BiDiDriver005_MissingEventSubscriptionCodeFixProvider : CodeFixProv
     /// <param name="semanticModel">The semantic model for the document.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The symbol, or <see langword="null"/> when the chain starts from anything else, such as a construction or a call.</returns>
-    private static ISymbol? GetChainRootSymbol(ExpressionSyntax chain, SemanticModel semanticModel, CancellationToken cancellationToken)
+    private static ISymbol? GetChainRootSymbol(ExpressionSyntax? chain, SemanticModel semanticModel, CancellationToken cancellationToken)
     {
-        ExpressionSyntax current = chain;
+        ExpressionSyntax? current = chain;
         while (current is MemberAccessExpressionSyntax memberAccess)
         {
             current = memberAccess.Expression;
@@ -142,19 +144,24 @@ public class BiDiDriver005_MissingEventSubscriptionCodeFixProvider : CodeFixProv
     {
         return SyntaxFactory.MemberAccessExpression(
             SyntaxKind.SimpleMemberAccessExpression,
-            GetObservableEvent(addObserverCall).WithoutTrivia(),
+            GetObservableEvent(addObserverCall)!.WithoutTrivia(),
             SyntaxFactory.IdentifierName("EventName"));
     }
 
-    private static ExpressionSyntax GetObservableEvent(InvocationExpressionSyntax addObserverCall)
+    /// <summary>
+    /// Gets the event a reported call is made on, when it is written without a conditional access.
+    /// </summary>
+    /// <param name="addObserverCall">The reported AddObserver, AddDataCollector or Subscribe call.</param>
+    /// <returns>The event expression, or <see langword="null"/> for <c>observable?.AddObserver(...)</c> and the like.</returns>
+    private static ExpressionSyntax? GetObservableEvent(InvocationExpressionSyntax addObserverCall)
     {
-        ExpressionSyntax observableEvent = ((MemberAccessExpressionSyntax)addObserverCall.Expression).Expression;
+        ExpressionSyntax? observableEvent = (addObserverCall.Expression as MemberAccessExpressionSyntax)?.Expression;
 
         // A Subscribe call is made on the IObservable<T> adapter, so the event is one step further back.
         // The analyzer reports Subscribe only for a receiver of exactly that shape.
         if (observableEvent is InvocationExpressionSyntax adapterCall)
         {
-            observableEvent = ((MemberAccessExpressionSyntax)adapterCall.Expression).Expression;
+            observableEvent = (adapterCall.Expression as MemberAccessExpressionSyntax)?.Expression;
         }
 
         return observableEvent;
