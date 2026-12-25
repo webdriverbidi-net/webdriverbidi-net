@@ -516,4 +516,28 @@ public class BiDiDriver025AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task AsyncVoidLambdaWithExplicitReturnType_NamesItALambda()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        driver.Log.OnEntryAdded.AddObserver({|#0:async void (e) => await Task.Yield()|});
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver025_AsyncVoidEventHandlerAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver025_AsyncVoidEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("lambda"));
+    }
 }

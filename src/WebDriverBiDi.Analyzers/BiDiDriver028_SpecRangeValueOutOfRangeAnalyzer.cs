@@ -38,6 +38,10 @@ public class BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer : DiagnosticAnalyzer
 
     private static readonly LocalizableString MessageFormat = "The constant value {0} assigned to '{1}' is outside the specification range {2}. A conforming remote end will reject it.";
 
+    // A property with a reset sentinel may send another out-of-range value as the reset rather than have it rejected
+    // (SerializationOptions.MaxDomDepth sends any negative value as null).
+    private static readonly LocalizableString SentinelMessageFormat = "The constant value {0} assigned to '{1}' is outside the specification range {2}. To reset the property, assign its reset value, {3}.";
+
     private static readonly LocalizableString Description = "Flags a compile-time constant assigned to a command-parameter property whose WebDriver BiDi specification range is declared by SpecRangeAttribute. The library deliberately does not validate these ranges at run time, so this provides compile-time feedback for an obviously out-of-range constant. Either bound may be declared exclusive, in which case a constant equal to that bound is flagged. A property's declared reset sentinel value is treated as valid, and runtime or dynamic values are never flagged.";
 
     private static readonly DiagnosticDescriptor Rule = new(
@@ -50,8 +54,18 @@ public class BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer : DiagnosticAnalyzer
         description: Description,
         helpLinkUri: "https://webdriverbidi-net.github.io/webdriverbidi-net/articles/advanced/analyzers.html#bidi028");
 
+    private static readonly DiagnosticDescriptor SentinelRule = new(
+        DiagnosticId,
+        Title,
+        SentinelMessageFormat,
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: Description,
+        helpLinkUri: "https://webdriverbidi-net.github.io/webdriverbidi-net/articles/advanced/analyzers.html#bidi028");
+
     /// <inheritdoc/>
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule, SentinelRule);
 
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
@@ -124,12 +138,10 @@ public class BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer : DiagnosticAnalyzer
 
         if (value < minimum || value > maximum || (minimumExclusive && value == minimum) || (maximumExclusive && value == maximum))
         {
-            Diagnostic diagnostic = Diagnostic.Create(
-                Rule,
-                assignment.Right.GetLocation(),
-                assignment.Right.ToString(),
-                property.Name,
-                FormatRange(minimum, maximum, minimumExclusive, maximumExclusive));
+            string range = FormatRange(minimum, maximum, minimumExclusive, maximumExclusive);
+            Diagnostic diagnostic = hasSentinel
+                ? Diagnostic.Create(SentinelRule, assignment.Right.GetLocation(), assignment.Right.ToString(), property.Name, range, sentinelValue.ToString(CultureInfo.InvariantCulture))
+                : Diagnostic.Create(Rule, assignment.Right.GetLocation(), assignment.Right.ToString(), property.Name, range);
             context.ReportDiagnostic(diagnostic);
         }
     }

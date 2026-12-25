@@ -37,7 +37,7 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
 
     private static readonly LocalizableString Title = "Custom protocol type missing from a serializer context";
 
-    private static readonly LocalizableString MessageFormat = "'{0}' is a {1} that no [JsonSerializable] attribute in this project names, so it cannot be serialized under native AOT or trimming. Add it to a JsonSerializerContext and register that context with RegisterTypeInfoResolverAsync.";
+    private static readonly LocalizableString MessageFormat = "'{0}' is {1} that no [JsonSerializable] attribute in this project names, so it cannot be serialized under native AOT or trimming. Add it to a JsonSerializerContext and register that context with RegisterTypeInfoResolverAsync.";
 
     private static readonly LocalizableString Description = "Under native AOT or trimming, the transport serializes a custom module's command parameters, and deserializes its command results and event payloads, only through metadata from a registered source-generated JsonSerializerContext. A type that no context names fails at run time, on the first command or event that uses it.";
 
@@ -192,14 +192,14 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
             return;
         }
 
-        requiredTypes.TryAdd(type, "command parameters type");
+        requiredTypes.TryAdd(type, "a command parameters type");
         for (INamedTypeSymbol? current = type.BaseType; current is not null; current = current.BaseType)
         {
             // CommandParameters<TResult> constrains its argument to a class deriving from CommandResult.
             if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, types.CommandParametersOfResult)
                 && IsDeclaredIn((INamedTypeSymbol)current.TypeArguments[0], compilation))
             {
-                requiredTypes.TryAdd((INamedTypeSymbol)current.TypeArguments[0], "command result type");
+                requiredTypes.TryAdd((INamedTypeSymbol)current.TypeArguments[0], "a command result type");
             }
         }
     }
@@ -216,7 +216,7 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
             && method.TypeArguments[0] is INamedTypeSymbol payloadType
             && IsDeclaredIn(payloadType, compilation))
         {
-            requiredTypes.TryAdd(payloadType, "event payload type");
+            requiredTypes.TryAdd(payloadType, "an event payload type");
         }
     }
 
