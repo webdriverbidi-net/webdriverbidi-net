@@ -208,8 +208,9 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
     /// Two tests establish the type: the discriminator the library exposes for exactly this purpose,
     /// <c>result.ResultType == EvaluateResultType.Success</c> (or <c>Exception</c>), and a type test,
     /// <c>result is EvaluateResultSuccess</c>. The test guards the cast when the cast sits in the
-    /// then-branch of an <c>if</c> on it, in the true arm of a conditional expression on it, on the
-    /// right of an <c>&amp;&amp;</c> whose left operand is it, in a <c>switch</c> section every label
+    /// then-branch of an <c>if</c> on it or the else-branch of an <c>if</c> on its negation, in the true arm of a
+    /// conditional expression on it or the false arm of one on its negation, on the right of an <c>&amp;&amp;</c> whose
+    /// left operand is it or of an <c>||</c> whose left operand is its negation, in a <c>switch</c> section every label
     /// of which selects it, in a <c>switch</c> expression arm that selects it, or after an <c>if</c> on
     /// its negation whose body leaves the enclosing block (a return, throw, break or continue guard). A
     /// label or arm selects it by its pattern, or by a <c>when</c> clause on it, which guards the
@@ -230,15 +231,18 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
                 break;
             }
 
-            ExpressionSyntax? condition = current switch
+            bool guarded = current switch
             {
-                IfStatementSyntax ifStatement when ifStatement.Statement == child => ifStatement.Condition,
-                ConditionalExpressionSyntax conditional when conditional.WhenTrue == child => conditional.Condition,
-                BinaryExpressionSyntax logicalAnd when logicalAnd.IsKind(SyntaxKind.LogicalAndExpression) && logicalAnd.Right == child => logicalAnd.Left,
-                _ => null,
+                IfStatementSyntax ifStatement when ifStatement.Statement == child => test.IsEstablishedBy(ifStatement.Condition),
+                IfStatementSyntax ifStatement when ifStatement.Else == child => test.IsNegatedBy(ifStatement.Condition),
+                ConditionalExpressionSyntax conditional when conditional.WhenTrue == child => test.IsEstablishedBy(conditional.Condition),
+                ConditionalExpressionSyntax conditional when conditional.WhenFalse == child => test.IsNegatedBy(conditional.Condition),
+                BinaryExpressionSyntax logicalAnd when logicalAnd.IsKind(SyntaxKind.LogicalAndExpression) && logicalAnd.Right == child => test.IsEstablishedBy(logicalAnd.Left),
+                BinaryExpressionSyntax logicalOr when logicalOr.IsKind(SyntaxKind.LogicalOrExpression) && logicalOr.Right == child => test.IsNegatedBy(logicalOr.Left),
+                _ => false,
             };
 
-            if (condition is not null && test.IsEstablishedBy(condition))
+            if (guarded)
             {
                 return true;
             }

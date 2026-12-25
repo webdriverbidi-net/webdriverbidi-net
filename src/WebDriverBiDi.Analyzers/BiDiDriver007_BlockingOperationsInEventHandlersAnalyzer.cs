@@ -254,25 +254,108 @@ public class BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer : Diagnosti
             }
         }
 
-        IEnumerable<MemberAccessExpressionSyntax> memberAccesses = handlerBody.DescendantNodesAndSelf(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction)
-            .OfType<MemberAccessExpressionSyntax>();
+        // task.Result, or task?.Result through a conditional access.
+        IEnumerable<SimpleNameSyntax> resultNames = handlerBody.DescendantNodesAndSelf(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction)
+            .OfType<SimpleNameSyntax>()
+            .Where(name => name.Identifier.ValueText == "Result"
+                && ((name.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == name) || name.Parent is MemberBindingExpressionSyntax));
 
-        foreach (MemberAccessExpressionSyntax memberAccess in memberAccesses)
+        foreach (SimpleNameSyntax resultName in resultNames)
         {
-            if (memberAccess.Name.Identifier.ValueText == "Result")
+            // Task<T>.Result and ValueTask<T>.Result both block until the operation completes.
+            // The namespace is part of the test: a user type named Task has a Result too.
+            SyntaxNode resultAccess = resultName.Parent!;
+            if (semanticModel.GetSymbolInfo(resultName).Symbol is IPropertySymbol { ContainingType: { Name: "Task" or "ValueTask" } awaitableType }
+                && awaitableType.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks"
+                && !IsInsideNameof(resultAccess)
+                && !IsKnownComplete(resultAccess, handlerBody))
             {
-                // Task<T>.Result and ValueTask<T>.Result both block until the operation completes.
-                // The namespace is part of the test: a user type named Task has a Result too.
-                ITypeSymbol? expressionType = semanticModel.GetTypeInfo(memberAccess.Expression).Type;
-                if (expressionType is { Name: "Task" or "ValueTask" } awaitableType
-                    && awaitableType.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks")
-                {
-                    blockingOps.Add(new HandlerOperation(memberAccess, memberAccess.Name.Identifier.Text));
-                }
+                blockingOps.Add(new HandlerOperation(resultAccess, "Result"));
             }
         }
 
         return blockingOps;
+    }
+
+    private static ExpressionSyntax? PeelParentheses(ExpressionSyntax? expression)
+    {
+        while (expression is ParenthesizedExpressionSyntax parenthesized)
+        {
+            expression = parenthesized.Expression;
+        }
+
+        return expression;
+    }
+
+    private static bool IsInsideNameof(SyntaxNode node)
+    {
+        return node.Ancestors().OfType<InvocationExpressionSyntax>().Any(invocation => invocation.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" });
+    }
+
+    /// <summary>
+    /// Determines whether the task a <c>.Result</c> reads is certainly complete: guarded by its <c>IsCompleted</c> or
+    /// <c>IsCompletedSuccessfully</c>, or awaited, alone or through <c>Task.WhenAll</c>, by an earlier statement on the
+    /// same path.
+    /// </summary>
+    /// <param name="resultAccess">The <c>.Result</c> member access or member binding.</param>
+    /// <param name="handlerBody">The handler body.</param>
+    /// <returns><see langword="true"/> if reading the result cannot block; otherwise <see langword="false"/>.</returns>
+    private static bool IsKnownComplete(SyntaxNode resultAccess, SyntaxNode handlerBody)
+    {
+        if (resultAccess is not MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax task })
+        {
+            return false;
+        }
+
+        string taskName = task.Identifier.ValueText;
+        SyntaxNode child = resultAccess;
+        for (SyntaxNode ancestor = resultAccess.Parent!; ancestor != handlerBody.Parent; child = ancestor, ancestor = ancestor.Parent!)
+        {
+            bool guarded = ancestor switch
+            {
+                IfStatementSyntax ifStatement => ifStatement.Statement == child && TestsCompletion(ifStatement.Condition, taskName),
+                ConditionalExpressionSyntax conditional => conditional.WhenTrue == child && TestsCompletion(conditional.Condition, taskName),
+                BinaryExpressionSyntax logicalAnd when logicalAnd.IsKind(SyntaxKind.LogicalAndExpression) => logicalAnd.Right == child && TestsCompletion(logicalAnd.Left, taskName),
+                BlockSyntax block => block.Statements.TakeWhile(statement => statement != child).Any(statement => AwaitsTask(statement, taskName)),
+                _ => false,
+            };
+
+            if (guarded)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TestsCompletion(ExpressionSyntax condition, string taskName)
+    {
+        return PeelParentheses(condition) switch
+        {
+            MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax receiver, Name.Identifier.ValueText: "IsCompleted" or "IsCompletedSuccessfully" } => receiver.Identifier.ValueText == taskName,
+            BinaryExpressionSyntax logicalAnd when logicalAnd.IsKind(SyntaxKind.LogicalAndExpression) => TestsCompletion(logicalAnd.Left, taskName) || TestsCompletion(logicalAnd.Right, taskName),
+            _ => false,
+        };
+    }
+
+    private static bool AwaitsTask(StatementSyntax statement, string taskName)
+    {
+        // Only an await the statement makes unconditionally: as its expression, or as a declaration's initializer.
+        ExpressionSyntax? awaited = statement switch
+        {
+            ExpressionStatementSyntax { Expression: AwaitExpressionSyntax await } => await.Expression,
+            LocalDeclarationStatementSyntax declaration => (declaration.Declaration.Variables.Last().Initializer?.Value as AwaitExpressionSyntax)?.Expression,
+            _ => null,
+        };
+
+        return PeelParentheses(awaited) switch
+        {
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText == taskName,
+            InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "WhenAll" } } whenAll
+                => whenAll.ArgumentList.Arguments.Any(argument => argument.Expression is IdentifierNameSyntax { } identifier && identifier.Identifier.ValueText == taskName),
+            _ => false,
+        };
     }
 
     private static bool IsBlockingMethod(IMethodSymbol method, bool includeSynchronizationPrimitives)

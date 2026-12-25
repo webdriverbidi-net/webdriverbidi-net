@@ -78,12 +78,8 @@ public class BiDiDriver027_RegisterEventWithBuiltInNameAnalyzer : DiagnosticAnal
     {
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
 
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
-        {
-            return;
-        }
-
-        if (memberAccess.Name.Identifier.ValueText != "RegisterEvent")
+        // The receiver may be the implicit this inside a derived driver, or reached through a conditional access.
+        if (AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText != "RegisterEvent")
         {
             return;
         }

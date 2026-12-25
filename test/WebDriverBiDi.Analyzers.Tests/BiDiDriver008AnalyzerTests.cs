@@ -2072,4 +2072,42 @@ public class BiDiDriver008AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task EvaluateResult_CastGuardedByNegatedTest_ReportedOnlyOnUnguardedArm()
+    {
+        // The else branch of an if on the negated test, the false arm of a conditional on it, and the right of an ||
+        // on it run only when the result is the target type; the arms the negation selects do not.
+        string test = """
+            using System;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result)
+                    {
+                        if (result is not EvaluateResultSuccess)
+                        {
+                            Console.WriteLine("failed");
+                        }
+                        else
+                        {
+                            Console.WriteLine(((EvaluateResultSuccess)result).Result);
+                        }
+
+                        RemoteValue? value = result is not EvaluateResultSuccess ? null : ((EvaluateResultSuccess)result).Result;
+                        bool empty = result is not EvaluateResultSuccess || ((EvaluateResultSuccess)result).Result is null;
+
+                        RemoteValue? wrong = result is not EvaluateResultSuccess ? ({|#0:(EvaluateResultSuccess)result|}).Result : null;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(
+            test,
+            new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EvaluateResultSuccess"));
+    }
 }

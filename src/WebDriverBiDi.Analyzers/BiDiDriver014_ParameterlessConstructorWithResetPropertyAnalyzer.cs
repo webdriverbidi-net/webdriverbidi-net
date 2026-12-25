@@ -77,18 +77,14 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
             {
                 AnalyzeLocalDeclaration(localDecl, context, semanticModel, trackedVariables);
             }
-
-            // Check for property assignments: params.Property = value
-            if (statement is ExpressionStatementSyntax expressionStmt)
-            {
-                AnalyzeExpressionStatement(expressionStmt, semanticModel, trackedVariables);
-            }
         }
 
         // Both walks below only ever mark a variable that is already tracked, so a member that declares
         // no parameters object -- nearly every member in a consumer's codebase -- skips them entirely.
         if (trackedVariables.Count > 0)
         {
+            MarkVariablesConfiguredThroughMembers(context.Node, semanticModel, trackedVariables);
+
             // A tracked object handed to a method outside the library may be configured by that method
             // (Configure(parameters) before the command is sent), which this rule cannot see; the
             // Warning severity prefers a missed report to accusing code that does configure the object.
@@ -280,73 +276,74 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
         }
     }
 
-    private static void AnalyzeExpressionStatement(
-        ExpressionStatementSyntax expressionStmt,
-        SemanticModel semanticModel,
-        Dictionary<string, VariableState> trackedVariables)
+    /// <summary>
+    /// Marks every tracked variable that the body configures through one of its members: a method called through it
+    /// (<c>parameters.Contexts.Add(id)</c>, in a lambda too), an assignment to a member (<c>parameters.TimeZone = "UTC"</c>,
+    /// also as a deconstruction target or inside a larger expression), or a member handed on
+    /// (<c>Fill(parameters.Contexts)</c>, <c>ids.ForEach(parameters.Contexts.Add)</c>).
+    /// </summary>
+    /// <param name="body">The member body.</param>
+    /// <param name="semanticModel">The semantic model for the body.</param>
+    /// <param name="trackedVariables">The tracked variables.</param>
+    private static void MarkVariablesConfiguredThroughMembers(SyntaxNode body, SemanticModel semanticModel, Dictionary<string, VariableState> trackedVariables)
     {
-        // Property assignment: variable.Property = value
-        if (expressionStmt.Expression is AssignmentExpressionSyntax assignment)
+        foreach (IdentifierNameSyntax mention in AnalyzerSymbolHelpers.GetBodyDescendantNodes(body).OfType<IdentifierNameSyntax>())
         {
-            // Indexer assignment through a member: variable.Collection["key"] = value. This configures
-            // the object exactly as variable.Collection.Add("key", value) does, and is the usual way to
-            // populate a get-only extension dictionary such as AdditionalData.
-            if (assignment.Left is ElementAccessExpressionSyntax elementAccess)
+            if (!trackedVariables.TryGetValue(mention.Identifier.ValueText, out VariableState? state) || state.HasPropertyAssignment)
             {
-                MarkConfigured(GetVariableName(elementAccess.Expression), trackedVariables);
-                return;
+                continue;
             }
 
-            if (assignment.Left is not MemberAccessExpressionSyntax memberAccess)
+            ExpressionSyntax chainTop = mention;
+            while (chainTop.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Expression == chainTop
+                || chainTop.Parent is ElementAccessExpressionSyntax elementAccess && elementAccess.Expression == chainTop)
             {
-                return;
+                chainTop = (ExpressionSyntax)chainTop.Parent;
             }
 
-            // Get the variable name
-            string? variableName = GetVariableName(memberAccess.Expression);
-            if (variableName == null || !trackedVariables.ContainsKey(variableName))
+            if (chainTop != mention && IsConfiguringUse(chainTop, mention, semanticModel))
             {
-                return;
+                state.HasPropertyAssignment = true;
             }
-
-            // Check if the member being assigned is a property
-            ISymbol? symbol = semanticModel.GetSymbolInfo(memberAccess).Symbol;
-            if (symbol is IPropertySymbol)
-            {
-                // Mark that this variable has property assignments
-                trackedVariables[variableName].HasPropertyAssignment = true;
-            }
-
-            return;
-        }
-
-        // Method call through a member of the variable: variable.Collection.Add(...) or
-        // variable.SomeMethod(...). This configures the object just as a property assignment does — and
-        // for a get-only collection property (for example SetExtraHeadersCommandParameters.Headers) it
-        // is the only way to populate it — so the parameterless constructor is not a bare reset.
-        if (expressionStmt.Expression is InvocationExpressionSyntax invocation &&
-            invocation.Expression is MemberAccessExpressionSyntax invocationTarget)
-        {
-            MarkConfigured(GetVariableName(invocationTarget.Expression), trackedVariables);
         }
     }
 
-    private static void MarkConfigured(string? variableName, Dictionary<string, VariableState> trackedVariables)
+    private static bool IsConfiguringUse(ExpressionSyntax chainTop, IdentifierNameSyntax mention, SemanticModel semanticModel)
     {
-        if (variableName != null && trackedVariables.ContainsKey(variableName))
+        if (chainTop.Parent is InvocationExpressionSyntax invocation && invocation.Expression == chainTop)
         {
-            trackedVariables[variableName].HasPropertyAssignment = true;
+            return true;
         }
+
+        if (IsAssignmentTarget(chainTop))
+        {
+            // A member of the object itself must be a property; a field is not part of what is sent.
+            return chainTop is not MemberAccessExpressionSyntax { Expression: var receiver } memberAccess
+                || receiver != mention
+                || semanticModel.GetSymbolInfo(memberAccess).Symbol is IPropertySymbol;
+        }
+
+        // A member handed on can be filled in by whatever receives it, unless it is a value or a string. A method group
+        // has no type.
+        if (!AnalyzerSymbolHelpers.IsHandedToOtherCode(chainTop))
+        {
+            return false;
+        }
+
+        ITypeSymbol? memberType = semanticModel.GetTypeInfo(chainTop).Type;
+        return memberType is null || !(memberType.IsValueType || memberType.SpecialType == SpecialType.System_String);
     }
 
-    private static string? GetVariableName(ExpressionSyntax expression)
+    private static bool IsAssignmentTarget(ExpressionSyntax expression)
     {
-        return expression switch
+        // The left of an assignment, or an element of a deconstruction there: (parameters.TimeZone, _) = ("UTC", 0).
+        SyntaxNode current = expression;
+        while (current.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax tuple })
         {
-            IdentifierNameSyntax id => id.Identifier.ValueText,
-            MemberAccessExpressionSyntax member => GetVariableName(member.Expression),
-            _ => null,
-        };
+            current = tuple;
+        }
+
+        return current.Parent is AssignmentExpressionSyntax assignment && assignment.Left == current;
     }
 
     private static bool IsCommandParametersType(ITypeSymbol type)

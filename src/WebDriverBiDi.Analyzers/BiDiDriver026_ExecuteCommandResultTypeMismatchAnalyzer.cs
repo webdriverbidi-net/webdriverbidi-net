@@ -60,8 +60,9 @@ public class BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer : Diagnostic
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
 
         // Only calls with an explicit type argument (a GenericNameSyntax member name) can mismatch;
-        // without one the type is inferred from the parameters and always matches.
-        if (invocation.Expression is not MemberAccessExpressionSyntax { Name: GenericNameSyntax genericName })
+        // without one the type is inferred from the parameters and always matches. The receiver may be
+        // the implicit this inside a derived driver, or reached through a conditional access.
+        if (AnalyzerSymbolHelpers.GetInvokedName(invocation) is not GenericNameSyntax genericName)
         {
             return;
         }

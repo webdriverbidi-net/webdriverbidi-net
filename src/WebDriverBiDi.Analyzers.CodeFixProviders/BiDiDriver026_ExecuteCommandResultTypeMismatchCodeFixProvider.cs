@@ -43,7 +43,12 @@ public class BiDiDriver026_ExecuteCommandResultTypeMismatchCodeFixProvider : Cod
         // GenericNameSyntax member name of an invocation (ExecuteCommandAsync<T>(...)).
         InvocationExpressionSyntax invocation = root!.FindToken(diagnosticSpan.Start).Parent!
             .AncestorsAndSelf().OfType<InvocationExpressionSyntax>().First();
-        GenericNameSyntax genericName = (GenericNameSyntax)((MemberAccessExpressionSyntax)invocation.Expression).Name;
+        GenericNameSyntax genericName = (GenericNameSyntax)(invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Name,
+            _ => invocation.Expression,
+        });
 
         // The analyzer records the correct result type (already minimally qualified for this position).
         string resultTypeName = diagnostic.Properties["ResultType"]!;

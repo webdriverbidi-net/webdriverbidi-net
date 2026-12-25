@@ -5,6 +5,7 @@
 
 namespace WebDriverBiDi.Analyzers;
 
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -55,6 +56,9 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer : DiagnosticA
 
     private static void AnalyzeMethodBody(SyntaxNodeAnalysisContext context)
     {
+        // A parameters object built into a local may be passed to more than one call; it is analyzed once.
+        HashSet<BaseObjectCreationExpressionSyntax> analyzedCreations = [];
+
         // Find all Session.SubscribeAsync calls. GetBodyDescendantNodes covers block bodies,
         // expression bodies, and top-level programs alike.
         foreach (InvocationExpressionSyntax invocation in AnalyzerSymbolHelpers.GetBodyDescendantNodes(context.Node).OfType<InvocationExpressionSyntax>())
@@ -92,7 +96,7 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer : DiagnosticA
                 continue;
             }
 
-            AnalyzeSubscribeCall(context, invocation, methodSymbol, driverVariable);
+            AnalyzeSubscribeCall(context, invocation, methodSymbol, driverVariable, analyzedCreations);
         }
     }
 
@@ -127,22 +131,41 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer : DiagnosticA
         // `this.driver.Log.OnEntryAdded.EventName`, which matches the code around it.
         // IsCommandExecutorType accepts a null type and answers false, so no separate null test is needed.
         ITypeSymbol? type = context.SemanticModel.GetTypeInfo(current).Type;
-        return AnalyzerSymbolHelpers.IsCommandExecutorType(type)
-            ? new DriverReference(current.ToString(), type!)
-            : null;
+        if (!AnalyzerSymbolHelpers.IsCommandExecutorType(type))
+        {
+            return null;
+        }
+
+        // A local driver can be named only after its declaration.
+        int declarationStart = context.SemanticModel.GetSymbolInfo(current).Symbol is ILocalSymbol local
+            ? local.DeclaringSyntaxReferences[0].Span.Start
+            : 0;
+        return new DriverReference(current.ToString(), type!, declarationStart);
     }
 
     private static void AnalyzeSubscribeCall(
         SyntaxNodeAnalysisContext context,
         InvocationExpressionSyntax invocation,
         IMethodSymbol methodSymbol,
-        DriverReference driverVariable)
+        DriverReference driverVariable,
+        HashSet<BaseObjectCreationExpressionSyntax> analyzedCreations)
     {
         // Both arguments are found by parameter rather than position, so named or reordered arguments are read
         // as the positional form is. BaseObjectCreationExpressionSyntax so the target-typed form (`new(...)`) is
-        // recognized, matching what BIDI005 already accepts for the same argument.
-        if (AnalyzerSymbolHelpers.GetArgumentForFirstParameter(invocation, methodSymbol) is not { Expression: BaseObjectCreationExpressionSyntax objectCreation }
-            || objectCreation.ArgumentList is not { Arguments.Count: > 0 } argumentList)
+        // recognized, matching what BIDI005 already accepts for the same argument. The parameters may also be built
+        // into a local first, as the documentation's samples do.
+        ExpressionSyntax? parametersExpression = AnalyzerSymbolHelpers.GetArgumentForFirstParameter(invocation, methodSymbol)?.Expression;
+        if (parametersExpression is IdentifierNameSyntax parametersLocal
+            && context.SemanticModel.GetSymbolInfo(parametersLocal).Symbol is ILocalSymbol local
+            && local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax localCreation }
+            && localCreation.SpanStart > driverVariable.DeclarationStart)
+        {
+            parametersExpression = localCreation;
+        }
+
+        if (parametersExpression is not BaseObjectCreationExpressionSyntax objectCreation
+            || objectCreation.ArgumentList is not { Arguments.Count: > 0 } argumentList
+            || !analyzedCreations.Add(objectCreation))
         {
             return;
         }
@@ -171,6 +194,14 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer : DiagnosticA
         else if (expression is ArrayCreationExpressionSyntax arrayCreation && arrayCreation.Initializer != null)
         {
             foreach (ExpressionSyntax item in arrayCreation.Initializer.Expressions)
+            {
+                AnalyzeStringLiteral(context, item, driverVariable);
+            }
+        }
+        else if (expression is BaseObjectCreationExpressionSyntax { Initializer: { } collectionInitializer } && collectionInitializer.IsKind(SyntaxKind.CollectionInitializerExpression))
+        {
+            // Handle a collection initializer: new List<string> { "event1", "event2" }
+            foreach (ExpressionSyntax item in collectionInitializer.Expressions)
             {
                 AnalyzeStringLiteral(context, item, driverVariable);
             }
@@ -261,7 +292,7 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer : DiagnosticA
     /// </summary>
     /// <param name="type">The type to enumerate.</param>
     /// <returns>The declared and inherited members.</returns>
-    private static System.Collections.Generic.IEnumerable<ISymbol> GetAllMembers(ITypeSymbol type)
+    private static IEnumerable<ISymbol> GetAllMembers(ITypeSymbol type)
     {
         for (ITypeSymbol? current = type; current is not null; current = current.BaseType)
         {
@@ -318,14 +349,20 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer : DiagnosticA
     /// </summary>
     private sealed class DriverReference
     {
-        public DriverReference(string name, ITypeSymbol type)
+        public DriverReference(string name, ITypeSymbol type, int declarationStart)
         {
             this.Name = name;
             this.Type = type;
+            this.DeclarationStart = declarationStart;
         }
 
         public string Name { get; }
 
         public ITypeSymbol Type { get; }
+
+        /// <summary>
+        /// Gets the position of the driver's declaration when it is a local, and 0 otherwise.
+        /// </summary>
+        public int DeclarationStart { get; }
     }
 }

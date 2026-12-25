@@ -96,12 +96,65 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
                 OperationKind.Invocation);
             compilationStart.RegisterCompilationEndAction(endContext =>
             {
-                foreach (KeyValuePair<INamedTypeSymbol, string> required in requiredTypes.Where(required => !registeredTypes.ContainsKey(required.Key)))
+                HashSet<ITypeSymbol> reachableTypes = GetReachableTypes(registeredTypes.Keys, compilation);
+                foreach (KeyValuePair<INamedTypeSymbol, string> required in requiredTypes.Where(required => !reachableTypes.Contains(required.Key)))
                 {
                     endContext.ReportDiagnostic(Diagnostic.Create(Rule, required.Key.Locations[0], required.Key.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat), required.Value));
                 }
             });
         });
+    }
+
+    /// <summary>
+    /// Gets every type a context's registered roots give metadata for: the roots, the element types of arrays, the type
+    /// arguments of generic types, and the types of the properties of the project's own types, base types included.
+    /// </summary>
+    /// <param name="registeredTypes">The types the project's contexts name.</param>
+    /// <param name="compilation">The compilation.</param>
+    /// <returns>The reachable types.</returns>
+    /// <remarks>
+    /// The source generator produces metadata for everything reachable from its roots, so a type a registered type
+    /// holds needs no attribute of its own. Every property is followed, whether or not the serializer writes it, so the
+    /// set may hold more than the generator does; that can only miss a report, never make one.
+    /// </remarks>
+    private static HashSet<ITypeSymbol> GetReachableTypes(IEnumerable<ITypeSymbol> registeredTypes, Compilation compilation)
+    {
+        HashSet<ITypeSymbol> reachable = new(SymbolEqualityComparer.Default);
+        Stack<ITypeSymbol> pending = new(registeredTypes);
+        while (pending.Count > 0)
+        {
+            ITypeSymbol type = pending.Pop();
+            if (!reachable.Add(type))
+            {
+                continue;
+            }
+
+            if (type is IArrayTypeSymbol array)
+            {
+                pending.Push(array.ElementType);
+                continue;
+            }
+
+            if (type is not INamedTypeSymbol named)
+            {
+                continue;
+            }
+
+            foreach (ITypeSymbol typeArgument in named.TypeArguments)
+            {
+                pending.Push(typeArgument);
+            }
+
+            for (INamedTypeSymbol? current = named; current is not null && IsDeclaredIn(current, compilation); current = current.BaseType)
+            {
+                foreach (IPropertySymbol property in current.GetMembers().OfType<IPropertySymbol>().Where(property => !property.IsStatic))
+                {
+                    pending.Push(property.Type);
+                }
+            }
+        }
+
+        return reachable;
     }
 
     private static bool IsEnabled(AnalyzerConfigOptions options, string propertyName)

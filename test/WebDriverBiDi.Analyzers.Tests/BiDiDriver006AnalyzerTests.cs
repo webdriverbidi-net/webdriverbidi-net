@@ -2223,4 +2223,65 @@ public class BiDiDriver006AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task ObserverWhoseIdIsHandedOn_NoDiagnostic()
+    {
+        string testCode = """
+            using System.Collections.Generic;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private string? lastId;
+
+                    public string TestMethod(BiDiDriver driver, List<string> ids)
+                    {
+                        EventObserver<EntryAddedEventArgs> local = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        string id = local.Id;
+                        driver.Log.OnEntryAdded.RemoveObserver(id);
+
+                        EventObserver<EntryAddedEventArgs> stored = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        this.lastId = stored.Id;
+
+                        EventObserver<EntryAddedEventArgs> listed = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        ids.Add(listed!.Id);
+
+                        EventObserver<EntryAddedEventArgs> returned = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        return returned.Id;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task ObserverWhoseIdIsOnlyRead_ReportsWarning()
+    {
+        string testCode = """
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public int TestMethod(BiDiDriver driver)
+                    {
+                        EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        return observer.Id.Length;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EventObserver", "observer"));
+    }
 }

@@ -2043,4 +2043,29 @@ public class BiDiDriver016AnalyzerTests
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
 
+
+    [Fact]
+    public async Task SemaphoreSlimWait_AsExpressionBodyOfAsyncHandler_ReportsWarning()
+    {
+        string test = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, SemaphoreSlim semaphore)
+                    {
+                        driver.Log.OnEntryAdded.AddObserver(async e => {|#0:semaphore.Wait()|});
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer>(
+            test,
+            new DiagnosticResult(BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("SemaphoreSlim.Wait"));
+    }
 }

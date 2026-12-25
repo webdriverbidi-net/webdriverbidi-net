@@ -145,10 +145,13 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
         }
 
         // The list is already known to exist when the compiler's flow analysis proves it, or, where nullable analysis
-        // is off and gives no flow state, when an earlier statement of the block assigns it a list.
+        // is off and gives no flow state, when an earlier statement of the block assigns it a list, an earlier
+        // declaration's object initializer does, or a null test guards the call.
         NullableFlowState flowState = semanticModel.GetTypeInfo(memberAccess.Expression).Nullability.FlowState;
         if (flowState == NullableFlowState.NotNull
-            || (flowState == NullableFlowState.None && IsAssignedListEarlierInBlock(memberAccess.Expression, invocation)))
+            || (flowState == NullableFlowState.None
+                && (IsAssignedListEarlierInBlock(memberAccess.Expression, invocation)
+                    || IsGuardedByNullTest(memberAccess.Expression, invocation))))
         {
             return;
         }
@@ -189,10 +192,72 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
         StatementSyntax? statement = invocation.FirstAncestorOrSelf<StatementSyntax>();
         return statement?.Parent is BlockSyntax block
             && block.Statements.TakeWhile(earlierStatement => earlierStatement != statement).Any(earlierStatement =>
-                earlierStatement is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment }
-                && SyntaxFactory.AreEquivalent(assignment.Left, receiver)
-                && (assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression)
-                    || assignment.Right is BaseObjectCreationExpressionSyntax or CollectionExpressionSyntax));
+                (earlierStatement is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment }
+                    && SyntaxFactory.AreEquivalent(assignment.Left, receiver)
+                    && IsListAssignment(assignment))
+                || (earlierStatement is LocalDeclarationStatementSyntax declaration && IsInitializedByDeclaration(receiver, declaration)));
+    }
+
+    private static bool IsListAssignment(AssignmentExpressionSyntax assignment)
+    {
+        return assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression)
+            || assignment.Right is BaseObjectCreationExpressionSyntax or CollectionExpressionSyntax;
+    }
+
+    /// <summary>
+    /// Determines whether a declaration's object initializer assigns the receiver a list:
+    /// <c>var parameters = new SetExtraHeadersCommandParameters() { Headers = new List&lt;Header&gt;() };</c>.
+    /// </summary>
+    /// <param name="receiver">The receiver of the invocation, <c>parameters.Headers</c>.</param>
+    /// <param name="declaration">The earlier declaration.</param>
+    /// <returns><see langword="true"/> if the declaration initializes the property with a list; otherwise <see langword="false"/>.</returns>
+    private static bool IsInitializedByDeclaration(ExpressionSyntax receiver, LocalDeclarationStatementSyntax declaration)
+    {
+        return receiver is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax local, Name: var property }
+            && declaration.Declaration.Variables.Any(variable => variable.Identifier.ValueText == local.Identifier.ValueText
+                && variable.Initializer?.Value is BaseObjectCreationExpressionSyntax { Initializer: { } initializer }
+                && initializer.Expressions.OfType<AssignmentExpressionSyntax>().Any(assignment =>
+                    assignment.Left is IdentifierNameSyntax assigned
+                    && assigned.Identifier.ValueText == property.Identifier.ValueText
+                    && IsListAssignment(assignment)));
+    }
+
+    /// <summary>
+    /// Determines whether a test that the receiver is not null guards the invocation from an enclosing <c>if</c>. The
+    /// methods this rule judges return nothing, so the invocation is always a statement of its own.
+    /// </summary>
+    /// <param name="receiver">The receiver of the invocation.</param>
+    /// <param name="invocation">The invocation.</param>
+    /// <returns><see langword="true"/> if a null test guards the invocation; otherwise <see langword="false"/>.</returns>
+    private static bool IsGuardedByNullTest(ExpressionSyntax receiver, InvocationExpressionSyntax invocation)
+    {
+        SyntaxNode child = invocation;
+        for (SyntaxNode? current = invocation.Parent; current is not null && AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(current); child = current, current = current.Parent)
+        {
+            if (current is IfStatementSyntax ifStatement && ifStatement.Statement == child && TestsNotNull(ifStatement.Condition, receiver))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TestsNotNull(ExpressionSyntax condition, ExpressionSyntax receiver)
+    {
+        return condition switch
+        {
+            ParenthesizedExpressionSyntax parenthesized => TestsNotNull(parenthesized.Expression, receiver),
+            BinaryExpressionSyntax logicalAnd when logicalAnd.IsKind(SyntaxKind.LogicalAndExpression) => TestsNotNull(logicalAnd.Left, receiver) || TestsNotNull(logicalAnd.Right, receiver),
+            BinaryExpressionSyntax notEquals when notEquals.IsKind(SyntaxKind.NotEqualsExpression)
+                => (SyntaxFactory.AreEquivalent(notEquals.Left, receiver) && notEquals.Right.IsKind(SyntaxKind.NullLiteralExpression))
+                    || (SyntaxFactory.AreEquivalent(notEquals.Right, receiver) && notEquals.Left.IsKind(SyntaxKind.NullLiteralExpression)),
+            // A unary pattern is always a negation.
+            IsPatternExpressionSyntax isPattern => SyntaxFactory.AreEquivalent(isPattern.Expression, receiver)
+                && isPattern.Pattern is UnaryPatternSyntax { Pattern: ConstantPatternSyntax { Expression: var constant } }
+                && constant.IsKind(SyntaxKind.NullLiteralExpression),
+            _ => false,
+        };
     }
 
     private static ITypeSymbol? GetNullableListElementType(ITypeSymbol? type)

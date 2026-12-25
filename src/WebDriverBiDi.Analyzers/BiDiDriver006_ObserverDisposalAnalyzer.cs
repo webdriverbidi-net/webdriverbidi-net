@@ -145,37 +145,19 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
 
     private static bool IsObserverHandled(IEnumerable<SyntaxNode> scopeNodes, string variableName)
     {
-        // The observer is not leaked when it is disposed, released through
-        // ObservableEvent.RemoveObserver(observer.Id), or handed to another owner: returned, stored, or passed on.
+        // The observer is not leaked when it is disposed, handed to another owner (returned, stored, or passed on), or
+        // when its Id is: ObservableEvent.RemoveObserver(observer.Id) releases it, and an Id kept elsewhere can.
         return LocalOwnership.IsDisposed(scopeNodes, variableName, HandleDisposalMethodNames)
-            || IsReleasedViaRemoveObserver(scopeNodes, variableName)
-            || LocalOwnership.IsHandedOff(scopeNodes, variableName, argument => true);
+            || LocalOwnership.IsHandedOff(scopeNodes, variableName, argument => true)
+            || IsIdHandedOn(scopeNodes, variableName);
     }
 
-    private static bool IsReleasedViaRemoveObserver(IEnumerable<SyntaxNode> scopeNodes, string variableName)
+    private static bool IsIdHandedOn(IEnumerable<SyntaxNode> scopeNodes, string variableName)
     {
-        // Look for a RemoveObserver call whose argument is the observer's Id (for example
-        // driver.Log.OnEntryAdded.RemoveObserver(observer.Id)).
-        foreach (InvocationExpressionSyntax invocation in scopeNodes.OfType<InvocationExpressionSyntax>())
-        {
-            if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess ||
-                memberAccess.Name.Identifier.ValueText != "RemoveObserver")
-            {
-                continue;
-            }
-
-            foreach (ArgumentSyntax argument in invocation.ArgumentList.Arguments)
-            {
-                if (argument.Expression is MemberAccessExpressionSyntax argumentAccess &&
-                    argumentAccess.Name.Identifier.ValueText == "Id" &&
-                    argumentAccess.Expression is IdentifierNameSyntax argumentIdentifier &&
-                    argumentIdentifier.Identifier.ValueText == variableName)
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+        return scopeNodes.OfType<MemberAccessExpressionSyntax>().Any(memberAccess =>
+            memberAccess.Name.Identifier.ValueText == "Id"
+            && AnalyzerSymbolHelpers.GetMemberChainRoot(memberAccess, out int memberDepth)?.Identifier.ValueText == variableName
+            && memberDepth == 1
+            && AnalyzerSymbolHelpers.IsHandedToOtherCode(memberAccess));
     }
 }

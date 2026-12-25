@@ -487,11 +487,11 @@ public class BiDiDriver015AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that SubscribeAsync with a variable instead of object creation does not crash the analyzer.
+    /// Tests that SubscribeAsync with a local built from an object creation is followed back to that creation.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task SubscribeAsync_WithVariableArgument_NoDiagnostic()
+    public async Task SubscribeAsync_WithVariableArgument_ReportsWarning()
     {
         string test = """
             using System.Threading.Tasks;
@@ -505,7 +505,7 @@ public class BiDiDriver015AnalyzerTests
                     public async Task TestMethod()
                     {
                         BiDiDriver driver = new BiDiDriver();
-                        var parameters = new SubscribeCommandParameters(new[] { "log.entryAdded" });
+                        var parameters = new SubscribeCommandParameters(new[] { {|#0:"log.entryAdded"|} });
                         await driver.Session.SubscribeAsync(parameters);
                     }
                 }
@@ -516,6 +516,9 @@ public class BiDiDriver015AnalyzerTests
         {
             TestCode = test,
         };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("driver.Log.OnEntryAdded.EventName", "log.entryAdded"));
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
@@ -2444,5 +2447,58 @@ public class BiDiDriver015AnalyzerTests
         };
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task StringLiteral_InParametersBuiltIntoLocalOrListInitializer_ReportsWarningOnce()
+    {
+        // Parameters built into a local are followed back to their construction, once however many calls use them,
+        // unless the driver is declared only after it; a List<string> initializer is read like an array.
+        string test = """
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, SubscribeCommandParameters given)
+                    {
+                        SubscribeCommandParameters parameters = new({|#0:"log.entryAdded"|});
+                        await driver.Session.SubscribeAsync(parameters);
+                        await driver.Session.SubscribeAsync(parameters);
+
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(new List<string> { {|#1:"log.entryAdded"|} }));
+
+                        await driver.Session.SubscribeAsync(given);
+
+                        SubscribeCommandParameters early = new("log.entryAdded");
+                        BiDiDriver late = new BiDiDriver();
+                        await late.Session.SubscribeAsync(early);
+
+                        SubscribeCommandParameters made = Make();
+                        await driver.Session.SubscribeAsync(made);
+
+                        SubscribeCommandParameters assigned;
+                        assigned = new("log.entryAdded");
+                        await driver.Session.SubscribeAsync(assigned);
+
+                        foreach (SubscribeCommandParameters each in new List<SubscribeCommandParameters>())
+                        {
+                            await driver.Session.SubscribeAsync(each);
+                        }
+                    }
+
+                    private static SubscribeCommandParameters Make() => new(new List<string>());
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer>(
+            test,
+            new DiagnosticResult(BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("driver.Log.OnEntryAdded.EventName", "log.entryAdded"),
+            new DiagnosticResult(BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(1).WithArguments("driver.Log.OnEntryAdded.EventName", "log.entryAdded"));
     }
 }
