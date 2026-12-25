@@ -334,13 +334,9 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
         string variableName,
         InvocationExpressionSyntax disposeAsyncCall)
     {
-        // First, try to find StopAsync in the same containing block as DisposeAsync
-        SyntaxNode containingBlock = GetContainingBlock(disposeAsyncCall);
-        if (HasStopAsyncBeforeInBlock(containingBlock, variableName, disposeAsyncCall))
-        {
-            return true;
-        }
-
+        // A StopAsync earlier in any enclosing statement list runs first. A switch section is a statement
+        // list without a block, so it counts in its own right.
+        //
         // A DisposeAsync inside a finally clause runs after the associated try block, so a
         // StopAsync anywhere in that try block executes before it even though the two calls
         // share no containing block. A StopAsync that appears only in a catch block is
@@ -351,8 +347,13 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             if (!AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(ancestor))
             {
                 // The DisposeAsync call runs when the enclosing delegate is invoked, not at its
-                // textual position, so an outer try block's timing does not apply to it.
+                // textual position, so an outer block's timing does not apply to it.
                 break;
+            }
+
+            if (ancestor is BlockSyntax or SwitchSectionSyntax && HasStopAsyncBeforeInBlock(ancestor, variableName, disposeAsyncCall))
+            {
+                return true;
             }
 
             if (ancestor is FinallyClauseSyntax finallyClause &&
@@ -375,32 +376,9 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             .Any(invocation => IsStopAsyncOn(invocation, variableName));
     }
 
-    private static SyntaxNode GetContainingBlock(SyntaxNode node)
-    {
-        // A switch section is a statement list without a block, so it is a containing scope in its
-        // own right. Walking past it to the enclosing block would hide every statement of the section
-        // behind the switch statement as a whole, and a StopAsync written next to the disposal would
-        // go unseen.
-        SyntaxNode? current = node.Parent;
-        while (true)
-        {
-            if (current is BlockSyntax or SwitchSectionSyntax or MethodDeclarationSyntax or ConstructorDeclarationSyntax or CompilationUnitSyntax)
-            {
-                return current!;
-            }
-
-            current = current!.Parent;
-        }
-    }
-
     private static bool HasStopAsyncBeforeInBlock(SyntaxNode block, string variableName, InvocationExpressionSyntax disposeAsyncCall)
     {
-        IEnumerable<StatementSyntax> statements = block switch
-        {
-            BlockSyntax blockSyntax => blockSyntax.Statements,
-            SwitchSectionSyntax switchSection => switchSection.Statements,
-            _ => AnalyzerSymbolHelpers.GetTopLevelStatements(block),
-        };
+        IEnumerable<StatementSyntax> statements = block is BlockSyntax blockSyntax ? blockSyntax.Statements : ((SwitchSectionSyntax)block).Statements;
 
         return HasStopAsyncBeforeInStatements(statements, variableName, disposeAsyncCall);
     }

@@ -176,4 +176,111 @@ public class BiDiDriver032AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver032_ConnectionDataReceivedObserverAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that an observer the transport cannot meet is not reported: released before the transport is constructed,
+    /// on a path exclusive of the construction, or on a connection variable the body reassigns.
+    /// </summary>
+    /// <param name="statements">The statements.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("using (connection.OnDataReceived.AddObserver(e => { })) { } Transport transport = new(connection);")]
+    [InlineData("using (EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { })) { } Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { }); observer.Dispose(); Transport transport = new(connection);")]
+    [InlineData("{ using EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { }); } Transport transport = new(connection);")]
+    [InlineData("if (flag) { connection.OnDataReceived.AddObserver(e => { }); } else { Transport transport = new(connection); }")]
+    [InlineData("switch (flag) { case true: connection.OnDataReceived.AddObserver(e => { }); break; default: Transport transport = new(connection); break; }")]
+    [InlineData("object chosen = flag ? connection.OnDataReceived.AddObserver(e => { }) : new Transport(connection);")]
+    [InlineData("object chosen = flag switch { true => connection.OnDataReceived.AddObserver(e => { }), _ => new Transport(connection) };")]
+    [InlineData("try { Run(); } catch (InvalidOperationException) { connection.OnDataReceived.AddObserver(e => { }); } catch (Exception) { Transport transport = new(connection); }")]
+    [InlineData("connection.OnDataReceived.AddObserver(e => { }); connection = new WebSocketConnection(); Transport transport = new(connection);")]
+    [InlineData("using (System.IO.MemoryStream scope = new()) { EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { }); observer.Dispose(); } Transport transport = new(connection);")]
+    public async Task ObserverTheTransportCannotMeet_ReportsNothing(string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver032_ConnectionDataReceivedObserverAnalyzer>(CreateCoexistenceTestCode(statements));
+    }
+
+    /// <summary>
+    /// Tests that an observer the transport can meet is reported: released only after the construction, guarded by a
+    /// condition the construction follows, in a try block whose catch constructs the transport, or held for the rest
+    /// of the block.
+    /// </summary>
+    /// <param name="statements">The statements, with the reported call marked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; Transport transport = new(connection); observer.Dispose();")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; observer.ToString(); Transport transport = new(connection);")]
+    [InlineData("if (flag) { {|#0:connection.OnDataReceived.AddObserver(e => { })|}; } Transport transport = new(connection);")]
+    [InlineData("try { {|#0:connection.OnDataReceived.AddObserver(e => { })|}; } catch (Exception) { Transport transport = new(connection); }")]
+    [InlineData("using EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; Transport transport = new(connection);")]
+    [InlineData("for (EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; flag;) { } Transport transport = new(connection);")]
+    [InlineData("using (new System.IO.MemoryStream()) { {|#0:connection.OnDataReceived.AddObserver(e => { })|}; } Transport transport = new(connection);")]
+    [InlineData("object chosen = {|#0:connection.OnDataReceived.AddObserver(e => { })|} is null ? new Transport(connection) : null;")]
+    [InlineData("object chosen = new Transport(connection) is null ? {|#0:connection.OnDataReceived.AddObserver(e => { })|} : null;")]
+    [InlineData("switch ({|#0:connection.OnDataReceived.AddObserver(e => { })|}) { default: Transport transport = new(connection); break; }")]
+    [InlineData("switch (new Transport(connection)) { default: {|#0:connection.OnDataReceived.AddObserver(e => { })|}; break; }")]
+    [InlineData("object chosen = {|#0:connection.OnDataReceived.AddObserver(e => { })|} switch { _ => new Transport(connection) };")]
+    [InlineData("object chosen = new Transport(connection) switch { _ => {|#0:connection.OnDataReceived.AddObserver(e => { })|} };")]
+    [InlineData("try { Transport transport = new(connection); } catch (Exception) { {|#0:connection.OnDataReceived.AddObserver(e => { })|}; }")]
+    [InlineData("{|#0:connection.OnDataReceived.AddObserver(e => { Transport transport = new(connection); })|};")]
+    [InlineData("if (new Transport(connection) is null) { {|#0:connection.OnDataReceived.AddObserver(e => { })|}; }")]
+    [InlineData("if ({|#0:connection.OnDataReceived.AddObserver(e => { })|} is null) { Transport transport = new(connection); }")]
+    public async Task ObserverTheTransportCanMeet_ReportsWarning(string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver032_ConnectionDataReceivedObserverAnalyzer>(
+            CreateCoexistenceTestCode(statements),
+            new DiagnosticResult(BiDiDriver032_ConnectionDataReceivedObserverAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("AddObserver", "connection"));
+    }
+
+    private static string CreateCoexistenceTestCode(string statements)
+    {
+        return $$"""
+            using System;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Protocol;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(WebSocketConnection connection, bool flag)
+                    {
+                        {{statements}}
+                    }
+
+                    private static void Run()
+                    {
+                    }
+                }
+            }
+            """;
+    }
+
+    [Fact]
+    public async Task ObserverReleasedBeforeTransportInTopLevelProgram_ReportsOnlyHeldObserver()
+    {
+        // A top-level statement's scope is the whole program, so a using declaration there holds the observer to the end.
+        string testCode = """
+            using WebDriverBiDi;
+            using WebDriverBiDi.Protocol;
+
+            WebSocketConnection released = new WebSocketConnection();
+            EventObserver<ConnectionDataReceivedEventArgs> observer = released.OnDataReceived.AddObserver(e => { });
+            observer.Dispose();
+            Transport first = new(released);
+
+            WebSocketConnection held = new WebSocketConnection();
+            using EventObserver<ConnectionDataReceivedEventArgs> heldObserver = {|#0:held.OnDataReceived.AddObserver(e => { })|};
+            Transport second = new(held);
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver032_ConnectionDataReceivedObserverAnalyzer> testState = new()
+        {
+            TestCode = testCode,
+            TestState = { OutputKind = OutputKind.ConsoleApplication },
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver032_ConnectionDataReceivedObserverAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("AddObserver", "held"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
 }

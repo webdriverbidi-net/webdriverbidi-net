@@ -1454,4 +1454,37 @@ public class BiDiDriver012AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
+
+    [Fact]
+    public async Task DisposeAsync_WithStopAsyncEarlierInAnOuterBlock_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, bool disposed)
+                    {
+                        if (!disposed)
+                        {
+                            await driver.StopAsync();
+                            try
+                            {
+                                await driver.DisposeAsync();
+                            }
+                            catch (Exception)
+                            {
+                            }
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+    }
 }

@@ -776,6 +776,23 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Gets the name an invocation calls, however its receiver is written: <c>Method</c> in <c>receiver.Method()</c>,
+    /// <c>receiver?.Method()</c>, and <c>Method()</c> on the implicit <c>this</c>.
+    /// </summary>
+    /// <param name="invocation">The invocation.</param>
+    /// <returns>The invoked name, or <see langword="null"/> when the invocation calls something else, such as a delegate returned by a call.</returns>
+    internal static SimpleNameSyntax? GetInvokedName(InvocationExpressionSyntax invocation)
+    {
+        return invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Name,
+            SimpleNameSyntax name => name,
+            _ => null,
+        };
+    }
+
+    /// <summary>
     /// Gets the member binding a conditional access applies directly to its receiver: <c>.StartAsync</c> in
     /// <c>driver?.StartAsync(url)</c> and in <c>driver?.StartAsync(url).ConfigureAwait(false)</c>.
     /// </summary>

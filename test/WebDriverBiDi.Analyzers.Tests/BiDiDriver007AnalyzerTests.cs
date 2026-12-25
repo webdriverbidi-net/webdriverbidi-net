@@ -3958,4 +3958,86 @@ public class BiDiDriver007AnalyzerTests
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode);
     }
 
+
+    [Fact]
+    public async Task TaskResult_ReportedOnlyWhereItCanBlock()
+    {
+        // A task awaited by an earlier statement on the same path, directly or through Task.WhenAll, or guarded by
+        // IsCompleted or IsCompletedSuccessfully, is complete; nameof reads nothing. A conditional access still blocks.
+        string test = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, bool flag)
+                    {
+                        driver.Log.OnEntryAdded.AddObserver(async args =>
+                        {
+                            Task<int> first = Task.FromResult(1);
+                            Task<int> second = Task.FromResult(2);
+                            await Task.WhenAll(first, second);
+                            int sum = first.Result + second.Result;
+
+                            Task<int> awaited = Task.FromResult(3);
+                            int uninitialized;
+                            int direct = await (awaited);
+                            int again = awaited.Result;
+
+                            Task<int> guarded = Task.FromResult(4);
+                            if (guarded.IsCompletedSuccessfully)
+                            {
+                                int inside = guarded.Result;
+                            }
+
+                            int chosen = guarded.IsCompleted ? guarded.Result : 0;
+                            bool positive = (flag && guarded.IsCompleted) && guarded.Result > 0;
+                            string name = nameof(guarded.Result);
+
+                            if (guarded.IsCompleted && flag)
+                            {
+                                int both = guarded.Result;
+                            }
+
+                            if (guarded.IsCompleted)
+                            {
+                            }
+                            else
+                            {
+                                int otherBranch = {|#4:guarded.Result|};
+                            }
+
+                            bool left = {|#5:guarded.Result|} > 0 && guarded.IsCompleted;
+
+                            int unguarded = {|#0:guarded.Result|};
+                            int other = guarded.IsCompleted ? 0 : {|#1:guarded.Result|};
+
+                            Task<int> conditional = Task.FromResult(5);
+                            if (flag)
+                            {
+                                await conditional;
+                            }
+
+                            int maybeAwaited = {|#2:conditional.Result|};
+
+                            Task<int>? maybe = flag ? conditional : null;
+                            int? bound = maybe?{|#3:.Result|};
+                        });
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(
+            test,
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Result"),
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(1).WithArguments("Result"),
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(2).WithArguments("Result"),
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(3).WithArguments("Result"),
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(4).WithArguments("Result"),
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(5).WithArguments("Result"));
+    }
 }

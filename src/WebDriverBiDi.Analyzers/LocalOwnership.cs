@@ -69,6 +69,9 @@ internal static class LocalOwnership
             AssignmentExpressionSyntax assignment => assignment.Right == mention,
             ArgumentSyntax argument => isOwnershipTransfer(argument),
             ExpressionElementSyntax or InitializerExpressionSyntax or EqualsValueClauseSyntax => true,
+
+            // Returned by a lambda: () => local.
+            AnonymousFunctionExpressionSyntax function => function.ExpressionBody == mention,
             _ => false,
         };
     }

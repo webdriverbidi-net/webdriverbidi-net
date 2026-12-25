@@ -151,8 +151,9 @@ public class BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer : Diagnost
         List<HandlerOperation> patterns = [];
 
         // Do not descend into a nested lambda, anonymous method or local function: its body runs only
-        // when that delegate is invoked, not on the dispatching thread that this rule is about.
-        IEnumerable<LockStatementSyntax> lockStatements = handlerBody.DescendantNodes(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction)
+        // when that delegate is invoked, not on the dispatching thread that this rule is about. An expression
+        // body is itself the operation.
+        IEnumerable<LockStatementSyntax> lockStatements = handlerBody.DescendantNodesAndSelf(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction)
             .OfType<LockStatementSyntax>();
 
         foreach (LockStatementSyntax lockStmt in lockStatements)
@@ -160,7 +161,7 @@ public class BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer : Diagnost
             patterns.Add(new HandlerOperation(lockStmt, "lock statement"));
         }
 
-        IEnumerable<InvocationExpressionSyntax> invocations = handlerBody.DescendantNodes(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction)
+        IEnumerable<InvocationExpressionSyntax> invocations = handlerBody.DescendantNodesAndSelf(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction)
             .OfType<InvocationExpressionSyntax>();
 
         foreach (InvocationExpressionSyntax invocation in invocations)

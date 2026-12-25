@@ -436,6 +436,93 @@ public class BiDiDriver042AnalyzerTests
         await VerifyWithoutLibraryAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n");
     }
 
+    [Fact]
+    public async Task AotEnabled_TypesReachableFromRegisteredTypes_ReportOnlyUnreached()
+    {
+        // The generated context gives metadata for every type reachable from its roots: through a property, a list's
+        // type argument, an array's element type, or a base type's property. A type nothing registered reaches still
+        // needs registering.
+        string testCode = """
+            using System.Collections.Generic;
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record ItemResult : CommandResult;
+
+                public record ElementResult : CommandResult;
+
+                public record InheritedResult : CommandResult;
+
+                public record {|#0:UnreachedResult|} : CommandResult;
+
+                public record BaseBatch : CommandResult
+                {
+                    public InheritedResult? Inherited { get; set; }
+
+                    public static UnreachedResult? Shared { get; set; }
+                }
+
+                public interface IExtension
+                {
+                    string Name { get; }
+                }
+
+                public record BatchResult : BaseBatch
+                {
+                    public List<ItemResult> Items { get; set; } = [];
+
+                    public dynamic? Extra { get; set; }
+
+                    public IExtension? Extension { get; set; }
+                }
+
+                public class BatchParameters : CommandParameters<BatchResult>
+                {
+                    public override string MethodName => "custom.batch";
+                }
+
+                public class ItemParameters : CommandParameters<ItemResult>
+                {
+                    public override string MethodName => "custom.item";
+                }
+
+                public class ElementParameters : CommandParameters<ElementResult>
+                {
+                    public override string MethodName => "custom.element";
+                }
+
+                public class InheritedParameters : CommandParameters<InheritedResult>
+                {
+                    public override string MethodName => "custom.inherited";
+                }
+
+                public class UnreachedParameters : CommandParameters<UnreachedResult>
+                {
+                    public override string MethodName => "custom.unreached";
+                }
+
+                [JsonSerializable(typeof(BatchParameters))]
+                [JsonSerializable(typeof(BatchResult))]
+                [JsonSerializable(typeof(ItemParameters))]
+                [JsonSerializable(typeof(ElementParameters))]
+                [JsonSerializable(typeof(ElementResult[]))]
+                [JsonSerializable(typeof(InheritedParameters))]
+                [JsonSerializable(typeof(UnreachedParameters))]
+                public abstract partial class CustomContext : JsonSerializerContext
+                {
+                    protected CustomContext()
+                        : base(null)
+                    {
+                    }
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("UnreachedResult", "command result type"));
+    }
+
     private static DiagnosticResult Expect(string typeName, string kind, int location = 0)
     {
         return new DiagnosticResult(BiDiDriver042_UnregisteredSerializableTypeAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)

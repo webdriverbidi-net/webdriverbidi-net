@@ -51,6 +51,9 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
 
     private static readonly string[] EntryAddingMethodNames = ["Add", "TryAdd"];
 
+    // The names a library Command writes: its id, method and params.
+    private static readonly string[] CommandPropertyNames = ["id", "method", "params"];
+
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
 
@@ -79,11 +82,11 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
         AssignmentExpressionSyntax assignment = (AssignmentExpressionSyntax)context.Node;
 
         // The statement form: owner.AdditionalData["name"] = value;
-        if (assignment.Left is ElementAccessExpressionSyntax { Expression: MemberAccessExpressionSyntax dictionaryAccess, ArgumentList.Arguments: { Count: > 0 } indexArguments })
+        if (assignment.Left is ElementAccessExpressionSyntax { ArgumentList.Arguments: { Count: > 0 } indexArguments } elementAccess)
         {
-            if (IsLibraryExtensionData(context.SemanticModel, dictionaryAccess, attributes))
+            if (GetExtensionDataOwnerType(context.SemanticModel, elementAccess.Expression, attributes) is { } indexedOwnerType)
             {
-                ReportIfShadowing(context, indexArguments[0].Expression, context.SemanticModel.GetTypeInfo(dictionaryAccess.Expression).Type!, attributes);
+                ReportIfShadowing(context, indexArguments[0].Expression, indexedOwnerType, attributes);
             }
 
             return;
@@ -126,15 +129,49 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
 
         // owner.AdditionalData.Add("name", value) or owner.AdditionalData.TryAdd("name", value)
-        if (invocation.Expression is not MemberAccessExpressionSyntax { Expression: MemberAccessExpressionSyntax dictionaryAccess } call
+        if (invocation.Expression is not MemberAccessExpressionSyntax call
             || !EntryAddingMethodNames.Contains(call.Name.Identifier.ValueText)
             || invocation.ArgumentList.Arguments.Count == 0
-            || !IsLibraryExtensionData(context.SemanticModel, dictionaryAccess, attributes))
+            || GetExtensionDataOwnerType(context.SemanticModel, call.Expression, attributes) is not { } ownerType)
         {
             return;
         }
 
-        ReportIfShadowing(context, invocation.ArgumentList.Arguments[0].Expression, context.SemanticModel.GetTypeInfo(dictionaryAccess.Expression).Type!, attributes);
+        ReportIfShadowing(context, invocation.ArgumentList.Arguments[0].Expression, ownerType, attributes);
+    }
+
+    /// <summary>
+    /// Gets the static type of the object that owns an extension-data dictionary an expression reads.
+    /// </summary>
+    /// <param name="semanticModel">The semantic model.</param>
+    /// <param name="expression">The expression that reads the dictionary.</param>
+    /// <param name="attributes">The serialization attributes of the compilation.</param>
+    /// <returns>The owner's type, or <see langword="null"/> when the expression is not one of the library's extension-data dictionaries.</returns>
+    /// <remarks>
+    /// The dictionary is read as BIDI022 reads it: through parentheses and the null-forgiving operator, as a member
+    /// access (<c>owner.AdditionalData</c>), a member binding (<c>owner?.AdditionalData</c>), or a bare name on the
+    /// implicit <c>this</c>.
+    /// </remarks>
+    private static ITypeSymbol? GetExtensionDataOwnerType(SemanticModel semanticModel, ExpressionSyntax expression, JsonAttributes attributes)
+    {
+        ExpressionSyntax dictionary = expression;
+        while (dictionary is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax)
+        {
+            dictionary = dictionary is ParenthesizedExpressionSyntax parenthesized ? parenthesized.Expression : ((PostfixUnaryExpressionSyntax)dictionary).Operand;
+        }
+
+        if (dictionary is not (MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or IdentifierNameSyntax)
+            || !IsLibraryExtensionData(semanticModel, dictionary, attributes))
+        {
+            return null;
+        }
+
+        return dictionary switch
+        {
+            MemberAccessExpressionSyntax memberAccess => semanticModel.GetTypeInfo(memberAccess.Expression).Type,
+            MemberBindingExpressionSyntax memberBinding => semanticModel.GetTypeInfo(memberBinding.Ancestors().OfType<ConditionalAccessExpressionSyntax>().First(conditionalAccess => conditionalAccess.WhenNotNull.Span.Contains(memberBinding.Span)).Expression).Type,
+            _ => semanticModel.GetEnclosingSymbol(dictionary.SpanStart)!.ContainingType,
+        };
     }
 
     /// <summary>
@@ -160,8 +197,9 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
 
     private static void ReportIfShadowing(SyntaxNodeAnalysisContext context, ExpressionSyntax nameExpression, ITypeSymbol ownerType, JsonAttributes attributes)
     {
+        // A command writes only its id, method and params; its other properties are not part of what it sends.
         if (context.SemanticModel.GetConstantValue(nameExpression) is not { HasValue: true, Value: string name }
-            || !GetSerializedPropertyNames(ownerType, attributes).Contains(name))
+            || !(IsLibraryCommand(ownerType) ? CommandPropertyNames.Contains(name) : GetSerializedPropertyNames(ownerType, attributes).Contains(name)))
         {
             return;
         }
@@ -195,7 +233,7 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
                     || property.GetMethod is null
                     || (property.GetMethod.DeclaredAccessibility != Accessibility.Public && GetAttribute(property, attributes.Include) is null)
                     || GetAttribute(property, attributes.ExtensionData) is not null
-                    || IsAlwaysIgnored(GetAttribute(property, attributes.Ignore)))
+                    || IsAlwaysIgnored(GetInheritedAttribute(property, attributes.Ignore)))
                 {
                     continue;
                 }
@@ -219,6 +257,39 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
         // No condition named means JsonIgnoreCondition.Always; a condition such as WhenWritingNull still writes the name.
         object? condition = ignore.NamedArguments.FirstOrDefault(argument => argument.Key == "Condition").Value.Value;
         return condition is null || (int)condition == JsonIgnoreConditionAlways;
+    }
+
+    private static bool IsLibraryCommand(ITypeSymbol type)
+    {
+        for (ITypeSymbol? current = type; current is not null; current = current.BaseType)
+        {
+            if (AnalyzerSymbolHelpers.IsLibraryTypeNamed(current, "Command"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Gets an attribute from a property or from a property it overrides: an override of the library's ignored
+    /// <c>MethodName</c> is ignored too.
+    /// </summary>
+    /// <param name="property">The property.</param>
+    /// <param name="attributeType">The attribute type.</param>
+    /// <returns>The attribute, or <see langword="null"/>.</returns>
+    private static AttributeData? GetInheritedAttribute(IPropertySymbol property, INamedTypeSymbol? attributeType)
+    {
+        for (IPropertySymbol? current = property; current is not null; current = current.OverriddenProperty)
+        {
+            if (GetAttribute(current, attributeType) is { } attribute)
+            {
+                return attribute;
+            }
+        }
+
+        return null;
     }
 
     private static AttributeData? GetAttribute(IPropertySymbol property, INamedTypeSymbol? attributeType)

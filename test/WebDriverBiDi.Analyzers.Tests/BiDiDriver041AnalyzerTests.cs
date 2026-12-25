@@ -353,4 +353,77 @@ public class BiDiDriver041AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task DriverDisposedThroughConfigureAwaitOrHandedToConsumerCode_ReportsNothing()
+    {
+        // The ConfigureAwait forms CA2007 asks for, a derived driver's own method, a consumer's extension method, and a
+        // lambda that returns the driver each dispose it or hand it on. A framework member such as ToString does not.
+        string testCode = """
+            using System;
+            using System.Runtime.CompilerServices;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public static class GlobalDriverExtensions
+            {
+                public static Task GlobalShutdownAsync(this BiDiDriver driver) => driver.DisposeAsync().AsTask();
+            }
+
+            namespace TestApp
+            {
+                public class ClosingDriver : BiDiDriver
+                {
+                    public Task CloseAsync() => this.DisposeAsync().AsTask();
+                }
+
+                public static class DriverExtensions
+                {
+                    public static Task ShutdownAsync(this BiDiDriver driver) => driver.DisposeAsync().AsTask();
+                }
+
+                public class TestClass
+                {
+                    public async Task<Lazy<BiDiDriver>> TestMethod()
+                    {
+                        BiDiDriver statement = new BiDiDriver();
+                        await using (statement.ConfigureAwait(false))
+                        {
+                        }
+
+                        BiDiDriver declared = new BiDiDriver();
+                        await using ConfiguredAsyncDisposable resource = declared.ConfigureAwait(false);
+
+                        BiDiDriver classic = new BiDiDriver();
+                        await using (ConfiguredAsyncDisposable classicResource = classic.ConfigureAwait(false))
+                        {
+                        }
+
+                        ClosingDriver closing = new ClosingDriver();
+                        await closing.CloseAsync();
+
+                        BiDiDriver extended = new BiDiDriver();
+                        await extended.ShutdownAsync();
+
+                        BiDiDriver global = new BiDiDriver();
+                        await global.GlobalShutdownAsync();
+
+                        BiDiDriver {|#0:printed|} = new BiDiDriver();
+                        printed.ToString();
+
+                        BiDiDriver {|#1:configured|} = new BiDiDriver();
+                        _ = configured.ConfigureAwait(false);
+
+                        BiDiDriver lazy = new BiDiDriver();
+                        return new Lazy<BiDiDriver>(() => lazy);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver041_UndisposedDriverResourceAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver041_UndisposedDriverResourceAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("BiDiDriver", "printed"),
+            new DiagnosticResult(BiDiDriver041_UndisposedDriverResourceAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(1).WithArguments("BiDiDriver", "configured"));
+    }
 }

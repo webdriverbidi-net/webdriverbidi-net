@@ -78,6 +78,9 @@ public class BiDiDriver033AnalyzerTests
     [InlineData("CustomParameters custom = new(); custom.AdditionalData[{|#0:\"PlainName\"|}] = 1;", "PlainName", "CustomParameters")]
     [InlineData("CustomParameters custom = new(); custom.AdditionalData[{|#0:\"included\"|}] = 1;", "included", "CustomParameters")]
     [InlineData("CustomParameters custom = new(); custom.AdditionalData[{|#0:\"nullable\"|}] = 1;", "nullable", "CustomParameters")]
+    [InlineData("SetTimeZoneOverrideCommandParameters parameters = new(); (parameters.AdditionalData)[{|#0:\"timezone\"|}] = \"UTC\";", "timezone", "SetTimeZoneOverrideCommandParameters")]
+    [InlineData("SetTimeZoneOverrideCommandParameters? maybe = new(); maybe?.AdditionalData.Add({|#0:\"timezone\"|}, null);", "timezone", "SetTimeZoneOverrideCommandParameters")]
+    [InlineData("SetTimeZoneOverrideCommandParameters parameters = new(); parameters!.AdditionalData!.TryAdd({|#0:\"timezone\"|}, null);", "timezone", "SetTimeZoneOverrideCommandParameters")]
     public async Task EntryNamedForASerializedProperty_ReportsError(string statements, string name, string ownerTypeName)
     {
         string testCode = $$"""
@@ -137,6 +140,7 @@ public class BiDiDriver033AnalyzerTests
                         parameters.AdditionalData.Add("goog:added", 5);
                         parameters.AdditionalData.Remove("timezone");
                         parameters.AdditionalData["TimeZone"] = 6;
+                        Lookup()["timezone"] = 7;
                         Add("timezone");
 
                         CustomParameters custom = new();
@@ -157,6 +161,8 @@ public class BiDiDriver033AnalyzerTests
                         owner.AdditionalData["name"] = 14;
                         owner.AdditionalData.Add("name", 15);
                     }
+
+                    private static Dictionary<string, object?> Lookup() => new();
 
                     private static void Add(string name)
                     {
@@ -214,5 +220,66 @@ public class BiDiDriver033AnalyzerTests
         };
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task EntriesOnImplicitThisInheritedIgnoreAndCommandSubclass_ReportOnlySentNames()
+    {
+        // The implicit this is the owner; an override of the ignored MethodName stays ignored; a Command writes only its
+        // id, method and params, whatever properties a subclass adds.
+        string testCode = """
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Protocol;
+
+            namespace TestApp
+            {
+                public record SelectResult : CommandResult
+                {
+                }
+
+                public class SelectParameters : CommandParameters<SelectResult>
+                {
+                    public override string MethodName => "custom.select";
+
+                    [JsonPropertyName("selector")]
+                    public string Selector { get; set; } = string.Empty;
+
+                    public void Configure()
+                    {
+                        AdditionalData[{|#0:"selector"|}] = "x";
+                        AdditionalData.Add({|#1:"selector"|}, "y");
+                        AdditionalData["MethodName"] = "z";
+                    }
+                }
+
+                public class TaggedCommand : Command
+                {
+                    public TaggedCommand()
+                        : base(1, new SelectParameters())
+                    {
+                    }
+
+                    public string Tag { get; set; } = string.Empty;
+                }
+
+                public class TestClass
+                {
+                    public void TestMethod(SelectParameters parameters)
+                    {
+                        parameters.AdditionalData["MethodName"] = "custom.other";
+                        TaggedCommand tagged = new();
+                        tagged.AdditionalCommandProperties["Tag"] = 1;
+                        tagged.AdditionalCommandProperties[{|#2:"id"|}] = 2;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("selector", "SelectParameters"),
+            new DiagnosticResult(BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("selector", "SelectParameters"),
+            new DiagnosticResult(BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(2).WithArguments("id", "TaggedCommand"));
     }
 }

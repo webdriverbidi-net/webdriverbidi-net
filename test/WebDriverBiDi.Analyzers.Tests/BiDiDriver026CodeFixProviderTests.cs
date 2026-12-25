@@ -137,4 +137,63 @@ public class BiDiDriver026CodeFixProviderTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task CodeFix_ChangesTypeArgumentOnImplicitThisAndConditionalReceiver()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public record WrongResult : CommandResult
+                {
+                }
+
+                public class CustomDriver : BiDiDriver
+                {
+                    public async Task CheckAsync(BiDiDriver? other)
+                    {
+                        await ExecuteCommandAsync<{|#0:WrongResult|}>(new StatusCommandParameters());
+                        _ = other?.ExecuteCommandAsync<{|#1:WrongResult|}>(new StatusCommandParameters());
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public record WrongResult : CommandResult
+                {
+                }
+
+                public class CustomDriver : BiDiDriver
+                {
+                    public async Task CheckAsync(BiDiDriver? other)
+                    {
+                        await ExecuteCommandAsync<StatusCommandResult>(new StatusCommandParameters());
+                        _ = other?.ExecuteCommandAsync<StatusCommandResult>(new StatusCommandParameters());
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer, BiDiDriver026_ExecuteCommandResultTypeMismatchCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+            CodeActionEquivalenceKey = "ChangeExecuteCommandTypeArgument",
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("WrongResult", "StatusCommandResult"));
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("WrongResult", "StatusCommandResult"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
 }
