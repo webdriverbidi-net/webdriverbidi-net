@@ -82,44 +82,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
         // GetBodyDescendantNodes covers block bodies, expression bodies, and top-level programs alike.
         foreach (InvocationExpressionSyntax invocation in AnalyzerSymbolHelpers.GetBodyDescendantNodes(context.Node).OfType<InvocationExpressionSyntax>())
         {
-            // The call may be made through a conditional access (observable?.AddObserver(...)), so its receiver is
-            // read through one; a call on no receiver at all is not one this pass cares about.
-            if (GetReceiver(invocation.Expression) is not { } eventExpression)
-            {
-                continue;
-            }
-
-            // Cheap syntactic pre-filter before the expensive semantic bind: skip any invocation
-            // whose member name is not one this pass cares about. The bound symbol's name is
-            // therefore already known, so only the null (unresolved) case needs re-checking.
-            string methodName = AnalyzerSymbolHelpers.GetInvokedName(invocation)!.Identifier.ValueText;
-            if (methodName is not ("AddObserver" or "AddDataCollector" or "Subscribe"))
-            {
-                continue;
-            }
-
-            IMethodSymbol? methodSymbol = context.SemanticModel.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
-            if (methodSymbol == null)
-            {
-                continue;
-            }
-
-            // Every one of the three shapes needs the same remote subscription. Subscribe is reached
-            // through the IObservable<T> adapter, so the event is the receiver of that ToObservable call.
-            if (methodName == "Subscribe")
-            {
-                if (eventExpression is not InvocationExpressionSyntax adapterCall
-                    || AnalyzerSymbolHelpers.GetInvokedName(adapterCall)?.Identifier.ValueText != "ToObservable"
-                    || GetReceiver(adapterCall.Expression) is not { } adaptedEvent)
-                {
-                    continue;
-                }
-
-                eventExpression = adaptedEvent;
-            }
-
-            // Check that the subscription is made on a Module's ObservableEvent
-            if (!IsModuleObservableEvent(context, eventExpression, out string? eventName, out ExpressionSyntax? driverExpression))
+            if (EventSubscriptionReader.ReadLocalSubscription(context, invocation) is not { } subscription)
             {
                 continue;
             }
@@ -131,9 +94,9 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
             // a module's constructor (driver.RegisterModule(new CustomModule(driver))) is not handed on in that sense:
             // the module keeps it in order to send commands through it, and subscribes nothing.
             escapedNames ??= FindDriversThatMayBeSubscribedElsewhere(context.Node, context.SemanticModel);
-            if (IsDriverCreatedInBody(context.SemanticModel, driverExpression!, escapedNames))
+            if (IsDriverCreatedInBody(context.SemanticModel, subscription.DriverExpression, escapedNames))
             {
-                subscriptionCalls.Add(new SubscriptionCall(invocation, eventName!, methodName, (driverExpression as IdentifierNameSyntax)?.Identifier.ValueText));
+                subscriptionCalls.Add(new SubscriptionCall(invocation, subscription.EventName, subscription.MethodName, (subscription.DriverExpression as IdentifierNameSyntax)?.Identifier.ValueText));
             }
         }
 
@@ -158,7 +121,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
             System.Collections.Generic.List<RemoteSubscription> driverSubscriptions = remoteSubscriptions
                 .Where(subscription => subscription.DriverName is null || subscription.DriverName == call.DriverName)
                 .ToList();
-            if (!driverSubscriptions.Any(subscription => IsEventSubscribed(call.EventName, subscription.EventNames)))
+            if (!driverSubscriptions.Any(subscription => EventSubscriptionReader.IsEventSubscribed(call.EventName, subscription.EventNames)))
             {
                 // Hand the code fix the events argument this pass already located and validated, so the fix
                 // does not repeat the search — and cannot disagree with it about which calls count or which
@@ -189,19 +152,6 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
         return ImmutableDictionary<string, string?>.Empty.Add(
             EventsArgumentSpanKey,
             $"{span.Start},{span.Length}");
-    }
-
-    private static bool IsEventSubscribed(string eventName, System.Collections.Generic.HashSet<string> subscribedEvents)
-    {
-        if (subscribedEvents.Contains(eventName))
-        {
-            return true;
-        }
-
-        // A subscription to a bare module name (for example "log") subscribes to every event in that
-        // module, so it covers a fully-qualified event such as "log.entryAdded".
-        int dotIndex = eventName.IndexOf('.');
-        return dotIndex > 0 && subscribedEvents.Contains(eventName.Substring(0, dotIndex));
     }
 
     /// <summary>
@@ -294,97 +244,6 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
         };
     }
 
-    private static bool IsModuleObservableEvent(
-        SyntaxNodeAnalysisContext context,
-        ExpressionSyntax expression,
-        out string? eventName,
-        out ExpressionSyntax? driverExpression)
-    {
-        eventName = null;
-        driverExpression = null;
-
-        ITypeSymbol? typeSymbol = context.SemanticModel.GetTypeInfo(expression).Type;
-
-        // Check if the type is ObservableEvent<T>
-        if (typeSymbol is not INamedTypeSymbol namedType || namedType.Name != "ObservableEvent")
-        {
-            return false;
-        }
-
-        // The event must be reached through a module property of a driver: driver.Log.OnEntryAdded,
-        // where Log is a module-typed property and its receiver has the driver type. The
-        // driver may be spelled any way that has that type — a local, a parameter, a field reached
-        // through `this`, a property of another object, or the result of a call — and the caller
-        // decides which of those spellings this body can judge.
-        // Either step may be a conditional access: driver?.Log.OnEntryAdded, driver.Log?.OnEntryAdded.
-        ExpressionSyntax? moduleAccess = GetReceiver(expression);
-        ExpressionSyntax? moduleReceiver = moduleAccess is null ? null : GetReceiver(moduleAccess);
-        if (moduleAccess is null || moduleReceiver is null)
-        {
-            return false;
-        }
-
-        if (context.SemanticModel.GetSymbolInfo(moduleAccess).Symbol is not IPropertySymbol moduleProperty || !IsModuleType(moduleProperty.Type))
-        {
-            return false;
-        }
-
-        if (!AnalyzerSymbolHelpers.IsCommandExecutorType(context.SemanticModel.GetTypeInfo(moduleReceiver).Type))
-        {
-            return false;
-        }
-
-        // Extract the EventName from the ObservableEvent property
-        eventName = GetEventNameFromProperty(context, expression);
-        driverExpression = moduleReceiver;
-        return eventName != null;
-    }
-
-    /// <summary>
-    /// Gets the expression a member is read from, whether it is written as a member access (<c>receiver.Member</c>)
-    /// or as the member binding of a conditional access (<c>receiver?.Member</c>).
-    /// </summary>
-    /// <param name="member">The member expression.</param>
-    /// <returns>The receiver, or <see langword="null"/> when the expression is neither shape.</returns>
-    private static ExpressionSyntax? GetReceiver(ExpressionSyntax member)
-    {
-        return member switch
-        {
-            MemberAccessExpressionSyntax memberAccess => memberAccess.Expression,
-
-            // A member binding always sits in the non-null branch of the conditional access that supplies its receiver.
-            MemberBindingExpressionSyntax memberBinding => memberBinding.Ancestors()
-                .OfType<ConditionalAccessExpressionSyntax>()
-                .First(conditionalAccess => conditionalAccess.WhenNotNull.Span.Contains(memberBinding.Span))
-                .Expression,
-            _ => null,
-        };
-    }
-
-    private static string? GetEventNameFromProperty(SyntaxNodeAnalysisContext context, ExpressionSyntax expression)
-    {
-        ISymbol? symbol = context.SemanticModel.GetSymbolInfo(expression).Symbol;
-        if (symbol is not IPropertySymbol propertySymbol)
-        {
-            return null;
-        }
-
-        // Read the event name from [ObservableEventName("...")] — works for both source-backed
-        // and metadata-backed symbols, so this analyzer functions when WebDriverBiDi is
-        // referenced as a compiled assembly rather than compiled alongside user code.
-        foreach (AttributeData attr in propertySymbol.GetAttributes())
-        {
-            if (attr.AttributeClass is { Name: "ObservableEventNameAttribute" } &&
-                attr.ConstructorArguments.Length > 0 &&
-                attr.ConstructorArguments[0].Value is string eventName)
-            {
-                return eventName;
-            }
-        }
-
-        return null;
-    }
-
     private static bool TryGetRemoteSubscriptions(
         SyntaxNodeAnalysisContext context,
         SyntaxNode node,
@@ -394,38 +253,13 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
 
         foreach (InvocationExpressionSyntax invocation in AnalyzerSymbolHelpers.GetBodyDescendantNodes(node).OfType<InvocationExpressionSyntax>())
         {
-            // Cheap syntactic pre-filter before the expensive semantic bind: skip any invocation
-            // whose member name is not one this pass cares about. A subscription is sent either as
-            // Session.SubscribeAsync(parameters) or, at the driver level, as
-            // ExecuteCommandAsync(parameters) with the same SubscribeCommandParameters; the remote end
-            // sees the same command either way, so both spellings count, through a conditional access too
-            // (session?.SubscribeAsync(parameters)).
-            string? memberName = AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText;
-            if (memberName != "SubscribeAsync" && memberName != "ExecuteCommandAsync")
-            {
-                continue;
-            }
-
-            if (invocation.ArgumentList.Arguments.Count == 0)
-            {
-                continue;
-            }
-
-            IMethodSymbol? methodSymbol = context.SemanticModel.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
-            if (methodSymbol == null)
-            {
-                continue;
-            }
-
-            // Found by parameter rather than position, so named and reordered arguments are read as the positional form is.
-            if (AnalyzerSymbolHelpers.GetArgumentForFirstParameter(invocation, methodSymbol) is not { } parametersArgument
-                || !IsSubscription(context, memberName, methodSymbol, parametersArgument.Expression))
+            if (EventSubscriptionReader.GetSubscriptionParameters(context, invocation) is not { } parameters)
             {
                 continue;
             }
 
             // Extract event names from the SubscribeCommandParameters argument
-            if (parametersArgument.Expression is not BaseObjectCreationExpressionSyntax objectCreation)
+            if (parameters is not BaseObjectCreationExpressionSyntax objectCreation)
             {
                 // The subscription parameters are not created inline; they are held
                 // in a variable (and possibly built up before the call), so the set
@@ -437,7 +271,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
             }
 
             System.Collections.Generic.HashSet<string> subscribedEvents = [];
-            if (!ExtractEventNamesFromSubscribeParameters(context, objectCreation, subscribedEvents))
+            if (!EventSubscriptionReader.ExtractEventNamesFromSubscribeParameters(context, objectCreation, subscribedEvents))
             {
                 // At least one subscribed event name could not be determined, so the
                 // subscription set is incomplete. Reporting from an incomplete set would
@@ -472,31 +306,6 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Determines whether an invocation sends a subscription: <c>Session.SubscribeAsync</c>, whose
-    /// argument can only be subscription parameters, or the driver's <c>ExecuteCommandAsync</c> given a
-    /// <c>SubscribeCommandParameters</c> argument.
-    /// </summary>
-    /// <param name="context">The analysis context.</param>
-    /// <param name="memberName">The invoked member's name, already known to be one of the two.</param>
-    /// <param name="methodSymbol">The bound method.</param>
-    /// <param name="parametersArgument">The invocation's command parameters argument.</param>
-    /// <returns><see langword="true"/> if the invocation sends a subscription; otherwise <see langword="false"/>.</returns>
-    private static bool IsSubscription(SyntaxNodeAnalysisContext context, string memberName, IMethodSymbol methodSymbol, ExpressionSyntax parametersArgument)
-    {
-        if (memberName == "SubscribeAsync")
-        {
-            return IsSessionModule(methodSymbol.ContainingType);
-        }
-
-        // ExecuteCommandAsync sends whatever parameters it is given, so only the argument's type says
-        // whether this call is a subscription. The library's own type is required, as for the session
-        // module, so a user's type of the same name is not mistaken for it.
-        return AnalyzerSymbolHelpers.IsCommandExecutorType(methodSymbol.ContainingType)
-            && context.SemanticModel.GetTypeInfo(parametersArgument).Type is INamedTypeSymbol { Name: "SubscribeCommandParameters" } parametersType
-            && AnalyzerSymbolHelpers.IsInWebDriverBiDiNamespace(parametersType);
-    }
-
-    /// <summary>
     /// Gets the events argument of a validated parameters construction, or <see langword="null"/> when
     /// the construction names its events somewhere the code fix cannot amend in place.
     /// </summary>
@@ -509,152 +318,6 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
         return objectCreation.ArgumentList is { Arguments.Count: > 0 } argumentList
             ? AnalyzerSymbolHelpers.GetSubscribeEventsArgument(context.SemanticModel, objectCreation, argumentList)!.Expression
             : null;
-    }
-
-    private static bool ExtractEventNamesFromSubscribeParameters(
-        SyntaxNodeAnalysisContext context,
-        BaseObjectCreationExpressionSyntax objectCreation,
-        System.Collections.Generic.HashSet<string> eventNames)
-    {
-        // Handle: new SubscribeCommandParameters(new[] { "log.entryAdded", "network.beforeRequest" }),
-        // the single-event constructor new SubscribeCommandParameters("log.entryAdded"), and their
-        // target-typed new(...) equivalents.
-        // Events is exposed as a mutable list, so an object initializer can add to the set the
-        // constructor arguments established. An initializer leaves the event set intact only when
-        // every one of its elements assigns some other member (Contexts or UserContexts); anything
-        // else — an assignment to Events, or a collection-initializer element, which adds an event
-        // directly — puts events into the set that are not written in the constructor arguments.
-        if (objectCreation.Initializer != null && MayExtendEventList(objectCreation.Initializer))
-        {
-            return false;
-        }
-
-        if (objectCreation.ArgumentList == null || objectCreation.ArgumentList.Arguments.Count == 0)
-        {
-            // A construction that passes no events names none: nothing to add, and nothing unread.
-            // The library's own parameters type has no such constructor, so this arises only for a
-            // type of the same shape declared elsewhere.
-            return true;
-        }
-
-        // A construction that binds to no constructor names its events nowhere this can read.
-        if (AnalyzerSymbolHelpers.GetSubscribeEventsArgument(context.SemanticModel, objectCreation, objectCreation.ArgumentList) is not { } eventsArgument)
-        {
-            return false;
-        }
-
-        return ExtractEventNamesFromArrayExpression(context, eventsArgument.Expression, eventNames);
-    }
-
-    private static bool MayExtendEventList(InitializerExpressionSyntax initializer)
-    {
-        return !initializer.Expressions.All(expression =>
-            expression is AssignmentExpressionSyntax { Left: IdentifierNameSyntax identifier }
-            && identifier.Identifier.ValueText != "Events");
-    }
-
-    private static bool ExtractEventNamesFromArrayExpression(
-        SyntaxNodeAnalysisContext context,
-        ExpressionSyntax expression,
-        System.Collections.Generic.HashSet<string> eventNames)
-    {
-        // Handle array creation: new[] { "event1", "event2" } or new string[] { "event1", "event2" }
-        if (expression is ImplicitArrayCreationExpressionSyntax implicitArray)
-        {
-            return ExtractStringLiterals(context, implicitArray.Initializer.Expressions, eventNames);
-        }
-
-        if (expression is ArrayCreationExpressionSyntax arrayCreation && arrayCreation.Initializer != null)
-        {
-            return ExtractStringLiterals(context, arrayCreation.Initializer.Expressions, eventNames);
-        }
-
-        if (expression is CollectionExpressionSyntax collectionExpression)
-        {
-            // Handle C# 12 collection expressions: ["event1", "event2"]
-            foreach (CollectionElementSyntax element in collectionExpression.Elements)
-            {
-                // A spread element ([..events]) contributes a set of names that is not written out
-                // here, so the subscription set cannot be determined.
-                if (element is not ExpressionElementSyntax expressionElement)
-                {
-                    return false;
-                }
-
-                if (!ExtractStringLiteral(context, expressionElement.Expression, eventNames))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        // Not an array: either the single-event constructor, SubscribeCommandParameters(string eventName, ...),
-        // whose argument is a string literal, a constant, or an ObservableEvent.EventName access; or an
-        // events list held in a variable, which ExtractStringLiteral reports as unknowable.
-        return ExtractStringLiteral(context, expression, eventNames);
-    }
-
-    private static bool ExtractStringLiterals(
-        SyntaxNodeAnalysisContext context,
-        SeparatedSyntaxList<ExpressionSyntax> expressions,
-        System.Collections.Generic.HashSet<string> eventNames)
-    {
-        foreach (ExpressionSyntax item in expressions)
-        {
-            if (!ExtractStringLiteral(context, item, eventNames))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool ExtractStringLiteral(
-        SyntaxNodeAnalysisContext context,
-        ExpressionSyntax expression,
-        System.Collections.Generic.HashSet<string> eventNames)
-    {
-        Optional<object?> constantValue = context.SemanticModel.GetConstantValue(expression);
-        if (constantValue.HasValue && constantValue.Value is string eventName)
-        {
-            eventNames.Add(eventName);
-            return true;
-        }
-
-        // Handle .EventName property access: driver.Module.Event.EventName (as recommended by BIDI015).
-        // GetConstantValue cannot resolve property accesses, so we extract the event name from
-        // the [ObservableEventName] attribute on the ObservableEvent property instead.
-        if (expression is MemberAccessExpressionSyntax memberAccess &&
-            memberAccess.Name.Identifier.ValueText == "EventName")
-        {
-            string? resolvedName = GetEventNameFromProperty(context, memberAccess.Expression);
-            if (resolvedName != null)
-            {
-                eventNames.Add(resolvedName);
-                return true;
-            }
-        }
-
-        // The name is not determinable at this call site — an events list held in a variable, a
-        // non-constant element, or an unresolvable EventName access. The caller must treat the whole
-        // subscription set as unknowable: a warning about a missing subscription has to prefer a
-        // false negative over reporting an event that is in fact subscribed.
-        return false;
-    }
-
-    private static bool IsModuleType(ITypeSymbol type)
-    {
-        return AnalyzerSymbolHelpers.IsLibraryModuleType(type);
-    }
-
-    private static bool IsSessionModule(INamedTypeSymbol type)
-    {
-        // Require the type to be declared in the WebDriverBiDi namespace so a user's own type named
-        // SessionModule in another namespace is not treated as the library's session module.
-        return type.Name == "SessionModule" && AnalyzerSymbolHelpers.IsInWebDriverBiDiNamespace(type);
     }
 
     /// <summary>
