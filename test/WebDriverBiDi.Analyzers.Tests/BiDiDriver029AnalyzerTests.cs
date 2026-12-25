@@ -2129,4 +2129,76 @@ public class BiDiDriver029AnalyzerTests
             new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "driver"),
             new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("StartAsync", "driver"));
     }
+
+    [Fact]
+    public async Task UseAfterDispose_OfDriverReboundByDeconstructionInNestedFunctionOrThroughRefLocal_ReportsNothing()
+    {
+        // A nested function that rebinds the driver may run between the disposal and the use, a deconstruction being one
+        // way to rebind it, and so may an assignment through a ref local.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task Deconstruction(string url)
+                    {
+                        BiDiDriver driver = new();
+                        int count = 0;
+                        Action reset = () => (driver, count) = (new BiDiDriver(), 1);
+                        await driver.DisposeAsync();
+                        reset();
+                        await driver.StartAsync(url);
+                    }
+
+                    public void RefLocal(string url)
+                    {
+                        BiDiDriver driver = new();
+                        int count = 0;
+                        ref BiDiDriver alias = ref driver;
+                        ref int counter = ref count;
+                        driver.DisposeAsync().AsTask().Wait();
+                        alias = new BiDiDriver();
+                        driver.StartAsync(url).Wait();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task UseAfterDispose_OfDriverOnlyReadInNestedFunctionAssignment_ReportsError()
+    {
+        // An assignment in a nested function that reads the driver without rebinding it leaves it disposed.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        BiDiDriver driver = new();
+                        bool started = false;
+                        Action read = () => started = driver.IsStarted;
+                        await driver.DisposeAsync();
+                        read();
+                        await {|#0:driver.StartAsync(url)|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "driver"));
+    }
 }

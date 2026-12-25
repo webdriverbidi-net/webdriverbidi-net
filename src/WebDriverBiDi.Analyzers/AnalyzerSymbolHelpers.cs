@@ -1234,10 +1234,10 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Collects the names of observer variables that the given body hands to other code: every variable
-    /// <see cref="FindVariablesHandedToOtherCode"/> finds, and an observer that receives a method the library does not
-    /// declare on it (a consumer's extension method), whose capture method is taken as a method group, or that a
-    /// pattern aliases.
+    /// Collects the names of observer variables that the given body hands to other code or gives another name:
+    /// every variable mentioned where <see cref="IsHandedOffOrAliased"/> finds it, and an observer that receives a
+    /// method the library does not declare on it (a consumer's extension method), or whose capture method is taken
+    /// as a method group.
     /// </summary>
     /// <param name="body">The member body being analyzed.</param>
     /// <returns>The set of names whose capture session cannot be known from this member alone.</returns>
@@ -1250,9 +1250,11 @@ internal static class AnalyzerSymbolHelpers
         HashSet<string> escapedNames = [];
         foreach (IdentifierNameSyntax identifier in GetBodyDescendantNodes(body).OfType<IdentifierNameSyntax>())
         {
-            if (IsHandedToOtherCode(identifier) || IsObserverHandedOn(PeelExpressionWrappers(identifier)))
+            SyntaxNode mention = PeelExpressionWrappers(identifier);
+            if (IsObserverHandedOn(mention))
             {
                 escapedNames.Add(identifier.Identifier.ValueText);
+                escapedNames.UnionWith(GetLocalsGivenValueOf(mention));
             }
         }
 
@@ -1272,10 +1274,87 @@ internal static class AnalyzerSymbolHelpers
             ConditionalAccessExpressionSyntax conditionalAccess => GetReceiverMemberBinding(conditionalAccess) is { Parent: InvocationExpressionSyntax } binding
                 && !ObserverMemberNames.Contains(binding.Name.Identifier.ValueText),
 
-            // observer is EventObserver<T> alias
-            IsPatternExpressionSyntax patternMatch => patternMatch.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any(),
-            _ => false,
+            _ => IsHandedOffOrAliased(mention),
         };
+    }
+
+    /// <summary>
+    /// Determines whether a mention of a local variable stands where the enclosing member can no longer follow the
+    /// object it names: anywhere but as a receiver, an assignment target, an operand of a comparison or a type test,
+    /// the input of a pattern that declares no variable, or the resource of a <c>using</c> statement.
+    /// </summary>
+    /// <param name="mention">The mention of the variable, with the wrappers <see cref="PeelExpressionWrappers"/> peels.</param>
+    /// <returns><see langword="true"/> if the object may be operated on under another name or by other code; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// A rule that tracks a local's state by its name is wrong about an object that is also reached any other way:
+    /// returned, stored, passed on, captured by a lambda that returns it, or given a second name by <c>as</c>,
+    /// <c>??</c>, a pattern or an anonymous object. Listing those ways always leaves one out, so the places where
+    /// the object stays in sight are listed instead. A receiver is one of them; a caller that judges what is done
+    /// through the receiver does so before asking.
+    /// </remarks>
+    internal static bool IsHandedOffOrAliased(SyntaxNode mention)
+    {
+        return mention.Parent switch
+        {
+            // A receiver (driver.Session, driver?.Session), or the name of a member of something else (other.driver).
+            MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or ConditionalAccessExpressionSyntax => false,
+
+            // The name of a named argument, of a property in a pattern, or of an anonymous object's member.
+            BaseExpressionColonSyntax or NameEqualsSyntax => false,
+
+            // Rebound, which a rule that tracks assignments handles: driver = new BiDiDriver();
+            AssignmentExpressionSyntax assignment => assignment.Right == mention,
+
+            // driver == null, driver != other, driver is IBiDiModuleHost
+            BinaryExpressionSyntax comparison => !comparison.IsKind(SyntaxKind.EqualsExpression) && !comparison.IsKind(SyntaxKind.NotEqualsExpression) && !comparison.IsKind(SyntaxKind.IsExpression),
+
+            // driver is null, but not driver is IBiDiDriverLifecycleManager manager
+            IsPatternExpressionSyntax patternMatch => patternMatch.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any(),
+
+            // await using (driver) { ... }
+            UsingStatementSyntax => false,
+
+            _ => true,
+        };
+    }
+
+    /// <summary>
+    /// Gets the names of the locals a mention's value is given to where it stands: the local a declaration
+    /// initializes with it, or the targets of an assignment, directly or through <c>as</c> or <c>??</c>.
+    /// </summary>
+    /// <param name="mention">The mention of a variable, with the wrappers <see cref="PeelExpressionWrappers"/> peels.</param>
+    /// <returns>The names of the locals that become other names for the same object.</returns>
+    /// <remarks>
+    /// An alias is no easier to follow than the variable it aliases: what is done through either name happens to
+    /// both, so a rule that stops tracking the one stops tracking the other.
+    /// </remarks>
+    internal static IEnumerable<string> GetLocalsGivenValueOf(SyntaxNode mention)
+    {
+        SyntaxNode value = mention;
+        while (value.Parent is BinaryExpressionSyntax binary && (binary.IsKind(SyntaxKind.AsExpression) || binary.IsKind(SyntaxKind.CoalesceExpression)))
+        {
+            value = PeelExpressionWrappers(binary);
+        }
+
+        return value.Parent switch
+        {
+            EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator } => [declarator.Identifier.ValueText],
+            AssignmentExpressionSyntax assignment when assignment.Right == value => GetAssignedIdentifiers(assignment).Select(target => target.Identifier.ValueText),
+            _ => [],
+        };
+    }
+
+    /// <summary>
+    /// Gets the identifier an invocation is made directly on, through whatever wrappers the receiver carries:
+    /// <c>observer</c> for <c>observer.Dispose()</c>, <c>observer!.Dispose()</c>, <c>(observer).Dispose()</c> and
+    /// <c>observer?.Dispose()</c>.
+    /// </summary>
+    /// <param name="invocation">The invocation.</param>
+    /// <returns>The receiver, or <see langword="null"/> when the invocation is not made directly on an identifier.</returns>
+    internal static IdentifierNameSyntax? GetDirectReceiver(InvocationExpressionSyntax invocation)
+    {
+        IdentifierNameSyntax? receiver = GetMemberChainRoot(invocation.Expression, out int memberDepth);
+        return memberDepth == 1 ? receiver : null;
     }
 
     /// <summary>
@@ -1328,9 +1407,9 @@ internal static class AnalyzerSymbolHelpers
         HashSet<string> changedNames = [];
         foreach (InvocationExpressionSyntax invocation in GetBodyDescendantNodes(body).OfType<InvocationExpressionSyntax>())
         {
-            if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess ||
-                memberAccess.Expression is not IdentifierNameSyntax receiver ||
-                !methodNames.Contains(memberAccess.Name.Identifier.ValueText))
+            // The receiver may be wrapped: observer!.StartCapturingTasks() or observer?.StartCapturingTasks().
+            if (GetDirectReceiver(invocation) is not { } receiver ||
+                !methodNames.Contains(GetInvokedName(invocation)!.Identifier.ValueText))
             {
                 continue;
             }

@@ -2310,4 +2310,136 @@ public class BiDiDriver020AnalyzerTests
             new DiagnosticResult(BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("WaitForCapturedTasksAsync", "observer"),
             new DiagnosticResult(BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("WaitForCapturedTasksAsync", "observer"));
     }
+
+    [Fact]
+    public async Task Wait_AfterStartThroughWrappedReceiver_ReportsNothing()
+    {
+        // observer!, (observer) and observer?. name the observer exactly as the bare identifier does, in the member and in
+        // a nested function.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task NullForgiving(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        observer!.StartCapturingTasks();
+                        await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                    }
+
+                    public async Task Parenthesized(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        (observer).StartCapturingTasks();
+                        await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                    }
+
+                    public async Task NullConditional(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs>? observer = navigated.AddObserver(args => { });
+                        observer?.StartCapturingTasks();
+                        await observer!.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                    }
+
+                    public async Task InNestedFunction(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        Action start = () => observer!.StartCapturingTasks();
+                        start();
+                        await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task Wait_ThroughWrappedReceiverWithoutStart_ReportsError()
+    {
+        // A wait through a wrapped receiver is a wait on the observer, and a comparison or a pattern that declares no
+        // variable does not hand the observer on.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        if (observer == null || observer is null)
+                        {
+                            return;
+                        }
+
+                        await {|#0:observer!.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5))|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("WaitForCapturedTasksAsync", "observer"));
+    }
+
+    [Fact]
+    public async Task Wait_OnObserverGivenAnotherNameOrOnFieldSharingItsName_ReportsNothing()
+    {
+        // An observer given another name may have a session opened through it, and a field that shares the name of a local
+        // whose scope has ended is not that local.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private EventObserver<NavigationEventArgs> observer = null!;
+
+                    public async Task CoalesceAlias(ObservableEvent<NavigationEventArgs> navigated, EventObserver<NavigationEventArgs>? cached)
+                    {
+                        EventObserver<NavigationEventArgs> created = navigated.AddObserver(args => { });
+                        EventObserver<NavigationEventArgs> active = cached ?? created;
+                        active.StartCapturingTasks();
+                        await created.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                    }
+
+                    public async Task LambdaReturn(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> created = navigated.AddObserver(args => { });
+                        Func<EventObserver<NavigationEventArgs>> get = () => created;
+                        get().StartCapturingTasks();
+                        await created.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                    }
+
+                    public async Task FieldAfterLocal(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        {
+                            EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        }
+
+                        await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
+    }
 }

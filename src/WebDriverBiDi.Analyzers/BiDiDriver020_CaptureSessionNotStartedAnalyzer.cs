@@ -489,23 +489,21 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
         Func<SyntaxNode, bool> reportDiagnostics,
         Dictionary<string, bool> capturingState)
     {
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
+        // The receiver may be wrapped: observer!.StartCapturingTasks() or observer?.StartCapturingTasks().
+        IdentifierNameSyntax? receiverIdentifier = AnalyzerSymbolHelpers.GetDirectReceiver(invocation);
+        if (receiverIdentifier is null || !capturingState.ContainsKey(receiverIdentifier.Identifier.ValueText))
         {
             return;
         }
 
-        if (memberAccess.Expression is not IdentifierNameSyntax receiverIdentifier)
+        // State is keyed by name, and once a local's scope ends the name can bind to a field.
+        if (context.SemanticModel.GetSymbolInfo(receiverIdentifier).Symbol is not ILocalSymbol)
         {
             return;
         }
 
         string receiverName = receiverIdentifier.Identifier.ValueText;
-        if (!capturingState.ContainsKey(receiverName))
-        {
-            return;
-        }
-
-        string methodName = memberAccess.Name.Identifier.ValueText;
+        string methodName = AnalyzerSymbolHelpers.GetInvokedName(invocation)!.Identifier.ValueText;
         switch (methodName)
         {
             case "StartCapturingTasks":

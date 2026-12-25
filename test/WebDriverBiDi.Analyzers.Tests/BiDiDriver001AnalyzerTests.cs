@@ -2640,4 +2640,57 @@ public class BiDiDriver001AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer>(testCode);
     }
+
+    [Fact]
+    public async Task RegisterModule_OnDriverThatIsAnotherNameForOne_ReportsNothing()
+    {
+        // What is done through either name of a driver happens to both, so neither the driver that is given another name
+        // nor the name it is given is tracked.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task StoppedThroughAlias(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.StartAsync(url);
+                        IBiDiDriverLifecycleManager? manager = driver as IBiDiDriverLifecycleManager;
+                        await manager!.StopAsync();
+                        driver.RegisterModule(new CustomModule(driver));
+                    }
+
+                    public async Task StoppedThroughOriginal(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        BiDiDriver alias = driver;
+                        await alias.StartAsync(url);
+                        await driver.StopAsync();
+                        alias.RegisterModule(new CustomModule(alias));
+                    }
+
+                    public async Task AssignedAlias(string url, BiDiDriver? preferred)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        BiDiDriver alias;
+                        alias = (preferred ?? driver)!;
+                        await alias.StartAsync(url);
+                        await driver.StopAsync();
+                        alias.RegisterModule(new CustomModule(alias));
+                    }
+                }
+
+                public class CustomModule : Module
+                {
+                    public CustomModule(IBiDiModuleHost driver) : base(driver) { }
+                    public override string ModuleName => "custom";
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer>(testCode);
+    }
 }

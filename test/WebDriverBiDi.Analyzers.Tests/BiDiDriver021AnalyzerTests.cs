@@ -782,4 +782,91 @@ public class BiDiDriver021AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode);
     }
+
+    [Fact]
+    public async Task StartCapturing_ReadThroughWrappedReceiverOrAnotherName_ReportsNothing()
+    {
+        // observer! and observer?. name the observer exactly as the bare identifier does. An observer that is another name
+        // for one may be read through the other, and a field that shares the name of a local whose scope has ended is not
+        // that local.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private EventObserver<NavigationEventArgs> observer = null!;
+
+                    public void NullForgivingRead(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> created = navigated.AddObserver(args => { });
+                        created.StartCapturingTasks();
+                        Task[] tasks = created!.GetCapturedTasks();
+                    }
+
+                    public void NullConditionalRead(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs>? created = navigated.AddObserver(args => { });
+                        created.StartCapturingTasks();
+                        Task[]? tasks = created?.GetCapturedTasks();
+                    }
+
+                    public void ReadThroughOtherName(ObservableEvent<NavigationEventArgs> navigated, EventObserver<NavigationEventArgs>? cached)
+                    {
+                        EventObserver<NavigationEventArgs> created = navigated.AddObserver(args => { });
+                        EventObserver<NavigationEventArgs> active = cached ?? created;
+                        active.StartCapturingTasks();
+                        Task[] tasks = created.GetCapturedTasks();
+                    }
+
+                    public void FieldAfterLocal(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        {
+                            EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        }
+
+                        observer.StartCapturingTasks();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task StartCapturing_ThroughWrappedReceiverNeverRead_ReportsWarning()
+    {
+        // A start through a wrapped receiver is a start on the observer.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        {|#0:observer!.StartCapturingTasks()|};
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(
+            BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode, expected);
+    }
 }

@@ -1552,4 +1552,43 @@ public class BiDiDriver030AnalyzerTests
             new DiagnosticResult(BiDiDriver030_DuplicateCaptureSessionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("observer"),
             new DiagnosticResult(BiDiDriver030_DuplicateCaptureSessionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(1).WithArguments("observer"));
     }
+
+    [Fact]
+    public async Task StartAfterStopThroughWrappedReceiverInNestedFunctionOrThroughAnotherName_ReportsNothing()
+    {
+        // A nested function that stops the session through a wrapped receiver may run between the starts, and what is done
+        // through either name of an observer happens to both.
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public void StoppedInNestedFunction(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        Action stop = () => observer!.StopCapturingTasks();
+                        observer.StartCapturingTasks();
+                        stop();
+                        observer.StartCapturingTasks();
+                    }
+
+                    public void StoppedThroughOtherName(ObservableEvent<NavigationEventArgs> navigated)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        EventObserver<NavigationEventArgs> active = observer;
+                        active.StartCapturingTasks();
+                        observer.StopCapturingTasks();
+                        active.StartCapturingTasks();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
 }
