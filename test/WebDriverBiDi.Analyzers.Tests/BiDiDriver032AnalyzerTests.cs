@@ -283,4 +283,48 @@ public class BiDiDriver032AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>
+    /// Tests that an observer added inside the construction of the transport, as a constructor argument or in its
+    /// initializer, is reported rather than making the analyzer throw.
+    /// </summary>
+    /// <param name="construction">The construction, with the reported call marked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("new TaggedTransport(connection, {|#0:connection.OnDataReceived.AddObserver(e => { })|})")]
+    [InlineData("new TaggedTransport(connection, null) { Tag = {|#0:connection.OnDataReceived.AddObserver(e => { })|} }")]
+    public async Task ObserverAddedInsideTheTransportConstruction_ReportsWarning(string construction)
+    {
+        string testCode = $$"""
+            using System;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Protocol;
+
+            namespace TestApp
+            {
+                public class TaggedTransport : Transport
+                {
+                    public TaggedTransport(Connection connection, object? tag)
+                        : base(connection)
+                    {
+                        this.Tag = tag;
+                    }
+
+                    public object? Tag { get; set; }
+                }
+
+                public class TestClass
+                {
+                    public void TestMethod(WebSocketConnection connection)
+                    {
+                        Transport transport = {{construction}};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver032_ConnectionDataReceivedObserverAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver032_ConnectionDataReceivedObserverAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("AddObserver", "connection"));
+    }
 }

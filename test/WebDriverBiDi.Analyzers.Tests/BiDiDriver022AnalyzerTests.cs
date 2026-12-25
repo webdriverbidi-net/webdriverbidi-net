@@ -1202,4 +1202,41 @@ public class BiDiDriver022AnalyzerTests
             testCode,
             new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("GetTreeCommandParameters", "AdditionalData"));
     }
+
+    /// <summary>
+    /// Tests that a consumer's own Add extension method, which has no value parameter, is reported as a write whose
+    /// value cannot be read rather than making the analyzer throw.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AddExtensionMethodWithNoValueParameter_ReportsWarning()
+    {
+        string testCode = """
+            using System.Collections.Generic;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public static class DictionaryExtensions
+                {
+                    public static void Add(this Dictionary<string, object?> dictionary, KeyValuePair<string, object?> pair)
+                    {
+                        dictionary[pair.Key] = pair.Value;
+                    }
+                }
+
+                public class TestClass
+                {
+                    public void TestMethod(GetTreeCommandParameters cmd, KeyValuePair<string, object?> pair)
+                    {
+                        {|#0:cmd.AdditionalData.Add(pair)|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("GetTreeCommandParameters", "AdditionalData"));
+    }
 }

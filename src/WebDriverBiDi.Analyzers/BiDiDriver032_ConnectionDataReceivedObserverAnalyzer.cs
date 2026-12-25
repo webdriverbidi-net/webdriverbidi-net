@@ -207,8 +207,14 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
     /// <returns><see langword="true"/> if no execution reaches both; otherwise <see langword="false"/>.</returns>
     private static bool AreMutuallyExclusive(SyntaxNode first, SyntaxNode second)
     {
-        // Both lie in the body, so a common ancestor always exists. One may contain the other: a handler that constructs
-        // the transport.
+        // A construction that holds the call, as an argument or in its initializer, runs it.
+        if (second.Span.Contains(first.Span))
+        {
+            return false;
+        }
+
+        // Both lie in the body, so a common ancestor always exists. The first may contain the second: a handler that
+        // constructs the transport.
         SyntaxNode ancestor = first.Ancestors().First(node => node.Span.Contains(second.Span));
         SyntaxNode firstChild = first.AncestorsAndSelf().First(node => node.Parent == ancestor);
         SyntaxNode secondChild = second.AncestorsAndSelf().First(node => node.Parent == ancestor);

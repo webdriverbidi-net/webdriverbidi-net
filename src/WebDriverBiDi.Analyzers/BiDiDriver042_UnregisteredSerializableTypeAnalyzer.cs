@@ -195,11 +195,13 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
         requiredTypes.TryAdd(type, "a command parameters type");
         for (INamedTypeSymbol? current = type.BaseType; current is not null; current = current.BaseType)
         {
-            // CommandParameters<TResult> constrains its argument to a class deriving from CommandResult.
+            // CommandParameters<TResult> constrains its argument to a class deriving from CommandResult, but code that
+            // does not compile may name anything, an array included.
             if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, types.CommandParametersOfResult)
-                && IsDeclaredIn((INamedTypeSymbol)current.TypeArguments[0], compilation))
+                && current.TypeArguments[0] is INamedTypeSymbol resultType
+                && IsDeclaredIn(resultType, compilation))
             {
-                requiredTypes.TryAdd((INamedTypeSymbol)current.TypeArguments[0], "a command result type");
+                requiredTypes.TryAdd(resultType, "a command result type");
             }
         }
     }
