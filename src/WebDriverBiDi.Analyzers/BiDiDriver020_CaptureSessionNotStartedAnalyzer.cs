@@ -65,6 +65,13 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeMethodBody(SyntaxNodeAnalysisContext context)
     {
+        // A member that names neither wait cannot produce this diagnostic, and the test costs a token scan.
+        if (!AnalyzerSymbolHelpers.ContainsIdentifier(context.Node, "WaitForCapturedTasksAsync")
+            && !AnalyzerSymbolHelpers.ContainsIdentifier(context.Node, "WaitForCapturedTasksCompleteAsync"))
+        {
+            return;
+        }
+
         // Track whether StartCapturingTasks has been seen for each local EventObserver<T> variable.
         // Only locally-declared variables are tracked; parameter-passed observers are not.
         Dictionary<string, bool> capturingState = [];
@@ -357,6 +364,14 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
         foreach (SyntaxNode node in preamble)
         {
             ProcessNode(node, context, reportDiagnostics, capturingState, untrackableNames);
+        }
+
+        // With nothing tracked coming in, an observer the body declares is declared afresh on every iteration, so one
+        // walk finds everything the three below would, and nested loops stay linear.
+        if (capturingState.Count == 0)
+        {
+            WalkLoopIteration(incrementors, body, context, reportDiagnostics, [], untrackableNames);
+            return;
         }
 
         // A wait that runs on every iteration runs on the first, from the state on entry, and if it throws there no

@@ -62,6 +62,13 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
     private static void AnalyzeMethodBody(SyntaxNodeAnalysisContext context)
     {
+        // Only a driver the member constructs is tracked, so a member with no construction cannot produce this
+        // diagnostic, and the test costs a token scan.
+        if (!context.Node.DescendantTokens().Any(token => token.IsKind(SyntaxKind.NewKeyword)))
+        {
+            return;
+        }
+
         SemanticModel semanticModel = context.SemanticModel;
 
         // Track BiDiDriver variables and whether StartAsync has been called
@@ -532,6 +539,14 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         foreach (SyntaxNode node in preamble)
         {
             ProcessNode(node, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames);
+        }
+
+        // With nothing tracked coming in, a driver the body declares is declared afresh on every iteration, so one walk
+        // finds everything the three below would, and nested loops stay linear.
+        if (driverStartedStatus.Count == 0)
+        {
+            WalkLoopIteration(condition, incrementors, body, context, reportDiagnostics, semanticModel, [], escapedNames);
+            return;
         }
 
         // A command that runs on every iteration runs on the first, from the state on entry, and if it throws there no
