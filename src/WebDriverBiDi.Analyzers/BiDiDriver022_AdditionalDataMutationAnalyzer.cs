@@ -235,10 +235,10 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        // Add and TryAdd take the key, then the value, which a call that binds always passes; one that does not bind
-        // yields no value to judge.
+        // The dictionary's Add and TryAdd take the key, then the value. A call that does not bind, or binds to a
+        // consumer's own extension method with no such parameter, yields no value to judge.
         ExpressionSyntax? value = context.SemanticModel.GetSymbolInfo(invocation).Symbol is IMethodSymbol method
-            ? AnalyzerSymbolHelpers.GetArgumentForParameter(invocation, method, "value")!.Expression
+            ? AnalyzerSymbolHelpers.GetArgumentForParameter(invocation, method, "value")?.Expression
             : null;
         if (!NeedsRegistration(context, value))
         {

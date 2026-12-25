@@ -523,6 +523,31 @@ public class BiDiDriver042AnalyzerTests
         await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("UnreachedResult", "a command result type"));
     }
 
+    /// <summary>
+    /// Tests that a command parameters type naming an array as its result, which does not compile, is still reported
+    /// as an unregistered parameters type rather than making the analyzer throw.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AotEnabled_ArrayAsResultType_ReportsOnlyTheParametersType()
+    {
+        string testCode = """
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record CustomResult : CommandResult;
+
+                public class {|#0:{|CS0311:ArrayParameters|}|} : CommandParameters<CustomResult[]>
+                {
+                    public override string MethodName => "custom.array";
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("ArrayParameters", "a command parameters type"));
+    }
+
     private static DiagnosticResult Expect(string typeName, string kind, int location = 0)
     {
         return new DiagnosticResult(BiDiDriver042_UnregisteredSerializableTypeAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
