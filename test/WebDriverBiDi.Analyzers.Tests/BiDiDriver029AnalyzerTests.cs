@@ -1900,4 +1900,146 @@ public class BiDiDriver029AnalyzerTests
             testCode,
             new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "driver"));
     }
+
+    [Fact]
+    public async Task UseAfterLoopOrSwitchLeftByJumpBeforeDispose_ReportsNothing()
+    {
+        // A break leaves a loop or a switch with the state it is reached with, and a continue ends the iteration with it,
+        // so the disposal that follows the jump has not certainly run.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task DoBreak(string url, bool keep)
+                    {
+                        BiDiDriver driver = new();
+                        do
+                        {
+                            if (keep)
+                            {
+                                break;
+                            }
+
+                            await driver.DisposeAsync();
+                        }
+                        while (false);
+
+                        await driver.StartAsync(url);
+                    }
+
+                    public async Task DoContinue(string url, bool keep)
+                    {
+                        BiDiDriver driver = new();
+                        do
+                        {
+                            if (keep)
+                            {
+                                continue;
+                            }
+
+                            await driver.DisposeAsync();
+                        }
+                        while (false);
+
+                        await driver.StartAsync(url);
+                    }
+
+                    public async Task SwitchBreak(string url, int kind, bool keep)
+                    {
+                        BiDiDriver driver = new();
+                        switch (kind)
+                        {
+                            case 1:
+                                if (keep)
+                                {
+                                    break;
+                                }
+
+                                await driver.DisposeAsync();
+                                break;
+                            default:
+                                await driver.DisposeAsync();
+                                break;
+                        }
+
+                        await driver.StartAsync(url);
+                    }
+
+                    public async Task WhileBreak(string url, bool more, bool done)
+                    {
+                        BiDiDriver driver = new();
+                        await driver.DisposeAsync();
+                        while (more)
+                        {
+                            driver = new BiDiDriver();
+                            if (done)
+                            {
+                                break;
+                            }
+
+                            await driver.DisposeAsync();
+                        }
+
+                        await driver.StartAsync(url);
+                    }
+
+                    public async Task Goto(string url, bool keep)
+                    {
+                        BiDiDriver driver = new();
+                        if (keep)
+                        {
+                            goto start;
+                        }
+
+                        await driver.DisposeAsync();
+                        return;
+                    start:
+                        await driver.StartAsync(url);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
+    }
+
+    [Fact]
+    public async Task UseAfterDoLoopLeftDisposedOnEveryWayOut_ReportsError()
+    {
+        // The loop is left through its break or its condition, and the driver is disposed on both.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, bool more, bool done)
+                    {
+                        BiDiDriver driver = new();
+                        do
+                        {
+                            await driver.DisposeAsync();
+                            if (done)
+                            {
+                                break;
+                            }
+                        }
+                        while (more);
+
+                        await {|#0:driver.StartAsync(url)|};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "driver"));
+    }
 }

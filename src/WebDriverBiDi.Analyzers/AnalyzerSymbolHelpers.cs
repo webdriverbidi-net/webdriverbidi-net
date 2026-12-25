@@ -605,22 +605,6 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Determines whether a loop body can leave the loop without its condition being tested false: through a
-    /// <c>break</c> of its own, or a <c>goto</c>.
-    /// </summary>
-    /// <param name="loopBody">The body of the loop.</param>
-    /// <returns><see langword="true"/> if the body can leave the loop that way; otherwise <see langword="false"/>.</returns>
-    /// <remarks>
-    /// A <c>break</c> inside a nested loop or <c>switch</c> statement leaves only that construct. A <c>return</c> or a
-    /// <c>throw</c> leaves the loop but never reaches the code after it.
-    /// </remarks>
-    internal static bool CanLeaveLoopWithoutTestingCondition(StatementSyntax loopBody)
-    {
-        return loopBody.DescendantNodesAndSelf(DoesNotBeginNestedFunction).Any(node => node.IsKind(SyntaxKind.GotoStatement)
-            || (node is BreakStatementSyntax && node.Ancestors().First(ancestor => IsLoop(ancestor) || ancestor is SwitchStatementSyntax) == loopBody.Parent));
-    }
-
-    /// <summary>
     /// Determines whether a node is a <c>for</c>, <c>foreach</c>, <c>while</c> or <c>do</c> statement.
     /// </summary>
     /// <param name="node">The node to inspect.</param>

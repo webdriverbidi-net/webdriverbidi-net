@@ -1405,4 +1405,44 @@ public class BiDiDriver002AnalyzerTests
             testCode,
             new DiagnosticResult(BiDiDriver002_EventRegistrationAfterStartAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error).WithLocation(0).WithArguments("test.event"));
     }
+
+    [Fact]
+    public async Task RegisterEvent_AfterSwitchSectionLeftByBreakBeforeStart_ReportsNothing()
+    {
+        // A break is a way out of the switch from wherever in a section it is written, so the start after it has not
+        // certainly run.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, int kind, bool skip)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        switch (kind)
+                        {
+                            case 1:
+                                if (skip)
+                                {
+                                    break;
+                                }
+
+                                await driver.StartAsync(url);
+                                break;
+                            default:
+                                await driver.StartAsync(url);
+                                break;
+                        }
+
+                        driver.RegisterEvent<string>("test.event", async (e) => { });
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver002_EventRegistrationAfterStartAnalyzer>(testCode);
+    }
 }

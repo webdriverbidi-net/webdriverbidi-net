@@ -269,4 +269,41 @@ public class BiDiDriver039AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task GetCollectedEventDataAfterDoLoopLeftByBreakBeforeDispose_ReportsNothing()
+    {
+        // A break leaves the loop with the state it is reached with, so the disposal after it has not certainly run.
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, bool keep)
+                    {
+                        EventDataCollector<EntryAddedEventArgs> collector = driver.Log.OnEntryAdded.AddDataCollector();
+                        do
+                        {
+                            if (keep)
+                            {
+                                break;
+                            }
+
+                            collector.Dispose();
+                        }
+                        while (false);
+
+                        IReadOnlyList<EntryAddedEventArgs> entries = collector.GetCollectedEventData();
+                    }
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode);
+    }
 }

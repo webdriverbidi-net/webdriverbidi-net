@@ -60,6 +60,7 @@ internal sealed class DriverStartStateWalker
     private readonly SyntaxNodeAnalysisContext context;
     private readonly Func<ITypeSymbol?, bool> isDriverType;
     private readonly DriverInvocationHandler handler;
+    private readonly StateWalkTracker tracker;
 
     // Drivers this body hands to other code, or that a nested function starts, stops, or rebinds. Their started
     // state cannot be known from the body alone, so they are never tracked. Finding them walks every identifier in the
@@ -77,6 +78,7 @@ internal sealed class DriverStartStateWalker
         this.context = context;
         this.isDriverType = isDriverType;
         this.handler = handler;
+        this.tracker = new StateWalkTracker(context.Node);
     }
 
     /// <summary>
@@ -385,6 +387,10 @@ internal sealed class DriverStartStateWalker
                 case InvocationExpressionSyntax invocation:
                     this.CheckInvocation(invocation, driverStartedStatus);
                     break;
+
+                case BreakStatementSyntax or ContinueStatementSyntax:
+                    this.tracker.RecordJump((StatementSyntax)descendant, driverStartedStatus);
+                    break;
             }
         }
     }
@@ -408,7 +414,7 @@ internal sealed class DriverStartStateWalker
             }
 
             this.untrackableDriverNames ??= FindDriversWithUnknownStartedState(this.context.Node, this.context.SemanticModel);
-            if (!this.untrackableDriverNames.Contains(variable.Identifier.ValueText))
+            if (!this.untrackableDriverNames.Contains(variable.Identifier.ValueText) && !this.tracker.ContainsGoto)
             {
                 driverStartedStatus[variable.Identifier.ValueText] = false;
             }
@@ -581,24 +587,22 @@ internal sealed class DriverStartStateWalker
     }
 
     /// <summary>
-    /// Gets the ways out of a loop: through its condition being false, and, when the body can leave without testing
-    /// the condition, through that exit as well.
+    /// Gets the ways out of a loop: through its condition being false, which settles what the condition tests, and
+    /// through each <c>break</c>.
     /// </summary>
-    /// <param name="condition">The loop condition.</param>
-    /// <param name="body">The loop body.</param>
-    /// <param name="joinedStatus">The state after the loop's paths are joined.</param>
+    /// <param name="condition">The loop condition, or <see langword="null"/> when the loop has none.</param>
+    /// <param name="joinedStatus">The state after the loop's paths that end an iteration are joined.</param>
+    /// <param name="breakStatuses">The state at each <c>break</c> that leaves the loop.</param>
     /// <returns>The state on each way out, for the caller to merge.</returns>
-    internal static List<Dictionary<string, bool>> GetLoopExitStatuses(ExpressionSyntax condition, StatementSyntax body, Dictionary<string, bool> joinedStatus)
+    internal static List<Dictionary<string, bool>> GetLoopExitStatuses(ExpressionSyntax? condition, Dictionary<string, bool> joinedStatus, List<Dictionary<string, bool>> breakStatuses)
     {
         Dictionary<string, bool> conditionFalseStatus = new(joinedStatus);
-        SeedGuardedPath(condition, false, conditionFalseStatus);
-        List<Dictionary<string, bool>> exitStatuses = [conditionFalseStatus];
-        if (AnalyzerSymbolHelpers.CanLeaveLoopWithoutTestingCondition(body))
+        if (condition is not null)
         {
-            exitStatuses.Add(new Dictionary<string, bool>(joinedStatus));
+            SeedGuardedPath(condition, false, conditionFalseStatus);
         }
 
-        return exitStatuses;
+        return [conditionFalseStatus, .. breakStatuses];
     }
 
     private static bool TryGetBooleanLiteral(ExpressionSyntax expression, out bool value)
@@ -662,7 +666,7 @@ internal sealed class DriverStartStateWalker
         // path and the state at loop entry kept as the other, exactly as an if statement without an
         // else is, so that a StartAsync inside the loop does not count as having certainly run for the
         // code after it. A do…while loop runs its body at least once and goes to ProcessDoLoop instead.
-        // Leaving through the condition settles what the condition tests.
+        // Leaving through the condition settles what the condition tests, and a break is another way out.
         foreach (SyntaxNode node in preamble)
         {
             this.ProcessNode(node, driverStartedStatus);
@@ -674,25 +678,29 @@ internal sealed class DriverStartStateWalker
             SeedGuardedPath(condition, true, bodyStatus);
         }
 
-        this.ProcessNode(body, bodyStatus);
+        this.ProcessLoopBody(body, bodyStatus);
         foreach (SyntaxNode incrementor in incrementors)
         {
             this.ProcessNode(incrementor, bodyStatus);
         }
 
         MergeAllPaths(driverStartedStatus, [bodyStatus, new Dictionary<string, bool>(driverStartedStatus)]);
-        if (condition is not null)
-        {
-            MergeAllPaths(driverStartedStatus, GetLoopExitStatuses(condition, body, driverStartedStatus));
-        }
+        MergeAllPaths(driverStartedStatus, GetLoopExitStatuses(condition, driverStartedStatus, this.tracker.TakeBreakStates(body.Parent!)));
     }
 
     private void ProcessDoLoop(DoStatementSyntax doStatement, Dictionary<string, bool> driverStartedStatus)
     {
         // The body runs at least once, and then the condition.
-        this.ProcessNode(doStatement.Statement, driverStartedStatus);
+        this.ProcessLoopBody(doStatement.Statement, driverStartedStatus);
         this.ProcessNode(doStatement.Condition, driverStartedStatus);
-        MergeAllPaths(driverStartedStatus, GetLoopExitStatuses(doStatement.Condition, doStatement.Statement, driverStartedStatus));
+        MergeAllPaths(driverStartedStatus, GetLoopExitStatuses(doStatement.Condition, driverStartedStatus, this.tracker.TakeBreakStates(doStatement)));
+    }
+
+    private void ProcessLoopBody(StatementSyntax body, Dictionary<string, bool> bodyStatus)
+    {
+        // A continue goes on from the end of the body: to a for loop's incrementors, or a do…while loop's condition.
+        this.ProcessNode(body, bodyStatus);
+        MergeAllPaths(bodyStatus, [new Dictionary<string, bool>(bodyStatus), .. this.tracker.TakeContinueStates(body.Parent!)]);
     }
 
     /// <summary>
@@ -805,6 +813,9 @@ internal sealed class DriverStartStateWalker
         {
             sectionStatuses.Add(new Dictionary<string, bool>(driverStartedStatus));
         }
+
+        // A break is a way out of the switch from wherever in a section it is written.
+        sectionStatuses.AddRange(this.tracker.TakeBreakStates(switchStatement));
 
         MergeAllPaths(driverStartedStatus, sectionStatuses);
     }
