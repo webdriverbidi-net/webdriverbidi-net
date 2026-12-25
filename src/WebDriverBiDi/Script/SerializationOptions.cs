@@ -15,7 +15,7 @@ using WebDriverBiDi.JsonConverters;
 /// The library reads and writes protocol messages nested at most 512 levels of JSON deep. A remote value uses three
 /// levels of JSON for each level of a nested object, map or DOM tree, and two for each level of a nested array, so a
 /// result nested more deeply than about 170 objects or 250 arrays fails to deserialize with a
-/// <see cref="WebDriverBiDiSerializationException"/> whose message reports malformed JSON. Bound the depth the remote end
+/// <see cref="WebDriverBiDiSerializationException"/> whose message gives the response's depth and the limit. Bound the depth the remote end
 /// serializes with <see cref="MaxObjectDepth"/> and <see cref="MaxDomDepth"/> to stay within the limit.
 /// </remarks>
 public class SerializationOptions

@@ -1718,6 +1718,40 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
+    /// Describes why a command response could not be deserialized, naming the depth limit when the response exceeds it.
+    /// </summary>
+    /// <param name="packet">The response message.</param>
+    /// <returns>The message for the exception that fails the command.</returns>
+    /// <remarks>
+    /// The serializer reports a response nested too deeply as malformed JSON, which hides the cause and its remedy.
+    /// The depth is measured only once deserialization has failed.
+    /// </remarks>
+    private static string DescribeResponseFailure(IncomingMessage packet)
+    {
+        int depth = MeasureJsonDepth(packet.MessageData.Span);
+        return depth > MaxJsonDepth
+            ? $"Response is nested {depth} levels of JSON deep, beyond the limit of {MaxJsonDepth} levels the library reads; limit the depth the remote end serializes with SerializationOptions.MaxObjectDepth or SerializationOptions.MaxDomDepth (response JSON:{packet.MessageText})"
+            : $"Response did not contain properly formed JSON for response type (response JSON:{packet.MessageText})";
+    }
+
+    private static int MeasureJsonDepth(ReadOnlySpan<byte> json)
+    {
+        // Reading tokens does not recurse, so this is safe at any depth. The message was already parsed as a document,
+        // so it is well formed.
+        Utf8JsonReader reader = new(json, new JsonReaderOptions { MaxDepth = int.MaxValue });
+        int maximumDepth = 0;
+        while (reader.Read())
+        {
+            if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+            {
+                maximumDepth = Math.Max(maximumDepth, reader.CurrentDepth + 1);
+            }
+        }
+
+        return maximumDepth;
+    }
+
+    /// <summary>
     /// Waits, bounded by <see cref="ShutdownTimeout"/>, for the current session's message-processing task to
     /// finish, logging a warning and returning if it does not.
     /// </summary>
@@ -2146,7 +2180,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                 }
                 catch (Exception ex)
                 {
-                    executedCommand.SetException(new WebDriverBiDiSerializationException($"Response did not contain properly formed JSON for response type (response JSON:{packet.MessageText})", ex));
+                    executedCommand.SetException(new WebDriverBiDiSerializationException(DescribeResponseFailure(packet), ex));
                 }
 
                 return true;

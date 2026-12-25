@@ -6707,10 +6707,13 @@ public class TransportTests
     public async Task TestResponseNestedBeyondTheLimitFailsTheCommand(string shape)
     {
         // The response is still recognized as the command's response, so the command fails at once rather
-        // than waiting for a response that was discarded as an unknown message.
-        Command command = await SendEvaluateAndReceiveAsync(CreateNestedRemoteValue(shape, MaximumLevels(shape) + 1, isMalformed: false));
+        // than waiting for a response that was discarded as an unknown message, and the message names the limit.
+        string nested = CreateNestedRemoteValue(shape, MaximumLevels(shape) + 1, isMalformed: false);
+        Command command = await SendEvaluateAndReceiveAsync(nested);
 
         WebDriverBiDiSerializationException exception = Assert.IsType<WebDriverBiDiSerializationException>(command.ThrownException);
+        int depth = MeasureJsonDepth(CreateEvaluateResponse(1, nested));
+        Assert.StartsWith($"Response is nested {depth} levels of JSON deep, beyond the limit of {MaxJsonDepth} levels the library reads", exception.Message);
         JsonException innerException = Assert.IsType<JsonException>(exception.InnerException, exactMatch: false);
         Assert.Contains($"maximum configured depth of {MaxJsonDepth}", innerException.Message);
     }
