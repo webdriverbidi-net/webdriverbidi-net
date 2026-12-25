@@ -417,10 +417,12 @@ public class TestUtilitiesModule : Module
             long width = dimensions["width"].As<NumberRemoteValue>();
             long height = dimensions["height"].As<NumberRemoteValue>();
 
-            // Capture screenshot with full page dimensions
+            // Capture screenshot with full page dimensions. The clip is measured from the document's origin;
+            // with the default viewport origin, only the part within the viewport would be captured.
             CaptureScreenshotCommandParameters screenshotParams =
                 new CaptureScreenshotCommandParameters(contextId)
                 {
+                    Origin = ScreenshotOrigin.Document,
                     Clip = new BoxClipRectangle
                     {
                         X = 0,

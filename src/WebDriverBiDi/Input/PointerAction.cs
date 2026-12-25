@@ -105,8 +105,9 @@ public class PointerAction
     public double? AltitudeAngle { get; set; }
 
     /// <summary>
-    /// Gets or sets the azimuth angle (angle from "north," or a line directly up from the point of contact)
-    /// of the pointer device. Neither the WebDriver BiDi nor the WebDriver classic specification defines a
+    /// Gets or sets the azimuth angle of the pointer device: the angle, in radians, between the direction of increasing
+    /// X (the "3 o'clock" direction from the point of contact) and the projection of the pointer onto the screen,
+    /// increasing clockwise. Neither the WebDriver BiDi nor the WebDriver classic specification defines a
     /// value for this property when it is omitted; Pointer Events Level 3 defines the platform default
     /// as 0.0.
     /// </summary>

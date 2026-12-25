@@ -22,7 +22,8 @@ public class SetGeolocationOverrideCommandParameters : CommandParameters<SetGeol
     /// <summary>
     /// Gets a pre-initialized instance of <see cref="SetGeolocationOverrideCoordinatesCommandParameters"/>
     /// with the <see cref="SetGeolocationOverrideCoordinatesCommandParameters.Coordinates"/> property
-    /// set to <see langword="null"/> to clear any existing geolocation override. Returns a new
+    /// set to <see langword="null"/> to clear the geolocation override at whichever scope the instance
+    /// targets; the remote end keeps the override of each scope separately, so one set at another scope stays in effect. Returns a new
     /// instance on each access to allow for modification of the properties without affecting other uses.
     /// Functionally equivalent to using the parameterless constructor of
     /// <see cref="SetGeolocationOverrideCoordinatesCommandParameters"/>, but provided as a named property

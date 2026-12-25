@@ -46,10 +46,10 @@ public static class DigitalCredentialsModuleSamples
     public static async Task RespondWithCredential(BiDiDriver driver)
     {
         #region RespondWithCredential
+        // An openid4vp-v1 response carries a "response" (or an "error") member, and no "vp_token".
         Dictionary<string, object?> credentialResponse = new Dictionary<string, object?>
         {
-            ["token"] = "eyJhbGciOiJFUzI1NiJ9...",
-            ["format"] = "jwt_vc"
+            ["response"] = "eyJhbGciOiJFUzI1NiJ9..."
         };
 
         SetVirtualWalletBehaviorCommandParameters @params = new SetVirtualWalletBehaviorCommandParameters(
@@ -115,15 +115,10 @@ public static class DigitalCredentialsModuleSamples
     public static async Task SelectProtocol(BiDiDriver driver)
     {
         #region SelectProtocol
+        // An org-iso-mdoc response carries a "response" member: the encoded device response.
         Dictionary<string, object?> credentialResponse = new Dictionary<string, object?>
         {
-            ["documents"] = new List<object?>
-            {
-                new Dictionary<string, object?>
-                {
-                    ["docType"] = "org.iso.18013.5.1.mDL"
-                }
-            }
+            ["response"] = "o2d2ZXJzaW9uYzEuMGlkb2N1bWVudHOB..."
         };
 
         SetVirtualWalletBehaviorCommandParameters @params = new SetVirtualWalletBehaviorCommandParameters(
@@ -164,18 +159,10 @@ public static class DigitalCredentialsModuleSamples
     public static async Task TestSuccessfulCredentialFlow(BiDiDriver driver, string contextId)
     {
         #region TestSuccessfulCredentialFlow
-        // Build a minimal mdoc response
+        // Build a minimal mdoc response: its "response" member holds the encoded device response
         Dictionary<string, object?> mdocResponse = new Dictionary<string, object?>
         {
-            ["version"] = "1.0",
-            ["documents"] = new List<object?>
-            {
-                new Dictionary<string, object?>
-                {
-                    ["docType"] = "org.iso.18013.5.1.mDL",
-                    ["issuerSigned"] = "..."
-                }
-            }
+            ["response"] = "o2d2ZXJzaW9uYzEuMGlkb2N1bWVudHOB..."
         };
 
         // Configure wallet to respond with the prepared credential

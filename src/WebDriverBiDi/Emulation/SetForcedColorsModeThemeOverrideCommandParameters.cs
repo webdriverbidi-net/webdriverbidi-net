@@ -21,8 +21,8 @@ public class SetForcedColorsModeThemeOverrideCommandParameters : CommandParamete
 
     /// <summary>
     /// Gets a pre-initialized instance of <see cref="SetForcedColorsModeThemeOverrideCommandParameters"/>
-    /// with the <see cref="Theme"/> property set to <see langword="null"/> to clear any existing forced
-    /// colors mode theme override. Returns a new instance on each access to allow for modification of
+    /// with the <see cref="Theme"/> property set to <see langword="null"/> to clear the forced colors mode theme override at whichever scope the instance
+    /// targets; the remote end keeps the override of each scope separately, so one set at another scope stays in effect. Returns a new instance on each access to allow for modification of
     /// the properties without affecting other uses. Functionally equivalent to using the parameterless
     /// constructor, but provided as a named property to make the intent of clearing the override more
     /// explicit in code that uses this property.

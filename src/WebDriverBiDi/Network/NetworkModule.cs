@@ -191,7 +191,8 @@ public sealed class NetworkModule : Module
     }
 
     /// <summary>
-    /// Provides a full response for request intercepted by the driver without sending the request to the server.
+    /// Provides a full response for a request intercepted by the driver. For a request intercepted in the
+    /// <c>beforeRequestSent</c> phase, the request is not sent to the server.
     /// </summary>
     /// <param name="commandParameters">The parameters for the command.</param>
     /// <param name="timeoutOverride">The timeout override to use for the command. If omitted, the value of <see cref="BiDiDriver.DefaultCommandTimeout"/> is used.</param>

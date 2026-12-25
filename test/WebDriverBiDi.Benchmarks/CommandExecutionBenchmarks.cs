@@ -74,11 +74,10 @@ public class CommandExecutionBenchmarks
     /// <remarks>
     /// <para>
     /// This is the shape the library's own analyzers ask callers to write: BIDI004 and BIDI013 report
-    /// a long-running command issued without a token. It is also the only shape that exercises the
-    /// linked <see cref="CancellationTokenSource"/> that <c>Connection.SendDataAsync</c> builds and
-    /// disposes per send, because that code is skipped when the token is
-    /// <see cref="CancellationToken.None"/>. Run beside <see cref="ExecuteCommandRoundTrip"/>, the
-    /// pair prices that registration.
+    /// a long-running command issued without a token. The token makes the wait for the response register a
+    /// callback on it; a linked <see cref="CancellationTokenSource"/> is built only when a send or the connection
+    /// lock has to wait for another operation, whatever the token, so the uncontended round trip measured here
+    /// builds none. Run beside <see cref="ExecuteCommandRoundTrip"/>, the pair prices that registration.
     /// </para>
     /// <para>
     /// The token comes from a source created in <see cref="Setup"/> and never canceled, so the

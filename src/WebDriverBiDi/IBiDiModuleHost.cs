@@ -35,6 +35,7 @@ public interface IBiDiModuleHost
     /// <exception cref="WebDriverBiDiTimeoutException">Thrown when the command does not complete within the timeout.</exception>
     /// <exception cref="WebDriverBiDiConnectionException">Thrown when the driver is not connected to a remote end, or the connection is lost before the command completes.</exception>
     /// <exception cref="WebDriverBiDiException">Thrown when the command is canceled, or its response carries no result or a result of the wrong type.</exception>
+    /// <exception cref="AggregateException">Thrown when <see cref="WebDriverBiDi.Protocol.TransportErrorBehavior.Terminate"/> is in effect and two or more errors have been recorded since the last command; a single recorded error is thrown as the exception it is.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when the driver has been disposed.</exception>
     Task<T> ExecuteCommandAsync<T>(CommandParameters<T> commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default)
@@ -55,6 +56,7 @@ public interface IBiDiModuleHost
     /// <exception cref="WebDriverBiDiTimeoutException">Thrown when the command does not complete within the timeout.</exception>
     /// <exception cref="WebDriverBiDiConnectionException">Thrown when the driver is not connected to a remote end, or the connection is lost before the command completes.</exception>
     /// <exception cref="WebDriverBiDiException">Thrown when the command is canceled, or its response carries no result or a result of the wrong type.</exception>
+    /// <exception cref="AggregateException">Thrown when <see cref="WebDriverBiDi.Protocol.TransportErrorBehavior.Terminate"/> is in effect and two or more errors have been recorded since the last command; a single recorded error is thrown as the exception it is.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when the driver has been disposed.</exception>
     Task<T> ExecuteCommandAsync<T>(CommandParameters commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default)

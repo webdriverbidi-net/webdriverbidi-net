@@ -41,7 +41,7 @@ Forty rules, in four groups:
   exists; a string literal where `ObservableEvent.EventName` would do; disposing a driver without stopping it
   first; discarding the observer that `AddObserver` returns.
 
-Most rules ship with a code fix.
+Half the rules ship with a code fix.
 
 ## Documentation
 

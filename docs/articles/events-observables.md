@@ -199,7 +199,7 @@ The `ErrorInfo` property is an `EventObserverErrorInfo` record with the followin
 #### OnLogMessage
 
 Fires when the library itself emits a diagnostic log message. These are library-internal messages (e.g.,
-"connecting to transport", "disposing driver"), not browser console messages. Use this event to route
+"Opening WebSocket connection to ws://...", "WebSocket connection closed"), not browser console messages. Use this event to route
 library diagnostics to your own logging infrastructure.
 
 [!code-csharp[OnLogMessage](../code/events-observables/EventObserverSamples.cs#OnLogMessage)]

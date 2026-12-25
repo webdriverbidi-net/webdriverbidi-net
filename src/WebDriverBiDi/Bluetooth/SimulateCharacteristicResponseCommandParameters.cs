@@ -17,7 +17,7 @@ public class SimulateCharacteristicResponseCommandParameters : CommandParameters
     /// </summary>
     /// <param name="browsingContextId">The ID of the browsing context for which to simulate the characteristic response on the Bluetooth adapter.</param>
     /// <param name="address">The address of the simulated device.</param>
-    /// <param name="serviceUuid">The UUID of the service to simulate.</param>
+    /// <param name="serviceUuid">The UUID of the service that contains the characteristic.</param>
     /// <param name="characteristicUuid">The UUID of the characteristic to simulate.</param>
     /// <param name="type">The <see cref="SimulateCharacteristicResponseType"/> value for the type of simulation for the characteristic response.</param>
     /// <param name="code">The code of the simulated characteristic response.</param>
@@ -50,7 +50,7 @@ public class SimulateCharacteristicResponseCommandParameters : CommandParameters
     public string Address { get; set; }
 
     /// <summary>
-    /// Gets or sets the UUID of the service to simulate.
+    /// Gets or sets the UUID of the service that contains the characteristic.
     /// </summary>
     [JsonPropertyName("serviceUuid")]
     public string ServiceUuid { get; set; }

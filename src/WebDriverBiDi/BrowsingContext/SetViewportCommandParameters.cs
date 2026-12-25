@@ -39,6 +39,7 @@ public class SetViewportCommandParameters : CommandParameters<SetViewportCommand
     /// await driver.BrowsingContext.SetViewportAsync(
     ///     new SetViewportCommandParameters
     ///     {
+    ///         BrowsingContextId = contextId,
     ///         Viewport = SetViewportCommandParameters.ResetToDefaultViewport
     ///     });
     /// </code>
@@ -66,6 +67,7 @@ public class SetViewportCommandParameters : CommandParameters<SetViewportCommand
     /// await driver.BrowsingContext.SetViewportAsync(
     ///     new SetViewportCommandParameters
     ///     {
+    ///         BrowsingContextId = contextId,
     ///         DevicePixelRatio = SetViewportCommandParameters.ResetToDefaultDevicePixelRatio
     ///     });
     /// </code>

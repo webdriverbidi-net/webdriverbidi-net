@@ -213,7 +213,8 @@ public sealed class EmulationModule : Module
     }
 
     /// <summary>
-    /// Sets the emulated override for the &lt;meta name=viewport&gt; tag for the specified contexts or user contexts.
+    /// Sets whether the browser honors the page's &lt;meta name=viewport&gt; tag, overriding its default handling of the
+    /// tag, for the specified contexts or user contexts.
     /// </summary>
     /// <param name="commandParameters">The parameters for the command.</param>
     /// <param name="timeoutOverride">The timeout override to use for the command. If omitted, the value of <see cref="BiDiDriver.DefaultCommandTimeout"/> is used.</param>

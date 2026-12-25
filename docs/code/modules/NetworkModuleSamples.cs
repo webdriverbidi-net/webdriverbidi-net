@@ -181,6 +181,7 @@ public static class NetworkModuleSamples
         #region AuthRequired
         driver.Network.OnAuthRequired.AddObserver(async (AuthRequiredEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             // Provide credentials
             ContinueWithAuthCommandParameters parameters =
                 new ContinueWithAuthCommandParameters(e.Request.RequestId)
@@ -264,6 +265,7 @@ public static class NetworkModuleSamples
         // Handle intercepted requests
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (e.IsBlocked)
             {
                 // Fail the request
@@ -285,6 +287,7 @@ public static class NetworkModuleSamples
         #region ContinueRequest
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (e.IsBlocked)
             {
                 // Optionally modify request
@@ -314,6 +317,7 @@ public static class NetworkModuleSamples
         #region ProvideCustomResponse
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (e.IsBlocked && e.Request.Url.Contains("/api/data"))
             {
                 // Return custom JSON response
@@ -358,7 +362,7 @@ public static class NetworkModuleSamples
     public static async Task CreateDataCollector(BiDiDriver driver, string contextId)
     {
         #region CreateDataCollector
-        // Allocate memory for data collection (in bytes)
+        // The largest body, in bytes, the collector keeps for each request (not a total, and nothing is allocated up front)
         ulong maxSize = Convert.ToUInt64(Math.Pow(2, 24));  // 16 MB
 
         AddDataCollectorCommandParameters parameters =
@@ -384,6 +388,7 @@ public static class NetworkModuleSamples
         #region GetResponseBody
         driver.Network.OnResponseCompleted.AddObserver(async (ResponseCompletedEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             // Only capture specific responses
             if (e.Response.Url.EndsWith(".json"))
             {
@@ -457,6 +462,7 @@ public static class NetworkModuleSamples
         #region SettingCustomHeaders
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (e.IsBlocked)
             {
                 ContinueRequestCommandParameters parameters =
@@ -609,26 +615,24 @@ public static class NetworkModuleSamples
         NavigateCommandParameters navParams)
     {
         #region CollectAllRequests
-        List<RequestData> allRequests = new List<RequestData>();
-
-        driver.Network.OnBeforeRequestSent.AddObserver((BeforeRequestSentEventArgs e) =>
-        {
-            allRequests.Add(e.Request);
-        });
+        // A data collector accumulates events safely for later inspection
+        using EventDataCollector<BeforeRequestSentEventArgs> requestCollector =
+            driver.Network.OnBeforeRequestSent.AddDataCollector();
 
         SubscribeCommandParameters subscribe =
             new SubscribeCommandParameters(driver.Network.OnBeforeRequestSent.EventName);
         await driver.Session.SubscribeAsync(subscribe);
 
+        // Events arrive in order, so once a navigation that waits for the load returns, the requests the page
+        // made while loading have been collected; later ones are collected too, for a later read.
+        navParams.Wait = ReadinessState.Complete;
         await driver.BrowsingContext.NavigateAsync(navParams);
 
-        // Wait for requests to complete
-        await Task.Delay(2000);
-
+        IReadOnlyList<BeforeRequestSentEventArgs> allRequests = requestCollector.GetCollectedEventData();
         Console.WriteLine($"Total requests: {allRequests.Count}");
-        foreach (var request in allRequests)
+        foreach (BeforeRequestSentEventArgs request in allRequests)
         {
-            Console.WriteLine($"  {request.Method} {request.Url}");
+            Console.WriteLine($"  {request.Request.Method} {request.Request.Url}");
         }
         #endregion
     }
@@ -658,6 +662,7 @@ public static class NetworkModuleSamples
 
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (e.IsBlocked)
             {
                 Console.WriteLine($"Blocking: {e.Request.Url}");
@@ -687,6 +692,7 @@ public static class NetworkModuleSamples
 
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (e.IsBlocked)
             {
                 string path = new Uri(e.Request.Url).AbsolutePath;
@@ -750,6 +756,7 @@ public static class NetworkModuleSamples
         // Capture responses and bodies
         driver.Network.OnResponseCompleted.AddObserver(async (ResponseCompletedEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (transactions.TryGetValue(e.Request.RequestId, out HttpTransaction? transaction))
             {
                 transaction.Response = e.Response;
@@ -796,6 +803,7 @@ public static class NetworkModuleSamples
 
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (e.IsBlocked)
             {
                 ContinueRequestCommandParameters continueParams =

@@ -530,6 +530,7 @@ public static class EventObserverSamples
             driver.Network.OnBeforeRequestSent.AddObserver(
                 async (e) =>
                 {
+                    await Task.Yield(); // Leave the dispatching thread before issuing a command
                     if (e.IsBlocked)
                     {
                         // Can call commands in async handler

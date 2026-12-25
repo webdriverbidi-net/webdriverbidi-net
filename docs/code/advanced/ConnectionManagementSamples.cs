@@ -338,7 +338,8 @@ public static class ConnectionManagementSamples
     public static async Task BestPracticeCleanup(string url)
     {
         #region BestPracticeCleanup
-        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+        // await using disposes the driver however the block is left
+        await using BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
         try
         {
             await driver.StartAsync(url);
@@ -346,10 +347,9 @@ public static class ConnectionManagementSamples
         }
         finally
         {
-            if (driver.IsStarted)
-            {
-                await driver.StopAsync();
-            }
+            // Unconditional: after a remote disconnect IsStarted is false, yet StopAsync still
+            // throws the errors collected under TransportErrorBehavior.Collect
+            await driver.StopAsync();
         }
         #endregion
     }
@@ -461,6 +461,7 @@ public static class ConnectionManagementSamples
         driver.OnLogMessage.AddObserver(
             async (e) =>
             {
+                await Task.Yield(); // Leave the dispatching thread before issuing a command
                 if (e.Level >= WebDriverBiDiLogLevel.Warn)
                 {
                     await driver.Session.StatusAsync();

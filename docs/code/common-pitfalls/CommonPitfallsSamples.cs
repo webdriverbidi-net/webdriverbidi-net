@@ -223,12 +223,17 @@ public static class CommonPitfallsSamples
         #region NullableCollectionExample
         // Shape 1: read-only, always initialized. Every optional list
         // (contexts, userContexts, startNodes, arguments, urlPatterns, ...).
+        // A command takes one of the two scopes, never both.
         SetLocaleOverrideCommandParameters localeParams = new SetLocaleOverrideCommandParameters()
         {
             Locale = "en-US",
             Contexts = { contextId },          // collection initializer - no `new List<string>()`
         };
-        localeParams.UserContexts.Add(userContextId);   // ...or add later
+        SetLocaleOverrideCommandParameters userContextLocaleParams = new SetLocaleOverrideCommandParameters()
+        {
+            Locale = "en-US",
+        };
+        userContextLocaleParams.UserContexts.Add(userContextId);   // ...or add later
 
         // Shape 2: nullable and settable. The headers and cookies of the network continueRequest,
         // continueResponse and provideResponse commands, and Brands and FullVersionList on ClientHintsMetadata,
@@ -253,7 +258,8 @@ public static class CommonPitfallsSamples
         {
             Locale = "en-US",
         };
-        // JSON sent: { "locale": "en-US" }   (no "contexts"; the override applies everywhere)
+        // JSON sent: { "locale": "en-US" }   (no "contexts" or "userContexts"; the browser rejects it,
+        // since the command needs one of the two)
 
         // Read-only lists: items are sent as an array
         SetLocaleOverrideCommandParameters p2 = new SetLocaleOverrideCommandParameters()

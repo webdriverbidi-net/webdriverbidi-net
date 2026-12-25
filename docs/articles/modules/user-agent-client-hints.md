@@ -126,6 +126,7 @@ While `Contexts` and `UserContexts` are left empty they are omitted from the com
 **Solution**:
 - Use `SetClientHintsOverrideCommandParameters.ResetClientHintsOverride` explicitly
 - Ensure you're not passing a parameters object with `ClientHints` set to an empty `ClientHintsMetadata` (use the reset property instead)
+- Reset at the scope the override was set for: the remote end keeps the global, per-user-context and per-context overrides separately, and a reset clears only the scope it is sent for. An override set for a context survives a user-context-wide or global reset and still takes precedence, so reset it with the same `Contexts` it was set with
 
 ## Next Steps
 

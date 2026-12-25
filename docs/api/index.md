@@ -163,18 +163,6 @@ Low-level protocol communication types.
 - `Command` - Command representation
 - `Message` - Protocol message base class
 
-### WebDriverBiDi.Browsers
-
-Locating, downloading, and launching browsers, from the `WebDriverBiDi.Browsers` package. See the [Browser Setup Guide](../articles/browser-setup.md).
-
-**Key Classes:**
-- `BrowserLauncher` - Starts a browser (directly, through its driver, or on a remote grid) and creates the `Transport` to connect to it; `BrowserLauncher.Configure` returns a `BrowserLauncherBuilder`
-- `BrowserInstance` - A launched browser, which closes it when disposed
-- `BrowserLocator` / `DriverLocator` - Find or download a browser or driver without launching it
-- `BrowserDownloadOptions` - The cache directory, download sources, and mirror manifest
-- `RemoteGridOptions` - Capabilities and headers for a session on a remote grid
-- `ChromiumTransport` - A `Transport` that speaks WebDriver BiDi to Chromium through its DevTools endpoint
-
 ### WebDriverBiDi.Extensions
 
 Conveniences over the protocol, from the `WebDriverBiDi.Extensions` package. Its types sit in the namespaces of the modules they extend. See the [WebDriverBiDi.Extensions guide](../articles/advanced/webdriverbidi-extensions.md).
@@ -182,10 +170,9 @@ Conveniences over the protocol, from the `WebDriverBiDi.Extensions` package. Its
 **Key Classes:**
 - `SessionModuleExtensions`, `BrowsingContextModuleExtensions`, `ScriptModuleExtensions`, `InputModuleExtensions` - One-call forms of common commands, such as `NavigateAsync(contextId, url)` and `CaptureScreenshotAsync` returning bytes
 - `InputBuilder` - Builds `input.performActions` sequences tick by tick, with `InputBuilderExtensions` for clicks, typing, chords, drag-and-drop, and scrolling; `Keys` names the special keys
-- `NetworkTrafficMonitor` - Captures requests, responses, and bodies, optionally modifying requests and answering authentication challenges; configured with `NetworkTrafficMonitorOptions`
-- `NetworkRequest` - A captured request and its outcome
-- `HarGenerator` - Writes captured traffic as an HTTP Archive (HAR 1.2)
 - `ScriptException` - Thrown when a script called through `CallFunctionAsync` throws
+
+Locating, downloading and launching browsers is not part of these packages; the [Dramaturge.Browsers](https://www.nuget.org/packages/Dramaturge.Browsers) package, part of the Dramaturge automation library built on WebDriverBiDi.NET, provides it. See the [Browser Setup Guide](../articles/browser-setup.md).
 
 ## Using the API Reference
 
@@ -197,11 +184,10 @@ To generate the full API documentation locally:
 # Install DocFX if not already installed
 dotnet tool install -g docfx
 
-# Build the library and the logging, browser management, and extensions packages in Release;
+# Build the library and the logging and extensions packages in Release;
 # docfx metadata reads the API surface from each one's bin/Release/netstandard2.0 directory
 dotnet build src/WebDriverBiDi/WebDriverBiDi.csproj --configuration Release
 dotnet build src/WebDriverBiDi.Logging/WebDriverBiDi.Logging.csproj --configuration Release
-dotnet build src/WebDriverBiDi.Browsers/WebDriverBiDi.Browsers.csproj --configuration Release
 dotnet build src/WebDriverBiDi.Extensions/WebDriverBiDi.Extensions.csproj --configuration Release
 
 # Compile the documentation code samples (every [!code-csharp] region must compile)

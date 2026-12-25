@@ -392,7 +392,9 @@ You can create custom connection implementations for experimental transports.
 `StartAsync`, `StopAsync` and `DisposeAsync` are implemented by `Connection` itself and cannot be
 overridden: the sequence each performs is the same for every transport, and several of its steps are
 required in a particular order, so the base class owns all of it. A custom connection supplies only
-the transport-specific parts, as `protected` overrides:
+the transport-specific parts: the public abstract `ConnectionKind` property, which names the transport (the
+library's own connections return `ConnectionKind.WebSocket` and `ConnectionKind.Pipes`), and these `protected`
+overrides:
 
 | Member | What it supplies |
 | --- | --- |

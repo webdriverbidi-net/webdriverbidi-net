@@ -57,7 +57,8 @@ multiple observer counts:
 - **NotifyObservers (ObserverCount=1, 4, 16)**: Fires one event with the
   specified number of registered no-op observers. The single-observer case
   is the typical production scenario; 4 and 16 reveal the scaling behavior
-  of the observer-snapshot lock and per-observer dispatch loop.
+  of the per-observer dispatch loop. (Reading the observer snapshot takes no
+  lock: the array is replaced whole on every change and read once.)
 - **NotifyAsyncObservers**: Fires one event to an observer registered with
   `ObservableEventHandlerOptions.RunHandlerAsynchronously`, measuring the
   cost of the asynchronous dispatch path relative to the synchronous one.
@@ -73,11 +74,12 @@ in-memory echo connection with zero simulated latency:
   compare against a baseline rather than reading it as library overhead alone.
 - **ExecuteCommandRoundTripWithCancellationToken**: The same round trip made
   with a real `CancellationToken`, which is the shape BIDI004 and BIDI013 ask
-  callers to write. Passing a token is what makes `Connection.SendDataAsync`
-  build and dispose a linked `CancellationTokenSource` per send, and what makes
-  `Command.WaitForCompletionAsync` register a callback on the token rather than
-  none; neither happens for `CancellationToken.None`. The difference between
-  the two methods is the price of passing a token through the round trip.
+  callers to write. Passing a token makes `Command.WaitForCompletionAsync`
+  register a callback on the token rather than none. A linked
+  `CancellationTokenSource` is built only when the send or the connection lock
+  has to wait for another operation, with or without a token, so the uncontended
+  round trip measured here builds none either way. The difference between the
+  two methods is the price of passing a token through the round trip.
 
 The echo connection synthesizes its response in `SendConnectionDataAsync`, the
 seam a real connection writes bytes at, so both methods pay for the base class's

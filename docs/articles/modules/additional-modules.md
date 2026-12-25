@@ -89,7 +89,7 @@ The [Digital Credentials module](digital-credentials.md) allows you to simulate 
 |--------|-------------|---------|--------|
 | Permissions | ✅ | ✅ | ⚠️ Limited |
 | Bluetooth | ⚠️ Experimental | ❌ | ❌ |
-| WebExtension | ✅ | ⚠️ Different API | ⚠️ Limited |
+| WebExtension | ⚠️ Unpacked only | ⚠️ Different API | ⚠️ Limited |
 | Speculation | ⚠️ Experimental | ❌ | ❌ |
 | User Agent Client Hints | ⚠️ Experimental | ❌ | ❌ |
 | Digital Credentials | ⚠️ Experimental | ❌ | ❌ |

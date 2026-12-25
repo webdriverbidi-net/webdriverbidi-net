@@ -6,6 +6,7 @@
 
 namespace WebDriverBiDi.Docs.Code.Examples;
 
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using WebDriverBiDi;
@@ -58,6 +59,7 @@ public static class NetworkInterceptionSamples
             // Handle intercepted requests
             driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
             {
+                await Task.Yield(); // Leave the dispatching thread before issuing a command
                 if (e.IsBlocked)
                 {
                     Console.WriteLine($"Intercepted: {e.Request.Method} {e.Request.Url}");
@@ -133,6 +135,7 @@ public static class NetworkInterceptionSamples
         // Block matching requests
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (e.IsBlocked)
             {
                 Console.WriteLine($"🚫 Blocking: {e.Request.Url}");
@@ -184,6 +187,7 @@ public static class NetworkInterceptionSamples
 
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (e.IsBlocked)
             {
                 Uri uri = new Uri(e.Request.Url);
@@ -237,6 +241,7 @@ public static class NetworkInterceptionSamples
         // Add custom headers to all requests
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (e.IsBlocked)
             {
                 Console.WriteLine($"Adding headers to: {e.Request.Url}");
@@ -288,11 +293,14 @@ public static class NetworkInterceptionSamples
             new SubscribeCommandParameters(driver.Network.OnResponseCompleted.EventName);
         await driver.Session.SubscribeAsync(subscribe);
 
-        // Capture response bodies
-        Dictionary<string, string> responseBodies = new Dictionary<string, string>();
+        // Capture response bodies. The handlers run concurrently, so the collection must be thread-safe.
+        ConcurrentDictionary<string, string> responseBodies = new ConcurrentDictionary<string, string>();
 
-        driver.Network.OnResponseCompleted.AddObserver(async (ResponseCompletedEventArgs e) =>
+        using EventObserver<ResponseCompletedEventArgs> responseObserver = driver.Network.OnResponseCompleted.AddObserver(async (ResponseCompletedEventArgs e) =>
         {
+            // Leave the dispatching thread before issuing a command
+            await Task.Yield();
+
             // Only capture JSON responses
             var contentType = e.Response.Headers
                 .FirstOrDefault(h => h.Name.Equals("content-type", StringComparison.OrdinalIgnoreCase));
@@ -326,12 +334,13 @@ public static class NetworkInterceptionSamples
         },
         ObservableEventHandlerOptions.RunHandlerAsynchronously);
 
-        // Navigate and collect responses
+        // Navigate and collect responses, then wait for the handlers the navigation's responses started
+        responseObserver.StartCapturingTasks();
         await driver.BrowsingContext.NavigateAsync(
             new NavigateCommandParameters(contextId, "https://jsonplaceholder.typicode.com/users")
             { Wait = ReadinessState.Complete });
-
-        await Task.Delay(2000); // Wait for async handlers
+        await Task.WhenAll(responseObserver.GetCapturedTasks());
+        responseObserver.StopCapturingTasks();
 
         Console.WriteLine($"\n✓ Captured {responseBodies.Count} JSON responses");
         foreach (var kvp in responseBodies)
@@ -401,6 +410,7 @@ public static class NetworkInterceptionSamples
         // Redirect to new domain
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (e.IsBlocked)
             {
                 string oldUrl = e.Request.Url;
@@ -434,6 +444,7 @@ public static class NetworkInterceptionSamples
 
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (e.IsBlocked)
             {
                 // Only intercept requests from specific page
