@@ -509,4 +509,37 @@ public class BiDiDriver037AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task PartialProperty_IsReportedOnceOnThePartWithTheNameAttribute()
+    {
+        string testCode = """
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public partial record MyResult : CommandResult
+                {
+                    [JsonPropertyName("first")]
+                    public partial string {|#0:First|} { get; internal set; }
+
+                    public partial string Second { get; internal set; }
+                }
+
+                public partial record MyResult
+                {
+                    public partial string First { get => string.Empty; internal set { } }
+
+                    [JsonPropertyName("second")]
+                    public partial string {|#1:Second|} { get => string.Empty; internal set { } }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver037_UnsettableDeserializedPropertyAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver037_UnsettableDeserializedPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("First", "first", "its setter is not public", "MyResult"),
+            new DiagnosticResult(BiDiDriver037_UnsettableDeserializedPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(1).WithArguments("Second", "second", "its setter is not public", "MyResult"));
+    }
 }

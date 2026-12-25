@@ -1471,4 +1471,37 @@ public class BiDiDriver012CodeFixProviderTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+
+    /// <summary>
+    /// Tests that no fix is offered for a DisposeAsync that is the expression body of a member, a lambda
+    /// or a local function, which has no statement to insert StopAsync before.
+    /// </summary>
+    /// <param name="member">The member holding the expression-bodied DisposeAsync.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("public async ValueTask DisposeAsync() => await this.driver.DisposeAsync();")]
+    [InlineData("public async Task TestMethod() { Func<Task> cleanup = async () => await this.driver.DisposeAsync(); await cleanup(); }")]
+    [InlineData("public Task TestMethod() { Func<Task> cleanup = async () => await this.driver.DisposeAsync(); return cleanup(); }")]
+    [InlineData("public async Task TestMethod() { async Task Cleanup() => await this.driver.DisposeAsync(); await Cleanup(); }")]
+    public async Task ExpressionBodiedDisposeAsync_OffersNoCodeFix(string member)
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private readonly BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+
+                    MEMBER
+                }
+            }
+            """.Replace("MEMBER", member, StringComparison.Ordinal);
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode);
+    }
 }

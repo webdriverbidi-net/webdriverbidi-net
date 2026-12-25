@@ -627,6 +627,13 @@ internal static class CodeFixHelpers
             return null;
         }
 
+        // A registration written in the statement that starts the driver, as an argument of the same Task.WhenAll say,
+        // has no statement of its own to move.
+        if (registrationStatement == startAsyncStatement)
+        {
+            return null;
+        }
+
         // A statement moved across a preprocessor directive would change which configuration compiles it.
         if (block.ContainsDirectives)
         {
