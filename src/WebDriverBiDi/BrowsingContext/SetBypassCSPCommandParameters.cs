@@ -24,7 +24,8 @@ public class SetBypassCSPCommandParameters : CommandParameters<SetBypassCSPComma
     /// <summary>
     /// Gets a pre-initialized instance of <see cref="SetBypassCSPCommandParameters"/>
     /// with the <see cref="Bypass"/> property set to <see langword="null"/> to
-    /// clear any existing bypass CSP override. Returns a new instance on each access
+    /// clear the bypass CSP override at whichever scope the instance
+    /// targets; the remote end keeps the override of each scope separately, so one set at another scope stays in effect. Returns a new instance on each access
     /// to allow for modification of the properties without affecting other uses. Functionally
     /// equivalent to using the parameterless constructor, but provided as a named property
     /// to make the intent of clearing the override more explicit in code that uses this

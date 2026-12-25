@@ -22,7 +22,8 @@ public class SetViewportMetaOverrideCommandParameters : CommandParameters<SetVie
     /// <summary>
     /// Gets a pre-initialized instance of <see cref="SetViewportMetaOverrideCommandParameters"/>
     /// with the <see cref="IsViewportMetaOverridden"/> property set to <see langword="null"/> to
-    /// clear any existing viewport meta override. Returns a new instance on each access
+    /// clear the viewport meta override at whichever scope the instance
+    /// targets; the remote end keeps the override of each scope separately, so one set at another scope stays in effect. Returns a new instance on each access
     /// to allow for modification of the properties without affecting other uses. Functionally equivalent
     /// to using the parameterless constructor, but provided as a named property to make the intent
     /// of clearing the override more explicit in code that uses this property.
@@ -36,11 +37,13 @@ public class SetViewportMetaOverrideCommandParameters : CommandParameters<SetVie
     public override string MethodName => "emulation.setViewportMetaOverride";
 
     /// <summary>
-    /// Gets or sets a value indicating whether the &lt;meta name=viewport&gt; tag is overridden.
+    /// Gets or sets a value indicating whether the browser is required to honor the page's &lt;meta name=viewport&gt; tag,
+    /// overriding its default handling of the tag.
     /// </summary>
     /// <remarks>
     /// The protocol only supports enabling the override: the valid values are <see langword="true"/>
-    /// to override the &lt;meta name=viewport&gt; tag, or <see langword="null"/> to clear the override.
+    /// to require the browser to use the page's &lt;meta name=viewport&gt; tag, or <see langword="null"/> to clear the
+    /// override and restore the browser's default handling.
     /// Sending <see langword="false"/> is not defined by the protocol, and the remote end is expected
     /// to reject it.
     /// </remarks>
@@ -48,7 +51,7 @@ public class SetViewportMetaOverrideCommandParameters : CommandParameters<SetVie
     public bool? IsViewportMetaOverridden { get; set; }
 
     /// <summary>
-    /// Gets the browsing contexts for which to set whether the &lt;meta name=viewport&gt; tag is overridden.
+    /// Gets the browsing contexts for which to set whether the browser honors the page's &lt;meta name=viewport&gt; tag.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -66,7 +69,7 @@ public class SetViewportMetaOverrideCommandParameters : CommandParameters<SetVie
     public List<string> Contexts { get; } = [];
 
     /// <summary>
-    /// Gets the user contexts for which to set whether the &lt;meta name=viewport&gt; tag is overridden.
+    /// Gets the user contexts for which to set whether the browser honors the page's &lt;meta name=viewport&gt; tag.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -84,7 +87,7 @@ public class SetViewportMetaOverrideCommandParameters : CommandParameters<SetVie
     public List<string> UserContexts { get; } = [];
 
     /// <summary>
-    /// Gets the browsing contexts for which to set whether the &lt;meta name=viewport&gt; tag is overridden, for serialization purposes.
+    /// Gets the browsing contexts for which to set whether the browser honors the page's &lt;meta name=viewport&gt; tag, for serialization purposes.
     /// </summary>
     [JsonPropertyName("contexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -103,7 +106,7 @@ public class SetViewportMetaOverrideCommandParameters : CommandParameters<SetVie
     }
 
     /// <summary>
-    /// Gets the user contexts for which to set whether the &lt;meta name=viewport&gt; tag is overridden, for serialization purposes.
+    /// Gets the user contexts for which to set whether the browser honors the page's &lt;meta name=viewport&gt; tag, for serialization purposes.
     /// </summary>
     [JsonPropertyName("userContexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

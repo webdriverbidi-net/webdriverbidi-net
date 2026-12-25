@@ -61,11 +61,12 @@ public abstract class CommandParameters
     /// </para>
     /// <para>
     /// <strong>AOT / trimming note:</strong> because the entries are typed as
-    /// <see cref="object"/>, serialization of their runtime types relies on
-    /// reflection-based <see cref="System.Text.Json.JsonSerializer"/> overloads that
-    /// are not compatible with trimming or native AOT. Consumers that publish with
-    /// <c>PublishAot=true</c> and use this dictionary must ensure every value's
-    /// runtime type is discoverable by a registered <see cref="System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver"/>
+    /// <see cref="object"/>, each is serialized by its runtime type when the command is sent. The library's own
+    /// serializer context registers <see cref="string"/>, <see cref="bool"/>, <see cref="int"/>, <see cref="long"/>,
+    /// <see cref="uint"/>, <see cref="ulong"/>, <see cref="double"/>, <see cref="decimal"/>, <see cref="DateTime"/>,
+    /// <see cref="object"/>, <c>List&lt;object?&gt;</c> and <c>Dictionary&lt;string, object?&gt;</c>, so values of
+    /// those types need nothing under trimming or native AOT. A value of any other type must be discoverable by a
+    /// registered <see cref="System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver"/>
     /// (see <see cref="BiDiDriver.RegisterTypeInfoResolverAsync(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver, CancellationToken)"/>),
     /// or the command will fail at send time with a <see cref="WebDriverBiDiSerializationException"/> wrapping
     /// the <see cref="NotSupportedException"/> that names the type.

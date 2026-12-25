@@ -17,8 +17,8 @@ public class SimulateDescriptorResponseCommandParameters : CommandParameters<Sim
     /// </summary>
     /// <param name="browsingContextId">The ID of the browsing context for which to simulate the descriptor response on the Bluetooth adapter.</param>
     /// <param name="address">The address of the simulated device.</param>
-    /// <param name="serviceUuid">The UUID of the service to simulate.</param>
-    /// <param name="characteristicUuid">The UUID of the characteristic to simulate.</param>
+    /// <param name="serviceUuid">The UUID of the service that contains the characteristic.</param>
+    /// <param name="characteristicUuid">The UUID of the characteristic that contains the descriptor.</param>
     /// <param name="descriptorUuid">The UUID of the descriptor to simulate.</param>
     /// <param name="type">The <see cref="SimulateDescriptorResponseType"/> value for the type of simulation for the descriptor response.</param>
     /// <param name="code">The code of the simulated descriptor response.</param>
@@ -52,13 +52,13 @@ public class SimulateDescriptorResponseCommandParameters : CommandParameters<Sim
     public string Address { get; set; }
 
     /// <summary>
-    /// Gets or sets the UUID of the service to simulate.
+    /// Gets or sets the UUID of the service that contains the characteristic.
     /// </summary>
     [JsonPropertyName("serviceUuid")]
     public string ServiceUuid { get; set; }
 
     /// <summary>
-    /// Gets or sets the UUID of the characteristic to simulate.
+    /// Gets or sets the UUID of the characteristic that contains the descriptor.
     /// </summary>
     [JsonPropertyName("characteristicUuid")]
     public string CharacteristicUuid { get; set; }

@@ -49,7 +49,7 @@ All commands in this module accept optional `timeoutOverride` and `CancellationT
 
 ## Viewport Emulation
 
-Viewport emulation (setting viewport dimensions, device pixel ratio, and common device presets) is provided by the **BrowsingContext** module, not the Emulation module. See the [Browsing Context Module](browsing-context.md#setting-viewport) guide for details and code examples.
+Viewport emulation (setting viewport dimensions and device pixel ratio) is provided by the **BrowsingContext** module, not the Emulation module. See the [Browsing Context Module](browsing-context.md#setting-viewport) guide for details and code examples.
 
 ## User Agent Override
 

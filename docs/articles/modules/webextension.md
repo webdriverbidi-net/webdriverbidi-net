@@ -76,7 +76,7 @@ the extension as a zip archive, or install it unpacked from a directory.
 
 | Browser | Support Level | Format |
 |---------|---------------|--------|
-| Chrome/Edge | ✅ Full support | zip archive, unpacked |
+| Chrome/Edge | ⚠️ Unpacked only | unpacked (archive and base64 forms are rejected) |
 | Firefox | ⚠️ Different API | zip archive, unpacked |
 | Safari | ⚠️ Limited | App extensions |
 

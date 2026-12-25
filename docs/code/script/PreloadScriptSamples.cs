@@ -366,17 +366,9 @@ public static class PreloadScriptSamples
             }
             """;
 
-        List<RemoteValueDictionary> fetchCalls = new List<RemoteValueDictionary>();
-
-        driver.Script.OnMessage.AddObserver((MessageEventArgs e) =>
-        {
-            if (e.ChannelId == "fetchInterceptor" &&
-                e.Data.As<KeyValuePairCollectionRemoteValue>().Value is RemoteValueDictionary data)
-            {
-                fetchCalls.Add(data);
-                Console.WriteLine($"🌐 Fetch intercepted: {data["url"].As<StringRemoteValue>().Value}");
-            }
-        });
+        // A data collector accumulates the channel's messages safely for later inspection
+        using EventDataCollector<MessageEventArgs> fetchCollector =
+            driver.Script.OnMessage.AddDataCollector(e => e.ChannelId == "fetchInterceptor");
 
         ChannelValue channel = new ChannelValue(new ChannelProperties("fetchInterceptor"));
 
@@ -391,7 +383,15 @@ public static class PreloadScriptSamples
             new NavigateCommandParameters(contextId, "https://jsonplaceholder.typicode.com")
             { Wait = ReadinessState.Complete });
 
-        await Task.Delay(2000);  // Wait for fetch calls
+        // Fetches made while the page loaded have been reported by now; later ones are collected too
+        IReadOnlyList<MessageEventArgs> fetchCalls = fetchCollector.GetCollectedEventData();
+        foreach (MessageEventArgs e in fetchCalls)
+        {
+            if (e.Data.As<KeyValuePairCollectionRemoteValue>().Value is RemoteValueDictionary data)
+            {
+                Console.WriteLine($"🌐 Fetch intercepted: {data["url"].As<StringRemoteValue>().Value}");
+            }
+        }
 
         Console.WriteLine($"\n📊 Total fetch calls: {fetchCalls.Count}");
         #endregion

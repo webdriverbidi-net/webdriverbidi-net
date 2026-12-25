@@ -122,7 +122,7 @@ answered with `invalid argument`.
 1. **Set behavior before navigation**: Configure the virtual wallet before navigating to the page that triggers a credential request.
 2. **Clear behavior between tests**: Call `SetVirtualWalletBehaviorAsync` with `VirtualWalletAction.Clear` after each test to avoid state leaking between test cases.
 3. **Use context scoping for isolation**: When running multiple contexts in parallel, scope the wallet behavior to a specific context to prevent interference.
-4. **Match the response shape to your protocol**: `Respond` requires `Protocol` as well as `Response`, and the `Response` dictionary must conform to the structure expected by the protocol you name.
+4. **Match the response shape to your protocol**: `Respond` requires `Protocol` as well as `Response`, and the `Response` dictionary must conform to the structure expected by the protocol you name. The browser validates it before resolving the page's request: an `org-iso-mdoc` response must have a `response` member, and an `openid4vp-v1-*` response must have `response` or `error` and must not have `vp_token`. Data that fails the check rejects the page's request with a `SecurityError`.
 5. **Test all action paths**: Verify your application handles `Decline`, `Respond`, and `Wait` (timeout) outcomes.
 
 ## Common Issues

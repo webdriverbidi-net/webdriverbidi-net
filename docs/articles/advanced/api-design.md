@@ -64,7 +64,7 @@ The static property returns a typed *value* to assign to a specific property on 
 
 Assigning C# `null` to either property omits it from the JSON payload entirely, leaving the current value on the remote end unchanged. The sentinel is the only way to emit an explicit JSON `null` for these fields.
 
-BIDI014 does **not** apply to property-level sentinel classes. Using `new SetViewportCommandParameters()` without any properties is valid — it sends a command that leaves both viewport and device pixel ratio at their current values.
+BIDI014 does **not** apply to property-level sentinel classes. The command still needs its scope: set exactly one of `BrowsingContextId` and `UserContexts`, or the remote end rejects it as an invalid argument. A command-level reset needs its scope too, as the `Contexts` list in the sample above shows.
 
 ### Optional List Properties
 
@@ -140,7 +140,7 @@ Values are exposed as `ReceivedDataDictionary` entries: strings, `bool`, `long` 
 
 **Note:** The remote end must support the extension fields you send. Sending unknown properties may be ignored or cause an error depending on the implementation. Consult the protocol specification or your browser/driver documentation for supported extensions.
 
-**AOT and trimming:** Because `AdditionalData` is typed as `Dictionary<string, object?>`, values stored in it are serialized through reflection-based `JsonSerializer` overloads rather than the source-generated context. This is not compatible with native AOT or IL trimming unless every value's runtime type is registered via [`BiDiDriver.RegisterTypeInfoResolverAsync`](../../api/WebDriverBiDi.BiDiDriver.yml) before the command is sent. The [BIDI022](analyzers.md#available-analyzers) analyzer flags every write to `AdditionalData` as a reminder. See [AOT Compatibility](aot-compatibility.md) for the pattern.
+**AOT and trimming:** Because `AdditionalData` is typed as `Dictionary<string, object?>`, each value is serialized by its runtime type when the command is sent. The library's own context registers `string`, `bool`, `int`, `long`, `uint`, `ulong`, `double`, `decimal`, `DateTime`, `object`, `List<object?>` and `Dictionary<string, object?>`, so values of those types need nothing under native AOT or IL trimming; a value of any other type needs a context that includes it, registered via [`BiDiDriver.RegisterTypeInfoResolverAsync`](../../api/WebDriverBiDi.BiDiDriver.yml) before the command is sent. The [BIDI022](analyzers.md#available-analyzers) analyzer flags writes whose value is not one of those types. See [AOT Compatibility](aot-compatibility.md) for the pattern.
 
 ## Timeout and Cancellation
 

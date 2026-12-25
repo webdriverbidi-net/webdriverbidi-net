@@ -32,8 +32,9 @@ public enum ErrorCode
     /// A command failed because the referenced shadow root is no longer attached to the DOM.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("detached shadow root")]
     DetachedShadowRoot,
@@ -43,8 +44,9 @@ public enum ErrorCode
     /// events is obscuring the element that was requested clicked.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("element click intercepted")]
     ElementClickIntercepted,
@@ -53,8 +55,9 @@ public enum ErrorCode
     /// A command could not be completed because the element is not pointer- or keyboard interactable.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("element not interactable")]
     ElementNotInteractable,
@@ -64,8 +67,9 @@ public enum ErrorCode
     /// result of an expired or invalid TLS certificate.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("insecure certificate")]
     InsecureCertificate,
@@ -80,8 +84,9 @@ public enum ErrorCode
     /// An illegal attempt was made to set a cookie under a different domain than the current page.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("invalid cookie domain")]
     InvalidCookieDomain,
@@ -91,8 +96,9 @@ public enum ErrorCode
     /// to clear an element that isn't both editable and resettable.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("invalid element state")]
     InvalidElementState,
@@ -119,8 +125,9 @@ public enum ErrorCode
     /// An error occurred while executing JavaScript supplied by the user.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("javascript error")]
     JavascriptError,
@@ -149,8 +156,9 @@ public enum ErrorCode
     /// cookies of session's current browsing context's active document.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("no such cookie")]
     NoSuchCookie,
@@ -244,8 +252,9 @@ public enum ErrorCode
     /// The element does not have a shadow root.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("no such shadow root")]
     NoSuchShadowRoot,
@@ -272,8 +281,9 @@ public enum ErrorCode
     /// A command to switch to a window could not be satisfied because the window could not be found.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("no such window")]
     NoSuchWindow,
@@ -282,8 +292,9 @@ public enum ErrorCode
     /// A script did not complete before its timeout expired.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("script timeout error")]
     ScriptTimeoutError,
@@ -298,8 +309,9 @@ public enum ErrorCode
     /// A command failed because the referenced element is no longer attached to the DOM.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("stale element reference")]
     StaleElementReference,
@@ -308,8 +320,9 @@ public enum ErrorCode
     /// An operation did not complete before its timeout expired.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("timeout")]
     Timeout,
@@ -357,8 +370,9 @@ public enum ErrorCode
     /// A modal dialog was open, blocking this operation.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("unexpected alert open")]
     UnexpectedAlertOpen,
@@ -379,8 +393,9 @@ public enum ErrorCode
     /// The requested command matched a known URL but did not match any method for that URL.
     /// </summary>
     /// <remarks>
-    /// A WebDriver classic error code, not defined by the WebDriver BiDi specification. It is included because
-    /// remote ends built on a classic WebDriver implementation have been observed to return it.
+    /// The WebDriver BiDi specification does not define this error code, but the Web Bluetooth specification's
+    /// WebDriver BiDi commands return it, and remote ends built on a classic WebDriver implementation have been
+    /// observed to return it as well.
     /// </remarks>
     [StringEnumValue("unknown method")]
     UnknownMethod,

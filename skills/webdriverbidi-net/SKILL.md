@@ -78,7 +78,7 @@ NavigateCommandResult result = await driver.BrowsingContext.NavigateAsync(naviga
 Console.WriteLine(result.Url);
 ```
 
-Optional lists on parameters are read-only and already initialized: add to them (`parameters.Contexts.Add(id)`), never assign them. The exceptions are the nullable `Headers` and `Cookies` of the network continue and provide commands, and the `ClientHintsMetadata` lists, where `null` omits the field and an empty list sends `[]`: initialize those with `??=` before adding.
+Optional lists on parameters are read-only and already initialized: add to them (`parameters.Contexts.Add(id)`), never assign them. The exceptions are the nullable `Headers` and `Cookies` of the network continue and provide commands, and `ClientHintsMetadata.Brands` and `FullVersionList` (its `FormFactors` is get-only), where `null` omits the field and an empty list sends `[]`: initialize those with `??=` before adding.
 
 ## Events
 

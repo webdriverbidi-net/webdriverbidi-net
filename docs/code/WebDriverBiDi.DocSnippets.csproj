@@ -15,6 +15,8 @@
          ObservableEvent.EventName rather than string literals, so a sample that did otherwise would
          teach the opposite of the guidance, and the analyzer keeps every sample honest about it.
          BIDI017 is not suppressed either: the samples initialize every nullable list before adding to it.
+         BIDI023 is not suppressed: the articles tell readers to await before issuing a module command from
+         a handler, and every sample that does so awaits first.
 
          BIDI009 is suppressed for the same reason, not because it misfires: a snippet that exists to
          show a timeout override or a method signature constructs its driver with `new BiDiDriver()` and
@@ -28,7 +30,7 @@
          BIDI030 and BIDI043, whose subjects — disposing without stopping, an async void handler, a value
          outside the specification range, and starting a capture session twice — a sample has no
          reason to exhibit. -->
-    <NoWarn>$(NoWarn);CS1998;BIDI004;BIDI005;BIDI006;BIDI007;BIDI008;BIDI009;BIDI013;BIDI014;BIDI016;BIDI021;BIDI022;BIDI023;BIDI031;BIDI041</NoWarn>
+    <NoWarn>$(NoWarn);CS1998;BIDI004;BIDI005;BIDI006;BIDI007;BIDI008;BIDI009;BIDI013;BIDI014;BIDI016;BIDI021;BIDI022;BIDI031;BIDI041</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

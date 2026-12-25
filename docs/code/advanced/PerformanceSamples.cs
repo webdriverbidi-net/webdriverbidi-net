@@ -690,6 +690,7 @@ public class PerformanceSamples
 
         driver.Network.OnBeforeRequestSent.AddObserver(async (e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             if (!e.IsBlocked)
             {
                 return;

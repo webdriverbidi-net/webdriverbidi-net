@@ -226,8 +226,8 @@ public class ErrorHandlingSamples
                     .ToList();
 
                 // WebDriverBiDiProtocolException is raised for error responses that match no
-                // pending command (UnexpectedErrorBehavior); deserialization failures are
-                // collected as WebDriverBiDiSerializationException.
+                // pending command (UnexpectedErrorBehavior); a malformed event payload is
+                // collected as the JsonException the deserializer threw.
                 var protocolErrors = ex.InnerExceptions
                     .OfType<WebDriverBiDiProtocolException>()
                     .ToList();
@@ -423,8 +423,9 @@ public class ErrorHandlingSamples
             (e) => Console.WriteLine($"Log entry: {e.Text}"),
             ObservableEventHandlerOptions.RunHandlerSynchronously);
 
-        // Queued to the thread pool: the reader task moves on at once, so a handler that performs I/O, or
-        // drives the driver, does not hold up the events behind it.
+        // Asynchronous: the reader task runs a Task-returning handler only until its first incomplete await,
+        // then moves on, so a handler that performs I/O, or drives the driver, does not hold up the events
+        // behind it once it yields. (Only an Action<T> handler is queued to the thread pool whole.)
         driver.Log.OnEntryAdded.AddObserver(
             async (e) => await ArchiveLogEntryAsync(e),
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
@@ -1177,9 +1178,9 @@ public class ErrorHandlingSamples
         {
             // Handle protocol errors
         }
-        catch (TaskCanceledException ex)
+        catch (OperationCanceledException ex)
         {
-            // Handle cancellation
+            // Handle cancellation (TaskCanceledException derives from it)
         }
         #endregion
     }
@@ -1305,9 +1306,7 @@ public class ResilientDriver
             {
                 return await operation(driver);
             }
-            catch (WebDriverBiDiException ex) when (
-                ex.Message.Contains("WebSocket") ||
-                ex.Message.Contains("connection"))
+            catch (WebDriverBiDiConnectionException ex)
             {
                 lastException = ex;
                 attempt++;

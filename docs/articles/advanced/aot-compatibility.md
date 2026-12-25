@@ -133,7 +133,7 @@ serializes the command envelope itself.
 
 ## Best Practices
 
-1. **Always create a `JsonSerializerContext` for custom modules** — even if you don't target AOT today, this future-proofs your code and avoids reflection overhead.
+1. **Always create a `JsonSerializerContext` for custom modules** — even if you don't target AOT today, this makes the module ready for native AOT and trimming. It does not speed up a JIT build: where reflection is available, the transport consults the reflection-based resolver first, and a registered context is used only where reflection is not.
 2. **Register resolvers before starting** — `RegisterTypeInfoResolverAsync` must be called before `StartAsync`. Attempting to register after connecting throws an exception.
 3. **Register your payload types only** — your parameters, results and event args. The transport handles the response and event envelopes itself.
 4. **Test in AOT mode** — publish your application with `dotnet publish -p:PublishAot=true` and verify end-to-end behavior.

@@ -229,7 +229,7 @@ The events, intercepts, and data collectors above are the building blocks for re
 ### Missing Response Bodies
 
 - Data collector must be added before navigation
-- Ensure sufficient memory allocated
+- Ensure `MaxEncodedDataSize` is large enough: it limits the size of each body the collector keeps, and a larger body is not collected
 - Check that `DisownCollectedData` is set appropriately
 
 ### Intercepts Not Working

@@ -200,7 +200,7 @@ URL fragment), `OnDomContentLoaded`, `OnLoad`, `OnNavigationFailed`, and `OnNavi
 
 Three further events accompany a navigation but carry their own argument types: `OnHistoryUpdated`
 (`HistoryUpdatedEventArgs`), `OnDownloadWillBegin` (`DownloadWillBeginEventArgs`) and `OnDownloadEnd`
-(`DownloadEndEventArgs`). The sample below subscribes to those alongside the navigation events.
+(`DownloadEndEventArgs`). The sample below adds observers for those alongside the navigation events; subscribe to each event with `Session.SubscribeAsync` for the remote end to send it.
 
 [!code-csharp[Navigation Events](../../code/modules/BrowsingContextModuleSamples.cs#NavigationEvents)]
 
@@ -208,10 +208,11 @@ Three further events accompany a navigation but carry their own argument types: 
 
 `OnContextCreated` carries `ContextCreatedEventArgs` and `OnContextDestroyed` carries
 `ContextDestroyedEventArgs`. Both expose the same context properties as a `BrowsingContextInfo` in a
-`GetTreeAsync` result (`BrowsingContextId`, `Url`, `UserContextId`, `ClientWindowId`, `OriginalOpener`,
-`Parent`, and `Children`). `ContextCreatedEventArgs` adds `HasPlannedNavigation`,
-which is `true` when the browser will navigate the new context right after the event is sent. In that
-case, `Url` is usually the initial `about:blank` rather than the page the context will load.
+`GetTreeAsync` result (`BrowsingContextId`, `Url`, `Title`, `UserContextId`, `ClientWindowId`, `OriginalOpener`,
+`Parent`, and `Children`). `ContextCreatedEventArgs` adds `HasPlannedNavigation`, a `bool?` that is `true` when
+the browser will navigate the new context right after the event is sent, and `null` when the remote end omits the
+field, as the Chromium mapper does. When it is `true`, `Url` is usually the initial `about:blank` rather than the
+page the context will load.
 
 [!code-csharp[Context Lifecycle Events](../../code/modules/BrowsingContextModuleSamples.cs#ContextLifecycleEvents)]
 
