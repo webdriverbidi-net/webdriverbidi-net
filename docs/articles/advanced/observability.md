@@ -89,7 +89,8 @@ its lifetime, including across reconnects; read it from the connection object to
 `sessionId` is a GUID assigned to each session the transport opens, so it changes on every reconnect and
 distinguishes the work of one session from the next on the same connection. It is empty on `ConnectionOpening`,
 which precedes the session it opens, on the module and event registration events, which are only legal while
-the transport is disconnected, and on events raised by a `Connection` used without a `Transport`, which has no
+the transport is disconnected, on the `ConnectionError` a `Connection` raises when its receive loop faults, which
+the connection reports itself, and on events raised by a `Connection` used without a `Transport`, which has no
 sessions. `AsyncHandlerTaskCount` carries neither: it is a process-wide counter shared by every driver.
 
 ### Command Execution

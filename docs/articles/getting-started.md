@@ -187,7 +187,7 @@ The `BiDiDriver` is the main entry point for all WebDriver BiDi operations. The 
 > **Tip:** By default, event handler exceptions and problems with messages from the browser never throw.
 > They are reported only through the driver's diagnostic events, which nothing may be watching. During
 > development, set the error behaviors to `TransportErrorBehavior.Terminate` so that problems surface as
-> exceptions:
+> exceptions (add `using WebDriverBiDi.Protocol;` for `TransportErrorBehavior`):
 >
 > ```csharp
 > BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));

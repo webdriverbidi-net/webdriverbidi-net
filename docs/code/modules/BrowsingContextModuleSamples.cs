@@ -676,12 +676,12 @@ public static class BrowsingContextModuleSamples
         string url)
     {
         #region WaitforPageLoadPattern
+        EventObserver<NavigationEventArgs> observer =
+            driver.BrowsingContext.OnLoad.AddObserver((e) => { });
+
         SubscribeCommandParameters subscribe =
             new SubscribeCommandParameters(driver.BrowsingContext.OnLoad.EventName);
         await driver.Session.SubscribeAsync(subscribe);
-
-        EventObserver<NavigationEventArgs> observer =
-            driver.BrowsingContext.OnLoad.AddObserver((e) => { });
 
         observer.StartCapturingTasks();
         await driver.BrowsingContext.NavigateAsync(

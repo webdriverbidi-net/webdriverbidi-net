@@ -130,8 +130,6 @@ public static class BluetoothModuleSamples
         await driver.Bluetooth.SimulatePreconnectedPeripheralAsync(deviceParams);
 
         // requestDevice opens a device chooser; answer it by picking the first device offered
-        await driver.Session.SubscribeAsync(
-            new SubscribeCommandParameters(driver.Bluetooth.OnRequestDevicePromptUpdated.EventName));
         using EventObserver<RequestDevicePromptUpdatedEventArgs> promptObserver =
             driver.Bluetooth.OnRequestDevicePromptUpdated.AddObserver(async e =>
             {
@@ -139,6 +137,8 @@ public static class BluetoothModuleSamples
                 await driver.Bluetooth.HandleRequestDevicePromptAsync(
                     new HandleRequestDevicePromptAcceptCommandParameters(e.BrowsingContextId, e.PromptId, e.Devices[0].DeviceId));
             }, ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        await driver.Session.SubscribeAsync(
+            new SubscribeCommandParameters(driver.Bluetooth.OnRequestDevicePromptUpdated.EventName));
 
         await driver.BrowsingContext.NavigateAsync(
             new NavigateCommandParameters(contextId, "https://example.com")
@@ -194,8 +194,6 @@ public static class BluetoothModuleSamples
         }
 
         // The chooser offers every matching device; report them and pick the last
-        await driver.Session.SubscribeAsync(
-            new SubscribeCommandParameters(driver.Bluetooth.OnRequestDevicePromptUpdated.EventName));
         using EventObserver<RequestDevicePromptUpdatedEventArgs> promptObserver =
             driver.Bluetooth.OnRequestDevicePromptUpdated.AddObserver(async e =>
             {
@@ -204,6 +202,8 @@ public static class BluetoothModuleSamples
                 await driver.Bluetooth.HandleRequestDevicePromptAsync(
                     new HandleRequestDevicePromptAcceptCommandParameters(e.BrowsingContextId, e.PromptId, e.Devices[^1].DeviceId));
             }, ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        await driver.Session.SubscribeAsync(
+            new SubscribeCommandParameters(driver.Bluetooth.OnRequestDevicePromptUpdated.EventName));
 
         EvaluateResult result = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(
@@ -237,12 +237,6 @@ public static class BluetoothModuleSamples
         await driver.Bluetooth.SimulatePreconnectedPeripheralAsync(deviceParams);
 
         // Answer the device chooser, then the page's GATT connection attempt (0 is success)
-        await driver.Session.SubscribeAsync(
-            new SubscribeCommandParameters(
-                [
-                    driver.Bluetooth.OnRequestDevicePromptUpdated.EventName,
-                    driver.Bluetooth.OnGattConnectionAttempted.EventName,
-                ]));
         using EventObserver<RequestDevicePromptUpdatedEventArgs> promptObserver =
             driver.Bluetooth.OnRequestDevicePromptUpdated.AddObserver(async e =>
             {
@@ -257,6 +251,12 @@ public static class BluetoothModuleSamples
                 await driver.Bluetooth.SimulateGattConnectionResponseAsync(
                     new SimulateGattConnectionResponseCommandParameters(e.BrowsingContextId, e.Address, 0));
             }, ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        await driver.Session.SubscribeAsync(
+            new SubscribeCommandParameters(
+                [
+                    driver.Bluetooth.OnRequestDevicePromptUpdated.EventName,
+                    driver.Bluetooth.OnGattConnectionAttempted.EventName,
+                ]));
 
         EvaluateResult result = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(

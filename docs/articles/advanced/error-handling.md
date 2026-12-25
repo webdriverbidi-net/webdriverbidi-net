@@ -235,7 +235,7 @@ Terminate mode stores exceptions from event handlers and throws them when you se
 
 | Mode | Event Handler Exceptions | Protocol Errors | Command Errors | When Error Surfaces |
 |------|-------------------------|-----------------|----------------|---------------------|
-| **Ignore (default)** | Discarded and logged, including exceptions from asynchronously run handlers when those tasks are not capture-session-owned | Discarded and logged | Always throws immediately | Never |
+| **Ignore (default)** | Neither stored nor thrown; raised on `OnEventHandlerErrorOccurred`, including exceptions from asynchronously run handlers when those tasks are not capture-session-owned | Discarded and logged | Always throws immediately | Never |
 | **Collect** | Stored in list, including exceptions from asynchronously run handlers when those tasks are not capture-session-owned | Stored in list | Always throws immediately | When driver stopped |
 | **Terminate** | Throws on next command, including exceptions from asynchronously run handlers when those tasks are not capture-session-owned | Throws on next command | Always throws immediately | Synchronization point (next command); `WebDriverBiDiException` for one error, `AggregateException` for several |
 

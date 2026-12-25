@@ -8,7 +8,7 @@ namespace WebDriverBiDi.UserAgentClientHints;
 using System.Text.Json.Serialization;
 
 /// <summary>
-/// Provides parameters for the overriding client hints for the browser.
+/// Provides the client hints metadata with which to override the values the browser reports.
 /// </summary>
 public class ClientHintsMetadata
 {

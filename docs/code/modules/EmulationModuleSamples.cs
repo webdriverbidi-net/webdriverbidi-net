@@ -898,10 +898,11 @@ public class EmulationModuleSamples
                     new ContextTarget(contextId),
                     true));
 
-            if (result is EvaluateResultSuccess success)
+            // The result is a string only when the element exists
+            if (result is EvaluateResultSuccess success &&
+                success.Result is StringRemoteValue detectedLocation)
             {
-                string? detectedLocation = success.Result.As<StringRemoteValue>().Value;
-                Console.WriteLine($"Detected: {detectedLocation}");
+                Console.WriteLine($"Detected: {detectedLocation.Value}");
             }
         }
         #endregion

@@ -25,7 +25,7 @@ public class NoneSourceActions : SourceActions
     /// <summary>
     /// Initializes a new instance of the <see cref="NoneSourceActions"/> class.
     /// </summary>
-    /// <param name="sourceId">The unique ID of the null (pause-only) input source.</param>
+    /// <param name="sourceId">The unique ID of the null input source.</param>
     public NoneSourceActions(string sourceId)
         : base(sourceId)
     {

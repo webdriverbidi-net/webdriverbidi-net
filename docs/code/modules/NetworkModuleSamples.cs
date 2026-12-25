@@ -6,6 +6,7 @@
 
 namespace WebDriverBiDi.Docs.Code.Modules;
 
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using WebDriverBiDi;
@@ -383,9 +384,10 @@ public static class NetworkModuleSamples
     public static async Task GetResponseBody(
         BiDiDriver driver,
         string collectorId,
-        List<string> capturedBodies)
+        ConcurrentBag<string> capturedBodies)
     {
         #region GetResponseBody
+        // capturedBodies is a ConcurrentBag<string>: the handlers run concurrently
         driver.Network.OnResponseCompleted.AddObserver(async (ResponseCompletedEventArgs e) =>
         {
             await Task.Yield(); // Leave the dispatching thread before issuing a command
@@ -732,8 +734,9 @@ public static class NetworkModuleSamples
         string contextId)
     {
         #region CaptureCompleteHTTPTransaction
-        Dictionary<string, HttpTransaction> transactions =
-            new Dictionary<string, HttpTransaction>();
+        // The handlers run concurrently, so the collection must be thread-safe
+        ConcurrentDictionary<string, HttpTransaction> transactions =
+            new ConcurrentDictionary<string, HttpTransaction>();
 
         // Set up data collector
         AddDataCollectorCommandParameters addParams =
@@ -825,6 +828,7 @@ public static class NetworkModuleSamples
 /// <summary>
 /// Helper class for HTTP transaction capture pattern.
 /// </summary>
+#region HttpTransactionClass
 public class HttpTransaction
 {
     public RequestData Request { get; set; } = null!;
@@ -832,4 +836,5 @@ public class HttpTransaction
     public string? RequestBody { get; set; }
     public string? ResponseBody { get; set; }
 }
+#endregion
 
