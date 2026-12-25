@@ -1445,4 +1445,38 @@ public class BiDiDriver002AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver002_EventRegistrationAfterStartAnalyzer>(testCode);
     }
+
+    [Fact]
+    public async Task RegisterEvent_UnderBranchInLoopThatStopsTheDriver_ReportsNothing()
+    {
+        // A registration under a branch in a loop body may first run on a later iteration, which an earlier one entered
+        // with the driver stopped.
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, int count)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.StartAsync(url);
+                        for (int i = 0; i < count; i++)
+                        {
+                            if (i > 0)
+                            {
+                                driver.RegisterEvent<string>("test.event", async (e) => { });
+                            }
+
+                            await driver.StopAsync();
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver002_EventRegistrationAfterStartAnalyzer>(testCode);
+    }
 }
