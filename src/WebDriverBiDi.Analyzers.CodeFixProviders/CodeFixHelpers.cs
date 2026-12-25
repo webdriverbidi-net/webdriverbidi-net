@@ -137,7 +137,7 @@ internal static class CodeFixHelpers
         // The handler need not be written first: AddObserver(handlerOptions: …, handler: …) binds the
         // same overload, and reading Arguments[0] would inspect the option instead.
         ArgumentSyntax lambdaArgument = GetHandlerArgument(invocation);
-        if (lambdaArgument.Expression is not AnonymousFunctionExpressionSyntax lambda)
+        if (GetWrittenHandler(lambdaArgument) is not AnonymousFunctionExpressionSyntax lambda)
         {
             return;
         }
@@ -205,6 +205,46 @@ internal static class CodeFixHelpers
         return arguments.First(argument => argument.NameColon is null);
     }
 
+    /// <summary>
+    /// Gets the handler expression an argument holds, inside the parentheses and casts written around it:
+    /// the lambda of <c>AddObserver((Func&lt;EntryAddedEventArgs, Task&gt;)(e =&gt; ...))</c>.
+    /// </summary>
+    /// <param name="handlerArgument">The handler argument.</param>
+    /// <returns>The expression inside the wrappers.</returns>
+    private static ExpressionSyntax GetWrittenHandler(ArgumentSyntax handlerArgument)
+    {
+        ExpressionSyntax handler = handlerArgument.Expression;
+        while (true)
+        {
+            switch (handler)
+            {
+                case ParenthesizedExpressionSyntax parenthesized:
+                    handler = parenthesized.Expression;
+                    break;
+                case CastExpressionSyntax cast:
+                    handler = cast.Expression;
+                    break;
+                default:
+                    return handler;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Finds the <c>AddObserver</c> invocation whose handler holds a node, however its receiver is written:
+    /// <c>observable.AddObserver(...)</c> or <c>observable?.AddObserver(...)</c>.
+    /// </summary>
+    /// <param name="node">A node inside the handler.</param>
+    /// <returns>The invocation, or <see langword="null"/> when no <c>AddObserver</c> call encloses the node.</returns>
+    internal static InvocationExpressionSyntax? FindEnclosingAddObserver(SyntaxNode node)
+    {
+        return node.AncestorsAndSelf()
+            .OfType<InvocationExpressionSyntax>()
+            .FirstOrDefault(invocation => invocation.Expression
+                is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AddObserver" }
+                or MemberBindingExpressionSyntax { Name.Identifier.ValueText: "AddObserver" });
+    }
+
     private static async Task<Document> ApplyHandlerFixAsync(
         Document document,
         InvocationExpressionSyntax invocation,
@@ -256,7 +296,7 @@ internal static class CodeFixHelpers
             ArgumentSyntax originalHandlerArgument = GetHandlerArgument(invocation);
             string lambdaLineIndentation = GetLineIndentation(originalHandlerArgument.Expression);
             ArgumentSyntax handlerArgument = newArgumentList.Arguments[invocation.ArgumentList.Arguments.IndexOf(originalHandlerArgument)];
-            AnonymousFunctionExpressionSyntax lambda = (AnonymousFunctionExpressionSyntax)handlerArgument.Expression;
+            AnonymousFunctionExpressionSyntax lambda = (AnonymousFunctionExpressionSyntax)GetWrittenHandler(handlerArgument);
             AnonymousFunctionExpressionSyntax rewrittenLambda = convertToAsync
                 ? ConvertToAsyncLambda(lambda, endOfLine, lambdaLineIndentation)
                 : InsertYieldIntoAsyncLambda(lambda, endOfLine, lambdaLineIndentation);
