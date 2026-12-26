@@ -7,6 +7,29 @@ using WebDriverBiDi.Storage;
 public class PartialCookieExtensionsTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TestCanSetPartitionKey(bool hasCrossSiteAncestor)
+    {
+        PartialCookie target = new("myCookie", BytesValue.FromString("myValue"), "example.com");
+        Assert.Null(target.PartitionKey);
+
+        CookiePartitionKey partitionKey = new("https://example.com", hasCrossSiteAncestor);
+        target.PartitionKey = partitionKey;
+        Assert.Equal(partitionKey, target.PartitionKey);
+        KeyValuePair<string, object?> entry = Assert.Single(target.AdditionalData);
+        Assert.Equal("goog:partitionKey", entry.Key);
+        Dictionary<string, object?> members = Assert.IsType<Dictionary<string, object?>>(entry.Value);
+        Assert.Equal(2, members.Count);
+        Assert.Equal("https://example.com", members["topLevelSite"]);
+        Assert.Equal(hasCrossSiteAncestor, members["hasCrossSiteAncestor"]);
+
+        target.PartitionKey = null;
+        Assert.Null(target.PartitionKey);
+        Assert.Empty(target.AdditionalData);
+    }
+
+    [Theory]
     [InlineData(CookiePriority.Low, "Low")]
     [InlineData(CookiePriority.Medium, "Medium")]
     [InlineData(CookiePriority.High, "High")]

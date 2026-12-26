@@ -19,9 +19,19 @@ public static class CookieExtensions
     extension(Cookie cookie)
     {
         /// <summary>
+        /// Gets a value indicating whether the cookie has an opaque partition key, which the browser does not send.
+        /// </summary>
+        public bool? IsPartitionKeyOpaque => AdditionalDataValues.Get(cookie.AdditionalData, "goog:partitionKeyOpaque") as bool?;
+
+        /// <summary>
         /// Gets a value indicating whether the cookie lasts only until the browser closes.
         /// </summary>
         public bool? IsSession => AdditionalDataValues.Get(cookie.AdditionalData, "goog:session") as bool?;
+
+        /// <summary>
+        /// Gets the key of the partition that holds the cookie, or <see langword="null"/> if the cookie is not partitioned.
+        /// </summary>
+        public CookiePartitionKey? PartitionKey => CookieFieldValues.ParsePartitionKey(AdditionalDataValues.Get(cookie.AdditionalData, "goog:partitionKey"));
 
         /// <summary>
         /// Gets the priority of the cookie.

@@ -19,6 +19,16 @@ public static class PartialCookieExtensions
     extension(PartialCookie cookie)
     {
         /// <summary>
+        /// Gets or sets the key of the partition to put the cookie in, which takes precedence over the partition of
+        /// the command. A partitioned cookie must also be secure.
+        /// </summary>
+        public CookiePartitionKey? PartitionKey
+        {
+            get => CookieFieldValues.ParsePartitionKey(AdditionalDataValues.Get(cookie.AdditionalData, "goog:partitionKey"));
+            set => AdditionalDataValues.Set(cookie.AdditionalData, "goog:partitionKey", CookieFieldValues.FormatPartitionKey(value));
+        }
+
+        /// <summary>
         /// Gets or sets the priority of the cookie. When <see langword="null"/>, the browser uses its default.
         /// </summary>
         public CookiePriority? Priority
