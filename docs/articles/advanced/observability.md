@@ -133,7 +133,7 @@ sessions. `AsyncHandlerTaskCount` carries neither: it is a process-wide counter 
 | Event | ID | Level | Description | Payload |
 |-------|---:|-------|-------------|---------|
 | `CustomModuleRegistered` | 19 | Info | Custom module registered | `connectionId`, `sessionId`, `moduleName` |
-| `CustomEventRegistered` | 20 | Info | Custom event type registered | `connectionId`, `sessionId`, `eventName`, `eventType` |
+| `CustomEventRegistered` | 20 | Info | Custom event type registered; for a registration by prefix, `eventName` is the prefix | `connectionId`, `sessionId`, `eventName`, `eventType` |
 
 ## Common Scenarios
 

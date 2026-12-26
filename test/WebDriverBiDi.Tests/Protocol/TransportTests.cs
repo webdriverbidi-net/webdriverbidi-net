@@ -3458,7 +3458,7 @@ public class TransportTests
     {
         TestWebSocketConnection connection = new();
         await using Transport transport = new(connection);
-        await transport.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver(), TestContext.Current.CancellationToken);
+        transport.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver());
     }
 
     [Fact]
@@ -3466,8 +3466,8 @@ public class TransportTests
     {
         TestWebSocketConnection connection = new();
         await using Transport transport = new(connection);
-        await transport.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver(), TestContext.Current.CancellationToken);
-        await transport.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver(), TestContext.Current.CancellationToken);
+        transport.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver());
+        transport.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver());
     }
 
     [Fact]
@@ -3476,26 +3476,22 @@ public class TransportTests
         TestWebSocketConnection connection = new();
         await using Transport transport = new(connection);
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
-        Assert.Contains("Cannot register a type info resolver after the transport is connected", (await Assert.ThrowsAnyAsync<InvalidOperationException>(async () => await transport.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver(), TestContext.Current.CancellationToken))).Message);
+        Assert.Contains("Cannot register a type info resolver after the transport is connected", Assert.ThrowsAny<InvalidOperationException>(() => transport.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver())).Message);
     }
 
     [Fact]
-    public async Task TestRegisterTypeInfoDuringConnectIsSynchronized()
+    public async Task TestRegisterTypeInfoResolverWhileConnectingThrows()
     {
         TestWebSocketConnection connection = new();
         await using TestTransport transport = new(connection);
-        Task firstCallerReadyTask = transport.EnableConnectLockConcurrencyTesting();
 
-        // Start ConnectAsync first; wait until it has entered the lock callback before
-        // starting RegisterTypeInfoResolverAsync. This guarantees ConnectAsync acquires
-        // the semaphore first and sets State before RegisterTypeInfoResolverAsync
-        // reads it, making the test deterministic regardless of thread scheduling.
-        Task connectTask = transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
-        await firstCallerReadyTask;
-        Task registerTask = transport.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver(), TestContext.Current.CancellationToken);
-        await connectTask;
+        // The transport raises its log messages only once it has published that it is connecting.
+        Exception? registrationException = null;
+        transport.OnLogMessage.AddObserver(_ => registrationException ??= Record.Exception(() => transport.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver())));
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
 
-        Assert.Contains("Cannot register a type info resolver after the transport is connected", (await Assert.ThrowsAnyAsync<InvalidOperationException>(async () => await registerTask)).Message);
+        InvalidOperationException exception = Assert.IsType<InvalidOperationException>(registrationException);
+        Assert.Contains("Cannot register a type info resolver after the transport is connected", exception.Message);
     }
 
     [Fact]
@@ -3503,7 +3499,7 @@ public class TransportTests
     {
         TestWebSocketConnection connection = new();
         await using TestTransport transport = new(connection);
-        await Assert.ThrowsAsync<ArgumentNullException>(async () => await transport.RegisterTypeInfoResolverAsync(null!, TestContext.Current.CancellationToken));
+        Assert.Throws<ArgumentNullException>(() => transport.RegisterTypeInfoResolver(null!));
     }
 
     [Fact]
@@ -3512,7 +3508,7 @@ public class TransportTests
         TestWebSocketConnection connection = new();
         TestTransport transport = new(connection);
         await transport.DisposeAsync();
-        ObjectDisposedException exception = await Assert.ThrowsAsync<ObjectDisposedException>(async () => await transport.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver(), TestContext.Current.CancellationToken));
+        ObjectDisposedException exception = Assert.Throws<ObjectDisposedException>(() => transport.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver()));
 
         // Asserting the exception type alone would not test the guard, so let's
         // also assert the type of the object disposed.
@@ -3648,7 +3644,7 @@ public class TransportTests
         // show that. An operation that always takes the lock, with no bound on the wait, completes only if the lock
         // was handed back; the outer bound only turns a lock that never comes back into a failure rather than a hang.
         transport.ConnectionLockTimeout = Timeout.InfiniteTimeSpan;
-        await transport.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver(), TestContext.Current.CancellationToken).WaitAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken);
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken).WaitAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -4062,7 +4058,7 @@ public class TransportTests
         // show that. An operation that always takes the lock, with no bound on the wait, completes only if the lock
         // was handed back; the outer bound only turns a lock that never comes back into a failure rather than a hang.
         transport.ConnectionLockTimeout = Timeout.InfiniteTimeSpan;
-        await transport.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver(), TestContext.Current.CancellationToken).WaitAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken);
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken).WaitAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -4876,7 +4872,7 @@ public class TransportTests
         Task reconnectTask = transport.ConnectAsync("ws://localhost", testCancellationToken);
         await lockHeld.Task;
         await Assert.ThrowsAsync<WebDriverBiDiTimeoutException>(
-            async () => await transport.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver(), testCancellationToken));
+            async () => await transport.ConnectAsync("ws://localhost", testCancellationToken));
 
         releaseLockHolder.TrySetResult();
         await reconnectTask;
@@ -5048,7 +5044,7 @@ public class TransportTests
         // show that. An operation that always takes the lock, with no bound on the wait, completes only if the lock
         // was handed back; the outer bound only turns a lock that never comes back into a failure rather than a hang.
         transport.ConnectionLockTimeout = Timeout.InfiniteTimeSpan;
-        await transport.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver(), testCancellationToken).WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+        await transport.ConnectAsync("ws://localhost", testCancellationToken).WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
 
         await transport.DisposeAsync();
     }
@@ -6238,7 +6234,7 @@ public class TransportTests
         // Registration rebuilds the serializer state; the rebuilt options must still carry the guard.
         TestWebSocketConnection connection = new();
         await using Transport transport = new(connection);
-        await transport.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver(), TestContext.Current.CancellationToken);
+        transport.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver());
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         JsonConverters.GuardedConsumerCommandParameters parameters = new();
         parameters.Nested.AdditionalData["label"] = "shadowingValue";

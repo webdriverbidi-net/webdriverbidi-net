@@ -1,5 +1,7 @@
 namespace WebDriverBiDi.Protocol;
 
+using System.Collections.Concurrent;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -8,7 +10,7 @@ using WebDriverBiDi.JsonConverters;
 using WebDriverBiDi.TestUtilities;
 
 /// <summary>
-/// Verifies that a resolver registered with <see cref="Transport.RegisterTypeInfoResolverAsync"/> actually
+/// Verifies that a resolver registered with <see cref="Transport.RegisterTypeInfoResolver"/> actually
 /// participates in (de)serialization. Under reflection the library's default resolver answers every type, so
 /// the source-generation proof is made against the same combination the transport builds:
 /// <c>JsonTypeInfoResolver.Combine(WebDriverBiDiJsonSerializerContext.Default, custom)</c>.
@@ -18,7 +20,7 @@ public class TypeInfoResolverRegistrationTests
     [Fact]
     public void TestLibraryContextAloneDoesNotResolveCustomTypes()
     {
-        // The premise of RegisterTypeInfoResolverAsync: without a registered resolver, the
+        // The premise of RegisterTypeInfoResolver: without a registered resolver, the
         // source-generated context knows nothing about a consumer's custom command types.
         Assert.Null(WebDriverBiDiJsonSerializerContext.Default.GetTypeInfo(typeof(CustomCommandParameters)));
         Assert.Null(WebDriverBiDiJsonSerializerContext.Default.GetTypeInfo(typeof(CustomCommandResult)));
@@ -27,7 +29,7 @@ public class TypeInfoResolverRegistrationTests
     [Fact]
     public void TestCombinedResolverRoundTripsCustomCommandUnderSourceGeneration()
     {
-        // Exactly what Transport.RegisterTypeInfoResolverAsync does with its options.
+        // The combination the transport builds when it connects after a registration.
         JsonSerializerOptions options = new()
         {
             TypeInfoResolver = JsonTypeInfoResolver.Combine(WebDriverBiDiJsonSerializerContext.Default, CustomCommandJsonContext.Default),
@@ -68,7 +70,7 @@ public class TypeInfoResolverRegistrationTests
 
         Transport transport = new(connection);
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
-        await driver.RegisterTypeInfoResolverAsync(CustomCommandJsonContext.Default, TestContext.Current.CancellationToken);
+        driver.RegisterTypeInfoResolver(CustomCommandJsonContext.Default);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         CustomCommandResult result = await driver.ExecuteCommandAsync(new CustomCommandParameters("hello"), cancellationToken: TestContext.Current.CancellationToken);
@@ -106,12 +108,84 @@ public class TypeInfoResolverRegistrationTests
 
         // Registration after a stop must succeed (the documented reconnect contract), rather than
         // throwing from a now read-only JsonSerializerOptions.
-        await driver.RegisterTypeInfoResolverAsync(CustomCommandJsonContext.Default, TestContext.Current.CancellationToken);
+        driver.RegisterTypeInfoResolver(CustomCommandJsonContext.Default);
 
         // Reconnect and confirm the rebuilt serializer state still round-trips the custom command.
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
         CustomCommandResult result = await driver.ExecuteCommandAsync(new CustomCommandParameters("hello"), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal("HELLO", result.Output);
+    }
+
+    [Fact]
+    public async Task TestLibraryMetadataTakesPrecedenceOverRegisteredResolver()
+    {
+        TestWebSocketConnection connection = RespondingConnection.Create("""{"contexts":[]}""");
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
+        RecordingResolver resolver = new();
+        driver.RegisterTypeInfoResolver(resolver);
+        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+
+        await driver.BrowsingContext.GetTreeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        // A source-generated context of another assembly cannot fully describe a library type, so it must not be asked.
+        Assert.DoesNotContain(typeof(BrowsingContext.GetTreeCommandResult), resolver.RequestedTypes);
+    }
+
+    [Fact]
+    public async Task TestResolverRegisteredThroughBuiltInModuleHostIsRegisteredOnce()
+    {
+        TestWebSocketConnection connection = RespondingConnection.Create("""{"output":"HELLO"}""");
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
+
+        // No built-in module registers a resolver, and Module.Driver is protected, so reflection is the only way in.
+        PropertyInfo? hostProperty = typeof(WebDriverBiDi.Module).GetProperty("Driver", BindingFlags.Instance | BindingFlags.NonPublic);
+        IBiDiModuleHost host = Assert.IsAssignableFrom<IBiDiModuleHost>(hostProperty?.GetValue(driver.Session));
+        Assert.NotSame(driver, host);
+        host.RegisterTypeInfoResolver(CustomCommandJsonContext.Default);
+        driver.RegisterTypeInfoResolver(CustomCommandJsonContext.Default);
+        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+
+        CustomCommandResult result = await driver.ExecuteCommandAsync(new CustomCommandParameters("hello"), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal("HELLO", result.Output);
+    }
+
+    [Fact]
+    public async Task TestResolverRegisteredWhileThePreviousSessionIsStillReadingTakesEffectOnReconnect()
+    {
+        TestWebSocketConnection connection = RespondingConnection.Create("""{"output":"HELLO"}""");
+        Transport transport = new(connection) { ShutdownTimeout = TimeSpan.Zero };
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
+        TaskCompletionSource readerHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseReader = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.RegisterEvent<TestEventArgs>("module.event", async info =>
+        {
+            readerHeld.TrySetResult();
+            await releaseReader.Task;
+        });
+        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+        await connection.RaiseDataReceivedEventAsync("""{"type":"event","method":"module.event","params":{"paramName":"value"}}""");
+        await readerHeld.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        await driver.StopAsync(TestContext.Current.CancellationToken);
+        driver.RegisterTypeInfoResolver(CustomCommandJsonContext.Default);
+        transport.ShutdownTimeout = TestTimeouts.SafetyBound;
+        releaseReader.SetResult();
+        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+        CustomCommandResult result = await driver.ExecuteCommandAsync(new CustomCommandParameters("hello"), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal("HELLO", result.Output);
+    }
+
+    private sealed class RecordingResolver : IJsonTypeInfoResolver
+    {
+        public ConcurrentQueue<Type> RequestedTypes { get; } = [];
+
+        public JsonTypeInfo? GetTypeInfo(Type type, JsonSerializerOptions options)
+        {
+            this.RequestedTypes.Enqueue(type);
+            return null;
+        }
     }
 }
 

@@ -43,9 +43,10 @@ public class BiDiDriver029_DriverUseAfterDisposalAnalyzer : DiagnosticAnalyzer
         "StartAsync",
         "ExecuteCommandAsync",
         "RegisterEvent",
+        "RegisterEventPrefix",
         "RegisterModule",
         "GetModule",
-        "RegisterTypeInfoResolverAsync",
+        "RegisterTypeInfoResolver",
     ];
 
     private static readonly LocalizableString Title = "Driver used after disposal";

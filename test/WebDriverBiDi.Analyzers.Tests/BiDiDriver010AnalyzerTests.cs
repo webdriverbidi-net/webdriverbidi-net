@@ -464,20 +464,18 @@ public class BiDiDriver010AnalyzerTests
     public async Task DriverLifecycleCalls_FireAndForget_ReportsError()
     {
         string testCode = """
-            using System.Text.Json.Serialization.Metadata;
             using WebDriverBiDi;
 
             namespace TestNamespace
             {
                 public class TestClass
                 {
-                    public void TestMethod(IJsonTypeInfoResolver resolver)
+                    public void TestMethod()
                     {
                         BiDiDriver driver = new();
-                        {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
-                        {|#1:driver.StartAsync("ws://localhost:9222")|};
-                        {|#2:driver.StopAsync()|};
-                        {|#3:driver.DisposeAsync()|};
+                        {|#0:driver.StartAsync("ws://localhost:9222")|};
+                        {|#1:driver.StopAsync()|};
+                        {|#2:driver.DisposeAsync()|};
                     }
                 }
             }
@@ -489,10 +487,9 @@ public class BiDiDriver010AnalyzerTests
         };
         testState.ExpectedDiagnostics.AddRange(
         [
-            Expect(0, "RegisterTypeInfoResolverAsync"),
-            Expect(1, "StartAsync"),
-            Expect(2, "StopAsync"),
-            Expect(3, "DisposeAsync"),
+            Expect(0, "StartAsync"),
+            Expect(1, "StopAsync"),
+            Expect(2, "DisposeAsync"),
         ]);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);

@@ -34,7 +34,7 @@ The `IsStarted` property indicates whether the driver is currently connected:
 
 #### Timing Restrictions
 
-**Critical:** Module registration (`RegisterModule`), custom event registration (`RegisterEvent`), and type resolver registration (`RegisterTypeInfoResolverAsync`) must happen BEFORE calling `StartAsync()`. Adding observers with `AddObserver` is not restricted and may be done at any time:
+**Critical:** Module registration (`RegisterModule`), custom event registration (`RegisterEvent`, `RegisterEventPrefix`), and type resolver registration (`RegisterTypeInfoResolver`) must happen BEFORE calling `StartAsync()`. Adding observers with `AddObserver` is not restricted and may be done at any time:
 
 [!code-csharp[Timing Restrictions - Correct](../code/core-concepts/CoreConceptsSamples.cs#TimingRestrictions-Correct)]
 

@@ -842,7 +842,7 @@ public static class CoreConceptsSamples
         #region RegisterCustomResolverBeforeStarting
         // Register the custom resolver BEFORE starting
         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
-        await driver.RegisterTypeInfoResolverAsync(CustomJsonContext.Default);
+        driver.RegisterTypeInfoResolver(CustomJsonContext.Default);
 
         await driver.StartAsync(webSocketUrl);
         #endregion

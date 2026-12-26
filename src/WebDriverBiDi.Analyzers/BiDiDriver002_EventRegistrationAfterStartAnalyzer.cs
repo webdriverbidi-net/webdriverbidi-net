@@ -56,21 +56,22 @@ public class BiDiDriver002_EventRegistrationAfterStartAnalyzer : DiagnosticAnaly
 
     private static void AnalyzeMethodBody(SyntaxNodeAnalysisContext context)
     {
-        // Only a call to RegisterEvent is ever reported, and the walk binds every declaration it sees.
-        if (!AnalyzerSymbolHelpers.ContainsIdentifier(context.Node, "RegisterEvent"))
+        // Only a registration call is ever reported, and the walk binds every declaration it sees.
+        if (!AnalyzerSymbolHelpers.ContainsIdentifier(context.Node, "RegisterEvent")
+            && !AnalyzerSymbolHelpers.ContainsIdentifier(context.Node, "RegisterEventPrefix"))
         {
             return;
         }
 
         // Adding an observer to an ObservableEvent<T> (AddObserver) is deliberately not reported:
         // observers may be added or removed at any time, including while the driver is running. Only
-        // the registration of custom protocol events (RegisterEvent) is locked once the driver has
-        // started, and that is the only call the runtime rejects.
+        // the registration of custom protocol events (RegisterEvent, RegisterEventPrefix) is locked once the driver has
+        // started, and those are the only calls the runtime rejects.
         // The call must be on the driver itself: a custom module reached through the driver may
         // declare a method of the same name, and calling that is not a registration on the driver.
         DriverStartStateWalker.Walk(context, AnalyzerSymbolHelpers.IsCommandExecutorType, (invocation, method, driverVariableName, isStarted, isDirectDriverCall) =>
         {
-            if (method.Name == "RegisterEvent" && isStarted && isDirectDriverCall
+            if (method.Name is "RegisterEvent" or "RegisterEventPrefix" && isStarted && isDirectDriverCall
                 && AnalyzerSymbolHelpers.IsCommandExecutorType(method.ContainingType))
             {
                 context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), GetEventName(context, invocation, method)));
@@ -80,7 +81,7 @@ public class BiDiDriver002_EventRegistrationAfterStartAnalyzer : DiagnosticAnaly
 
     private static string GetEventName(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax invocation, IMethodSymbol method)
     {
-        // RegisterEvent's first parameter is the event name; report it in the message rather than the
+        // The first parameter of both methods is the event name or prefix; report it in the message rather than the
         // literal method name. It is read by parameter, so a named, reordered argument list is read as the
         // positional one is. The call is reported from source that may still be being typed.
         if (AnalyzerSymbolHelpers.GetArgumentForFirstParameter(invocation, method)?.Expression is not { } firstArgument)

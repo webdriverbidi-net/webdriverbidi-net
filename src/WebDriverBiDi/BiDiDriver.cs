@@ -35,7 +35,7 @@ using WebDriverBiDi.WebExtension;
 /// This class is thread-safe for concurrent command execution.
 /// <see cref="IBiDiModuleHost.ExecuteCommandAsync{T}(CommandParameters{T}, TimeSpan?, CancellationToken)"/>
 /// and module command methods may be called concurrently from multiple threads. Configuration operations
-/// (<see cref="RegisterModule"/>, <see cref="RegisterEvent"/>, <see cref="RegisterTypeInfoResolverAsync"/>)
+/// (<see cref="RegisterModule"/>, <see cref="RegisterEvent"/>, <see cref="RegisterTypeInfoResolver"/>)
 /// must complete before <see cref="StartAsync"/> is called and are serialized via an internal lock.
 /// </para>
 /// <para>
@@ -90,6 +90,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     private readonly Transport transport;
     private readonly ConcurrentDictionary<string, Module> modules = [];
     private readonly ConcurrentDictionary<string, EventInvoker> eventInvokers = [];
+    private readonly EventNamePrefixMap<EventInvoker> eventPrefixInvokers = new();
     private readonly object registrationLock = new();
 
     // Track when constructor work is completed for custom event registration observability.
@@ -415,7 +416,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <para>
     /// <strong>Important timing restriction:</strong> Modules (<see cref="RegisterModule(Module)"/>),
     /// custom events (<see cref="RegisterEvent{T}(string, Func{EventInfo{T}, Task})"/>), and type info resolvers
-    /// (<see cref="RegisterTypeInfoResolverAsync(IJsonTypeInfoResolver, CancellationToken)"/>) must be registered
+    /// (<see cref="RegisterTypeInfoResolver(IJsonTypeInfoResolver)"/>) must be registered
     /// <em>before</em> calling <see cref="StartAsync(string, CancellationToken)"/>; attempting any of these after the
     /// driver has started throws an <see cref="InvalidOperationException"/>. Adding observers to an
     /// <see cref="ObservableEvent{T}"/> with <see cref="ObservableEvent{T}.AddObserver(Func{T, Task}, ObservableEventHandlerOptions, string)"/>
@@ -688,6 +689,23 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     }
 
     /// <summary>
+    /// Registers every event whose name begins with a prefix, for a family of events whose names are not known
+    /// in advance. An event registered by its exact name with <see cref="RegisterEvent{T}(string, Func{EventInfo{T}, Task})"/>
+    /// is raised through that registration instead.
+    /// </summary>
+    /// <typeparam name="T">The type of data that will be raised by the events.</typeparam>
+    /// <param name="eventNamePrefix">The prefix of the names of the events to raise, which must end in a period.</param>
+    /// <param name="eventInvoker">The delegate taking a single parameter of type T used to invoke the events.</param>
+    /// <exception cref="ArgumentException">Thrown when the prefix is <see langword="null"/> or does not end in a period, or when it contains, or is contained by, a prefix already registered with this driver.</exception>
+    /// <exception cref="ArgumentNullException">Thrown when the event invoker argument is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown when attempting to call this method after the driver is disposed.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when attempting to call this method after the driver has been started.</exception>
+    public virtual void RegisterEventPrefix<T>(string eventNamePrefix, Func<EventInfo<T>, Task> eventInvoker)
+    {
+        this.RegisterEventPrefixCore(eventNamePrefix, eventInvoker);
+    }
+
+    /// <summary>
     /// Registers a module for use with this driver.
     /// </summary>
     /// <param name="module">The module object.</param>
@@ -774,15 +792,11 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <see cref="StartAsync(string, CancellationToken)"/>, or after a call to
     /// <see cref="StopAsync(CancellationToken)"/>. Resolvers registered earlier remain in effect.
     /// </summary>
-    /// <param name="resolver">The type info resolver to add.</param>
-    /// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <param name="resolver">The type info resolver to add. Registering the same instance again has no effect.</param>
     /// <exception cref="ArgumentNullException">Thrown when the resolver argument is <see langword="null"/>.</exception>
     /// <exception cref="ObjectDisposedException">Thrown if the driver has been disposed.</exception>
     /// <exception cref="InvalidOperationException">Thrown if the driver has already been started.</exception>
-    /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the transport's connection is not obtained within <see cref="ITransportConfiguration.ConnectionLockTimeout"/>.</exception>
-    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
-    public virtual async Task RegisterTypeInfoResolverAsync(IJsonTypeInfoResolver resolver, CancellationToken cancellationToken = default)
+    public virtual void RegisterTypeInfoResolver(IJsonTypeInfoResolver resolver)
     {
         this.ThrowIfDisposed();
         if (resolver is null)
@@ -792,7 +806,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
 
         // The transport will do the registration, and throw the proper exception if the
         // transport is already connected (and thus the driver is started).
-        await this.transport.RegisterTypeInfoResolverAsync(resolver, cancellationToken).ConfigureAwait(false);
+        this.transport.RegisterTypeInfoResolver(resolver);
     }
 
     /// <summary>
@@ -975,9 +989,6 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
             throw new ArgumentNullException(nameof(eventInvoker), "Event invoker may not be null");
         }
 
-        // Action for registering an event, executed under Transport's connection state lock
-        // so that it can only be executed while the Transport is disconnected, and cannot
-        // interleave with a call to Transport.ConnectAsync().
         void RegistrationAction()
         {
             if (!this.eventInvokers.TryAdd(eventName, new EventInvoker<T>(eventInvoker)))
@@ -988,19 +999,44 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
             this.transport.RegisterEventMessage<T>(eventName);
         }
 
+        this.ExecuteEventRegistration<T>(eventName, RegistrationAction);
+    }
+
+    private void RegisterEventPrefixCore<T>(string eventNamePrefix, Func<EventInfo<T>, Task> eventInvoker)
+    {
+        this.ThrowIfDisposed();
+        if (eventInvoker is null)
+        {
+            throw new ArgumentNullException(nameof(eventInvoker), "Event invoker may not be null");
+        }
+
+        void RegistrationAction()
+        {
+            // The transport goes first because a prefix can be registered with it directly, and it rejects
+            // an overlap; nothing is then left half registered here.
+            this.transport.RegisterEventMessagePrefix<T>(eventNamePrefix);
+            this.eventPrefixInvokers.Add(eventNamePrefix, new EventInvoker<T>(eventInvoker));
+        }
+
+        this.ExecuteEventRegistration<T>(eventNamePrefix, RegistrationAction);
+    }
+
+    private void ExecuteEventRegistration<T>(string registeredName, Action registrationAction)
+    {
         lock (this.registrationLock)
         {
             // The transport owns the lifecycle state: registration is rejected once the transport has
             // left the Disconnected state (a connect is in flight or completed) and is legal again once
-            // a teardown returns it to Disconnected.
-            if (!this.transport.TryExecuteWhileDisconnected(RegistrationAction))
+            // a teardown returns it to Disconnected. The action runs under the transport's connection
+            // state lock, so it cannot interleave with a call to Transport.ConnectAsync().
+            if (!this.transport.TryExecuteWhileDisconnected(registrationAction))
             {
                 throw new InvalidOperationException("Cannot register an event after the driver has started");
             }
 
             if (this.isInitializationComplete)
             {
-                WebDriverBiDiEventSource.RaiseEvent.CustomEventRegistered(this.transport.ConnectionId, string.Empty, eventName, typeof(T).ToString());
+                WebDriverBiDiEventSource.RaiseEvent.CustomEventRegistered(this.transport.ConnectionId, string.Empty, registeredName, typeof(T).ToString());
             }
         }
     }
@@ -1016,7 +1052,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         // captured, the second stage is run, and the failure is rethrown afterwards, to be
         // reported through the transport like any other observer failure.
         Exception? invokerException = null;
-        if (this.eventInvokers.TryGetValue(e.EventName, out EventInvoker? invoker))
+        if (this.eventInvokers.TryGetValue(e.EventName, out EventInvoker? invoker) || this.eventPrefixInvokers.TryGetValue(e.EventName, out invoker))
         {
             try
             {
@@ -1094,6 +1130,16 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         public void RegisterEvent<T>(string eventName, Func<EventInfo<T>, Task> eventInvoker)
         {
             this.driver.RegisterEventCore(eventName, eventInvoker);
+        }
+
+        public void RegisterEventPrefix<T>(string eventNamePrefix, Func<EventInfo<T>, Task> eventInvoker)
+        {
+            this.driver.RegisterEventPrefixCore(eventNamePrefix, eventInvoker);
+        }
+
+        public void RegisterTypeInfoResolver(IJsonTypeInfoResolver resolver)
+        {
+            this.driver.transport.RegisterTypeInfoResolver(resolver);
         }
     }
 }

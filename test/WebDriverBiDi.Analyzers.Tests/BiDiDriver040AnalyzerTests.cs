@@ -40,13 +40,13 @@ public class BiDiDriver040AnalyzerTests
                         await transport.DisposeAsync();
                         await {|#0:transport.ConnectAsync(url)|};
                         await {|#1:transport.SendCommandAsync(new StatusCommandParameters())|};
-                        await {|#2:transport.RegisterTypeInfoResolverAsync(resolver)|};
+                        {|#2:transport.RegisterTypeInfoResolver(resolver)|};
                     }
                 }
             }
             """;
 
-        await VerifyAsync(testCode, Expect("ConnectAsync", "transport", "Transport"), Expect("SendCommandAsync", "transport", "Transport", 1), Expect("RegisterTypeInfoResolverAsync", "transport", "Transport", 2));
+        await VerifyAsync(testCode, Expect("ConnectAsync", "transport", "Transport"), Expect("SendCommandAsync", "transport", "Transport", 1), Expect("RegisterTypeInfoResolver", "transport", "Transport", 2));
     }
 
     [Fact]

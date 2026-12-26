@@ -20,7 +20,7 @@ using System.Text.Json.Serialization.Metadata;
 /// </para>
 /// <para>
 /// The transport adds <see cref="GuardExtensionData"/> to every resolver it serializes through: the library's own,
-/// and each one registered with <see cref="Protocol.Transport.RegisterTypeInfoResolverAsync"/>. The rule therefore
+/// and each one registered with <see cref="Protocol.Transport.RegisterTypeInfoResolver"/>. The rule therefore
 /// holds for every object in a command at any depth, for a consumer's types as well as the library's, and under
 /// source generation as well as reflection.
 /// </para>

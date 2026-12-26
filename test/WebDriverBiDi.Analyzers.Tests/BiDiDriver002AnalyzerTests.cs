@@ -55,6 +55,40 @@ public class BiDiDriver002AnalyzerTests
     }
 
     /// <summary>
+    /// Tests that RegisterEventPrefix called after StartAsync reports an error diagnostic.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task RegisterEventPrefix_AfterStartAsync_ReportsError()
+    {
+        string test = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        driver.RegisterEventPrefix<string>("early.", async (e) => { });
+                        await driver.StartAsync("ws://localhost:9222");
+                        {|#0:driver.RegisterEventPrefix<string>("test.", async (e) => { })|};
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver002_EventRegistrationAfterStartAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("test.");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver002_EventRegistrationAfterStartAnalyzer>(test, expected);
+    }
+
+    /// <summary>
     /// Tests that RegisterEvent called before StartAsync does not report a diagnostic.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>

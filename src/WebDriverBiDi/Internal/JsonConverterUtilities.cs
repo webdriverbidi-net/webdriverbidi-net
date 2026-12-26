@@ -99,6 +99,16 @@ internal static class JsonConverterUtilities
         return new ReceivedDataDictionary(receivedData);
     }
 
+    /// <summary>
+    /// Converts a JSON object into appropriate read-only .NET data structures.
+    /// </summary>
+    /// <param name="objectElement">The JSON object to convert.</param>
+    /// <returns>A read-only, immutable data structure of .NET objects.</returns>
+    public static ReceivedDataDictionary ConvertIncomingObject(JsonElement objectElement)
+    {
+        return ProcessObject(objectElement);
+    }
+
     private static object? ProcessJsonElement(JsonElement element)
     {
         if (element.ValueKind == JsonValueKind.Object)

@@ -75,8 +75,8 @@ Always add observer first, then subscribe through the Session module:
 
 **The Problem:**
 
-Attempting to register custom modules (`RegisterModule`), custom events (`RegisterEvent`), or JSON type
-info resolvers (`RegisterTypeInfoResolverAsync`) after calling `StartAsync()` throws an
+Attempting to register custom modules (`RegisterModule`), custom events (`RegisterEvent`,
+`RegisterEventPrefix`), or JSON type info resolvers (`RegisterTypeInfoResolver`) after calling `StartAsync()` throws an
 `InvalidOperationException`.
 
 [!code-csharp[Wrong Registration Order](../code/common-pitfalls/CommonPitfallsSamples.cs#WrongRegistrationOrder)]

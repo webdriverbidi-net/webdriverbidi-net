@@ -67,7 +67,7 @@ public abstract class CommandParameters
     /// <see cref="object"/>, <c>List&lt;object?&gt;</c> and <c>Dictionary&lt;string, object?&gt;</c>, so values of
     /// those types need nothing under trimming or native AOT. A value of any other type must be discoverable by a
     /// registered <see cref="System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver"/>
-    /// (see <see cref="BiDiDriver.RegisterTypeInfoResolverAsync(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver, CancellationToken)"/>),
+    /// (see <see cref="BiDiDriver.RegisterTypeInfoResolver(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver)"/>),
     /// or the command will fail at send time with a <see cref="WebDriverBiDiSerializationException"/> wrapping
     /// the <see cref="NotSupportedException"/> that names the type.
     /// </para>

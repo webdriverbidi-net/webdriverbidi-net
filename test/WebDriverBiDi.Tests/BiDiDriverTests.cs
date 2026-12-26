@@ -1466,7 +1466,7 @@ public class BiDiDriverTests
         TestWebSocketConnection connection = new();
         Transport transport = new(connection);
         await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(500), transport);
-        await driver.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver(), TestContext.Current.CancellationToken);
+        driver.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver());
     }
 
     [Fact]
@@ -1476,7 +1476,7 @@ public class BiDiDriverTests
         Transport transport = new(connection);
         await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(500), transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
-        InvalidOperationException exception = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => driver.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver(), TestContext.Current.CancellationToken));
+        InvalidOperationException exception = Assert.ThrowsAny<InvalidOperationException>(() => driver.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver()));
         Assert.Contains("Cannot register a type info resolver after the transport is connected", exception.Message);
     }
 
@@ -1487,7 +1487,7 @@ public class BiDiDriverTests
         Transport transport = new(connection);
         await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(500), transport);
         await driver.DisposeAsync();
-        await Assert.ThrowsAnyAsync<ObjectDisposedException>(() => driver.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver(), TestContext.Current.CancellationToken));
+        Assert.ThrowsAny<ObjectDisposedException>(() => driver.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver()));
     }
 
     [Fact]
@@ -1812,7 +1812,7 @@ public class BiDiDriverTests
         TestWebSocketConnection connection = new();
         Transport transport = new(connection);
         await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(500), transport);
-        await Assert.ThrowsAnyAsync<ArgumentNullException>(() => driver.RegisterTypeInfoResolverAsync(null!, TestContext.Current.CancellationToken));
+        Assert.ThrowsAny<ArgumentNullException>(() => driver.RegisterTypeInfoResolver(null!));
     }
 
     [Fact]

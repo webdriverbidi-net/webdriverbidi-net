@@ -90,6 +90,12 @@ is not the event args type you expose, use the overload
 through the AOT-safe `ToEventArgs` factory overload described below. Both overloads also connect the event source to the
 driver's reporting of observer failures, described below.
 
+When the remote end sends a family of events whose names you cannot list in advance, call
+`RegisterObservableEventPrefix(eventNamePrefix, eventSource)` instead: every event whose name begins with the prefix is
+deserialized as the same type and raised through the one event source. The prefix must end in a period, and two
+registered prefixes may not overlap. An event registered by its exact name keeps its own registration. Give the event
+source the name that subscribes to the whole family.
+
 The event source is also how a module raises an event it produces itself rather than one the remote end sends:
 `NotifyObserversAsync(args)` notifies its observers, and `SetObserverErrorReporter(reporter)` sets the
 callback that receives the failures of its observers, which the registration overloads set for you. Keep the
@@ -101,7 +107,8 @@ event but only your module can raise it.
 > goes through that interface. When your module calls `this.RegisterObservableEvent<T>(...)` in its
 > constructor, the base class calls `this.Driver.RegisterEvent<T>(...)` internally.
 > `RegisterEvent<T>` is defined on `IBiDiModuleHost`; it is not present on
-> `IBiDiDriverConfiguration`, which only exposes `RegisterModule` and `RegisterTypeInfoResolverAsync`.
+> `IBiDiDriverConfiguration`, which only exposes `RegisterModule` and `RegisterTypeInfoResolver`.
+> `RegisterTypeInfoResolver` is on both, so a module can register the metadata of its own types.
 > Passing a `BiDiDriver` instance satisfies both interfaces, so your module constructor always
 > receives a `BiDiDriver` in practice.
 
@@ -210,7 +217,7 @@ Then add the WebDriverBiDi dependency with the .NET CLI, pinning an exact versio
 dotnet add package WebDriverBiDi
 ```
 
-> **AOT support:** If your package will be used in AOT environments, include a source-generated `JsonSerializerContext` with `[JsonSerializable]` attributes for your custom types. See [AOT Compatibility](aot-compatibility.md) for details.
+> **AOT support:** If your package will be used in AOT environments, include a source-generated `JsonSerializerContext` with `[JsonSerializable]` attributes for your custom types, and register it in your module's constructor. See [AOT Compatibility](aot-compatibility.md#packaging-aot-compatible-modules) for details.
 
 ## Advanced: Implementing Protocol Extensions
 
@@ -239,11 +246,12 @@ Pass your custom transport to `BiDiDriver` via the constructor overload that acc
 | `SendCommandAsync` | `public virtual`. Send a command and get back the `Command` that was queued, without waiting for its response. `BiDiDriver.ExecuteCommandAsync` is the layer above it that waits and deserializes |
 | `CancelCommand` | `public virtual`. Stop waiting for a command sent through `SendCommandAsync`, giving a `CommandCancellationReason`. Returns `false` when the command had already completed, in which case that outcome stands. The command is remembered so that a late response is recognized and discarded rather than reported as an unknown message (see [Error Handling — Transport Error Behavior Configuration](error-handling.md#transport-error-behavior-configuration)) |
 | `RegisterEventMessage<T>` | `public virtual`. Teach the transport to deserialize an event name into `T`. `BiDiDriver.RegisterEvent<T>` calls it for you, so a module needs it only when the transport is driven directly; the envelope type it builds is AOT-safe, needing only `T` to be resolvable |
+| `RegisterEventMessagePrefix<T>` | `public virtual`. The same, for every event whose name begins with a prefix ending in a period; an exact name registered with `RegisterEventMessage<T>` or `AddEventMessageType` takes precedence. `BiDiDriver.RegisterEventPrefix<T>` calls it for you |
 | `AddEventMessageType` | `protected`. Register an arbitrary message `Type` for an event name, for a message shape `RegisterEventMessage<T>` cannot express. The envelope is then read through the serializer's metadata for that type rather than the library's envelope converter — keeping the path AOT-safe, at the cost of accepting a missing `method` or a null `params`, which surfaces later as a protocol error. Prefer `RegisterEventMessage<T>` when the payload type is known at compile time. To intercept or rewrite registrations, override `RegisterEventMessage<T>` |
 | `SerializeCommand` | `protected virtual`. Turn a `Command` into the UTF-8 bytes put on the wire. Override to log or post-process the exact payload |
 | `ProcessMessageAsync` | `protected virtual`. Handle one inbound message after it is read from the queue. Override to observe or delay individual messages |
 | `CaptureUnhandledError` | `protected virtual`. The single point every non-command failure passes through, identified by its `UnhandledErrorKind`, before `TransportErrorBehavior` is applied. Override to observe failures without changing the behavior |
-| `AcquireConnectionLockAsync` / `ReleaseConnectionLock` | `protected virtual`. Take and release the exclusive access that connecting, disconnecting, sending and registering a resolver each hold. Override to instrument contention |
+| `AcquireConnectionLockAsync` / `ReleaseConnectionLock` | `protected virtual`. Take and release the exclusive access that connecting, disconnecting and sending each hold. Override to instrument contention |
 | `PendingCommands` | `protected`, read-only. The current session's pending-command collection. Each session has its own, created when the transport connects, so the collection changes on reconnect. The size of the window of recent cancellations within which it remembers canceled commands is set by the public `MaxTrackedCanceledCommands` setting |
 | `TimeProvider` | `protected` settable. The clock the transport's `ShutdownTimeout` waits and its commands' timeouts are measured on. Substitute one to drive those waits with virtual time in a test |
 | `UnhandledErrors` | `protected`, read-only. The `UnhandledErrorCollection` the transport records failures in under its `TransportErrorBehavior` settings; see [Pending commands and unhandled errors](#pending-commands-and-unhandled-errors) |

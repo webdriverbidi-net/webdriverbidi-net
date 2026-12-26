@@ -44,7 +44,7 @@ public static class AotCompatibilitySamples
         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
 
         // Register your serialization metadata for AOT support
-        await driver.RegisterTypeInfoResolverAsync(MyModuleJsonSerializerContext.Default);
+        driver.RegisterTypeInfoResolver(MyModuleJsonSerializerContext.Default);
 
         // Register your custom module
         MyCustomModule myModule = new MyCustomModule(driver);
@@ -55,36 +55,37 @@ public static class AotCompatibilitySamples
         #endregion
     }
 
-    public static async Task MultipleContextsOptionARegistration(BiDiDriver driver)
+    public static void MultipleContextsOptionARegistration(BiDiDriver driver)
     {
         #region MultipleCustomModulesOptionARegistration
         // Register once
-        await driver.RegisterTypeInfoResolverAsync(AllCustomModulesJsonContext.Default);
+        driver.RegisterTypeInfoResolver(AllCustomModulesJsonContext.Default);
         #endregion
     }
 
-    public static async Task MultipleContextsOptionBRegistration(BiDiDriver driver)
+    public static void MultipleContextsOptionBRegistration(BiDiDriver driver)
     {
         #region MultipleCustomModulesOptionBRegistration
         // Option B: Separate contexts per module
-        await driver.RegisterTypeInfoResolverAsync(ModuleAJsonContext.Default);
-        await driver.RegisterTypeInfoResolverAsync(ModuleBJsonContext.Default);
+        driver.RegisterTypeInfoResolver(ModuleAJsonContext.Default);
+        driver.RegisterTypeInfoResolver(ModuleBJsonContext.Default);
         #endregion
     }
 
     /// <summary>
-    /// Consumer registers extension context.
+    /// A consumer creates a packaged module.
     /// </summary>
-    public static async Task ConsumerRegistersExtension(
-        BiDiDriver driver)
+    public static async Task ConsumerCreatesModule(string webSocketUrl)
     {
-        #region ConsumerRegistersExtension
-        await driver.RegisterTypeInfoResolverAsync(MyExtensionJsonSerializerContext.Default);
-        driver.RegisterModule(new MyExtensionModule(driver));
+        #region ConsumerCreatesModule
+        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+        MyExtensionModule myExtension = new MyExtensionModule(driver);
+        await driver.StartAsync(webSocketUrl);
         #endregion
     }
 }
 
+#region ModuleRegistersContext
 [JsonSerializable(typeof(MyExtensionCommandParameters))]
 internal partial class MyExtensionJsonSerializerContext : JsonSerializerContext { }
 
@@ -92,10 +93,12 @@ public class MyExtensionModule : Module
 {
     public MyExtensionModule(IBiDiModuleHost driver) : base(driver)
     {
+        driver.RegisterTypeInfoResolver(MyExtensionJsonSerializerContext.Default);
     }
 
-    public override string ModuleName => throw new NotImplementedException();
+    public override string ModuleName => "myExtension";
 }
+#endregion
 
 public class MyExtensionCommandParameters : CommandParameters<CommandResult>
 {

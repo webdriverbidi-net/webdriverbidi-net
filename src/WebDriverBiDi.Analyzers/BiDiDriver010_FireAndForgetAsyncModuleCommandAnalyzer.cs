@@ -34,15 +34,12 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer : DiagnosticA
     /// as damaging as discarding a command's: an un-awaited StartAsync leaves the connect racing the
     /// next command, which then fails because the transport is not yet connected; an un-awaited
     /// StopAsync discards the AggregateException that carries every error collected under
-    /// TransportErrorBehavior.Collect, the only point at which those are surfaced; an un-awaited
-    /// RegisterTypeInfoResolverAsync may not have taken effect before the driver starts; and an
-    /// un-awaited DisposeAsync leaves the connection and its receive loop running.
+    /// TransportErrorBehavior.Collect, the only point at which those are surfaced; and an un-awaited DisposeAsync leaves the connection and its receive loop running.
     /// </summary>
     private static readonly string[] DriverLifecycleMethodNames =
     [
         "StartAsync",
         "StopAsync",
-        "RegisterTypeInfoResolverAsync",
         "DisposeAsync",
     ];
 
@@ -99,9 +96,8 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer : DiagnosticA
         }
 
         // A module command always answers with a result, so only Task<T> is a command's task. The
-        // lifecycle operations answer with no value: StartAsync, StopAsync and
-        // RegisterTypeInfoResolverAsync return a bare Task and DisposeAsync a ValueTask, none of which
-        // the generic test admits.
+        // lifecycle operations answer with no value: StartAsync and StopAsync
+        // return a bare Task and DisposeAsync a ValueTask, none of which the generic test admits.
         if (!(isDriverLifecycleCall || isLibraryAsyncOperation ? IsAwaitableReturningMethod(method) : IsTaskReturningMethod(method)))
         {
             return;

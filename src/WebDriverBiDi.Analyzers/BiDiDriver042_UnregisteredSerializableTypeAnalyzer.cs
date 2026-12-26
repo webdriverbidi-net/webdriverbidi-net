@@ -33,11 +33,11 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
 
     private const string Category = "Reliability";
 
-    private static readonly string[] EventRegistrationMethodNames = ["RegisterObservableEvent", "RegisterEvent"];
+    private static readonly string[] EventRegistrationMethodNames = ["RegisterObservableEvent", "RegisterObservableEventPrefix", "RegisterEvent", "RegisterEventPrefix"];
 
     private static readonly LocalizableString Title = "Custom protocol type missing from a serializer context";
 
-    private static readonly LocalizableString MessageFormat = "'{0}' is {1} that no [JsonSerializable] attribute in this project names, so it cannot be serialized under native AOT or trimming. Add it to a JsonSerializerContext and register that context with RegisterTypeInfoResolverAsync.";
+    private static readonly LocalizableString MessageFormat = "'{0}' is {1} that no [JsonSerializable] attribute in this project names, so it cannot be serialized under native AOT or trimming. Add it to a JsonSerializerContext and register that context with RegisterTypeInfoResolver.";
 
     private static readonly LocalizableString Description = "Under native AOT or trimming, the transport serializes a custom module's command parameters, and deserializes its command results and event payloads, only through metadata from a registered source-generated JsonSerializerContext. A type that no context names fails at run time, on the first command or event that uses it.";
 

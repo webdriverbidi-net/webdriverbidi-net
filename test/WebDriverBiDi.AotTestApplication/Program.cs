@@ -116,7 +116,7 @@ try
     // A consumer-defined command type is unknown to the library's source-generated context.
     // Registering our own context is the documented AOT pattern; without it, the command
     // below fails with "JsonTypeInfo metadata for type ... was not provided".
-    await driver.RegisterTypeInfoResolverAsync(AotTestJsonContext.Default);
+    driver.RegisterTypeInfoResolver(AotTestJsonContext.Default);
     await driver.StartAsync(launcher.ConnectionString);
     Console.WriteLine("BiDi connection established.");
 

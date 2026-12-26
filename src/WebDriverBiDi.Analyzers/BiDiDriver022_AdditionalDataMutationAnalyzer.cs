@@ -34,9 +34,9 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
 
     private static readonly LocalizableString Title = "Extension data mutation is not AOT-safe";
 
-    private static readonly LocalizableString MessageFormat = "Writing to '{0}.{1}' stores a value that native AOT or IL trimming can serialize only if its runtime type is registered. The library registers string, bool, int, long, uint, ulong, double, decimal, DateTime, List<object?> and Dictionary<string, object?>; register a context for any other type with BiDiDriver.RegisterTypeInfoResolverAsync.";
+    private static readonly LocalizableString MessageFormat = "Writing to '{0}.{1}' stores a value that native AOT or IL trimming can serialize only if its runtime type is registered. The library registers string, bool, int, long, uint, ulong, double, decimal, DateTime, List<object?> and Dictionary<string, object?>; register a context for any other type with BiDiDriver.RegisterTypeInfoResolver.";
 
-    private static readonly LocalizableString Description = "Values stored in one of the library's [JsonExtensionData] dictionaries are serialized by their runtime type, which under native AOT or trimming must have metadata from a registered context. The library's own context registers string, bool, int, long, uint, ulong, double, decimal, DateTime, object, List<object?> and Dictionary<string, object?>, so a value of one of those types needs nothing; for any other type, register a JsonTypeInfoResolver that includes it via BiDiDriver.RegisterTypeInfoResolverAsync before sending the command.";
+    private static readonly LocalizableString Description = "Values stored in one of the library's [JsonExtensionData] dictionaries are serialized by their runtime type, which under native AOT or trimming must have metadata from a registered context. The library's own context registers string, bool, int, long, uint, ulong, double, decimal, DateTime, object, List<object?> and Dictionary<string, object?>, so a value of one of those types needs nothing; for any other type, register a JsonTypeInfoResolver that includes it via BiDiDriver.RegisterTypeInfoResolver before sending the command.";
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,

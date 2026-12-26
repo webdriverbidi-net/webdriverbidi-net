@@ -11,16 +11,16 @@ using Microsoft.CodeAnalysis.CSharp.Testing;
 using Microsoft.CodeAnalysis.Testing;
 
 /// <summary>
-/// Tests for the BiDiDriver003 analyzer that detects RegisterTypeInfoResolverAsync after StartAsync.
+/// Tests for the BiDiDriver003 analyzer that detects RegisterTypeInfoResolver after StartAsync.
 /// </summary>
 public class BiDiDriver003AnalyzerTests
 {
     /// <summary>
-    /// Tests that RegisterTypeInfoResolverAsync called after StartAsync reports an error diagnostic.
+    /// Tests that RegisterTypeInfoResolver called after StartAsync reports an error diagnostic.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_AfterStartAsync_ReportsError()
+    public async Task RegisterTypeInfoResolver_AfterStartAsync_ReportsError()
     {
         string test = """
             using System;
@@ -36,7 +36,7 @@ public class BiDiDriver003AnalyzerTests
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         await driver.StartAsync("ws://localhost:9222");
-                        {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
+                        {|#0:driver.RegisterTypeInfoResolver(resolver)|};
                     }
                 }
             }
@@ -55,11 +55,11 @@ public class BiDiDriver003AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that RegisterTypeInfoResolverAsync called before StartAsync does not report a diagnostic.
+    /// Tests that RegisterTypeInfoResolver called before StartAsync does not report a diagnostic.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_BeforeStartAsync_NoDiagnostic()
+    public async Task RegisterTypeInfoResolver_BeforeStartAsync_NoDiagnostic()
     {
         string test = """
             using System;
@@ -74,7 +74,7 @@ public class BiDiDriver003AnalyzerTests
                     public async Task TestMethod(IJsonTypeInfoResolver resolver)
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
-                        driver.RegisterTypeInfoResolverAsync(resolver);
+                        driver.RegisterTypeInfoResolver(resolver);
                         await driver.StartAsync("ws://localhost:9222");
                     }
                 }
@@ -137,7 +137,7 @@ public class BiDiDriver003AnalyzerTests
                 {
                     public CustomDriver(TimeSpan timeout) { }
                     public Task StartAsync(string url) => Task.CompletedTask;
-                    public Task RegisterTypeInfoResolverAsync(IJsonTypeInfoResolver resolver) => Task.CompletedTask;
+                    public void RegisterTypeInfoResolver(IJsonTypeInfoResolver resolver) { }
                 }
 
                 public class TestClass
@@ -146,7 +146,7 @@ public class BiDiDriver003AnalyzerTests
                     {
                         CustomDriver driver = new CustomDriver(TimeSpan.FromSeconds(30));
                         await driver.StartAsync("ws://localhost:9222");
-                        driver.RegisterTypeInfoResolverAsync(resolver);
+                        driver.RegisterTypeInfoResolver(resolver);
                     }
                 }
             }
@@ -162,11 +162,11 @@ public class BiDiDriver003AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that multiple RegisterTypeInfoResolverAsync calls after StartAsync report errors.
+    /// Tests that multiple RegisterTypeInfoResolver calls after StartAsync report errors.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task MultipleRegisterTypeInfoResolverAsync_AfterStartAsync_ReportsMultipleErrors()
+    public async Task MultipleRegisterTypeInfoResolver_AfterStartAsync_ReportsMultipleErrors()
     {
         string test = """
             using System;
@@ -182,8 +182,8 @@ public class BiDiDriver003AnalyzerTests
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         await driver.StartAsync("ws://localhost:9222");
-                        {|#0:driver.RegisterTypeInfoResolverAsync(resolver1)|};
-                        {|#1:driver.RegisterTypeInfoResolverAsync(resolver2)|};
+                        {|#0:driver.RegisterTypeInfoResolver(resolver1)|};
+                        {|#1:driver.RegisterTypeInfoResolver(resolver2)|};
                     }
                 }
             }
@@ -201,46 +201,6 @@ public class BiDiDriver003AnalyzerTests
         };
         testState.ExpectedDiagnostics.Add(expected1);
         testState.ExpectedDiagnostics.Add(expected2);
-
-        await testState.RunAsync(TestContext.Current.CancellationToken);
-    }
-
-    /// <summary>
-    /// Tests that assignment expressions with invocations are handled.
-    /// </summary>
-    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
-    [Fact]
-    public async Task AssignmentExpression_AfterStartAsync_ReportsError()
-    {
-        string test = """
-            using System;
-            using System.Text.Json.Serialization.Metadata;
-            using System.Threading.Tasks;
-            using WebDriverBiDi;
-
-            namespace TestApp
-            {
-                public class TestClass
-                {
-                    public async Task TestMethod(IJsonTypeInfoResolver resolver)
-                    {
-                        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
-                        await driver.StartAsync("ws://localhost:9222");
-                        Task result;
-                        result = {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
-                    }
-                }
-            }
-            """;
-
-        DiagnosticResult expected = new DiagnosticResult(BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
-            .WithLocation(0);
-
-        RealAssemblyAnalyzerTest<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer> testState = new()
-        {
-            TestCode = test,
-        };
-        testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
@@ -352,11 +312,11 @@ public class BiDiDriver003AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that RegisterTypeInfoResolverAsync on non-tracked drivers doesn't report diagnostic.
+    /// Tests that RegisterTypeInfoResolver on non-tracked drivers doesn't report diagnostic.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsyncOnNonTrackedDriver_NoDiagnostic()
+    public async Task RegisterTypeInfoResolverOnNonTrackedDriver_NoDiagnostic()
     {
         string test = """
             using System;
@@ -373,7 +333,7 @@ public class BiDiDriver003AnalyzerTests
                     public async Task TestMethod(IJsonTypeInfoResolver resolver)
                     {
                         await fieldDriver.StartAsync("ws://localhost:9222");
-                        fieldDriver.RegisterTypeInfoResolverAsync(resolver);
+                        fieldDriver.RegisterTypeInfoResolver(resolver);
                     }
                 }
             }
@@ -410,12 +370,12 @@ public class BiDiDriver003AnalyzerTests
                         BiDiDriver driver2 = new BiDiDriver(TimeSpan.FromSeconds(30));
 
                         // driver1: correct order
-                        driver1.RegisterTypeInfoResolverAsync(resolver);
+                        driver1.RegisterTypeInfoResolver(resolver);
                         await driver1.StartAsync("ws://localhost:9222");
 
                         // driver2: incorrect order
                         await driver2.StartAsync("ws://localhost:9222");
-                        {|#0:driver2.RegisterTypeInfoResolverAsync(resolver)|};
+                        {|#0:driver2.RegisterTypeInfoResolver(resolver)|};
                     }
                 }
             }
@@ -490,7 +450,7 @@ public class BiDiDriver003AnalyzerTests
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         await driver.StartAsync("ws://localhost:9222");
-                        (driver ?? driver).RegisterTypeInfoResolverAsync(resolver);
+                        (driver ?? driver).RegisterTypeInfoResolver(resolver);
                     }
                 }
             }
@@ -510,8 +470,8 @@ public class BiDiDriver003AnalyzerTests
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     /// <remarks>
     /// This test keeps a hand-written stub rather than the real assembly because the real
-    /// <c>BiDiDriver</c> exposes <c>RegisterTypeInfoResolverAsync</c> directly and has no property
-    /// whose type in turn exposes that method. A chained <c>driver.Self.RegisterTypeInfoResolverAsync(...)</c>
+    /// <c>BiDiDriver</c> exposes <c>RegisterTypeInfoResolver</c> directly and has no property
+    /// whose type in turn exposes that method. A chained <c>driver.Self.RegisterTypeInfoResolver(...)</c>
     /// call whose base identifier is still the tracked driver variable cannot be expressed against the
     /// real API, so a stub <c>Self</c> property is required to express the shape. A registration on
     /// something reached through the driver is not a registration on the driver — a custom module may
@@ -534,7 +494,7 @@ public class BiDiDriver003AnalyzerTests
 
                 public interface IBiDiDriverConfiguration : IBiDiDriverLifecycleManager
                 {
-                    Task RegisterTypeInfoResolverAsync(IJsonTypeInfoResolver resolver);
+                    void RegisterTypeInfoResolver(IJsonTypeInfoResolver resolver);
                     IBiDiDriverConfiguration Self { get; }
                 }
 
@@ -542,7 +502,7 @@ public class BiDiDriver003AnalyzerTests
                 {
                     public BiDiDriver(TimeSpan timeout) { }
                     public Task StartAsync(string url) => Task.CompletedTask;
-                    public Task RegisterTypeInfoResolverAsync(IJsonTypeInfoResolver resolver) => Task.CompletedTask;
+                    public void RegisterTypeInfoResolver(IJsonTypeInfoResolver resolver) { }
                     public IBiDiDriverConfiguration Self => this;
                 }
             }
@@ -558,7 +518,7 @@ public class BiDiDriver003AnalyzerTests
                     {
                         IBiDiDriverConfiguration driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         await driver.StartAsync("ws://localhost:9222");
-                        driver.Self.RegisterTypeInfoResolverAsync(resolver);
+                        driver.Self.RegisterTypeInfoResolver(resolver);
                     }
                 }
             }
@@ -614,7 +574,7 @@ public class BiDiDriver003AnalyzerTests
     }
 
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_OnCustomTypeImplementingInterface_AfterStartAsync_ReportsError()
+    public async Task RegisterTypeInfoResolver_OnCustomTypeImplementingInterface_AfterStartAsync_ReportsError()
     {
         // The driver variable is of type MyCustomDriver, whose name is NOT "BiDiDriver" or
         // "IBiDiDriverConfiguration". AnalyzerSymbolHelpers.IsDriverConfigurationType must
@@ -633,7 +593,7 @@ public class BiDiDriver003AnalyzerTests
                 {
                     public Task StartAsync(string url) => Task.CompletedTask;
                     public void RegisterModule(Module module) { }
-                    public Task RegisterTypeInfoResolverAsync(IJsonTypeInfoResolver resolver, CancellationToken cancellationToken = default) => Task.CompletedTask;
+                    public void RegisterTypeInfoResolver(IJsonTypeInfoResolver resolver) { }
                 }
 
                 public class TestClass
@@ -642,7 +602,7 @@ public class BiDiDriver003AnalyzerTests
                     {
                         MyCustomDriver driver = new MyCustomDriver();
                         await driver.StartAsync("ws://localhost:9222");
-                        {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
+                        {|#0:driver.RegisterTypeInfoResolver(resolver)|};
                     }
                 }
             }
@@ -736,12 +696,12 @@ public class BiDiDriver003AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that RegisterTypeInfoResolverAsync called after StopAsync does not report a diagnostic,
+    /// Tests that RegisterTypeInfoResolver called after StopAsync does not report a diagnostic,
     /// because the driver is no longer started.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_AfterStopAsync_NoDiagnostic()
+    public async Task RegisterTypeInfoResolver_AfterStopAsync_NoDiagnostic()
     {
         string test = """
             using System;
@@ -758,7 +718,7 @@ public class BiDiDriver003AnalyzerTests
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         await driver.StartAsync("ws://localhost:9222");
                         await driver.StopAsync();
-                        await driver.RegisterTypeInfoResolverAsync(resolver);
+                        driver.RegisterTypeInfoResolver(resolver);
                     }
                 }
             }
@@ -773,13 +733,13 @@ public class BiDiDriver003AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that a RegisterTypeInfoResolverAsync nested inside an if block, after a top-level
+    /// Tests that a RegisterTypeInfoResolver nested inside an if block, after a top-level
     /// StartAsync, is now flagged. The previous top-level-only walk never saw calls inside nested
     /// blocks.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_InsideIfAfterStartAsync_ReportsError()
+    public async Task RegisterTypeInfoResolver_InsideIfAfterStartAsync_ReportsError()
     {
         string test = """
             using System;
@@ -797,7 +757,7 @@ public class BiDiDriver003AnalyzerTests
                         await driver.StartAsync("ws://localhost:9222");
                         if (condition)
                         {
-                            {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
+                            {|#0:driver.RegisterTypeInfoResolver(resolver)|};
                         }
                     }
                 }
@@ -818,12 +778,12 @@ public class BiDiDriver003AnalyzerTests
 
     /// <summary>
     /// Tests that starting the driver in one branch of an if/else does not mark it started for the
-    /// other branch, so a RegisterTypeInfoResolverAsync in the branch that did not start is not
+    /// other branch, so a RegisterTypeInfoResolver in the branch that did not start is not
     /// flagged.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_InBranchThatDidNotStart_NoDiagnostic()
+    public async Task RegisterTypeInfoResolver_InBranchThatDidNotStart_NoDiagnostic()
     {
         string test = """
             using System;
@@ -840,7 +800,7 @@ public class BiDiDriver003AnalyzerTests
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         if (condition)
                         {
-                            await driver.RegisterTypeInfoResolverAsync(resolver);
+                            driver.RegisterTypeInfoResolver(resolver);
                         }
                         else
                         {
@@ -860,13 +820,13 @@ public class BiDiDriver003AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that RegisterTypeInfoResolverAsync after a StartAsync call written with a <c>.ConfigureAwait(false)</c> continuation is still reported.
+    /// Tests that RegisterTypeInfoResolver after a StartAsync call written with a <c>.ConfigureAwait(false)</c> continuation is still reported.
     /// The wrapper is the outermost invocation, so without unwrapping the chain the analyzer sees a
     /// call it does not recognize and never marks the driver as started.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_AfterStartAsyncWithConfigureAwait_ReportsError()
+    public async Task RegisterTypeInfoResolver_AfterStartAsyncWithConfigureAwait_ReportsError()
     {
         string test = """
             using System;
@@ -882,7 +842,7 @@ public class BiDiDriver003AnalyzerTests
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         await driver.StartAsync("ws://localhost:9222").ConfigureAwait(false);
-                        {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
+                        {|#0:driver.RegisterTypeInfoResolver(resolver)|};
                     }
                 }
             }
@@ -901,13 +861,13 @@ public class BiDiDriver003AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that RegisterTypeInfoResolverAsync after a StartAsync call written with a blocking <c>.Wait()</c> is still reported.
+    /// Tests that RegisterTypeInfoResolver after a StartAsync call written with a blocking <c>.Wait()</c> is still reported.
     /// The wrapper is the outermost invocation, so without unwrapping the chain the analyzer sees a
     /// call it does not recognize and never marks the driver as started.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_AfterStartAsyncWithBlockingWait_ReportsError()
+    public async Task RegisterTypeInfoResolver_AfterStartAsyncWithBlockingWait_ReportsError()
     {
         string test = """
             using System;
@@ -923,7 +883,7 @@ public class BiDiDriver003AnalyzerTests
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         driver.StartAsync("ws://localhost:9222").Wait();
-                        {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
+                        {|#0:driver.RegisterTypeInfoResolver(resolver)|};
                     }
                 }
             }
@@ -942,13 +902,13 @@ public class BiDiDriver003AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that RegisterTypeInfoResolverAsync after a StartAsync call written with a blocking <c>.ConfigureAwait(false).GetAwaiter().GetResult()</c> chain is still reported.
+    /// Tests that RegisterTypeInfoResolver after a StartAsync call written with a blocking <c>.ConfigureAwait(false).GetAwaiter().GetResult()</c> chain is still reported.
     /// The wrapper is the outermost invocation, so without unwrapping the chain the analyzer sees a
     /// call it does not recognize and never marks the driver as started.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_AfterStartAsyncWithGetAwaiterGetResult_ReportsError()
+    public async Task RegisterTypeInfoResolver_AfterStartAsyncWithGetAwaiterGetResult_ReportsError()
     {
         string test = """
             using System;
@@ -964,7 +924,7 @@ public class BiDiDriver003AnalyzerTests
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         driver.StartAsync("ws://localhost:9222").ConfigureAwait(false).GetAwaiter().GetResult();
-                        {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
+                        {|#0:driver.RegisterTypeInfoResolver(resolver)|};
                     }
                 }
             }
@@ -990,7 +950,7 @@ public class BiDiDriver003AnalyzerTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_AfterStartAsyncOnDifferentReturnedDriver_NoDiagnostic()
+    public async Task RegisterTypeInfoResolver_AfterStartAsyncOnDifferentReturnedDriver_NoDiagnostic()
     {
         string test = """
             using System;
@@ -1006,7 +966,7 @@ public class BiDiDriver003AnalyzerTests
                     {
                         BiDiDriver driver = GetDriver();
                         await GetDriver().StartAsync("ws://localhost:9222");
-                        driver.RegisterTypeInfoResolverAsync(resolver);
+                        driver.RegisterTypeInfoResolver(resolver);
                     }
 
                     private static BiDiDriver GetDriver() => new BiDiDriver(TimeSpan.FromSeconds(30));
@@ -1028,7 +988,7 @@ public class BiDiDriver003AnalyzerTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_AfterStartAsyncDeclaredAsTask_ReportsError()
+    public async Task RegisterTypeInfoResolver_AfterStartAsyncDeclaredAsTask_ReportsError()
     {
         string test = """
             using System;
@@ -1044,7 +1004,7 @@ public class BiDiDriver003AnalyzerTests
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         Task startTask = driver.StartAsync("ws://localhost:9222");
-                        {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
+                        {|#0:driver.RegisterTypeInfoResolver(resolver)|};
                         await startTask;
                     }
                 }
@@ -1068,7 +1028,7 @@ public class BiDiDriver003AnalyzerTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_DriverRedeclaredInSiblingLoopBodies_DoesNotCrashAndReportsOnlyStartedOne()
+    public async Task RegisterTypeInfoResolver_DriverRedeclaredInSiblingLoopBodies_DoesNotCrashAndReportsOnlyStartedOne()
     {
         string testCode = """
             using System;
@@ -1086,13 +1046,13 @@ public class BiDiDriver003AnalyzerTests
                         {
                             BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                             await driver.StartAsync(url);
-                            await {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
+                            {|#0:driver.RegisterTypeInfoResolver(resolver)|};
                         }
 
                         foreach (string url in urls)
                         {
                             BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
-                            await driver.RegisterTypeInfoResolverAsync(resolver);
+                            driver.RegisterTypeInfoResolver(resolver);
                             await driver.StartAsync(url);
                         }
                     }
@@ -1117,7 +1077,7 @@ public class BiDiDriver003AnalyzerTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_InSwitchSectionAfterStartInAnotherSection_NoDiagnostic()
+    public async Task RegisterTypeInfoResolver_InSwitchSectionAfterStartInAnotherSection_NoDiagnostic()
     {
         string testCode = """
             using System;
@@ -1138,7 +1098,7 @@ public class BiDiDriver003AnalyzerTests
                                 await driver.StartAsync("ws://localhost:9222");
                                 break;
                             case "firefox":
-                                await driver.RegisterTypeInfoResolverAsync(resolver);
+                                driver.RegisterTypeInfoResolver(resolver);
                                 await driver.StartAsync("ws://localhost:9223");
                                 break;
                         }
@@ -1160,7 +1120,7 @@ public class BiDiDriver003AnalyzerTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_InCatchAfterFailedStartInTry_NoDiagnostic()
+    public async Task RegisterTypeInfoResolver_InCatchAfterFailedStartInTry_NoDiagnostic()
     {
         string testCode = """
             using System;
@@ -1181,7 +1141,7 @@ public class BiDiDriver003AnalyzerTests
                         }
                         catch (WebDriverBiDiException)
                         {
-                            await driver.RegisterTypeInfoResolverAsync(resolver);
+                            driver.RegisterTypeInfoResolver(resolver);
                             await driver.StartAsync("ws://localhost:9223");
                         }
                     }
@@ -1202,7 +1162,7 @@ public class BiDiDriver003AnalyzerTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_InClassicUsingStatementDeclaration_ReportsError()
+    public async Task RegisterTypeInfoResolver_InClassicUsingStatementDeclaration_ReportsError()
     {
         string testCode = """
             using System;
@@ -1219,7 +1179,7 @@ public class BiDiDriver003AnalyzerTests
                         await using (BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30)))
                         {
                             await driver.StartAsync("ws://localhost:9222");
-                            await {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
+                            {|#0:driver.RegisterTypeInfoResolver(resolver)|};
                         }
                     }
                 }
@@ -1244,7 +1204,7 @@ public class BiDiDriver003AnalyzerTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_AfterDriverPassedToHelperThatStopsIt_NoDiagnostic()
+    public async Task RegisterTypeInfoResolver_AfterDriverPassedToHelperThatStopsIt_NoDiagnostic()
     {
         string test = """
             using System;
@@ -1261,7 +1221,7 @@ public class BiDiDriver003AnalyzerTests
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         await driver.StartAsync("ws://localhost:9222");
                         await StopHelperAsync(driver);
-                        await driver.RegisterTypeInfoResolverAsync(resolver);
+                        driver.RegisterTypeInfoResolver(resolver);
                     }
 
                     private static async Task StopHelperAsync(BiDiDriver driver)
@@ -1304,20 +1264,20 @@ public class BiDiDriver003AnalyzerTests
             BiDiDriver coalesced = new();
             Task? pendingCoalesce = null;
             await (pendingCoalesce ?? coalesced.StartAsync(url));
-            await coalesced.RegisterTypeInfoResolverAsync(resolver);
+            coalesced.RegisterTypeInfoResolver(resolver);
 
             // ??= carries the same uncertainty in its compound form.
             BiDiDriver assigned = new();
             Task? pendingAssign = null;
             pendingAssign ??= assigned.StartAsync(url);
             await pendingAssign;
-            await assigned.RegisterTypeInfoResolverAsync(resolver);
+            assigned.RegisterTypeInfoResolver(resolver);
 
             // A cast hand-off stops tracking entirely, so even a certain start leaves nothing reported.
             BiDiDriver handedOff = new();
             await handedOff.StartAsync(url);
             await StartHelperAsync((IBiDiDriverLifecycleManager)handedOff);
-            await handedOff.RegisterTypeInfoResolverAsync(resolver);
+            handedOff.RegisterTypeInfoResolver(resolver);
                     }
 
                     private static Task StartHelperAsync(IBiDiDriverLifecycleManager manager) => Task.CompletedTask;
@@ -1334,7 +1294,7 @@ public class BiDiDriver003AnalyzerTests
     }
 
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_AfterDoLoopLeftByBreakBeforeStart_NoDiagnostic()
+    public async Task RegisterTypeInfoResolver_AfterDoLoopLeftByBreakBeforeStart_NoDiagnostic()
     {
         // A break leaves the loop with the state it is reached with, so the start after it has not certainly run.
         string testCode = """
@@ -1360,7 +1320,7 @@ public class BiDiDriver003AnalyzerTests
                         }
                         while (false);
 
-                        await driver.RegisterTypeInfoResolverAsync(resolver);
+                        driver.RegisterTypeInfoResolver(resolver);
                     }
                 }
             }
@@ -1370,7 +1330,7 @@ public class BiDiDriver003AnalyzerTests
     }
 
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_UnderBranchInLoopThatStopsTheDriver_NoDiagnostic()
+    public async Task RegisterTypeInfoResolver_UnderBranchInLoopThatStopsTheDriver_NoDiagnostic()
     {
         // A registration under a branch in a loop body may first run on a later iteration, which an earlier one entered
         // with the driver stopped.
@@ -1391,7 +1351,7 @@ public class BiDiDriver003AnalyzerTests
                         {
                             if (count % 2 == 0)
                             {
-                                await driver.RegisterTypeInfoResolverAsync(resolver);
+                                driver.RegisterTypeInfoResolver(resolver);
                             }
 
                             await driver.StopAsync();
