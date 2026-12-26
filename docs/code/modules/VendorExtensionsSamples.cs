@@ -12,6 +12,10 @@ using WebDriverBiDi;
 using WebDriverBiDi.BrowsingContext;
 using WebDriverBiDi.Chromium.BrowsingContext;
 using WebDriverBiDi.Chromium.Cdp;
+using WebDriverBiDi.Firefox.BrowsingContext;
+using WebDriverBiDi.Firefox.Debugging;
+using WebDriverBiDi.Firefox.Profiler;
+using WebDriverBiDi.Firefox.WebExtension;
 using WebDriverBiDi.Script;
 using WebDriverBiDi.Session;
 
@@ -28,7 +32,7 @@ public static class VendorExtensionsSamples
         #region CreateVendorModules
         await using BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
 
-        // For a Chromium-based browser
+        // For a Chromium-based browser; for Firefox, new DebuggingModule(driver), and so on
         CdpModule cdp = new CdpModule(driver);
 
         await driver.StartAsync(webSocketUrl);
@@ -103,6 +107,76 @@ public static class VendorExtensionsSamples
     }
 
     /// <summary>
+    /// Pausing a script at a breakpoint.
+    /// </summary>
+    public static async Task DebugScript(BiDiDriver driver, DebuggingModule debugging, string contextId)
+    {
+        #region DebugScript
+        TaskCompletionSource<PausedEventArgs> paused = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using EventObserver<PausedEventArgs> observer = debugging.OnPaused.AddObserver(e =>
+        {
+            paused.TrySetResult(e);
+        });
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(debugging.OnPaused.EventName));
+
+        await debugging.SetDebuggerEnabledAsync(
+            new SetDebuggerEnabledCommandParameters { IsDebuggerEnabled = true, Contexts = { contextId } });
+        await debugging.SetBreakpointAsync(
+            new SetBreakpointCommandParameters(new BreakpointLocation("https://example.com/app.js", 12)));
+
+        // The script pauses at the breakpoint, so do not await the evaluation yet
+        Task<EvaluateResult> evaluation = driver.Script.EvaluateAsync(
+            new EvaluateCommandParameters("calculateTotal()", new ContextTarget(contextId), true));
+
+        PausedEventArgs pause = await paused.Task;
+        foreach (CallFrame frame in pause.CallFrames)
+        {
+            Console.WriteLine($"{frame.FunctionName} at line {frame.Location.LineNumber}");
+        }
+
+        // The innermost scope of the innermost function
+        foreach (KeyValuePair<string, ScopeVariable> variable in pause.CallFrames[0].ScopeChain[0].Variables)
+        {
+            Console.WriteLine($"{variable.Key}: {variable.Value.Value?.Type.ToString() ?? "unavailable"}");
+        }
+
+        await debugging.ResumeAsync(new ResumeCommandParameters(contextId));
+        EvaluateResult result = await evaluation;
+        #endregion
+    }
+
+    /// <summary>
+    /// Recording a profile of a navigation.
+    /// </summary>
+    public static async Task RecordProfile(BiDiDriver driver, ProfilerModule profiler, string contextId)
+    {
+        #region RecordProfile
+        await profiler.StartAsync(new StartPresetCommandParameters("web-developer"));
+
+        await driver.BrowsingContext.NavigateAsync(
+            new NavigateCommandParameters(contextId, "https://example.com") { Wait = ReadinessState.Complete });
+
+        StopCommandResult recording = await profiler.StopAsync();
+        Console.WriteLine($"Profile saved to {recording.ProfilePath}");
+        #endregion
+    }
+
+    /// <summary>
+    /// Listing the extensions installed in Firefox.
+    /// </summary>
+    public static async Task ListFirefoxExtensions(FirefoxWebExtensionModule extensions)
+    {
+        #region ListFirefoxExtensions
+        ListExtensionsCommandResult result = await extensions.ListExtensionsAsync();
+
+        foreach (ExtensionInfo extension in result.Extensions)
+        {
+            Console.WriteLine($"{extension.Name} {extension.Version} (active: {extension.IsActive})");
+        }
+        #endregion
+    }
+
+    /// <summary>
     /// Sending and receiving vendor fields that have no property.
     /// </summary>
     public static async Task VendorFieldsInAdditionalData(BiDiDriver driver, string contextId)
@@ -121,6 +195,23 @@ public static class VendorExtensionsSamples
                 Console.WriteLine($"{e.Response.Url}: {securityDetails["protocol"]}");
             }
         });
+        #endregion
+    }
+
+    /// <summary>
+    /// Sending and receiving vendor fields of a standard command.
+    /// </summary>
+    public static async Task VendorFields(BiDiDriver driver)
+    {
+        #region VendorFields
+        // using WebDriverBiDi.Firefox.BrowsingContext;
+        GetTreeCommandParameters parameters = new GetTreeCommandParameters { Scope = BrowsingContextScope.Chrome };
+
+        GetTreeCommandResult tree = await driver.BrowsingContext.GetTreeAsync(parameters);
+        foreach (BrowsingContextInfo info in tree.ContextTree)
+        {
+            Console.WriteLine($"{info.BrowsingContextId}: {info.Scope}");
+        }
         #endregion
     }
 }

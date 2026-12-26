@@ -2,15 +2,19 @@
 
 Browsers add commands, events and fields of their own to WebDriver BiDi, under a vendor prefix such as `goog:` or `moz:`. They are not part of the specification, exist in one browser only, and can change with any browser release.
 
-The `WebDriverBiDi.Chromium` package supports those of Chromium-based browsers:
+Two packages support them, one for each browser engine:
 
 | Package | Module | Protocol extension |
 |---------|--------|--------------------|
 | `WebDriverBiDi.Chromium` | `CdpModule` | `goog:cdp`: the Chrome DevTools Protocol in Chrome, Edge and other Chromium-based browsers |
 | `WebDriverBiDi.Chromium` | `ChromiumBrowsingContextModule` | `goog:browsingContext.getAccessibilityTree`: the accessibility tree of a page |
+| `WebDriverBiDi.Firefox` | `DebuggingModule` | `moz:debugging`: breakpoints, stepping and paused variables |
+| `WebDriverBiDi.Firefox` | `ProfilerModule` | `moz:profiler`: performance profiles |
+| `WebDriverBiDi.Firefox` | `FirefoxWebExtensionModule` | `webExtension.moz:listExtensions`: the installed extensions |
 
 ```bash
 dotnet add package WebDriverBiDi.Chromium
+dotnet add package WebDriverBiDi.Firefox
 ```
 
 Prefer a standard module where one does what you need: it works in every browser that implements the specification.
@@ -21,7 +25,7 @@ Prefer a standard module where one does what you need: it works in every browser
 
 [!code-csharp[Create Vendor Modules](../../code/modules/VendorExtensionsSamples.cs#CreateVendorModules)]
 
-Create one of each per driver. A second `CdpModule` throws `ArgumentException`, because the first has already registered the events. To get a module back from the driver later, register it with `driver.RegisterModule(cdp)` and call `driver.GetModule<CdpModule>(CdpModule.CdpModuleName)`.
+Create one of each per driver. A second `CdpModule` or `DebuggingModule` throws `ArgumentException`, because the first has already registered the events. To get a module back from the driver later, register it with `driver.RegisterModule(cdp)` and call `driver.GetModule<CdpModule>(CdpModule.CdpModuleName)`.
 
 The modules work with native AOT and need no further setup.
 
@@ -55,9 +59,41 @@ Pass a top-level browsing context. The tree leaves out the documents of its fram
 
 To find elements by role or name, prefer the standard `AccessibilityLocator`, which works in other browsers too.
 
+## Debugging Scripts
+
+`DebuggingModule`, in the `WebDriverBiDi.Firefox.Debugging` namespace, pauses scripts in Firefox and inspects them. Enable the debugger first; Firefox rejects the other commands until you do. A script then pauses at each breakpoint and at each `debugger;` statement. The first line of a script is line 1.
+
+[!code-csharp[Debug Script](../../code/modules/VendorExtensionsSamples.cs#DebugScript)]
+
+A command that runs a paused script completes only when the script does, and its timeout keeps running meanwhile. Do not await it before resuming, and pass a longer `timeoutOverride` if the script may stay paused for long.
+
+While a script is paused, `StepIntoAsync`, `StepOverAsync` and `StepOutAsync` move it on. Each raises `OnResumed`, and then `OnPaused` at the new location if the script has not finished.
+
+A `ScopeVariable` holds either a `Value` or, when Firefox cannot give one, an `UnavailableReason`.
+
+`ListScriptsAsync` returns the URLs of a page's scripts, and `GetScriptSourceAsync` the source of one. To turn the debugger off, pass `SetDebuggerEnabledCommandParameters.ResetDebuggerEnabled`; Firefox does not accept `false`.
+
+## Recording Profiles
+
+`ProfilerModule`, in the `WebDriverBiDi.Firefox.Profiler` namespace, records a performance profile, which you can open at [profiler.firefox.com](https://profiler.firefox.com):
+
+[!code-csharp[Record Profile](../../code/modules/VendorExtensionsSamples.cs#RecordProfile)]
+
+`StopAsync` saves the profile in Firefox's downloads directory, on the machine that runs the browser, and returns its path. Set `DiscardRecording` to stop without saving. To choose the features and threads yourself instead of using a preset, pass `StartOptionsCommandParameters`.
+
+Only one recording can run at a time: starting another fails. `IsActiveAsync` tells you whether one is running.
+
+## Listing Installed Extensions
+
+`FirefoxWebExtensionModule`, in the `WebDriverBiDi.Firefox.WebExtension` namespace, lists the extensions installed in Firefox. The standard [WebExtension module](webextension.md) installs and uninstalls them.
+
+[!code-csharp[List Firefox Extensions](../../code/modules/VendorExtensionsSamples.cs#ListFirefoxExtensions)]
+
+Firefox omits hidden extensions from the list. It reports `SourceUrl` and `Policy` only when system access is allowed, which you do by setting the environment variable `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` for the Firefox process. System access lets a session reach the browser's own privileged pages, so allow it only for a browser you use for testing.
+
 ## Vendor Fields on Standard Commands
 
-Browsers also add fields to standard commands, results and events. The package gives the most useful ones properties, which appear on the standard type once you import the namespace:
+Browsers also add fields to standard commands, results and events. The packages give the most useful ones properties, which appear on the standard type once you import the namespace:
 
 | Type | Properties | Namespace |
 |------|------------|-----------|
@@ -65,6 +101,13 @@ Browsers also add fields to standard commands, results and events. The package g
 | `RequestData` | `PostData`, `HasPostData`, `ResourceType` | `WebDriverBiDi.Chromium.Network` |
 | `Cookie` | `Priority`, `SourceScheme`, `SourcePort`, `IsSession` | `WebDriverBiDi.Chromium.Network` |
 | `PartialCookie` | `Priority`, `SourceScheme`, `SourcePort`, `Url` | `WebDriverBiDi.Chromium.Storage` |
+| `GetTreeCommandParameters` | `Scope` | `WebDriverBiDi.Firefox.BrowsingContext` |
+| `BrowsingContextInfo` | `Scope`, `Name` | `WebDriverBiDi.Firefox.BrowsingContext` |
+| `InstallCommandParameters` | `IsPermanent`, `AllowPrivateBrowsing` | `WebDriverBiDi.Firefox.WebExtension` |
+
+This example asks Firefox for its own windows rather than its pages, which also requires system access:
+
+[!code-csharp[Vendor Fields](../../code/modules/VendorExtensionsSamples.cs#VendorFields)]
 
 A property that you read is `null` if the browser did not send the field, or sent a value the package does not know. Setting one to `null` stops it from being sent. You do not need to create a module to use these properties.
 
@@ -78,6 +121,7 @@ See [API Design](../advanced/api-design.md) for where extension data is captured
 
 ## Next Steps
 
-- [Custom Modules](../advanced/custom-modules.md): Adding a module for an extension this package does not support
+- [Custom Modules](../advanced/custom-modules.md): Adding a module for an extension these packages do not support
+- [WebExtension Module](webextension.md): Installing and uninstalling extensions
 - [Session Module](session.md): Subscribing to events
 - [API Reference](../../api/index.md): Complete API documentation

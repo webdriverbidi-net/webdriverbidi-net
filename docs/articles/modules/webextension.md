@@ -37,6 +37,10 @@ All commands in this module accept optional `timeoutOverride` and `CancellationT
 
 [!code-csharp[Uninstall by ID](../../code/modules/WebExtensionModuleSamples.cs#UninstallbyID)]
 
+## Listing Extensions
+
+WebDriver BiDi has no command to list installed extensions. Firefox adds one of its own; see [Browser Vendor Extensions](vendor-extensions.md#listing-installed-extensions).
+
 ## Common Patterns
 
 ### Testing with Extension

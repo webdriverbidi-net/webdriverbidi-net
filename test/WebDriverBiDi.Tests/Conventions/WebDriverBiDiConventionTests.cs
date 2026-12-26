@@ -83,6 +83,9 @@ public class WebDriverBiDiConventionTests
         "BrowserModule.GetClientWindowsAsync",
         "BrowserModule.GetUserContextsAsync",
         "BrowsingContextModule.GetTreeAsync",
+        "FirefoxWebExtensionModule.ListExtensionsAsync",
+        "ProfilerModule.IsActiveAsync",
+        "ProfilerModule.StopAsync",
         "ScriptModule.GetRealmsAsync",
         "SessionModule.EndAsync",
         "SessionModule.NewSessionAsync",
@@ -103,7 +106,10 @@ public class WebDriverBiDiConventionTests
         // The extension properties of these types keep the protocol's strings in additional data, not the enum.
         "WebDriverBiDi.Chromium.Network.CookiePriority",
         "WebDriverBiDi.Chromium.Network.CookieSourceScheme",
+        "WebDriverBiDi.Firefox.BrowsingContext.BrowsingContextScope",
 
+        // ScopeVariableJsonConverter reads it, from an object whose type may instead be that of a value.
+        "WebDriverBiDi.Firefox.Debugging.ScopeVariableUnavailableReason",
         "WebDriverBiDi.JsonConverters.DiscriminatorPropertyMatchingBehavior",
         "WebDriverBiDi.JsonConverters.DiscriminatorPropertyMissingValueBehavior",
         "WebDriverBiDi.ObservableEventHandlerOptions",
@@ -511,6 +517,9 @@ public class WebDriverBiDiConventionTests
         {
             moduleNameByNamespace[module.GetType().Namespace!] = module.ModuleName;
         }
+
+        // The command belongs to a module of the specification, whose name this module cannot share.
+        moduleNameByNamespace[typeof(Firefox.WebExtension.FirefoxWebExtensionModule).Namespace!] = WebExtension.WebExtensionModule.WebExtensionModuleName;
 
         List<string> offenders = [];
         int parametersTypeCount = 0;

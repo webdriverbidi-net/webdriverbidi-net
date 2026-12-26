@@ -25,6 +25,12 @@
             "WebDriverBiDi.Chromium.dll"
           ],
           "src": "../src/WebDriverBiDi.Chromium/bin/Release/netstandard2.0"
+        },
+        {
+          "files": [
+            "WebDriverBiDi.Firefox.dll"
+          ],
+          "src": "../src/WebDriverBiDi.Firefox/bin/Release/netstandard2.0"
         }
       ],
       "dest": "api",

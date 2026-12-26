@@ -106,6 +106,7 @@ dotnet build src/WebDriverBiDi/WebDriverBiDi.csproj --configuration Release
 dotnet build src/WebDriverBiDi.Logging/WebDriverBiDi.Logging.csproj --configuration Release
 dotnet build src/WebDriverBiDi.Extensions/WebDriverBiDi.Extensions.csproj --configuration Release
 dotnet build src/WebDriverBiDi.Chromium/WebDriverBiDi.Chromium.csproj --configuration Release
+dotnet build src/WebDriverBiDi.Firefox/WebDriverBiDi.Firefox.csproj --configuration Release
 dotnet build docs/code/WebDriverBiDi.DocSnippets.csproj
 docfx metadata docs/docfx.json
 docfx build docs/docfx.json
@@ -113,7 +114,7 @@ dotnet run docs/tools/generate-llms.cs -- docs https://webdriverbidi-net.github.
 ```
 
 These steps:
-1. Build the library and the logging, extensions, and Chromium packages in Release (`docfx metadata` reads the API surface from their `bin/Release/netstandard2.0` builds; the snippets project builds only their `net11.0` flavour, so without these steps those namespaces are missing from the generated API reference)
+1. Build the library and the logging, extensions, Chromium, and Firefox packages in Release (`docfx metadata` reads the API surface from their `bin/Release/netstandard2.0` builds; the snippets project builds only their `net11.0` flavour, so without these steps those namespaces are missing from the generated API reference)
 2. Compile the documentation code samples in `docs/code/` (every `[!code-csharp]` region must compile)
 3. Extract API documentation from XML comments (`docfx metadata`)
 4. Process markdown files and generate the complete documentation site in `docs/_site/` (`docfx build`)

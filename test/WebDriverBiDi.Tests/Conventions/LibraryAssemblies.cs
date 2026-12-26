@@ -3,7 +3,7 @@ namespace WebDriverBiDi.Conventions;
 using System.Reflection;
 
 /// <summary>
-/// The assemblies whose protocol types the convention tests check: the library, and the package that adds the
+/// The assemblies whose protocol types the convention tests check: the library, and the packages that add the
 /// browser-specific parts of the protocol.
 /// </summary>
 internal static class LibraryAssemblies
@@ -15,6 +15,7 @@ internal static class LibraryAssemblies
     [
         typeof(BiDiDriver).Assembly,
         typeof(Chromium.Cdp.CdpModule).Assembly,
+        typeof(Firefox.Debugging.DebuggingModule).Assembly,
     ];
 
     /// <summary>
@@ -33,6 +34,9 @@ internal static class LibraryAssemblies
         [
             new Chromium.BrowsingContext.ChromiumBrowsingContextModule(driver),
             new Chromium.Cdp.CdpModule(driver),
+            new Firefox.Debugging.DebuggingModule(driver),
+            new Firefox.Profiler.ProfilerModule(driver),
+            new Firefox.WebExtension.FirefoxWebExtensionModule(driver),
         ];
     }
 

@@ -89,6 +89,7 @@ jobs:
           dotnet build src/WebDriverBiDi.Logging/WebDriverBiDi.Logging.csproj --configuration Release --no-restore
           dotnet build src/WebDriverBiDi.Extensions/WebDriverBiDi.Extensions.csproj --configuration Release --no-restore
           dotnet build src/WebDriverBiDi.Chromium/WebDriverBiDi.Chromium.csproj --configuration Release --no-restore
+          dotnet build src/WebDriverBiDi.Firefox/WebDriverBiDi.Firefox.csproj --configuration Release --no-restore
 
       - name: Build documentation sample code
         run: dotnet build docs/code/WebDriverBiDi.DocSnippets.csproj --configuration Release --no-restore
@@ -193,8 +194,9 @@ jobs:
       - name: Pack releasable packages
         # `dotnet pack` on the solution packs only projects with
         # IsPackable=true, which is WebDriverBiDi, WebDriverBiDi.Analyzers,
-        # WebDriverBiDi.Logging, WebDriverBiDi.Extensions, and WebDriverBiDi.Chromium.
-        # Symbol-package emission is configured per-project in the csproj files (the analyzer has no managed
+        # WebDriverBiDi.Logging, WebDriverBiDi.Extensions, WebDriverBiDi.Chromium,
+        # and WebDriverBiDi.Firefox. Symbol-package emission
+        # is configured per-project in the csproj files (the analyzer has no managed
         # assembly to symbolicate).
         #
         # The version properties are repeated here even though the build step above already

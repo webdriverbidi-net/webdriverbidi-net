@@ -17,6 +17,9 @@ using WebDriverBiDi.Chromium.Browser;
 using WebDriverBiDi.BrowsingContext;
 using WebDriverBiDi.Chromium.BrowsingContext;
 using WebDriverBiDi.Chromium.Cdp;
+using WebDriverBiDi.Firefox.Debugging;
+using WebDriverBiDi.Firefox.Profiler;
+using WebDriverBiDi.Firefox.WebExtension;
 using WebDriverBiDi.Input;
 using WebDriverBiDi.Log;
 using WebDriverBiDi.Protocol;
@@ -121,6 +124,9 @@ try
     bool isChrome = browser.StartsWith("chrome", StringComparison.Ordinal);
     CdpModule? cdpModule = isChrome ? new CdpModule(driver) : null;
     ChromiumBrowsingContextModule? chromiumBrowsingContextModule = isChrome ? new ChromiumBrowsingContextModule(driver) : null;
+    DebuggingModule? debuggingModule = isChrome ? null : new DebuggingModule(driver);
+    ProfilerModule? profilerModule = isChrome ? null : new ProfilerModule(driver);
+    FirefoxWebExtensionModule? webExtensionModule = isChrome ? null : new FirefoxWebExtensionModule(driver);
 
     // A consumer-defined command type is unknown to the library's source-generated context.
     // Registering our own context is the documented AOT pattern; without it, the command
@@ -422,6 +428,52 @@ try
         }
 
         Console.WriteLine($"Accessibility tree received: root role={accessibilityTree.Root.Role}");
+    }
+
+    // A paused event nests the library's remote values inside another assembly's types.
+    if (debuggingModule is not null)
+    {
+        TaskCompletionSource<PausedEventArgs> pausedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using EventObserver<PausedEventArgs> pausedObserver = debuggingModule.OnPaused.AddObserver(e => pausedSource.TrySetResult(e));
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(debuggingModule.OnPaused.EventName));
+        SetDebuggerEnabledCommandParameters enableParams = new() { IsDebuggerEnabled = true };
+        enableParams.Contexts.Add(contextId);
+        await debuggingModule.SetDebuggerEnabledAsync(enableParams);
+
+        Task<EvaluateResult> pausedEvaluation = driver.Script.EvaluateAsync(new EvaluateCommandParameters("(function probe(count) { debugger; let later = 1; return count * 2; })(21)", new ContextTarget(contextId), true));
+        PausedEventArgs paused = await pausedSource.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Dictionary<string, ScopeVariable> variables = paused.CallFrames[0].ScopeChain.SelectMany(scope => scope.Variables).GroupBy(pair => pair.Key).ToDictionary(group => group.Key, group => group.First().Value);
+        if (variables["count"].Value is not NumberRemoteValue { Value: 21 } || variables["later"].UnavailableReason != ScopeVariableUnavailableReason.Uninitialized)
+        {
+            throw new InvalidOperationException($"Expected the paused frame to hold count = 21 and an uninitialized variable, but got: {string.Join(", ", variables)}");
+        }
+
+        await debuggingModule.ResumeAsync(new ResumeCommandParameters(contextId));
+        if ((await pausedEvaluation as EvaluateResultSuccess)?.Result is not NumberRemoteValue { Value: 42 })
+        {
+            throw new InvalidOperationException("Expected the resumed script to return 42.");
+        }
+
+        Console.WriteLine($"Debugger paused in {paused.CallFrames[0].FunctionName} and resumed.");
+    }
+
+    if (profilerModule is not null)
+    {
+        await profilerModule.StartAsync(new StartPresetCommandParameters("web-developer"));
+        IsActiveCommandResult profilerState = await profilerModule.IsActiveAsync();
+        StopCommandResult profile = await profilerModule.StopAsync(new StopCommandParameters() { DiscardRecording = true });
+        if (!profilerState.IsActive || profile.ProfilePath is not null)
+        {
+            throw new InvalidOperationException("Expected the profiler to be active, and to discard its recording.");
+        }
+
+        Console.WriteLine("Profiler started and stopped.");
+    }
+
+    if (webExtensionModule is not null)
+    {
+        ListExtensionsCommandResult extensions = await webExtensionModule.ListExtensionsAsync();
+        Console.WriteLine($"Extensions listed: {extensions.Extensions.Count}");
     }
 
     // An error response deserializes into WebDriverBiDiCommandException with its error code.

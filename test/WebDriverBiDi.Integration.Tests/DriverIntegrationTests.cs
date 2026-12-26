@@ -1,7 +1,10 @@
 namespace WebDriverBiDi.Integration.Tests;
 
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Net;
+using System.Text;
+using System.Threading.Channels;
 using PinchHitter;
 using WebDriverBiDi.Client.Browsers;
 using WebDriverBiDi.Browser;
@@ -12,6 +15,10 @@ using WebDriverBiDi.Chromium.Browser;
 using WebDriverBiDi.Chromium.Network;
 using WebDriverBiDi.Chromium.Storage;
 using WebDriverBiDi.Emulation;
+using WebDriverBiDi.Firefox.BrowsingContext;
+using WebDriverBiDi.Firefox.Debugging;
+using WebDriverBiDi.Firefox.Profiler;
+using WebDriverBiDi.Firefox.WebExtension;
 using WebDriverBiDi.Input;
 using WebDriverBiDi.Log;
 using WebDriverBiDi.Network;
@@ -19,6 +26,7 @@ using WebDriverBiDi.Protocol;
 using WebDriverBiDi.Script;
 using WebDriverBiDi.Session;
 using WebDriverBiDi.Storage;
+using WebDriverBiDi.WebExtension;
 
 public class DriverIntegrationTests
 {
@@ -560,6 +568,183 @@ public class DriverIntegrationTests
         }
     }
 
+    [Fact]
+    public async Task TestCanListExtensionsInFirefox()
+    {
+        BrowserTestHelper.EnsureBrowserAvailable(TestBrowser.Firefox);
+
+        // Firefox reports an extension's policy and source URL only when system access is allowed.
+        await using BrowserLauncher launcher = await this.CreateBrowserLauncher(TestBrowser.Firefox, allowFirefoxSystemAccess: true);
+        FirefoxWebExtensionModule? module = null;
+        await using BiDiDriver driver = await this.StartBiDiDriverSession(launcher, unstartedDriver => module = new FirefoxWebExtensionModule(unstartedDriver));
+        Assert.NotNull(module);
+
+        const string ExtensionName = "WebDriverBiDi.NET integration test";
+        InstallCommandResult installed = await driver.WebExtension.InstallAsync(new InstallCommandParameters(new ExtensionBase64Encoded(CreateExtensionArchive(ExtensionName))) { AllowPrivateBrowsing = true, IsPermanent = false }, cancellationToken: TestContext.Current.CancellationToken);
+        ListExtensionsCommandResult result = await module.ListExtensionsAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        ExtensionInfo extension = Assert.Single(result.Extensions, candidate => candidate.ExtensionId == installed.ExtensionId);
+        Assert.Equal(ExtensionName, extension.Name);
+        Assert.Equal("1.2.3", extension.Version);
+        Assert.Equal(2UL, extension.ManifestVersion);
+        Assert.True(extension.IsActive);
+        Assert.False(extension.IsSystem);
+        Assert.True(extension.IsTemporarilyInstalled);
+        Assert.NotNull(extension.SourceUrl);
+        Assert.NotNull(extension.Policy);
+        Assert.StartsWith("moz-extension://", extension.Policy.ExtensionUrl, StringComparison.Ordinal);
+        Assert.Contains(extension.Policy.BackgroundScripts, script => script.EndsWith("background.js", StringComparison.Ordinal));
+
+        await driver.Browser.CloseAsync(cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task TestCanDebugScriptInFirefox()
+    {
+        BrowserTestHelper.EnsureBrowserAvailable(TestBrowser.Firefox);
+
+        await using BrowserLauncher launcher = await this.CreateBrowserLauncher(TestBrowser.Firefox);
+        await using Server server = await this.CreateTestServer();
+        DebuggingModule? module = null;
+        await using BiDiDriver driver = await this.StartBiDiDriverSession(launcher, unstartedDriver => module = new DebuggingModule(unstartedDriver));
+        Assert.NotNull(module);
+        string browsingContextId = await this.GetBrowsingContext(driver);
+        string scriptUrl = $"http://localhost:{server.Port}/debugged.js";
+
+        Channel<PausedEventArgs> pauses = Channel.CreateUnbounded<PausedEventArgs>();
+        Channel<ResumedEventArgs> resumptions = Channel.CreateUnbounded<ResumedEventArgs>();
+        await using EventObserver<PausedEventArgs> pausedObserver = module.OnPaused.AddObserver(e => { pauses.Writer.TryWrite(e); });
+        await using EventObserver<ResumedEventArgs> resumedObserver = module.OnResumed.AddObserver(e => { resumptions.Writer.TryWrite(e); });
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters([module.OnPaused.EventName, module.OnResumed.EventName]), cancellationToken: TestContext.Current.CancellationToken);
+
+        SetDebuggerEnabledCommandParameters enableParams = new() { IsDebuggerEnabled = true };
+        enableParams.Contexts.Add(browsingContextId);
+        await module.SetDebuggerEnabledAsync(enableParams, cancellationToken: TestContext.Current.CancellationToken);
+        await this.NavigateAsync(driver, browsingContextId, $"http://localhost:{server.Port}/debugged.html");
+
+        ListScriptsCommandResult scripts = await module.ListScriptsAsync(new ListScriptsCommandParameters(browsingContextId), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Contains(scriptUrl, scripts.ScriptUrls);
+        GetScriptSourceCommandResult source = await module.GetScriptSourceAsync(new GetScriptSourceCommandParameters(browsingContextId, scriptUrl), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Contains("function work(count)", source.Source, StringComparison.Ordinal);
+
+        SetBreakpointCommandResult breakpoint = await module.SetBreakpointAsync(new SetBreakpointCommandParameters(new BreakpointLocation(scriptUrl, 6)), cancellationToken: TestContext.Current.CancellationToken);
+        Task<EvaluateResult> evaluation = driver.Script.EvaluateAsync(new EvaluateCommandParameters("work(21)", new ContextTarget(browsingContextId), false), IntegrationTestTimeout, TestContext.Current.CancellationToken);
+
+        PausedEventArgs paused = await ReadAsync(pauses);
+        Assert.Equal(browsingContextId, paused.BrowsingContextId);
+        Assert.Equal(scriptUrl, paused.Url);
+        Assert.Equal(6UL, paused.LineNumber);
+        CallFrame frame = paused.CallFrames[0];
+        Assert.Equal("work", frame.FunctionName);
+        Assert.Equal(6UL, frame.Location.LineNumber);
+        Assert.Equal(21, FindVariable(frame, "count").Value?.As<NumberRemoteValue>().Value);
+        Assert.Equal(ScopeVariableUnavailableReason.Uninitialized, FindVariable(frame, "result").UnavailableReason);
+
+        await module.StepIntoAsync(new StepIntoCommandParameters(browsingContextId), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal("inner", (await ReadAsync(pauses)).CallFrames[0].FunctionName);
+        await module.StepOutAsync(new StepOutCommandParameters(browsingContextId), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal("work", (await ReadAsync(pauses)).CallFrames[0].FunctionName);
+        await module.StepOverAsync(new StepOverCommandParameters(browsingContextId), cancellationToken: TestContext.Current.CancellationToken);
+        PausedEventArgs afterStep = await ReadAsync(pauses);
+        Assert.Equal("work", afterStep.CallFrames[0].FunctionName);
+        Assert.Equal(42, FindVariable(afterStep.CallFrames[0], "result").Value?.As<NumberRemoteValue>().Value);
+
+        await module.RemoveBreakpointAsync(new RemoveBreakpointCommandParameters(breakpoint.BreakpointId), cancellationToken: TestContext.Current.CancellationToken);
+        await module.ResumeAsync(new ResumeCommandParameters(browsingContextId), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(browsingContextId, (await ReadAsync(resumptions)).BrowsingContextId);
+        Assert.Equal(43, Assert.IsType<EvaluateResultSuccess>(await evaluation).Result.As<NumberRemoteValue>().Value);
+
+        // With the breakpoint removed the script runs to its end, and with the setting cleared the commands are refused.
+        EvaluateResult secondEvaluation = await driver.Script.EvaluateAsync(new EvaluateCommandParameters("work(1)", new ContextTarget(browsingContextId), false), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(3, Assert.IsType<EvaluateResultSuccess>(secondEvaluation).Result.As<NumberRemoteValue>().Value);
+        SetDebuggerEnabledCommandParameters resetParams = SetDebuggerEnabledCommandParameters.ResetDebuggerEnabled;
+        resetParams.Contexts.Add(browsingContextId);
+        await module.SetDebuggerEnabledAsync(resetParams, cancellationToken: TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<WebDriverBiDiCommandException>(() => module.ListScriptsAsync(new ListScriptsCommandParameters(browsingContextId), cancellationToken: TestContext.Current.CancellationToken));
+
+        await driver.Browser.CloseAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        static async Task<T> ReadAsync<T>(Channel<T> channel) => await channel.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(IntegrationTestTimeout, TestContext.Current.CancellationToken);
+
+        static ScopeVariable FindVariable(CallFrame callFrame, string name) => callFrame.ScopeChain.First(scope => scope.Variables.ContainsKey(name)).Variables[name];
+    }
+
+    [Fact]
+    public async Task TestCanRecordProfileInFirefox()
+    {
+        BrowserTestHelper.EnsureBrowserAvailable(TestBrowser.Firefox);
+
+        string downloadsDirectory = Directory.CreateTempSubdirectory("webdriverbidi-profile-").FullName;
+        try
+        {
+            FirefoxLaunchOptions options = new();
+            options.Preferences["browser.download.folderList"] = 2;
+            options.Preferences["browser.download.dir"] = downloadsDirectory;
+            await using BrowserLauncher launcher = await this.CreateBrowserLauncher(TestBrowser.Firefox, firefoxOptions: options);
+            ProfilerModule? module = null;
+            await using BiDiDriver driver = await this.StartBiDiDriverSession(launcher, unstartedDriver => module = new ProfilerModule(unstartedDriver));
+            Assert.NotNull(module);
+            string browsingContextId = await this.GetBrowsingContext(driver);
+
+            Assert.False((await module.IsActiveAsync(cancellationToken: TestContext.Current.CancellationToken)).IsActive);
+            await module.StartAsync(new StartPresetCommandParameters("web-developer"), cancellationToken: TestContext.Current.CancellationToken);
+            Assert.True((await module.IsActiveAsync(cancellationToken: TestContext.Current.CancellationToken)).IsActive);
+            StopCommandResult discarded = await module.StopAsync(new StopCommandParameters() { DiscardRecording = true }, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.Null(discarded.ProfilePath);
+            Assert.False((await module.IsActiveAsync(cancellationToken: TestContext.Current.CancellationToken)).IsActive);
+
+            StartOptionsCommandParameters startParams = new(1000000, 10) { ActiveBrowsingContextId = browsingContextId };
+            startParams.Features.Add("js");
+            startParams.Threads.Add("GeckoMain");
+            await module.StartAsync(startParams, cancellationToken: TestContext.Current.CancellationToken);
+            StopCommandResult saved = await module.StopAsync(timeoutOverride: IntegrationTestTimeout, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.NotNull(saved.ProfilePath);
+            Assert.Equal(Path.GetFileName(downloadsDirectory), Path.GetFileName(Path.GetDirectoryName(saved.ProfilePath)));
+            Assert.True(new FileInfo(saved.ProfilePath).Length > 0);
+
+            await driver.Browser.CloseAsync(cancellationToken: TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            Directory.Delete(downloadsDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task TestBrowsingContextInfoCarriesFirefoxFields()
+    {
+        BrowserTestHelper.EnsureBrowserAvailable(TestBrowser.Firefox);
+
+        await using BrowserLauncher launcher = await this.CreateBrowserLauncher(TestBrowser.Firefox, allowFirefoxSystemAccess: true);
+        await using BiDiDriver driver = await this.StartBiDiDriverSession(launcher);
+
+        GetTreeCommandParameters treeParams = new() { Scope = BrowsingContextScope.Chrome };
+        GetTreeCommandResult tree = await driver.BrowsingContext.GetTreeAsync(treeParams, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotEmpty(tree.ContextTree);
+        Assert.All(tree.ContextTree, info => Assert.Equal(BrowsingContextScope.Chrome, info.Scope));
+
+        await driver.Browser.CloseAsync(cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    private static string CreateExtensionArchive(string name)
+    {
+        using MemoryStream stream = new();
+        using (ZipArchive archive = new(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            AddEntry(archive, "manifest.json", $$$$"""{"manifest_version":2,"name":"{{{{name}}}}","version":"1.2.3","background":{"scripts":["background.js"]},"browser_specific_settings":{"gecko":{"id":"integration-test@webdriverbidi.net"}}}""");
+            AddEntry(archive, "background.js", string.Empty);
+        }
+
+        return Convert.ToBase64String(stream.ToArray());
+    }
+
+    private static void AddEntry(ZipArchive archive, string entryName, string content)
+    {
+        using Stream entryStream = archive.CreateEntry(entryName).Open();
+        entryStream.Write(Encoding.UTF8.GetBytes(content));
+    }
+
     private async Task NavigateAsync(BiDiDriver driver, string browsingContextId, string url)
     {
         NavigateCommandParameters navigateParams = new(browsingContextId, url)
@@ -643,9 +828,9 @@ public class DriverIntegrationTests
         return driver;
     }
 
-    private async Task<BrowserLauncher> CreateBrowserLauncher(TestBrowser browser)
+    private async Task<BrowserLauncher> CreateBrowserLauncher(TestBrowser browser, bool allowFirefoxSystemAccess = false, FirefoxLaunchOptions? firefoxOptions = null)
     {
-        BrowserLauncher launcher = BrowserTestHelper.GetBrowserLauncher(browser);
+        BrowserLauncher launcher = BrowserTestHelper.GetBrowserLauncher(browser, allowFirefoxSystemAccess, firefoxOptions);
         launcher.IsBrowserHeadless = true;
         launcher.InitializationTimeout = IntegrationTestTimeout;
         await launcher.StartAsync();
@@ -681,10 +866,23 @@ public class DriverIntegrationTests
             <div id="details">This is the details page.</div>
             """;
 
+        string debuggedScript = """
+            function inner(value) {
+              return value * 2;
+            }
+
+            function work(count) {
+              let result = inner(count);
+              return result + 1;
+            }
+            """;
+
         Server server = new();
         server.RegisterHandler("/index.html", new WebResourceRequestHandler(WebContent.AsHtmlDocument(indexPage, "<title>WebDriverBiDi.NET Testing</title>")));
         server.RegisterHandler("/details.html", new WebResourceRequestHandler(WebContent.AsHtmlDocument(detailsPage, "<title>Details - WebDriverBiDi.NET Testing</title>")));
         server.RegisterHandler("/formInput.html", new WebResourceRequestHandler(WebContent.AsHtmlDocument(formInputPage, "<title>Form Input - WebDriverBiDi.NET Testing</title>")));
+        server.RegisterHandler("/debugged.html", new WebResourceRequestHandler(WebContent.AsHtmlDocument("<h1>Debugged Page</h1>", "<script src=\"/debugged.js\"></script>")));
+        server.RegisterHandler("/debugged.js", new WebResourceRequestHandler(debuggedScript) { MimeType = "text/javascript" });
         server.RegisterHandler("/processForm", HttpRequestMethod.Post, new FormSubmitRequestHandler());
         await server.StartAsync();
         return server;

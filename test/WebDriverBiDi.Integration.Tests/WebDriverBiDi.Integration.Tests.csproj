@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\WebDriverBiDi.Client\WebDriverBiDi.Client.csproj" />
     <ProjectReference Include="..\..\src\WebDriverBiDi.Extensions\WebDriverBiDi.Extensions.csproj" />
     <ProjectReference Include="..\..\src\WebDriverBiDi.Chromium\WebDriverBiDi.Chromium.csproj" />
+    <ProjectReference Include="..\..\src\WebDriverBiDi.Firefox\WebDriverBiDi.Firefox.csproj" />
     <ProjectReference Include="..\WebDriverBiDi.TestUtilities\WebDriverBiDi.TestUtilities.csproj" />
   </ItemGroup>
 
