@@ -28,7 +28,6 @@ The URL must speak WebDriver BiDi. Which one, and whether to create a session, d
 | Endpoint | Example | `NewSessionAsync`? |
 | --- | --- | --- |
 | Firefox with `--remote-debugging-port` | `ws://localhost:9222/session` | Yes, after `StartAsync` |
-| geckodriver's BiDi endpoint | `ws://localhost:4444/session` | Yes |
 | `webSocketUrl` from a driver's (chromedriver, msedgedriver, geckodriver) classic new-session response with `"webSocketUrl": true` | `ws://localhost:9515/session/<id>` | **No**: the session exists |
 | Chrome's `ws://…/devtools/browser/<id>` | | **Never use it**: it is the Chrome DevTools Protocol, not BiDi; the first command fails |
 

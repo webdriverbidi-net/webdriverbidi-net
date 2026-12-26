@@ -105,6 +105,9 @@ Browsers also add fields to standard commands, results and events. The packages 
 | `GetTreeCommandParameters` | `Scope` | `WebDriverBiDi.Firefox.BrowsingContext` |
 | `BrowsingContextInfo` | `Scope`, `Name` | `WebDriverBiDi.Firefox.BrowsingContext` |
 | `InstallCommandParameters` | `IsPermanent`, `AllowPrivateBrowsing` | `WebDriverBiDi.Firefox.WebExtension` |
+| `CapabilitiesResult` | `BuildId`, `IsHeadless`, `PlatformVersion`, `ProcessId`, `ProfilePath`, `ShutdownTimeout`, `UserContextId` | `WebDriverBiDi.Firefox.Session` |
+
+`CapabilitiesResult` comes from `Session.NewSessionAsync`. When geckodriver creates the session, the same values are in its HTTP response instead.
 
 This example asks Firefox for its own windows rather than its pages, which also requires system access:
 

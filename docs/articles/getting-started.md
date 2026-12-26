@@ -89,7 +89,9 @@ Firefox speaks WebDriver BiDi natively. Either launch it directly:
 firefox --remote-debugging-port=9222
 ```
 
-and connect to `ws://localhost:9222/session`, or run geckodriver (`geckodriver --port 4444`) and connect to `ws://localhost:4444/session`. On both of these endpoints you must call `driver.Session.NewSessionAsync(...)` after `StartAsync`, because no session exists yet. (geckodriver also accepts the `webSocketUrl: true` classic session shown above, in which case the session already exists.)
+and connect to `ws://localhost:9222/session`. You must then call `driver.Session.NewSessionAsync(...)` after `StartAsync`, because no session exists yet.
+
+Or run geckodriver (`geckodriver --port 4444`) and create a session at `http://localhost:4444/session` with the same request as above; options such as `args` go in `moz:firefoxOptions`. Connect to the `webSocketUrl` in the response and do not call `NewSessionAsync`. See [Browser Setup](browser-setup.md#through-geckodriver) for how to end that session.
 
 #### Getting the WebSocket URL Programmatically
 
@@ -107,10 +109,9 @@ ws://localhost:9515/session/<session-id>
 ```
 The session already exists; do not call `NewSessionAsync`.
 
-**Firefox launched directly, or geckodriver's BiDi-only endpoint:**
+**Firefox launched directly:**
 ```
 ws://localhost:9222/session
-ws://localhost:4444/session
 ```
 Call `NewSessionAsync` after connecting.
 

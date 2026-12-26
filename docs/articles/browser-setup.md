@@ -162,11 +162,24 @@ Firefox then serves WebDriver BiDi at `ws://localhost:9222/session`. No session 
    geckodriver --port 4444
    ```
 
-3. Either create a classic session with `webSocketUrl: true` exactly as for chromedriver (browser flags go in `moz:firefoxOptions.args`) and connect to the returned `webSocketUrl` — no `NewSessionAsync` needed — or connect to geckodriver's BiDi-only endpoint and create the session yourself:
+3. Create a session with an HTTP request, asking for `webSocketUrl`. The options for launching Firefox, such as `args`, `prefs`, `binary` and `profile`, go in `moz:firefoxOptions`; geckodriver launches the browser for you:
 
-   [!code-csharp[Firefox Connection](../code/examples/BrowserSetupSamples.cs#FirefoxConnection)]
+   ```bash
+   curl -X POST http://localhost:4444/session \
+     -H "Content-Type: application/json" \
+     -d '{"capabilities":{"alwaysMatch":{"webSocketUrl":true,"moz:firefoxOptions":{"args":["-headless"]}}}}'
+   ```
 
-> **Important:** On the `/session` endpoints (Firefox direct, or geckodriver without a classic session) you must call `Session.NewSessionAsync` after `StartAsync`; without it, subsequent commands fail because no session exists on the remote end. On a `webSocketUrl` returned by a classic new-session request the session already exists and `NewSessionAsync` must **not** be called.
+4. Connect to the `webSocketUrl` in the response. It names a port of Firefox itself, 9222 unless you start geckodriver with `--websocket-port`.
+5. To finish, send `DELETE http://localhost:4444/session/<sessionId>`, which also closes Firefox. Firefox refuses `Session.EndAsync` and `Browser.CloseAsync` in a session created this way.
+
+Doing the same from C#:
+
+[!code-csharp[Firefox Connection](../code/examples/BrowserSetupSamples.cs#FirefoxConnection)]
+
+geckodriver does not speak WebDriver BiDi on its own port, so `ws://localhost:4444/session` cannot be used. Nor can `moz:firefoxOptions` be passed to `Session.NewSessionAsync`: Firefox is already running by then, and ignores it.
+
+> **Important:** When Firefox is launched directly, you must call `Session.NewSessionAsync` after `StartAsync`; without it, subsequent commands fail because no session exists on the remote end. On a `webSocketUrl` returned by a classic new-session request the session already exists and `NewSessionAsync` must **not** be called.
 >
 > See the [Session Module guide](modules/session.md) for full details and capability negotiation options.
 
@@ -322,7 +335,7 @@ If `StartAsync` succeeds and the first command (or `Session.StatusAsync`) fails 
 
 **Cause:** `Session.NewSessionAsync` was called on a connection whose session already exists (any `webSocketUrl` returned by chromedriver, msedgedriver, geckodriver or Selenium).
 
-**Solution:** Call `NewSessionAsync` only on the `/session` endpoints of Firefox or geckodriver, or after connecting through a mapper.
+**Solution:** Call `NewSessionAsync` only on the `/session` endpoint of a Firefox launched directly, or after connecting through a mapper.
 
 ## Best Practices
 

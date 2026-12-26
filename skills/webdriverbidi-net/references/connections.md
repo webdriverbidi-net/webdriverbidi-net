@@ -6,7 +6,7 @@
 
 - **Firefox** speaks BiDi natively. Start it with `--remote-debugging-port=9222` and connect to `ws://localhost:9222/session`, then call `Session.NewSessionAsync`.
 - **Chrome and Edge** do not speak BiDi on `--remote-debugging-port`: that port serves the Chrome DevTools Protocol (CDP), and a driver connected to its `/devtools/` URL opens the socket and then fails on its first command. Use chromedriver or msedgedriver: create a classic session with the capability `"webSocketUrl": true` (`POST http://localhost:9515/session`), and connect to the `webSocketUrl` in the response. That session already exists, so do not call `NewSessionAsync`; end it with `Session.EndAsync()` or the driver's `DELETE /session/<id>`.
-- **geckodriver** offers both: a classic session with `webSocketUrl: true` (no `NewSessionAsync`), or its BiDi-only `/session` endpoint (with `NewSessionAsync`).
+- **geckodriver** does not speak BiDi on its own port. Create a classic session with `webSocketUrl: true` (`POST http://localhost:4444/session`; launch options go in `moz:firefoxOptions`), connect to the `webSocketUrl` in the response, and do not call `NewSessionAsync`. End it with geckodriver's `DELETE /session/<id>`: Firefox refuses `Session.EndAsync` and `Browser.CloseAsync` in such a session.
 - **Selenium Grid and Selenium** can create the session and report `webSocketUrl` the same way.
 
 A connection that is refused is retried every 500 milliseconds until the connection's startup timeout, 10 seconds by default, and then `StartAsync` throws `WebDriverBiDiTimeoutException`.

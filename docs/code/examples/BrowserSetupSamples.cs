@@ -109,15 +109,44 @@ public static class BrowserSetupSamples
     }
 
     /// <summary>
-    /// Firefox geckodriver connection.
+    /// Creating a Firefox session through geckodriver, and ending it.
     /// </summary>
     public static async Task FirefoxConnection(BiDiDriver driver)
     {
         #region FirefoxConnection
-        await driver.StartAsync("ws://localhost:4444/session");
+        // geckodriver is already running: geckodriver --port 4444
+        using HttpClient client = new HttpClient();
+        string body = """
+            {
+              "capabilities": {
+                "alwaysMatch": {
+                  "webSocketUrl": true,
+                  "moz:firefoxOptions": { "args": ["-headless"] }
+                }
+              }
+            }
+            """;
+        using StringContent content = new StringContent(body, Encoding.UTF8, "application/json");
+        using HttpResponseMessage response = await client.PostAsync("http://localhost:4444/session", content);
+        response.EnsureSuccessStatusCode();
 
-        // No session exists yet on this endpoint; create one
-        NewCommandResult sessionResult = await driver.Session.NewSessionAsync(new NewCommandParameters());
+        using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        JsonElement value = doc.RootElement.GetProperty("value");
+        string sessionId = value.GetProperty("sessionId").GetString()!;
+        string webSocketUrl = value.GetProperty("capabilities").GetProperty("webSocketUrl").GetString()!;
+        try
+        {
+            // The session already exists; do NOT call Session.NewSessionAsync here
+            await driver.StartAsync(webSocketUrl);
+            GetTreeCommandResult tree = await driver.BrowsingContext.GetTreeAsync();
+            Console.WriteLine($"Open pages: {tree.ContextTree.Count}");
+            await driver.StopAsync();
+        }
+        finally
+        {
+            // Ends the session and closes Firefox
+            await client.DeleteAsync($"http://localhost:4444/session/{sessionId}");
+        }
         #endregion
     }
 

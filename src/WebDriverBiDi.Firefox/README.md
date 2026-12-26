@@ -5,7 +5,7 @@ The extensions that Firefox adds to the WebDriver BiDi protocol, for the [WebDri
 - `DebuggingModule` sets breakpoints, steps through scripts, and reads the variables of a paused script.
 - `ProfilerModule` records performance profiles.
 - `FirefoxWebExtensionModule` lists the installed extensions.
-- Extension properties on the standard types give access to Firefox's own fields for listing browsing contexts and installing extensions, in C# 14 and later.
+- Extension properties on the standard types give access to Firefox's own fields for listing browsing contexts, installing extensions and reading session capabilities, in C# 14 and later.
 - Works on .NET Standard 2.0, .NET 10 and later, and with native AOT.
 
 These extensions are not part of the WebDriver BiDi specification, work in Firefox only, and can change with any browser release.

@@ -18,6 +18,7 @@ using WebDriverBiDi.Emulation;
 using WebDriverBiDi.Firefox.BrowsingContext;
 using WebDriverBiDi.Firefox.Debugging;
 using WebDriverBiDi.Firefox.Profiler;
+using WebDriverBiDi.Firefox.Session;
 using WebDriverBiDi.Firefox.WebExtension;
 using WebDriverBiDi.Input;
 using WebDriverBiDi.Log;
@@ -755,6 +756,31 @@ public class DriverIntegrationTests
 
         Assert.NotEmpty(tree.ContextTree);
         Assert.All(tree.ContextTree, info => Assert.Equal(BrowsingContextScope.Chrome, info.Scope));
+
+        await driver.Browser.CloseAsync(cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task TestFirefoxReportsItsCapabilities()
+    {
+        BrowserTestHelper.EnsureBrowserAvailable(TestBrowser.Firefox);
+
+        await using BrowserLauncher launcher = await this.CreateBrowserLauncher(TestBrowser.Firefox);
+        this.browserLauncher = launcher;
+        await using BiDiDriver driver = new(IntegrationTestTimeout, launcher.CreateTransport());
+        await driver.StartAsync(launcher.ConnectionString, TestContext.Current.CancellationToken);
+
+        // The launcher starts Firefox itself, so the session, and its capabilities, come from this command.
+        Assert.False(launcher.IsBiDiSessionInitialized);
+        NewCommandResult session = await driver.Session.NewSessionAsync(new NewCommandParameters(), cancellationToken: TestContext.Current.CancellationToken);
+
+        CapabilitiesResult capabilities = session.Capabilities;
+        Assert.False(string.IsNullOrEmpty(capabilities.BuildId));
+        Assert.True(capabilities.IsHeadless);
+        Assert.False(string.IsNullOrEmpty(capabilities.PlatformVersion));
+        Assert.True(capabilities.ProcessId > 0);
+        Assert.False(string.IsNullOrEmpty(capabilities.ProfilePath));
+        Assert.True(capabilities.ShutdownTimeout > TimeSpan.Zero);
 
         await driver.Browser.CloseAsync(cancellationToken: TestContext.Current.CancellationToken);
     }
