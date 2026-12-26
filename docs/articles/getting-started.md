@@ -47,6 +47,10 @@ The [WebDriverBiDi.Extensions](advanced/webdriverbidi-extensions.md) package add
 dotnet add package WebDriverBiDi.Extensions
 ```
 
+### Optional: Browser-Specific Features
+
+The `WebDriverBiDi.Chromium` package adds the commands and events that Chromium-based browsers add to the protocol, such as the Chrome DevTools Protocol. See [Browser Vendor Extensions](modules/vendor-extensions.md).
+
 ### Optional: Roslyn Analyzers
 
 For compile-time help catching common usage errors, add the [WebDriverBiDi.Analyzers](advanced/analyzers.md) package. See [Roslyn Analyzers](advanced/analyzers.md) for the full list of available analyzers.

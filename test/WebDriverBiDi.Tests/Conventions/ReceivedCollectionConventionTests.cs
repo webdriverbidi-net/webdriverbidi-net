@@ -102,10 +102,9 @@ public class ReceivedCollectionConventionTests
     private static IEnumerable<PropertyInfo> GetDeserializableCollectionProperties()
     {
         const BindingFlags MemberFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-        Assembly assembly = typeof(CommandResult).Assembly;
         List<PropertyInfo> results = [];
         HashSet<Type> visited = [];
-        Queue<Type> pending = new(GetReceivedPayloadTypes(assembly));
+        Queue<Type> pending = new(GetReceivedPayloadTypes());
         while (pending.Count > 0)
         {
             Type current = pending.Dequeue();
@@ -116,7 +115,7 @@ public class ReceivedCollectionConventionTests
 
             // A payload member typed as an abstract base (a discriminated union such as RemoteValue or
             // RealmInfo) is deserialized to one of its derived types, so those must be walked too.
-            foreach (Type derived in assembly.GetTypes())
+            foreach (Type derived in LibraryAssemblies.Types)
             {
                 if (current.IsAssignableFrom(derived) && derived != current)
                 {
@@ -128,7 +127,7 @@ public class ReceivedCollectionConventionTests
             // as must still be walked; otherwise a member declared on a shared base (such as
             // BaseNetworkEventArgs.SerializableIntercepts, inherited by all five network events) is
             // never examined and this convention silently guards nothing for it.
-            if (current.BaseType is Type baseType && baseType.Assembly == assembly)
+            if (current.BaseType is Type baseType && LibraryAssemblies.Declare(baseType))
             {
                 pending.Enqueue(baseType);
             }
@@ -197,12 +196,11 @@ public class ReceivedCollectionConventionTests
     /// Gets the payload types the transport deserializes: every command result, and the data type of
     /// every event registered by the driver's modules.
     /// </summary>
-    /// <param name="assembly">The library assembly.</param>
     /// <returns>The set of payload types.</returns>
-    private static IEnumerable<Type> GetReceivedPayloadTypes(Assembly assembly)
+    private static IEnumerable<Type> GetReceivedPayloadTypes()
     {
         HashSet<Type> payloadTypes = [];
-        foreach (Type type in assembly.GetTypes())
+        foreach (Type type in LibraryAssemblies.Types)
         {
             if (typeof(CommandResult).IsAssignableFrom(type) && !type.IsAbstract)
             {
@@ -214,7 +212,7 @@ public class ReceivedCollectionConventionTests
         // is swept automatically, exactly as ExtensionDataConventionTests does.
         TestWebSocketConnection connection = new();
         Transport transport = new(connection);
-        _ = new BiDiDriver(TimeSpan.FromSeconds(1), transport);
+        LibraryAssemblies.CreateBrowserSpecificModules(new BiDiDriver(TimeSpan.FromSeconds(1), transport));
         FieldInfo? field = transport.GetType().GetField("eventMessageTypes", BindingFlags.NonPublic | BindingFlags.Instance);
         Assert.NotNull(field);
         IDictionary? registry = field.GetValue(transport) as IDictionary;

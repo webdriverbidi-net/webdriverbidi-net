@@ -30,6 +30,9 @@ internal static class AnalyzerSymbolHelpers
     private static readonly string[] CaptureMethodNames =
         ["StartCapturingTasks", "StopCapturingTasks", "WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "GetCapturedTasks"];
 
+    private static readonly string[] LibraryAssemblyNames =
+        ["WebDriverBiDi", "WebDriverBiDi.Chromium", "WebDriverBiDi.Extensions"];
+
     private static readonly SyntaxKind[] ConditionalConstructKinds =
         [SyntaxKind.IfStatement, SyntaxKind.SwitchStatement, SyntaxKind.TryStatement, SyntaxKind.ConditionalExpression, SyntaxKind.SwitchExpression];
 
@@ -936,7 +939,7 @@ internal static class AnalyzerSymbolHelpers
     /// </remarks>
     private static bool IsLibraryAssembly(IAssemblySymbol assembly)
     {
-        return assembly.Name is "WebDriverBiDi" or "WebDriverBiDi.Extensions"
+        return LibraryAssemblyNames.Contains(assembly.Name)
             || assembly.GetTypeByMetadataName("WebDriverBiDi.BiDiDriver") is not null;
     }
 

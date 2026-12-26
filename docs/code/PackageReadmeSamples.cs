@@ -3,8 +3,9 @@
 // Licensed under the MIT license. See LICENSE file in the project root for license information.
 // </copyright>
 // Compiled counterparts for the code blocks in the packed package READMEs, src/WebDriverBiDi/README.md,
-// src/WebDriverBiDi.Logging/README.md and src/WebDriverBiDi.Extensions/README.md. The Extensions regions are
-// also shown by docs/articles/advanced/webdriverbidi-extensions.md.
+// src/WebDriverBiDi.Logging/README.md, src/WebDriverBiDi.Extensions/README.md and
+// src/WebDriverBiDi.Chromium/README.md. The Extensions regions are also shown by
+// docs/articles/advanced/webdriverbidi-extensions.md.
 //
 // Those files are shipped inside the NuGet packages and rendered by nuget.org, which knows nothing of
 // DocFX, so their samples cannot be region references. Each fence names the region it mirrors in a
@@ -19,6 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using WebDriverBiDi;
 using WebDriverBiDi.BrowsingContext;
+using WebDriverBiDi.Chromium.Cdp;
 using WebDriverBiDi.Input;
 using WebDriverBiDi.Network;
 using WebDriverBiDi.Script;
@@ -204,6 +206,44 @@ public static class PackageReadmeSamples
 
         // Releases any keys or buttons an action sequence left pressed.
         await driver.Input.ReleaseActionsAsync(contextId);
+        #endregion
+    }
+
+    /// <summary>
+    /// The WebDriverBiDi.Chromium package README's quick start.
+    /// </summary>
+    /// <param name="webSocketUrl">The WebSocket URL to connect to.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static async Task ChromiumQuickStart(string webSocketUrl)
+    {
+        #region ChromiumQuickStart
+        await using BiDiDriver driver = new(TimeSpan.FromSeconds(30));
+        CdpModule cdp = new(driver); // Before StartAsync
+        await driver.StartAsync(webSocketUrl); // The URL of a session, as chromedriver reports it
+
+        SendCommandCommandResult version = await cdp.SendCommandAsync(
+            new SendCommandCommandParameters("Browser.getVersion"));
+        Console.WriteLine(version.Result["product"]);
+        #endregion
+    }
+
+    /// <summary>
+    /// The WebDriverBiDi.Chromium package README's event example.
+    /// </summary>
+    /// <param name="driver">A connected driver.</param>
+    /// <param name="cdp">The CDP module.</param>
+    /// <param name="contextId">The browsing context to use.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static async Task ChromiumEvents(BiDiDriver driver, CdpModule cdp, string contextId)
+    {
+        #region ChromiumEvents
+        GetSessionCommandResult session = await cdp.GetSessionAsync(new GetSessionCommandParameters(contextId));
+
+        cdp.OnEventReceived.AddObserver(e => Console.WriteLine(e.CdpEventName));
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters("goog:cdp.Network.requestWillBeSent"));
+
+        // The browser sends the events of most CDP domains only once the domain is enabled.
+        await cdp.SendCommandAsync(new SendCommandCommandParameters("Network.enable") { SessionId = session.SessionId });
         #endregion
     }
 }

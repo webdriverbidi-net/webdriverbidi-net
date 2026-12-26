@@ -344,6 +344,7 @@ else
   run_step "unit tests (analyzers)" dotnet test --project test/WebDriverBiDi.Analyzers.Tests --configuration Release --no-build
   run_step "unit tests (logging)" dotnet test --project test/WebDriverBiDi.Logging.Tests --configuration Release --no-build
   run_step "unit tests (extensions)" dotnet test --project test/WebDriverBiDi.Extensions.Tests --configuration Release --no-build
+  run_step "unit tests (chromium)" dotnet test --project test/WebDriverBiDi.Chromium.Tests --configuration Release --no-build
   run_step "documentation region validation" ./docs/tools/validate-doc-regions.sh
 
   echo "  ✔ all verification steps passed"

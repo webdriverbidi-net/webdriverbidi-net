@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Test doubles for the library's protocol types, shared by the test projects of the packages that build on it.
+       They are apart from WebDriverBiDi.TestUtilities because a test project that uses that one deliberately does
+       not reference the library. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>WebDriverBiDi.TestUtilities</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\WebDriverBiDi\WebDriverBiDi.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -82,7 +82,7 @@ public class TestWebSocketConnection : WebSocketConnection
 
     /// <summary>
     /// Gets or sets a delegate that wraps the network stream the socket connects over, so a test can stand
-    /// between the socket and the wire, for example with a <see cref="HeldWriteStream"/>. The socket, its
+    /// between the socket and the wire, for example with a <c>HeldWriteStream</c>. The socket, its
     /// handshake and the remote end all remain real.
     /// </summary>
     public Func<Stream, Stream>? NetworkStreamWrapper { get; set; }

@@ -102,6 +102,16 @@ jobs:
       - name: Enforce extensions coverage thresholds
         run: ./scripts/check-lcov-thresholds.sh --min-line 95 --min-branch 95 --min-method 95 test/coverage/lcov-extensions.*.info
 
+      - name: Test Chromium library (with coverage)
+        run: >
+          dotnet test --project test/WebDriverBiDi.Chromium.Tests --configuration Release --no-build --verbosity normal
+          --coverlet --coverlet-output-format lcov
+          --coverlet-include "[WebDriverBiDi.Chromium]*"
+          --results-directory test/coverage --coverlet-file-prefix lcov-chromium
+
+      - name: Enforce Chromium coverage thresholds
+        run: ./scripts/check-lcov-thresholds.sh --min-line 95 --min-branch 95 --min-method 95 test/coverage/lcov-chromium.*.info
+
       - name: Enforce combined coverage thresholds
         # Perform an aggregate threshold check
         run: >
@@ -110,6 +120,7 @@ jobs:
           test/coverage/lcov-analyzers.*.info
           test/coverage/lcov-logging.*.info
           test/coverage/lcov-extensions.*.info
+          test/coverage/lcov-chromium.*.info
 
       - name: Pack the analyzer package
         # The version properties mirror the ones release.yml passes to its own pack step. Supplying
@@ -195,7 +206,7 @@ jobs:
           # A coveralls.io outage must not fail the job that gates pull requests and the tag release.
           fail-on-error: false
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          files: test/coverage/lcov-library.*.info test/coverage/lcov-analyzers.*.info test/coverage/lcov-logging.*.info test/coverage/lcov-extensions.*.info
+          files: test/coverage/lcov-library.*.info test/coverage/lcov-analyzers.*.info test/coverage/lcov-logging.*.info test/coverage/lcov-extensions.*.info test/coverage/lcov-chromium.*.info
           format: lcov
 
   # Deliberately a job of its own rather than a `configuration` matrix on unit-tests; see the
@@ -260,6 +271,16 @@ jobs:
       - name: Enforce extensions coverage thresholds
         run: ./scripts/check-lcov-thresholds.sh --min-line 95 --min-branch 95 --min-method 95 test/coverage-debug/lcov-extensions.*.info
 
+      - name: Test Chromium library (with coverage)
+        run: >
+          dotnet test --project test/WebDriverBiDi.Chromium.Tests --configuration Debug --no-build --verbosity normal
+          --coverlet --coverlet-output-format lcov
+          --coverlet-include "[WebDriverBiDi.Chromium]*"
+          --results-directory test/coverage-debug --coverlet-file-prefix lcov-chromium
+
+      - name: Enforce Chromium coverage thresholds
+        run: ./scripts/check-lcov-thresholds.sh --min-line 95 --min-branch 95 --min-method 95 test/coverage-debug/lcov-chromium.*.info
+
       - name: Enforce combined coverage thresholds
         run: >
           ./scripts/check-lcov-thresholds.sh --min-line 95 --min-branch 95 --min-method 95
@@ -267,6 +288,7 @@ jobs:
           test/coverage-debug/lcov-analyzers.*.info
           test/coverage-debug/lcov-logging.*.info
           test/coverage-debug/lcov-extensions.*.info
+          test/coverage-debug/lcov-chromium.*.info
 
   unit-tests-windows:
     name: Unit tests (Windows)
@@ -301,6 +323,9 @@ jobs:
 
       - name: Test extensions library
         run: dotnet test --project test/WebDriverBiDi.Extensions.Tests --configuration Release --no-build --verbosity normal
+
+      - name: Test Chromium library
+        run: dotnet test --project test/WebDriverBiDi.Chromium.Tests --configuration Release --no-build --verbosity normal
 
       - name: Test on .NET Framework
         run: dotnet test --project test/WebDriverBiDi.NetFramework.Tests --configuration Release --no-build --verbosity normal

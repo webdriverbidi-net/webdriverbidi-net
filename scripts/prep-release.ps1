@@ -462,6 +462,7 @@ else {
         Invoke-VerificationStep 'unit tests (analyzers)' @('dotnet', 'test', '--project', 'test/WebDriverBiDi.Analyzers.Tests', '--configuration', 'Release', '--no-build')
         Invoke-VerificationStep 'unit tests (logging)' @('dotnet', 'test', '--project', 'test/WebDriverBiDi.Logging.Tests', '--configuration', 'Release', '--no-build')
         Invoke-VerificationStep 'unit tests (extensions)' @('dotnet', 'test', '--project', 'test/WebDriverBiDi.Extensions.Tests', '--configuration', 'Release', '--no-build')
+        Invoke-VerificationStep 'unit tests (chromium)' @('dotnet', 'test', '--project', 'test/WebDriverBiDi.Chromium.Tests', '--configuration', 'Release', '--no-build')
 
         # The region validation exists only as a bash script. Git for Windows puts bash on PATH, so
         # this usually runs; where it does not, say so rather than reporting a pass that never

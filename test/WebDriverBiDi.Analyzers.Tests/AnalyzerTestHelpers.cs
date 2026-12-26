@@ -121,6 +121,24 @@ public static class AnalyzerTestHelpers
     }
 
     /// <summary>
+    /// Verifies that an analyzer produces the expected diagnostics for test code that also uses the
+    /// <c>WebDriverBiDi.Chromium</c> package.
+    /// </summary>
+    /// <typeparam name="TAnalyzer">The type of analyzer to test.</typeparam>
+    /// <param name="testCode">The test code to analyze.</param>
+    /// <param name="expected">The expected diagnostic results.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static async Task VerifyAnalyzerWithChromiumPackageAsync<TAnalyzer>(string testCode, params DiagnosticResult[] expected)
+        where TAnalyzer : DiagnosticAnalyzer, new()
+    {
+        RealAssemblyAnalyzerTest<TAnalyzer> test = new() { TestCode = testCode };
+        test.TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(GetWebDriverBiDiAssemblyPath("WebDriverBiDi.Chromium")));
+        test.ExpectedDiagnostics.AddRange(expected);
+
+        await test.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
     /// Verifies that an analyzer produces the expected diagnostics for the given test code.
     /// </summary>
     /// <typeparam name="TAnalyzer">The type of analyzer to test.</typeparam>
@@ -263,7 +281,9 @@ public static class AnalyzerTestHelpers
     /// project's own build would make newer even when everything is current.
     /// </para>
     /// </remarks>
-    internal static string GetWebDriverBiDiAssemblyPath()
+    /// <param name="assemblyName">The name of the library assembly, which is also that of its project.</param>
+    /// <returns>The path of the assembly.</returns>
+    internal static string GetWebDriverBiDiAssemblyPath(string assemblyName = "WebDriverBiDi")
     {
         string testDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty;
 
@@ -272,12 +292,12 @@ public static class AnalyzerTestHelpers
         string configuration = configDir != null ? Path.GetFileName(configDir) : "Debug";
 
         string repositoryRoot = FindRepositoryRoot();
-        string librarySourceDirectory = Path.Combine(repositoryRoot, "src", "WebDriverBiDi");
-        string net100AssemblyPath = Path.Combine(librarySourceDirectory, "bin", configuration, "net10.0", "WebDriverBiDi.dll");
+        string librarySourceDirectory = Path.Combine(repositoryRoot, "src", assemblyName);
+        string net100AssemblyPath = Path.Combine(librarySourceDirectory, "bin", configuration, "net10.0", $"{assemblyName}.dll");
         if (!File.Exists(net100AssemblyPath))
         {
             // Nothing to go stale; the loaded assembly is the only thing available.
-            return typeof(BiDiDriver).Assembly.Location;
+            return Path.Combine(testDirectory, $"{assemblyName}.dll");
         }
 
         DateTime artifactWriteTime = File.GetLastWriteTimeUtc(net100AssemblyPath);
@@ -285,7 +305,7 @@ public static class AnalyzerTestHelpers
         if (artifactWriteTime < newestSourceWriteTime)
         {
             throw new InvalidOperationException(
-                $"The WebDriverBiDi {configuration} net10.0 assembly is older than the library's sources, so these tests "
+                $"The {assemblyName} {configuration} net10.0 assembly is older than the library's sources, so these tests "
                 + $"would compile against an out-of-date library and fail in ways that point at the test source rather "
                 + $"than at the stale reference.{Environment.NewLine}"
                 + $"  assembly: {net100AssemblyPath} ({artifactWriteTime:u}){Environment.NewLine}"

@@ -4,7 +4,13 @@ using System.Diagnostics;
 using System.Net;
 using PinchHitter;
 using WebDriverBiDi.Client.Browsers;
+using WebDriverBiDi.Browser;
 using WebDriverBiDi.BrowsingContext;
+using WebDriverBiDi.Chromium.BrowsingContext;
+using WebDriverBiDi.Chromium.Cdp;
+using WebDriverBiDi.Chromium.Browser;
+using WebDriverBiDi.Chromium.Network;
+using WebDriverBiDi.Chromium.Storage;
 using WebDriverBiDi.Emulation;
 using WebDriverBiDi.Input;
 using WebDriverBiDi.Log;
@@ -383,6 +389,177 @@ public class DriverIntegrationTests
         await driver.Browser.CloseAsync(cancellationToken: TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task TestCanUseCdpInChrome()
+    {
+        BrowserTestHelper.EnsureBrowserAvailable(TestBrowser.Chrome);
+
+        await using BrowserLauncher launcher = await this.CreateBrowserLauncher(TestBrowser.Chrome);
+        CdpModule? module = null;
+        await using BiDiDriver driver = await this.StartBiDiDriverSession(launcher, unstartedDriver => module = new CdpModule(unstartedDriver));
+        Assert.NotNull(module);
+        string browsingContextId = await this.GetBrowsingContext(driver);
+
+        GetSessionCommandResult session = await module.GetSessionAsync(new GetSessionCommandParameters(browsingContextId), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.NotNull(session.SessionId);
+
+        // Evaluating in the resolved execution context shows that it is the realm's own.
+        const string ConsoleEventName = "Runtime.consoleAPICalled";
+        EvaluateResult realmResult = await driver.Script.EvaluateAsync(new EvaluateCommandParameters("globalThis.realmMarker = 'marked'", new ContextTarget(browsingContextId), true), cancellationToken: TestContext.Current.CancellationToken);
+        ResolveRealmCommandResult executionContext = await module.ResolveRealmAsync(new ResolveRealmCommandParameters(realmResult.RealmId), cancellationToken: TestContext.Current.CancellationToken);
+
+        string consoleText = Guid.NewGuid().ToString();
+        TaskCompletionSource<CdpEventReceivedEventArgs> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using EventObserver<CdpEventReceivedEventArgs> observer = module.OnEventReceived.AddObserver(e => received.TrySetResult(e));
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters($"{CdpModule.CdpModuleName}.{ConsoleEventName}"), cancellationToken: TestContext.Current.CancellationToken);
+
+        SendCommandCommandParameters evaluateParams = new("Runtime.evaluate") { SessionId = session.SessionId };
+        evaluateParams.CdpParameters["expression"] = $"console.log('{consoleText}'); ({{ marker: realmMarker }})";
+        evaluateParams.CdpParameters["contextId"] = executionContext.ExecutionContextId;
+        evaluateParams.CdpParameters["serializationOptions"] = new Dictionary<string, object?> { ["serialization"] = "json" };
+        SendCommandCommandResult evaluation = await module.SendCommandAsync(evaluateParams, cancellationToken: TestContext.Current.CancellationToken);
+
+        ReceivedDataDictionary remoteObject = Assert.IsType<ReceivedDataDictionary>(evaluation.Result["result"]);
+        ReceivedDataDictionary value = Assert.IsType<ReceivedDataDictionary>(remoteObject["value"]);
+        Assert.Equal("marked", value["marker"]);
+
+        CdpEventReceivedEventArgs eventArgs = await received.Task.WaitAsync(IntegrationTestTimeout, TestContext.Current.CancellationToken);
+        Assert.Equal(ConsoleEventName, eventArgs.CdpEventName);
+        Assert.Equal(session.SessionId, eventArgs.SessionId);
+        ReceivedDataList consoleArguments = Assert.IsType<ReceivedDataList>(eventArgs.CdpParameters["args"]);
+        ReceivedDataDictionary consoleArgument = Assert.IsType<ReceivedDataDictionary>(Assert.Single(consoleArguments));
+        Assert.Equal(consoleText, consoleArgument["value"]);
+
+        await driver.Browser.CloseAsync(cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task TestCanGetAccessibilityTreeInChrome()
+    {
+        BrowserTestHelper.EnsureBrowserAvailable(TestBrowser.Chrome);
+
+        await using BrowserLauncher launcher = await this.CreateBrowserLauncher(TestBrowser.Chrome);
+        ChromiumBrowsingContextModule? module = null;
+        await using BiDiDriver driver = await this.StartBiDiDriverSession(launcher, unstartedDriver => module = new ChromiumBrowsingContextModule(unstartedDriver));
+        Assert.NotNull(module);
+        string browsingContextId = await this.GetBrowsingContext(driver);
+        await this.NavigateAsync(driver, browsingContextId, "data:text/html,<button>Press me</button>");
+
+        GetAccessibilityTreeCommandResult tree = await module.GetAccessibilityTreeAsync(new GetAccessibilityTreeCommandParameters(browsingContextId), cancellationToken: TestContext.Current.CancellationToken);
+
+        Queue<AccessibilityNode> pending = new([tree.Root]);
+        List<AccessibilityNode> nodes = [];
+        while (pending.TryDequeue(out AccessibilityNode? node))
+        {
+            nodes.Add(node);
+            foreach (AccessibilityNode child in node.Children)
+            {
+                pending.Enqueue(child);
+            }
+        }
+
+        AccessibilityNode button = Assert.Single(nodes, node => node.Role == "button");
+        Assert.Equal("Press me", button.Name);
+        Assert.NotNull(button.SharedId);
+
+        // The shared ID identifies the DOM node to the standard commands.
+        CallFunctionCommandParameters tagNameParams = new("element => element.tagName", new ContextTarget(browsingContextId), true);
+        tagNameParams.Arguments.Add(new SharedReference(button.SharedId));
+        EvaluateResult tagName = await driver.Script.CallFunctionAsync(tagNameParams, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal("BUTTON", Assert.IsType<StringRemoteValue>(Assert.IsType<EvaluateResultSuccess>(tagName).Result).Value);
+
+        await driver.Browser.CloseAsync(cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task TestChromeSendsRequestFields()
+    {
+        BrowserTestHelper.EnsureBrowserAvailable(TestBrowser.Chrome);
+
+        await using BrowserLauncher launcher = await this.CreateBrowserLauncher(TestBrowser.Chrome);
+        await using Server server = await this.CreateTestServer();
+        await using BiDiDriver driver = await this.StartBiDiDriverSession(launcher);
+        string browsingContextId = await this.GetBrowsingContext(driver);
+        await this.NavigateAsync(driver, browsingContextId, $"http://localhost:{server.Port}/index.html");
+
+        TaskCompletionSource<RequestData> sent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using EventObserver<BeforeRequestSentEventArgs> observer = driver.Network.OnBeforeRequestSent.AddObserver(e =>
+        {
+            if (e.Request.Url.EndsWith("/processForm", StringComparison.Ordinal))
+            {
+                sent.TrySetResult(e.Request);
+            }
+        });
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Network.OnBeforeRequestSent.EventName), cancellationToken: TestContext.Current.CancellationToken);
+        await driver.Script.EvaluateAsync(new EvaluateCommandParameters("fetch('/processForm', { method: 'POST', body: 'dataToSend=value' }).then(() => true)", new ContextTarget(browsingContextId), true), cancellationToken: TestContext.Current.CancellationToken);
+
+        RequestData request = await sent.Task.WaitAsync(IntegrationTestTimeout, TestContext.Current.CancellationToken);
+        Assert.True(request.HasPostData);
+        Assert.Equal("dataToSend=value", request.PostData);
+        Assert.Equal("Fetch", request.ResourceType);
+
+        await driver.Browser.CloseAsync(cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task TestChromeKeepsCookieFields()
+    {
+        BrowserTestHelper.EnsureBrowserAvailable(TestBrowser.Chrome);
+
+        await using BrowserLauncher launcher = await this.CreateBrowserLauncher(TestBrowser.Chrome);
+        await using BiDiDriver driver = await this.StartBiDiDriverSession(launcher);
+
+        string cookieName = $"cookie{Guid.NewGuid():N}";
+        PartialCookie cookie = new(cookieName, BytesValue.FromString("value"), "example.com")
+        {
+            Secure = true,
+            Priority = CookiePriority.High,
+            SourcePort = 8443,
+            SourceScheme = CookieSourceScheme.Secure,
+            Url = "https://example.com:8443/",
+        };
+        await driver.Storage.SetCookieAsync(new SetCookieCommandParameters(cookie), cancellationToken: TestContext.Current.CancellationToken);
+        GetCookiesCommandResult result = await driver.Storage.GetCookiesAsync(new GetCookiesCommandParameters() { Filter = new CookieFilter() { Name = cookieName } }, cancellationToken: TestContext.Current.CancellationToken);
+
+        WebDriverBiDi.Network.Cookie stored = Assert.Single(result.Cookies);
+        Assert.Equal(CookiePriority.High, stored.Priority);
+        Assert.Equal(8443, stored.SourcePort);
+        Assert.Equal(CookieSourceScheme.Secure, stored.SourceScheme);
+        Assert.True(stored.IsSession);
+
+        await driver.Browser.CloseAsync(cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task TestChromeUsesProxyFields()
+    {
+        BrowserTestHelper.EnsureBrowserAvailable(TestBrowser.Chrome);
+
+        await using BrowserLauncher launcher = await this.CreateBrowserLauncher(TestBrowser.Chrome);
+        await using Server server = await this.CreateTestServer();
+        await using BiDiDriver driver = await this.StartBiDiDriverSession(launcher);
+        NavigateCommandParameters CreateNavigation(string browsingContextId) => new(browsingContextId, $"http://localhost:{server.Port}/index.html") { Wait = ReadinessState.Complete };
+
+        // Nothing listens on port 1, so a page loads only when the proxy is bypassed. Chromium bypasses it for localhost
+        // unless the bypass list says otherwise.
+        CreateUserContextCommandParameters proxied = new() { ProxyServer = "http://127.0.0.1:1", ProxyBypassList = ["<-loopback>"] };
+        CreateUserContextCommandParameters bypassed = new() { ProxyServer = "http://127.0.0.1:1", ProxyBypassList = ["<-loopback>", "localhost"] };
+        string proxiedContextId = await CreateContextAsync(proxied);
+        string bypassedContextId = await CreateContextAsync(bypassed);
+
+        await Assert.ThrowsAsync<WebDriverBiDiCommandException>(() => driver.BrowsingContext.NavigateAsync(CreateNavigation(proxiedContextId), cancellationToken: TestContext.Current.CancellationToken));
+        await driver.BrowsingContext.NavigateAsync(CreateNavigation(bypassedContextId), cancellationToken: TestContext.Current.CancellationToken);
+
+        await driver.Browser.CloseAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        async Task<string> CreateContextAsync(CreateUserContextCommandParameters parameters)
+        {
+            CreateUserContextCommandResult userContext = await driver.Browser.CreateUserContextAsync(parameters, cancellationToken: TestContext.Current.CancellationToken);
+            CreateCommandResult browsingContext = await driver.BrowsingContext.CreateAsync(new CreateCommandParameters(CreateType.Tab) { UserContextId = userContext.UserContextId }, cancellationToken: TestContext.Current.CancellationToken);
+            return browsingContext.BrowsingContextId;
+        }
+    }
+
     private async Task NavigateAsync(BiDiDriver driver, string browsingContextId, string url)
     {
         NavigateCommandParameters navigateParams = new(browsingContextId, url)
@@ -436,7 +613,7 @@ public class DriverIntegrationTests
         return tree.ContextTree[0].BrowsingContextId;
     }
 
-    private async Task<BiDiDriver> StartBiDiDriverSession(BrowserLauncher launcher)
+    private async Task<BiDiDriver> StartBiDiDriverSession(BrowserLauncher launcher, Action<BiDiDriver>? configureDriver = null)
     {
         this.browserLauncher = launcher;
         Transport transport = launcher.CreateTransport();
@@ -452,6 +629,7 @@ public class DriverIntegrationTests
 
             return Task.CompletedTask;
         });
+        configureDriver?.Invoke(driver);
         await driver.StartAsync(launcher.ConnectionString, TestContext.Current.CancellationToken);
 
         if (!launcher.IsBiDiSessionInitialized)

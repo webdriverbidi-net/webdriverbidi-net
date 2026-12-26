@@ -86,7 +86,8 @@ internal static class EventSubscriptionReader
     }
 
     /// <summary>
-    /// Determines whether a set of subscribed names covers an event, by its own name or by its module's.
+    /// Determines whether a set of subscribed names covers an event, by its own name, by its module's, or, for an
+    /// event that carries a whole module (<c>goog:cdp</c>), by the name of any event of that module.
     /// </summary>
     /// <param name="eventName">The event name.</param>
     /// <param name="subscribedEvents">The subscribed names.</param>
@@ -101,7 +102,9 @@ internal static class EventSubscriptionReader
         // A subscription to a bare module name (for example "log") subscribes to every event in that
         // module, so it covers a fully-qualified event such as "log.entryAdded".
         int dotIndex = eventName.IndexOf('.');
-        return dotIndex > 0 && subscribedEvents.Contains(eventName.Substring(0, dotIndex));
+        return dotIndex > 0
+            ? subscribedEvents.Contains(eventName.Substring(0, dotIndex))
+            : subscribedEvents.Any(subscribedEvent => subscribedEvent.StartsWith(eventName + ".", System.StringComparison.Ordinal));
     }
 
     /// <summary>

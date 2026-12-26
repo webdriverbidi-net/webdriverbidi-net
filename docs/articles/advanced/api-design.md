@@ -138,6 +138,8 @@ Values are exposed as `ReceivedDataDictionary` entries: strings, `bool`, `long` 
 
 [!code-csharp[Reading Vendor Extension Data](../../code/api-design/AdditionalDataSamples.cs#ReadingVendorExtensionData)]
 
+The `WebDriverBiDi.Chromium` package has properties for the most useful of these fields; see [Browser Vendor Extensions](../modules/vendor-extensions.md#vendor-fields-on-standard-commands).
+
 **Note:** The remote end must support the extension fields you send. Sending unknown properties may be ignored or cause an error depending on the implementation. Consult the protocol specification or your browser/driver documentation for supported extensions.
 
 **AOT and trimming:** Because `AdditionalData` is typed as `Dictionary<string, object?>`, each value is serialized by its runtime type when the command is sent. The library's own context registers `string`, `bool`, `int`, `long`, `uint`, `ulong`, `double`, `decimal`, `DateTime`, `object`, `List<object?>` and `Dictionary<string, object?>`, so values of those types need nothing under native AOT or IL trimming; a value of any other type needs a context that includes it, registered via [`BiDiDriver.RegisterTypeInfoResolver`](../../api/WebDriverBiDi.BiDiDriver.yml) before the command is sent. The [BIDI022](analyzers.md#available-analyzers) analyzer flags writes whose value is not one of those types. See [AOT Compatibility](aot-compatibility.md) for the pattern.

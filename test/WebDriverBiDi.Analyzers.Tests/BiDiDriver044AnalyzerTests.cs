@@ -141,6 +141,50 @@ public class BiDiDriver044AnalyzerTests
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver044_SubscriptionBeforeObserverAnalyzer>(testCode);
     }
 
+    /// <summary>
+    /// Tests that a subscription to the CDP module, or to one of its events, is matched to the module's event.
+    /// </summary>
+    /// <param name="subscribedName">The subscribed name.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("goog:cdp")]
+    [InlineData("goog:cdp.Network.requestWillBeSent")]
+    public async Task CdpSubscriptionBeforeObserver_ReportsWarning(string subscribedName)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Chromium.Cdp;
+            using WebDriverBiDi.Session;
+
+            public class CdpDriver : BiDiDriver
+            {
+                public CdpDriver()
+                {
+                    this.Cdp = new CdpModule(this);
+                }
+
+                public CdpModule Cdp { get; }
+            }
+
+            public class TestClass
+            {
+                public async Task TestMethod(CdpDriver driver)
+                {
+                    await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters("{{subscribedName}}"))|};
+                    {|#1:driver.Cdp.OnEventReceived.AddObserver(e => { })|};
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver044_SubscriptionBeforeObserverAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithLocation(1)
+            .WithArguments("goog:cdp", "AddObserver");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerWithChromiumPackageAsync<BiDiDriver044_SubscriptionBeforeObserverAnalyzer>(testCode, expected);
+    }
+
     private static string CreateSource(string statements)
     {
         return $$"""
