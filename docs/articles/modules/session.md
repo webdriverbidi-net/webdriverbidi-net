@@ -21,7 +21,7 @@ All commands in this module accept optional `timeoutOverride` and `CancellationT
 
 ## Creating a New Session
 
-Use `NewSessionAsync` to create a WebDriver BiDi session when the endpoint you connected to has none yet: Firefox launched with `--remote-debugging-port` (`ws://localhost:PORT/session`), geckodriver's BiDi-only `/session` endpoint, or a BiDi-over-CDP mapper. Do **not** call it on the `webSocketUrl` returned by a classic new-session request to chromedriver, msedgedriver, geckodriver or Selenium — that session already exists, and the call fails. See [Browser Setup](../browser-setup.md).
+Use `NewSessionAsync` to create a WebDriver BiDi session when the endpoint you connected to has none yet: Firefox launched with `--remote-debugging-port` (`ws://localhost:PORT/session`), or a BiDi-over-CDP mapper. Do **not** call it on the `webSocketUrl` returned by a classic new-session request to chromedriver, msedgedriver, geckodriver or Selenium — that session already exists, and the call fails. See [Browser Setup](../browser-setup.md).
 
 ### Create New Session
 
@@ -74,6 +74,9 @@ its windows close as well is implementation-specific; use `Browser.CloseAsync` t
 `EndCommandParameters` argument is optional; call `EndAsync()` with no arguments to end the session with
 default parameters. Ending the session is distinct from calling `BiDiDriver.StopAsync`, which closes the
 local transport connection without issuing a `session.end` command.
+
+Firefox refuses both `EndAsync` and `Browser.CloseAsync` in a session created through geckodriver. End such a
+session with geckodriver's own `DELETE /session/<sessionId>` request; see [Browser Setup](../browser-setup.md#through-geckodriver).
 
 ## Best Practices
 
