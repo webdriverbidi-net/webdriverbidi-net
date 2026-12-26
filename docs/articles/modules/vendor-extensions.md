@@ -99,8 +99,9 @@ Browsers also add fields to standard commands, results and events. The packages 
 |------|------------|-----------|
 | `CreateUserContextCommandParameters` | `ProxyServer`, `ProxyBypassList` | `WebDriverBiDi.Chromium.Browser` |
 | `RequestData` | `PostData`, `HasPostData`, `ResourceType` | `WebDriverBiDi.Chromium.Network` |
-| `Cookie` | `Priority`, `SourceScheme`, `SourcePort`, `IsSession` | `WebDriverBiDi.Chromium.Network` |
-| `PartialCookie` | `Priority`, `SourceScheme`, `SourcePort`, `Url` | `WebDriverBiDi.Chromium.Storage` |
+| `Cookie` | `Priority`, `SourceScheme`, `SourcePort`, `IsSession`, `PartitionKey`, `IsPartitionKeyOpaque` | `WebDriverBiDi.Chromium.Network` |
+| `PartialCookie` | `Priority`, `SourceScheme`, `SourcePort`, `Url`, `PartitionKey` | `WebDriverBiDi.Chromium.Storage` |
+| `StorageKeyPartitionDescriptor`, `PartitionKey` | `HasCrossSiteAncestor` | `WebDriverBiDi.Chromium.Storage` |
 | `GetTreeCommandParameters` | `Scope` | `WebDriverBiDi.Firefox.BrowsingContext` |
 | `BrowsingContextInfo` | `Scope`, `Name` | `WebDriverBiDi.Firefox.BrowsingContext` |
 | `InstallCommandParameters` | `IsPermanent`, `AllowPrivateBrowsing` | `WebDriverBiDi.Firefox.WebExtension` |

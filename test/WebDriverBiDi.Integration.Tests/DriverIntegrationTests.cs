@@ -539,6 +539,38 @@ public class DriverIntegrationTests
     }
 
     [Fact]
+    public async Task TestChromeKeepsCookiePartitions()
+    {
+        BrowserTestHelper.EnsureBrowserAvailable(TestBrowser.Chrome);
+
+        await using BrowserLauncher launcher = await this.CreateBrowserLauncher(TestBrowser.Chrome);
+        await using BiDiDriver driver = await this.StartBiDiDriverSession(launcher);
+
+        const string TopLevelSite = "https://example.com";
+        string cookieName = $"cookie{Guid.NewGuid():N}";
+
+        // One cookie takes its partition from its own field, and the other from the partition of the command.
+        PartialCookie sameSite = new(cookieName, BytesValue.FromString("same-site"), "example.com") { Secure = true, PartitionKey = new CookiePartitionKey(TopLevelSite, false) };
+        await driver.Storage.SetCookieAsync(new SetCookieCommandParameters(sameSite), cancellationToken: TestContext.Current.CancellationToken);
+        StorageKeyPartitionDescriptor crossSitePartition = new() { SourceOrigin = TopLevelSite, HasCrossSiteAncestor = true };
+        PartialCookie crossSite = new(cookieName, BytesValue.FromString("cross-site"), "example.com") { Secure = true };
+        SetCookieCommandResult setResult = await driver.Storage.SetCookieAsync(new SetCookieCommandParameters(crossSite) { Partition = crossSitePartition }, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(setResult.PartitionKey.HasCrossSiteAncestor);
+
+        CookieFilter filter = new() { Name = cookieName };
+        GetCookiesCommandResult all = await driver.Storage.GetCookiesAsync(new GetCookiesCommandParameters() { Filter = filter }, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(2, all.Cookies.Count);
+        Assert.Equal(new CookiePartitionKey(TopLevelSite, false), Assert.Single(all.Cookies, cookie => cookie.Value.Value == "same-site").PartitionKey);
+        Assert.Equal(new CookiePartitionKey(TopLevelSite, true), Assert.Single(all.Cookies, cookie => cookie.Value.Value == "cross-site").PartitionKey);
+
+        GetCookiesCommandResult selected = await driver.Storage.GetCookiesAsync(new GetCookiesCommandParameters() { Filter = filter, Partition = crossSitePartition }, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal("cross-site", Assert.Single(selected.Cookies).Value.Value);
+        Assert.True(selected.PartitionKey.HasCrossSiteAncestor);
+
+        await driver.Browser.CloseAsync(cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task TestChromeUsesProxyFields()
     {
         BrowserTestHelper.EnsureBrowserAvailable(TestBrowser.Chrome);
