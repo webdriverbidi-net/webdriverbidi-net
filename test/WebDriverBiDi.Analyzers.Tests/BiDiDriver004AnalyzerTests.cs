@@ -140,7 +140,7 @@ public class BiDiDriver004AnalyzerTests
                 {
                     public async Task TestMethod(BiDiDriver driver, IJsonTypeInfoResolver resolver)
                     {
-                        await driver.RegisterTypeInfoResolverAsync(resolver);
+                        driver.RegisterTypeInfoResolver(resolver);
                         await driver.StopAsync();
                     }
                 }
@@ -858,6 +858,14 @@ public class BiDiDriver004AnalyzerTests
                         where T : CommandResult => throw new NotImplementedException();
 
                     public void RegisterEvent<T>(string eventName, Func<EventInfo<T>, Task> eventInvoker)
+                    {
+                    }
+
+                    public void RegisterEventPrefix<T>(string eventNamePrefix, Func<EventInfo<T>, Task> eventInvoker)
+                    {
+                    }
+
+                    public void RegisterTypeInfoResolver(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver resolver)
                     {
                     }
                 }

@@ -66,7 +66,7 @@ public class CommandJsonConverter : JsonConverter<Command>
     /// parameters type's own <see cref="JsonTypeInfo"/> as extension data.) Users who need
     /// AOT-safe extension fields must register a <see cref="JsonTypeInfo"/> for every runtime
     /// type they add to either dictionary via
-    /// <see cref="BiDiDriver.RegisterTypeInfoResolverAsync(IJsonTypeInfoResolver, CancellationToken)"/>
+    /// <see cref="BiDiDriver.RegisterTypeInfoResolver(IJsonTypeInfoResolver)"/>
     /// before sending a command that uses it.
     /// </remarks>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="value"/> is <see langword="null"/>.</exception>

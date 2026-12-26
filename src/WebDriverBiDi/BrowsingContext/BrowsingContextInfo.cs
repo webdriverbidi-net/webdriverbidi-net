@@ -5,13 +5,16 @@
 
 namespace WebDriverBiDi.BrowsingContext;
 
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using WebDriverBiDi.Internal;
 using WebDriverBiDi.JsonConverters;
+using WebDriverBiDi.Protocol;
 
 /// <summary>
 /// Provides information about a browsing context.
 /// </summary>
-public record BrowsingContextInfo
+public record BrowsingContextInfo : IExtensibleEventPayload
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="BrowsingContextInfo"/> class.
@@ -19,6 +22,7 @@ public record BrowsingContextInfo
     [JsonConstructor]
     internal BrowsingContextInfo()
     {
+        this.AdditionalData = ReceivedDataDictionary.EmptyDictionary;
     }
 
     /// <summary>
@@ -88,6 +92,23 @@ public record BrowsingContextInfo
     public string? Title { get; internal set; }
 
     /// <summary>
+    /// Gets read-only dictionary of additional properties deserialized with this message.
+    /// </summary>
+    [JsonIgnore]
+    public ReceivedDataDictionary AdditionalData
+    {
+        get
+        {
+            if (this.SerializableAdditionalData.Count > 0 && field.Count == 0)
+            {
+                field = JsonConverterUtilities.ConvertIncomingExtensionData(this.SerializableAdditionalData);
+            }
+
+            return field;
+        }
+    }
+
+    /// <summary>
     /// Gets or sets the list of child browsing contexts for this browsing context, or
     /// <see langword="null"/> when the protocol did not enumerate them. The <c>children</c>
     /// property is required by the protocol but its value is nullable
@@ -98,4 +119,11 @@ public record BrowsingContextInfo
     [JsonInclude]
     [JsonConverter(typeof(NonNullElementListJsonConverter<BrowsingContextInfo>))]
     internal List<BrowsingContextInfo>? SerializableChildren { get; set; }
+
+    /// <summary>
+    /// Gets or sets additional properties deserialized with this message.
+    /// </summary>
+    [JsonExtensionData]
+    [JsonInclude]
+    internal Dictionary<string, JsonElement> SerializableAdditionalData { get; set; } = [];
 }

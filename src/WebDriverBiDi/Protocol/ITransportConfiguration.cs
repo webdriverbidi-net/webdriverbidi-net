@@ -143,8 +143,7 @@ public interface ITransportConfiguration
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Connecting, disconnecting, sending a command and registering a type info resolver each take
-    /// exclusive access for the duration of their work, so one of them waits while another is in
+    /// Connecting, disconnecting and sending a command each take exclusive access for the duration of their work, so one of them waits while another is in
     /// progress. Bounding that wait keeps an operation issued from code the transport itself invoked
     /// while holding the access — a synchronous observer of <see cref="BiDiDriver.OnLogMessage"/> that
     /// sends a command, for example — from waiting on an operation that is itself waiting on the observer

@@ -41,7 +41,7 @@ public class BiDiDriver040_TransportOrConnectionUseAfterDisposalAnalyzer : Diagn
     [
         "ConnectAsync",
         "SendCommandAsync",
-        "RegisterTypeInfoResolverAsync",
+        "RegisterTypeInfoResolver",
     ];
 
     /// <summary>
@@ -59,7 +59,7 @@ public class BiDiDriver040_TransportOrConnectionUseAfterDisposalAnalyzer : Diagn
 
     private static readonly LocalizableString MessageFormat = "'{0}' is called on '{1}' after it has been disposed. A disposed {2} cannot be reused; create a new one instead.";
 
-    private static readonly LocalizableString Description = "A Transport or a Connection marks itself disposed before releasing anything, and from then on a Transport's ConnectAsync, SendCommandAsync and RegisterTypeInfoResolverAsync, and a Connection's StartAsync and SendDataAsync, throw. Disposal is terminal, so code that needs a connection after disposing must construct a new one.";
+    private static readonly LocalizableString Description = "A Transport or a Connection marks itself disposed before releasing anything, and from then on a Transport's ConnectAsync, SendCommandAsync and RegisterTypeInfoResolver, and a Connection's StartAsync and SendDataAsync, throw. Disposal is terminal, so code that needs a connection after disposing must construct a new one.";
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,

@@ -131,7 +131,7 @@ protocol marks `Extensible` capture their own: `Cookie`, `CapabilitiesResult` (a
 `ToSharedReference()` carries the properties back to the remote end). `RequestData` and `ResponseData` capture
 theirs too, although the specification does not mark them `Extensible`, because Chromium places members there in
 practice: `goog:postData`, `goog:hasPostData`, `goog:resourceType`, `goog:resourceInitiator` and
-`goog:securityDetails`.
+`goog:securityDetails`. So does `BrowsingContextInfo`, because Firefox places members such as `moz:scope` there.
 
 Values are exposed as `ReceivedDataDictionary` entries: strings, `bool`, `long` or `double` numbers, nested
 `ReceivedDataDictionary` objects and `ReceivedDataList` arrays, or `null`.
@@ -140,7 +140,7 @@ Values are exposed as `ReceivedDataDictionary` entries: strings, `bool`, `long` 
 
 **Note:** The remote end must support the extension fields you send. Sending unknown properties may be ignored or cause an error depending on the implementation. Consult the protocol specification or your browser/driver documentation for supported extensions.
 
-**AOT and trimming:** Because `AdditionalData` is typed as `Dictionary<string, object?>`, each value is serialized by its runtime type when the command is sent. The library's own context registers `string`, `bool`, `int`, `long`, `uint`, `ulong`, `double`, `decimal`, `DateTime`, `object`, `List<object?>` and `Dictionary<string, object?>`, so values of those types need nothing under native AOT or IL trimming; a value of any other type needs a context that includes it, registered via [`BiDiDriver.RegisterTypeInfoResolverAsync`](../../api/WebDriverBiDi.BiDiDriver.yml) before the command is sent. The [BIDI022](analyzers.md#available-analyzers) analyzer flags writes whose value is not one of those types. See [AOT Compatibility](aot-compatibility.md) for the pattern.
+**AOT and trimming:** Because `AdditionalData` is typed as `Dictionary<string, object?>`, each value is serialized by its runtime type when the command is sent. The library's own context registers `string`, `bool`, `int`, `long`, `uint`, `ulong`, `double`, `decimal`, `DateTime`, `object`, `List<object?>` and `Dictionary<string, object?>`, so values of those types need nothing under native AOT or IL trimming; a value of any other type needs a context that includes it, registered via [`BiDiDriver.RegisterTypeInfoResolver`](../../api/WebDriverBiDi.BiDiDriver.yml) before the command is sent. The [BIDI022](analyzers.md#available-analyzers) analyzer flags writes whose value is not one of those types. See [AOT Compatibility](aot-compatibility.md) for the pattern.
 
 ## Timeout and Cancellation
 

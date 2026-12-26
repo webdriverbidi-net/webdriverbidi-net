@@ -74,6 +74,27 @@ public abstract class Module
         this.Driver.RegisterEvent<T>(eventSource.Event.EventName, EventInvoker);
     }
 
+    /// <summary>
+    /// Registers every event whose name begins with a prefix, so that when one is received, the deserialized
+    /// data is forwarded directly to the observers of the given <see cref="ObservableEventSource{T}"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of event args, which must also be the deserialized event data type.</typeparam>
+    /// <param name="eventNamePrefix">The prefix of the names of the events, which must end in a period.</param>
+    /// <param name="eventSource">The <see cref="ObservableEventSource{T}"/> to notify when an event is received.</param>
+    protected void RegisterObservableEventPrefix<T>(string eventNamePrefix, ObservableEventSource<T> eventSource)
+        where T : WebDriverBiDiEventArgs
+    {
+        this.ConfigureObserverErrorReporting(eventSource);
+
+        Task EventInvoker(EventInfo<T> eventData)
+        {
+            T eventArgs = eventData.ToEventArgs<T>();
+            return eventSource.NotifyObserversAsync(eventArgs);
+        }
+
+        this.Driver.RegisterEventPrefix<T>(eventNamePrefix, EventInvoker);
+    }
+
     private void ConfigureObserverErrorReporting<T>(ObservableEventSource<T> eventSource)
         where T : WebDriverBiDiEventArgs
     {

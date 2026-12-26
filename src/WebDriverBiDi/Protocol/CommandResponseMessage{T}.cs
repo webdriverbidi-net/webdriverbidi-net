@@ -26,7 +26,7 @@ using System.Text.Json.Serialization;
 /// <see cref="CommandParameters{T}"/>) and asks the serializer options only for the
 /// <typeparamref name="T"/> result type. Annotate your context with
 /// <c>[JsonSerializable(typeof(TResult))]</c> for each custom result type, then register the
-/// context via <see cref="WebDriverBiDi.Protocol.Transport.RegisterTypeInfoResolverAsync"/>.
+/// context via <see cref="WebDriverBiDi.Protocol.Transport.RegisterTypeInfoResolver"/>.
 /// See the AOT compatibility article in the library documentation for the full pattern.
 /// </para>
 /// </remarks>

@@ -297,6 +297,10 @@ public class BiDiDriver042AnalyzerTests
 
                 public record {|#1:DriverEventData|};
 
+                public record {|#2:PrefixEventData|} : WebDriverBiDiEventArgs;
+
+                public record {|#3:DriverPrefixEventData|};
+
                 public class Unrelated
                 {
                     public void RegisterEvent<T>(string name)
@@ -307,11 +311,14 @@ public class BiDiDriver042AnalyzerTests
                 public class CustomModule : Module
                 {
                     private readonly ObservableEventSource<CustomEventArgs> onCustomEvent = new("custom.event");
+                    private readonly ObservableEventSource<PrefixEventData> onPrefixEvent = new("custom");
 
                     public CustomModule(IBiDiModuleHost driver)
                         : base(driver)
                     {
                         this.RegisterObservableEvent<CustomEventData, CustomEventArgs>(this.onCustomEvent, data => new CustomEventArgs());
+                        this.RegisterObservableEventPrefix("custom.", this.onPrefixEvent);
+                        driver.RegisterEventPrefix<DriverPrefixEventData>("other.", info => Task.CompletedTask);
                         driver.RegisterEvent<DriverEventData>("custom.driverEvent", info => Task.CompletedTask);
                         new Unrelated().RegisterEvent<CustomEventArgs>("custom.unrelated");
                         driver.RegisterEvent<WebDriverBiDi.Log.EntryAddedEventArgs>("custom.libraryPayload", info => Task.CompletedTask);
@@ -328,7 +335,7 @@ public class BiDiDriver042AnalyzerTests
             }
             """;
 
-        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("CustomEventData", "an event payload type"), Expect("DriverEventData", "an event payload type", 1));
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("CustomEventData", "an event payload type"), Expect("DriverEventData", "an event payload type", 1), Expect("PrefixEventData", "an event payload type", 2), Expect("DriverPrefixEventData", "an event payload type", 3));
     }
 
     [Fact]
@@ -361,6 +368,14 @@ public class BiDiDriver042AnalyzerTests
                         where T : CommandResult => Task.FromResult<T>(null!);
 
                     public void RegisterEvent<T>(string eventName, Func<EventInfo<T>, Task> eventInvoker)
+                    {
+                    }
+
+                    public void RegisterEventPrefix<T>(string eventNamePrefix, Func<EventInfo<T>, Task> eventInvoker)
+                    {
+                    }
+
+                    public void RegisterTypeInfoResolver(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver resolver)
                     {
                     }
 

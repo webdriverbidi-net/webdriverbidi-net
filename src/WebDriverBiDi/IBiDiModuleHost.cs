@@ -5,6 +5,8 @@
 
 namespace WebDriverBiDi;
 
+using System.Text.Json.Serialization.Metadata;
+
 /// <summary>
 /// Interface for a driver that executes commands and registers events for use with the WebDriver
 /// BiDi protocol. This interface is implemented by <see cref="BiDiDriver"/> and can be used for
@@ -69,4 +71,21 @@ public interface IBiDiModuleHost
     /// <param name="eventName">The name of the event to raise.</param>
     /// <param name="eventInvoker">The delegate taking a single parameter of type T used to invoke the event.</param>
     void RegisterEvent<T>(string eventName, Func<EventInfo<T>, Task> eventInvoker);
+
+    /// <summary>
+    /// Registers every event whose name begins with a prefix, for a family of events whose names are not known
+    /// in advance. An event registered by its exact name is raised through that registration instead.
+    /// </summary>
+    /// <typeparam name="T">The type of data that will be raised by the events.</typeparam>
+    /// <param name="eventNamePrefix">The prefix of the names of the events to raise, which must end in a period.</param>
+    /// <param name="eventInvoker">The delegate taking a single parameter of type T used to invoke the events.</param>
+    void RegisterEventPrefix<T>(string eventNamePrefix, Func<EventInfo<T>, Task> eventInvoker);
+
+    /// <summary>
+    /// Registers an <see cref="IJsonTypeInfoResolver"/> that supplies the JSON metadata of a module's own types.
+    /// A module that calls this in its constructor needs no setup by its users to work where reflection-based
+    /// serialization is unavailable, such as under native AOT.
+    /// </summary>
+    /// <param name="resolver">The type info resolver to add. Registering the same instance again has no effect.</param>
+    void RegisterTypeInfoResolver(IJsonTypeInfoResolver resolver);
 }

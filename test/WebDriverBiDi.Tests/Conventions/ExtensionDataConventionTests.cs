@@ -9,7 +9,8 @@ using WebDriverBiDi.TestUtilities;
 /// Enforces where extension data is captured: the transport captures it generically at the root of every
 /// command result and event payload, so root payload types must not declare their own
 /// <see cref="JsonExtensionDataAttribute"/> member (nested <c>Extensible</c> productions such as
-/// <c>Cookie</c> or <c>RequestData</c> do declare one).
+/// <c>Cookie</c> or <c>RequestData</c> do declare one). An event payload type that is also nested in other
+/// payloads needs one, and must implement <c>IExtensibleEventPayload</c> so that the transport reads it.
 /// </summary>
 public class ExtensionDataConventionTests
 {
@@ -62,13 +63,14 @@ public class ExtensionDataConventionTests
             Type? messageType = registration?.GetType().GetProperty("EventMessageType")?.GetValue(registration) as Type;
             Assert.NotNull(messageType);
             Type payloadType = messageType.GetGenericArguments()[0];
-            if (DeclaresExtensionData(payloadType))
+            bool isReadByTransport = payloadType.GetInterface("WebDriverBiDi.Protocol.IExtensibleEventPayload") is not null;
+            if (DeclaresExtensionData(payloadType) != isReadByTransport)
             {
                 offenders.Add(payloadType.FullName ?? payloadType.Name);
             }
         }
 
-        Assert.True(offenders.Count == 0, $"Event payload types are payload roots; the transport captures their extension data. Remove [JsonExtensionData] from: {string.Join(", ", offenders)}");
+        Assert.True(offenders.Count == 0, $"Event payload types are payload roots; the transport captures their extension data. A type must declare [JsonExtensionData] exactly when it implements IExtensibleEventPayload. Offenders: {string.Join(", ", offenders)}");
     }
 
     private static bool DeclaresExtensionData(Type type)

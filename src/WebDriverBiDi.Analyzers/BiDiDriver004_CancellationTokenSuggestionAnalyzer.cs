@@ -130,7 +130,7 @@ public class BiDiDriver004_CancellationTokenSuggestionAnalyzer : DiagnosticAnaly
     /// and the next one not; the caller pays for a token overload only where the method declares one,
     /// which the caller has already established. The driver's own <c>ExecuteCommandAsync</c> sends a
     /// command over the same connection and is judged with them, while its lifecycle members --
-    /// <c>StopAsync</c>, <c>RegisterTypeInfoResolverAsync</c> -- are not commands and are left alone.
+    /// <c>StartAsync</c>, <c>StopAsync</c> -- are not commands and are left alone.
     /// </remarks>
     private static bool ShouldSuggestToken(IMethodSymbol method)
     {

@@ -301,4 +301,35 @@ public class BiDiDriver002CodeFixProviderTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>
+    /// Tests that no fix is offered for a registration written in the statement that starts the driver, which has no
+    /// statement of its own to move.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task RegisterEvent_InTheStatementThatStartsTheDriver_NoFixOffered()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(Func<EventInfo<string>, Task> handler)
+                    {
+                        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        for (driver.StartAsync("ws://localhost:9222"), driver.RegisterEvent<string>("test.event", handler); ;)
+                        {
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver002_EventRegistrationAfterStartAnalyzer, BiDiDriver002_EventRegistrationAfterStartCodeFixProvider>(testCode);
+    }
 }

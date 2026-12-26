@@ -37,7 +37,7 @@ using WebDriverBiDi.WebExtension;
 /// <para>
 /// To make types from a custom module serializable under AOT, declare a context of your own over
 /// those types and register it with
-/// <see cref="IBiDiDriverConfiguration.RegisterTypeInfoResolverAsync(IJsonTypeInfoResolver, System.Threading.CancellationToken)"/>
+/// <see cref="IBiDiDriverConfiguration.RegisterTypeInfoResolver(IJsonTypeInfoResolver)"/>
 /// before starting the driver; the library combines it with this context.
 /// </para>
 /// </remarks>

@@ -104,8 +104,13 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private readonly ObservableEventSource<ConnectionLostEventArgs> connectionLostEventSource;
 
     private readonly ConcurrentDictionary<string, EventMessageRegistration> eventMessageTypes = [];
+    private readonly EventNamePrefixMap<EventMessageRegistration> eventMessagePrefixTypes = new();
     private readonly ConcurrentDictionary<Type, JsonTypeInfo> responseTypeInfoCache = [];
     private readonly SemaphoreSlim connectDisconnectSemaphore = new(1, 1);
+
+    // The registered resolvers, in order. Added to only while disconnected, under the connection state lock, and
+    // read only by a connect attempt that has published Connecting, so the two never overlap.
+    private readonly List<IJsonTypeInfoResolver> typeInfoResolvers = [];
 
     // Guards each state publication against the decision that depends on it: Connecting against work
     // legal only while disconnected (TryExecuteWhileDisconnected), and Connected against a loss
@@ -133,8 +138,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private readonly EventObserver<ConnectionDisconnectedEventArgs> connectionRemoteDisconnectObserver;
     private readonly EventObserver<LogMessageEventArgs> connectionLogMessageObserver;
 
-    // These are re-derived by RebuildSerializerStateWithResolver when a type info resolver is
-    // registered on a disconnected transport, so they are not readonly.
+    // These are re-derived by ApplyRegisteredTypeInfoResolvers when the transport connects after a type info
+    // resolver was registered, so they are not readonly.
+    private int appliedTypeInfoResolverCount = 0;
     private JsonTypeInfo<Command> commandJsonTypeInfo;
     private JsonTypeInfo<ErrorResponseMessage> errorResponseJsonTypeInfo;
     private JsonSerializerOptions options = new()
@@ -394,9 +400,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <see cref="ConnectAsync"/>, <see cref="DisconnectAsync(CancellationToken)"/>,
-    /// <see cref="SendCommandAsync"/> and <see cref="RegisterTypeInfoResolverAsync"/> each take
-    /// exclusive access for the duration of their work, so one of them waits while another is in
+    /// <see cref="ConnectAsync"/>, <see cref="DisconnectAsync(CancellationToken)"/> and
+    /// <see cref="SendCommandAsync"/> each take exclusive access for the duration of their work, so one of them waits while another is in
     /// progress. Bounding that wait keeps an operation issued from code this transport itself
     /// invoked while holding the access — a synchronous observer of <see cref="OnLogMessage"/> that
     /// sends a command, for example — from waiting on an operation that is itself waiting on the
@@ -704,6 +709,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // disconnect. Wait for that processing to complete before recreating the
             // message processing task.
             await this.WaitForMessageProcessingCompletionAsync(this.ShutdownTimeout, "Timed out waiting for message processing of the previous connection to complete before reconnecting").ConfigureAwait(false);
+            this.ApplyRegisteredTypeInfoResolvers();
 
             // An adopted connection can deliver before the first connect. Those messages belong to no
             // session, so discard them, draining to return their pooled buffers. Only a queue no
@@ -1040,17 +1046,17 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// This method must be called while the transport is not connected: before the first
     /// connection, or after a disconnect. Resolvers registered earlier remain in effect.
     /// </summary>
-    /// <param name="resolver">The type info resolver to add.</param>
-    /// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>
+    /// <param name="resolver">The type info resolver to add. Registering the same instance again has no effect.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="resolver"/> is <see langword="null"/>.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when the transport has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// Thrown if the transport is already connected to a remote end.
+    /// Thrown if the transport is connecting or connected to a remote end.
     /// </exception>
-    /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the connection is not obtained within <see cref="ConnectionLockTimeout"/>.</exception>
-    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    public virtual async Task RegisterTypeInfoResolverAsync(IJsonTypeInfoResolver resolver, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// The resolver takes effect when the transport next connects. The library's own resolver is always consulted
+    /// first, so a registered resolver supplies metadata only for types the library does not know.
+    /// </remarks>
+    public virtual void RegisterTypeInfoResolver(IJsonTypeInfoResolver resolver)
     {
         this.ThrowIfDisposed();
         if (resolver is null)
@@ -1058,19 +1064,19 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             throw new ArgumentNullException(nameof(resolver), "The type info resolver must not be null");
         }
 
-        await this.AcquireConnectionLockAsync(cancellationToken).ConfigureAwait(false);
-        try
+        // The serializer state is not rebuilt here, because the reader of a session being torn down may still
+        // be using it. ConnectAsync rebuilds it once that reader has finished.
+        void RegistrationAction()
         {
-            if (this.State == TransportState.Connected)
+            if (!this.typeInfoResolvers.Contains(resolver))
             {
-                throw new InvalidOperationException("Cannot register a type info resolver after the transport is connected");
+                this.typeInfoResolvers.Add(resolver);
             }
-
-            this.RebuildSerializerStateWithResolver(resolver);
         }
-        finally
+
+        if (!this.TryExecuteWhileDisconnected(RegistrationAction))
         {
-            this.ReleaseConnectionLock();
+            throw new InvalidOperationException("Cannot register a type info resolver after the transport is connected");
         }
     }
 
@@ -1100,9 +1106,19 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <param name="eventName">The name of the event.</param>
     public virtual void RegisterEventMessage<T>(string eventName)
     {
-        // T is a compile-time generic argument here, so building the envelope's type info with the
-        // library-owned converter is ahead-of-time compatible and needs only T to be resolvable.
-        this.AddEventMessageType(eventName, typeof(EventMessage<T>), static options => JsonMetadataServices.CreateValueInfo<EventMessage<T>>(options, new EventMessageJsonConverter<T>()));
+        this.eventMessageTypes[eventName] = CreateEventMessageRegistration<T>();
+    }
+
+    /// <summary>
+    /// Registers the message of every event whose name begins with a prefix to be recognized when received from
+    /// the connection. An event whose exact name is registered is read through that registration instead.
+    /// </summary>
+    /// <typeparam name="T">The type of data to be returned in the events.</typeparam>
+    /// <param name="eventNamePrefix">The prefix of the names of the events, which must end in a period.</param>
+    /// <exception cref="ArgumentException">Thrown when the prefix is <see langword="null"/> or does not end in a period, or when it contains, or is contained by, a prefix already registered with this transport.</exception>
+    public virtual void RegisterEventMessagePrefix<T>(string eventNamePrefix)
+    {
+        this.eventMessagePrefixTypes.Add(eventNamePrefix, CreateEventMessageRegistration<T>());
     }
 
     /// <summary>
@@ -1205,7 +1221,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// </remarks>
     protected void AddEventMessageType(string eventName, Type eventMessageType)
     {
-        this.AddEventMessageType(eventName, eventMessageType, null);
+        this.eventMessageTypes[eventName] = new EventMessageRegistration(eventMessageType, null);
     }
 
     /// <summary>
@@ -1403,7 +1419,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// disposal before calling it, so an override neither repeats that guard nor needs one of its own.
     /// Because the transport is marked disposed before the teardown rather than after it, an operation
     /// that rejects a disposed transport -- <see cref="ConnectAsync"/>,
-    /// <see cref="SendCommandAsync"/> and <see cref="RegisterTypeInfoResolverAsync"/> -- fails from the
+    /// <see cref="SendCommandAsync"/> and <see cref="RegisterTypeInfoResolver"/> -- fails from the
     /// moment disposal begins rather than only once it has finished.
     /// </para>
     /// <para>
@@ -1698,6 +1714,13 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         return ExtensionDataNameGuard.AddTo(CommandParametersContract.AddTo(resolver));
     }
 
+    private static EventMessageRegistration CreateEventMessageRegistration<T>()
+    {
+        // T is a compile-time generic argument here, so building the envelope's type info with the
+        // library-owned converter is ahead-of-time compatible and needs only T to be resolvable.
+        return new EventMessageRegistration(typeof(EventMessage<T>), static options => JsonMetadataServices.CreateValueInfo<EventMessage<T>>(options, new EventMessageJsonConverter<T>()));
+    }
+
     private static ReceivedDataDictionary ConvertPayloadExtensionData(Dictionary<string, JsonElement>? extensionData)
     {
         return extensionData is null ? ReceivedDataDictionary.EmptyDictionary : JsonConverterUtilities.ConvertIncomingExtensionData(extensionData);
@@ -1812,42 +1835,38 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
-    /// Adds an event message type to the map of known event message types, with an optional factory
-    /// that creates its <see cref="JsonTypeInfo"/> instead of resolving it through the serializer options.
-    /// </summary>
-    /// <param name="eventName">The name of the event.</param>
-    /// <param name="eventMessageType">The type of data to be returned in the event.</param>
-    /// <param name="typeInfoFactory">The factory creating the type info, or <see langword="null"/> to resolve <paramref name="eventMessageType"/> through the serializer options.</param>
-    private void AddEventMessageType(string eventName, Type eventMessageType, Func<JsonSerializerOptions, JsonTypeInfo>? typeInfoFactory)
-    {
-        this.eventMessageTypes[eventName] = new EventMessageRegistration(eventMessageType, typeInfoFactory);
-    }
-
-    /// <summary>
-    /// Rebuilds the serializer state so that the given <see cref="IJsonTypeInfoResolver"/> participates
+    /// Rebuilds the serializer state so that the resolvers registered since the last connect participate
     /// in serialization and deserialization, combined with the resolvers already in effect.
     /// </summary>
-    /// <param name="resolver">The type info resolver to add.</param>
     /// <remarks>
     /// A <see cref="JsonSerializerOptions"/> becomes read-only once it has been used for (de)serialization,
     /// so a resolver cannot be appended to the options that served a previous connection. This builds a
-    /// fresh, mutable copy that combines the existing resolvers with <paramref name="resolver"/>, then
+    /// fresh, mutable copy that combines the existing resolvers with the new ones, then
     /// re-derives the cached command and error type infos and clears the per-connection response and
     /// event type info caches so that every subsequent lookup binds to the new options rather than the
-    /// old. The added resolver is guarded against extension data that shadows a serialized property name,
-    /// as the library's own resolver is. This runs only while the transport is disconnected and under the connection lock, so no
-    /// message processing observes the swap.
+    /// old. The existing resolvers come first: a source-generated context in another assembly may hold metadata
+    /// for a library type it cannot fully construct, which must not displace the library's own. Each added
+    /// resolver is guarded against extension data that shadows a serialized property name,
+    /// as the library's own resolver is. This runs only while connecting, once the previous session's
+    /// message processing has been waited for.
     /// </remarks>
-    private void RebuildSerializerStateWithResolver(IJsonTypeInfoResolver resolver)
+    private void ApplyRegisteredTypeInfoResolvers()
     {
+        if (this.appliedTypeInfoResolverCount == this.typeInfoResolvers.Count)
+        {
+            return;
+        }
+
+        IEnumerable<IJsonTypeInfoResolver> newResolvers = this.typeInfoResolvers.Skip(this.appliedTypeInfoResolverCount).Select(AddContractModifiers);
         this.options = new JsonSerializerOptions(this.options)
         {
-            TypeInfoResolver = JsonTypeInfoResolver.Combine(this.options.TypeInfoResolver, AddContractModifiers(resolver)),
+            TypeInfoResolver = JsonTypeInfoResolver.Combine([this.options.TypeInfoResolver, .. newResolvers]),
         };
+        this.appliedTypeInfoResolverCount = this.typeInfoResolvers.Count;
         this.commandJsonTypeInfo = (JsonTypeInfo<Command>)this.options.GetTypeInfo(typeof(Command));
         this.errorResponseJsonTypeInfo = (JsonTypeInfo<ErrorResponseMessage>)this.options.GetTypeInfo(typeof(ErrorResponseMessage));
         this.responseTypeInfoCache.Clear();
-        foreach (EventMessageRegistration registration in this.eventMessageTypes.Values)
+        foreach (EventMessageRegistration registration in this.eventMessageTypes.Values.Concat(this.eventMessagePrefixTypes.Values))
         {
             registration.ResetCachedTypeInfo();
         }
@@ -2268,7 +2287,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
     private async Task<bool> ProcessEventMessageAsync(IncomingMessage packet)
     {
-        if (!packet.TryGetEventName(out string eventName) || !this.eventMessageTypes.TryGetValue(eventName, out EventMessageRegistration? registration))
+        if (!packet.TryGetEventName(out string eventName)
+            || (!this.eventMessageTypes.TryGetValue(eventName, out EventMessageRegistration? registration)
+                && !this.eventMessagePrefixTypes.TryGetValue(eventName, out registration)))
         {
             // An event with no method name, or with a method name that is not registered,
             // is reported as an unknown message by the caller: the message-level
@@ -2297,7 +2318,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // event registered through RegisterEventMessage<T>. A type registered through
             // AddEventMessageType is read by the serializer's own metadata instead, which accepts
             // both; such an envelope fails here and is reported as a protocol error by the catch.
-            ReceivedDataDictionary payloadExtensionData = ConvertPayloadExtensionData(packet.CollectPayloadExtensionData("params", this.options.GetTypeInfo(eventMessageData.EventData!.GetType())));
+            ReceivedDataDictionary payloadExtensionData = eventMessageData.EventData is IExtensibleEventPayload extensiblePayload
+                ? extensiblePayload.AdditionalData
+                : ConvertPayloadExtensionData(packet.CollectPayloadExtensionData("params", this.options.GetTypeInfo(eventMessageData.EventData!.GetType())));
             await this.OnProtocolEventReceivedAsync(new EventReceivedEventArgs(eventMessageData, payloadExtensionData)).ConfigureAwait(false);
             return true;
         }

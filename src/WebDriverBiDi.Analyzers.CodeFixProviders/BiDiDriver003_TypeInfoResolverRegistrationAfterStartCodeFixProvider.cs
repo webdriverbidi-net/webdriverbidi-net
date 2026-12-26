@@ -14,7 +14,7 @@ using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 /// <summary>
-/// Code fix provider for BIDI003 that moves RegisterTypeInfoResolverAsync before StartAsync.
+/// Code fix provider for BIDI003 that moves RegisterTypeInfoResolver before StartAsync.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(BiDiDriver003_TypeInfoResolverRegistrationAfterStartCodeFixProvider))]
 [Shared]
@@ -39,7 +39,7 @@ public class BiDiDriver003_TypeInfoResolverRegistrationAfterStartCodeFixProvider
             .OfType<InvocationExpressionSyntax>()
             .First();
 
-        // The shared fix moves the RegisterTypeInfoResolverAsync statement, and any local declarations it depends on, above the StartAsync statement on the same driver.
-        CodeFixHelpers.RegisterMoveBeforeStartAsyncFix(context, diagnostic, invocation, "Move RegisterTypeInfoResolverAsync before StartAsync", "MoveRegisterTypeInfoResolverBeforeStartAsync");
+        // The shared fix moves the RegisterTypeInfoResolver statement, and any local declarations it depends on, above the StartAsync statement on the same driver.
+        CodeFixHelpers.RegisterMoveBeforeStartAsyncFix(context, diagnostic, invocation, "Move RegisterTypeInfoResolver before StartAsync", "MoveRegisterTypeInfoResolverBeforeStartAsync");
     }
 }

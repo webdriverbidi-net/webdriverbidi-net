@@ -689,7 +689,7 @@ internal static class CodeFixHelpers
             return null;
         }
 
-        // A registration written in the statement that starts the driver, as an argument of the same Task.WhenAll say,
+        // A registration written in the statement that starts the driver, as an initializer of the same for statement say,
         // has no statement of its own to move.
         if (registrationStatement == startAsyncStatement)
         {

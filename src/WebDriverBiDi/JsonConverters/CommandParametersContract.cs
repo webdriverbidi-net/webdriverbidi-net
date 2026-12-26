@@ -22,7 +22,7 @@ using System.Text.Json.Serialization.Metadata;
 /// </para>
 /// <para>
 /// The transport adds <see cref="RemoveCommandDescriptionProperties"/> to every resolver it serializes through: the
-/// library's own, and each one registered with <see cref="Protocol.Transport.RegisterTypeInfoResolverAsync"/>. The
+/// library's own, and each one registered with <see cref="Protocol.Transport.RegisterTypeInfoResolver"/>. The
 /// rule therefore holds for a consumer's parameters types as well as the library's, and under source generation as
 /// well as reflection. It is added before <see cref="ExtensionDataNameGuard"/>, so that an extension-data entry is
 /// not rejected for a name only a removed member would have written.

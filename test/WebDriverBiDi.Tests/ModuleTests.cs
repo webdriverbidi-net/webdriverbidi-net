@@ -558,6 +558,10 @@ public class ModuleTests
             this.eventInvokers[eventName] = eventData => eventInvoker(new EventInfo<T>((T)eventData!, ReceivedDataDictionary.EmptyDictionary));
         }
 
+        public void RegisterEventPrefix<T>(string eventNamePrefix, Func<EventInfo<T>, Task> eventInvoker) => throw new NotImplementedException();
+
+        public void RegisterTypeInfoResolver(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver resolver) => throw new NotImplementedException();
+
         public Task RaiseRegisteredEventAsync(string eventName, object eventData) => this.eventInvokers[eventName](eventData);
 
         private Task RecordFaultAsync(EventObserverErrorInfo errorInfo)
@@ -581,6 +585,10 @@ public class ModuleTests
         {
             this.registeredEvents.Add(eventName);
         }
+
+        public void RegisterEventPrefix<T>(string eventNamePrefix, Func<EventInfo<T>, Task> eventInvoker) => throw new NotImplementedException();
+
+        public void RegisterTypeInfoResolver(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver resolver) => throw new NotImplementedException();
     }
 
     [Fact]

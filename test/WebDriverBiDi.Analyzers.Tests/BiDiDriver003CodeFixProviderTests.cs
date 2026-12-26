@@ -20,7 +20,7 @@ public class BiDiDriver003CodeFixProviderTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_InTopLevelProgram_NoFixOffered()
+    public async Task RegisterTypeInfoResolver_InTopLevelProgram_NoFixOffered()
     {
         string testCode = """
             using System;
@@ -30,7 +30,7 @@ public class BiDiDriver003CodeFixProviderTests
             IJsonTypeInfoResolver resolver = JsonTypeInfoResolver.Combine();
             BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
             await driver.StartAsync("ws://localhost:9222");
-            {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
+            {|#0:driver.RegisterTypeInfoResolver(resolver)|};
             """;
 
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
@@ -55,7 +55,7 @@ public class BiDiDriver003CodeFixProviderTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_StartAsyncOnFieldReceiverIgnored_CodeFixMovesBeforeMatchingStartAsync()
+    public async Task RegisterTypeInfoResolver_StartAsyncOnFieldReceiverIgnored_CodeFixMovesBeforeMatchingStartAsync()
     {
         string testCode = """
             using System;
@@ -74,7 +74,7 @@ public class BiDiDriver003CodeFixProviderTests
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         await this.other.StartAsync("ws://otherhost:9222");
                         await driver.StartAsync("ws://localhost:9222");
-                        {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
+                        {|#0:driver.RegisterTypeInfoResolver(resolver)|};
                     }
                 }
             }
@@ -96,7 +96,7 @@ public class BiDiDriver003CodeFixProviderTests
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         await this.other.StartAsync("ws://otherhost:9222");
-                        driver.RegisterTypeInfoResolverAsync(resolver);
+                        driver.RegisterTypeInfoResolver(resolver);
                         await driver.StartAsync("ws://localhost:9222");
                     }
                 }
@@ -117,11 +117,11 @@ public class BiDiDriver003CodeFixProviderTests
     }
 
     /// <summary>
-    /// Tests that the code fix moves RegisterTypeInfoResolverAsync before StartAsync.
+    /// Tests that the code fix moves RegisterTypeInfoResolver before StartAsync.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_CodeFixMovesBeforeStartAsync()
+    public async Task RegisterTypeInfoResolver_CodeFixMovesBeforeStartAsync()
     {
         string testCode = """
             using System;
@@ -137,7 +137,7 @@ public class BiDiDriver003CodeFixProviderTests
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         await driver.StartAsync("ws://localhost:9222");
-                        {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
+                        {|#0:driver.RegisterTypeInfoResolver(resolver)|};
                     }
                 }
             }
@@ -156,7 +156,7 @@ public class BiDiDriver003CodeFixProviderTests
                     public async Task TestMethod(IJsonTypeInfoResolver resolver)
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
-                        driver.RegisterTypeInfoResolverAsync(resolver);
+                        driver.RegisterTypeInfoResolver(resolver);
                         await driver.StartAsync("ws://localhost:9222");
                     }
                 }
@@ -181,7 +181,7 @@ public class BiDiDriver003CodeFixProviderTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolverAsync_DependingOnLocalDeclaredAfterStart_CodeFixMovesDeclarationToo()
+    public async Task RegisterTypeInfoResolver_DependingOnLocalDeclaredAfterStart_CodeFixMovesDeclarationToo()
     {
         string testCode = """
             using System;
@@ -198,7 +198,7 @@ public class BiDiDriver003CodeFixProviderTests
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         await driver.StartAsync("ws://localhost:9222");
                         IJsonTypeInfoResolver resolver = new DefaultJsonTypeInfoResolver();
-                        await {|#0:driver.RegisterTypeInfoResolverAsync(resolver)|};
+                        {|#0:driver.RegisterTypeInfoResolver(resolver)|};
                     }
                 }
             }
@@ -218,7 +218,7 @@ public class BiDiDriver003CodeFixProviderTests
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         IJsonTypeInfoResolver resolver = new DefaultJsonTypeInfoResolver();
-                        await driver.RegisterTypeInfoResolverAsync(resolver);
+                        driver.RegisterTypeInfoResolver(resolver);
                         await driver.StartAsync("ws://localhost:9222");
                     }
                 }
@@ -236,36 +236,5 @@ public class BiDiDriver003CodeFixProviderTests
         testState.ExpectedDiagnostics.Add(expected0);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
-    }
-
-
-    /// <summary>
-    /// Tests that no fix is offered when the registration is written in the statement that starts the
-    /// driver, where it has no statement of its own to move.
-    /// </summary>
-    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
-    [Fact]
-    public async Task RegisterTypeInfoResolverAsync_InTheStatementThatStartsTheDriver_NoFixOffered()
-    {
-        string testCode = """
-            using System;
-            using System.Text.Json.Serialization.Metadata;
-            using System.Threading.Tasks;
-            using WebDriverBiDi;
-
-            namespace TestApp
-            {
-                public class TestClass
-                {
-                    public async Task TestMethod(IJsonTypeInfoResolver resolver)
-                    {
-                        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
-                        await Task.WhenAll(driver.StartAsync("ws://localhost:9222"), driver.RegisterTypeInfoResolverAsync(resolver));
-                    }
-                }
-            }
-            """;
-
-        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer, BiDiDriver003_TypeInfoResolverRegistrationAfterStartCodeFixProvider>(testCode);
     }
 }

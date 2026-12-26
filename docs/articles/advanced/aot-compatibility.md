@@ -45,7 +45,7 @@ Add a `[JsonSerializable]` attribute for each of **your own types**: every `Comm
 
 ### Step 3: Register the Context with the Driver
 
-Call `RegisterTypeInfoResolverAsync` **before** starting the driver:
+Call `RegisterTypeInfoResolver` **before** starting the driver:
 
 [!code-csharp[Register and Connect](../../code/advanced/AotCompatibilitySamples.cs#RegisterandConnect)]
 
@@ -65,11 +65,15 @@ Both approaches work. Option A produces a single source-generated context, which
 
 ## Packaging AOT-Compatible Modules
 
-When distributing a custom module as a NuGet package, include the source-generated context so consumers don't have to create their own. See [Core Concepts - Custom JSON Type Resolvers](../core-concepts.md#custom-json-type-resolvers-aot-scenarios) for the context definition pattern.
+When distributing a custom module as a NuGet package, include the source-generated context and register it in the module's constructor. The context can then be `internal`, and consumers have nothing to do for AOT:
 
-Document that consumers should register it:
+[!code-csharp[Module Registers Context](../../code/advanced/AotCompatibilitySamples.cs#ModuleRegistersContext)]
 
-[!code-csharp[Consumer Registers Extension](../../code/advanced/AotCompatibilitySamples.cs#ConsumerRegistersExtension)]
+Consumers construct the module before starting the driver:
+
+[!code-csharp[Consumer Creates Module](../../code/advanced/AotCompatibilitySamples.cs#ConsumerCreatesModule)]
+
+Several modules of one package can share a context, because registering the same one again has no effect. The constructor throws `InvalidOperationException` if the driver has already started, so document that the module must be created first.
 
 ## Troubleshooting
 
@@ -77,7 +81,7 @@ Document that consumers should register it:
 
 If types are not being serialized correctly:
 
-- Ensure `RegisterTypeInfoResolverAsync` is called **before** `StartAsync`. Registering after the transport
+- Ensure `RegisterTypeInfoResolver` is called **before** `StartAsync`. Registering after the transport
   has connected throws `InvalidOperationException` with the message "Cannot register a type info resolver
   after the transport is connected". The transport rebuilds its serializer options around each new resolver,
   so this is a lifecycle restriction rather than a frozen-options one.
@@ -134,10 +138,10 @@ serializes the command envelope itself.
 ## Best Practices
 
 1. **Always create a `JsonSerializerContext` for custom modules** — even if you don't target AOT today, this makes the module ready for native AOT and trimming. It does not speed up a JIT build: where reflection is available, the transport consults the reflection-based resolver first, and a registered context is used only where reflection is not.
-2. **Register resolvers before starting** — `RegisterTypeInfoResolverAsync` must be called before `StartAsync`. Attempting to register after connecting throws an exception.
+2. **Register resolvers before starting** — `RegisterTypeInfoResolver` must be called before `StartAsync`. Attempting to register after connecting throws an exception.
 3. **Register your payload types only** — your parameters, results and event args. The transport handles the response and event envelopes itself.
 4. **Test in AOT mode** — publish your application with `dotnet publish -p:PublishAot=true` and verify end-to-end behavior.
-5. **Ship contexts with packages** — if distributing modules as NuGet packages, include the serializer context so consumers can register it.
+5. **Ship contexts with packages** — if distributing modules as NuGet packages, include the serializer context and register it in each module's constructor.
 
 ## Next Steps
 

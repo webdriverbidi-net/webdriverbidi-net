@@ -11,7 +11,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 /// <summary>
-/// Analyzer that detects RegisterTypeInfoResolverAsync() calls after StartAsync().
+/// Analyzer that detects RegisterTypeInfoResolver() calls after StartAsync().
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public class BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer : DiagnosticAnalyzer
@@ -26,7 +26,7 @@ public class BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer : Diag
     private static readonly LocalizableString Title =
         "Type info resolver registration after StartAsync";
 
-    private static readonly LocalizableString MessageFormat = "RegisterTypeInfoResolverAsync is called after calling StartAsync. Type info resolvers must be registered before the driver starts.";
+    private static readonly LocalizableString MessageFormat = "RegisterTypeInfoResolver is called after calling StartAsync. Type info resolvers must be registered before the driver starts.";
 
     private static readonly LocalizableString Description = "Type info resolvers must be registered before calling StartAsync to ensure proper JSON serialization configuration.";
 
@@ -54,8 +54,8 @@ public class BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer : Diag
 
     private static void AnalyzeMethodBody(SyntaxNodeAnalysisContext context)
     {
-        // Only a call to RegisterTypeInfoResolverAsync is ever reported, and the walk binds every declaration it sees.
-        if (!AnalyzerSymbolHelpers.ContainsIdentifier(context.Node, "RegisterTypeInfoResolverAsync"))
+        // Only a call to RegisterTypeInfoResolver is ever reported, and the walk binds every declaration it sees.
+        if (!AnalyzerSymbolHelpers.ContainsIdentifier(context.Node, "RegisterTypeInfoResolver"))
         {
             return;
         }
@@ -64,7 +64,7 @@ public class BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer : Diag
         // declare a method of the same name, and calling that is not a registration on the driver.
         DriverStartStateWalker.Walk(context, AnalyzerSymbolHelpers.IsDriverConfigurationType, (invocation, method, driverVariableName, isStarted, isDirectDriverCall) =>
         {
-            if (method.Name == "RegisterTypeInfoResolverAsync" && isStarted && isDirectDriverCall
+            if (method.Name == "RegisterTypeInfoResolver" && isStarted && isDirectDriverCall
                 && AnalyzerSymbolHelpers.IsDriverConfigurationType(method.ContainingType))
             {
                 context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation()));

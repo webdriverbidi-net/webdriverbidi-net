@@ -61,6 +61,35 @@ public class BiDiDriver029AnalyzerTests
         """;
 
     [Fact]
+    public async Task RegisterEventPrefixAfterDispose_ReportsError()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+                        await driver.DisposeAsync();
+                        {|#0:driver.RegisterEventPrefix<string>("test.", info => Task.CompletedTask)|};
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("RegisterEventPrefix", "driver");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode, expected);
+    }
+
+    [Fact]
     public async Task ModuleCommandAfterDispose_ReportsError()
     {
         string testCode = """
@@ -113,7 +142,7 @@ public class BiDiDriver029AnalyzerTests
                         await {|#1:driver.ExecuteCommandAsync<StatusCommandResult>(new StatusCommandParameters())|};
                         {|#2:driver.RegisterEvent<string>("custom.event", info => Task.CompletedTask)|};
                         SessionModule module = {|#3:driver.GetModule<SessionModule>("session")|};
-                        await {|#4:driver.RegisterTypeInfoResolverAsync(new DefaultJsonTypeInfoResolver())|};
+                        {|#4:driver.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver())|};
                     }
                 }
             }
@@ -129,7 +158,7 @@ public class BiDiDriver029AnalyzerTests
             CreateExpected(1, "ExecuteCommandAsync"),
             CreateExpected(2, "RegisterEvent"),
             CreateExpected(3, "GetModule"),
-            CreateExpected(4, "RegisterTypeInfoResolverAsync"),
+            CreateExpected(4, "RegisterTypeInfoResolver"),
         ]);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
@@ -1839,6 +1868,14 @@ public class BiDiDriver029AnalyzerTests
                         where T : CommandResult => throw new NotSupportedException();
 
                     public void RegisterEvent<T>(string eventName, Func<EventInfo<T>, Task> eventInvoker)
+                    {
+                    }
+
+                    public void RegisterEventPrefix<T>(string eventNamePrefix, Func<EventInfo<T>, Task> eventInvoker)
+                    {
+                    }
+
+                    public void RegisterTypeInfoResolver(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver resolver)
                     {
                     }
 

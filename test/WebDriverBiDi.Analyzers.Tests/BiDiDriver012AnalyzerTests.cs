@@ -1569,6 +1569,14 @@ public class BiDiDriver012AnalyzerTests
                     {
                     }
 
+                    public void RegisterEventPrefix<T>(string eventNamePrefix, Func<EventInfo<T>, Task> eventInvoker)
+                    {
+                    }
+
+                    public void RegisterTypeInfoResolver(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver resolver)
+                    {
+                    }
+
                     public ValueTask DisposeAsync() => default;
                 }
 
