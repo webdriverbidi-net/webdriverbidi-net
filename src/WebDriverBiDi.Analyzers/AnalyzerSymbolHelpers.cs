@@ -31,7 +31,7 @@ internal static class AnalyzerSymbolHelpers
         ["StartCapturingTasks", "StopCapturingTasks", "WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "GetCapturedTasks"];
 
     private static readonly string[] LibraryAssemblyNames =
-        ["WebDriverBiDi", "WebDriverBiDi.Chromium", "WebDriverBiDi.Extensions"];
+        ["WebDriverBiDi", "WebDriverBiDi.Chromium", "WebDriverBiDi.Extensions", "WebDriverBiDi.Firefox"];
 
     private static readonly SyntaxKind[] ConditionalConstructKinds =
         [SyntaxKind.IfStatement, SyntaxKind.SwitchStatement, SyntaxKind.TryStatement, SyntaxKind.ConditionalExpression, SyntaxKind.SwitchExpression];

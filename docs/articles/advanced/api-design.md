@@ -138,7 +138,7 @@ Values are exposed as `ReceivedDataDictionary` entries: strings, `bool`, `long` 
 
 [!code-csharp[Reading Vendor Extension Data](../../code/api-design/AdditionalDataSamples.cs#ReadingVendorExtensionData)]
 
-The `WebDriverBiDi.Chromium` package has properties for the most useful of these fields; see [Browser Vendor Extensions](../modules/vendor-extensions.md#vendor-fields-on-standard-commands).
+The `WebDriverBiDi.Chromium` and `WebDriverBiDi.Firefox` packages have properties for the most useful of these fields; see [Browser Vendor Extensions](../modules/vendor-extensions.md#vendor-fields-on-standard-commands).
 
 **Note:** The remote end must support the extension fields you send. Sending unknown properties may be ignored or cause an error depending on the implementation. Consult the protocol specification or your browser/driver documentation for supported extensions.
 

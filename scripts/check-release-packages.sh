@@ -12,7 +12,7 @@ set -euo pipefail
 directory="${1:?usage: check-release-packages.sh <directory>}"
 
 # The packages this repository publishes. A new one is added here deliberately.
-allowed=(WebDriverBiDi WebDriverBiDi.Analyzers WebDriverBiDi.Chromium WebDriverBiDi.Extensions WebDriverBiDi.Logging)
+allowed=(WebDriverBiDi WebDriverBiDi.Analyzers WebDriverBiDi.Chromium WebDriverBiDi.Extensions WebDriverBiDi.Firefox WebDriverBiDi.Logging)
 
 shopt -s nullglob
 status=0

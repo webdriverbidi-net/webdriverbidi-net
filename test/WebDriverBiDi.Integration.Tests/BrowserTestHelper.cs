@@ -57,7 +57,7 @@ public static class BrowserTestHelper
         return browser.ToString().ToLowerInvariant();
     }
 
-    public static BrowserLauncher GetBrowserLauncher(TestBrowser browser)
+    public static BrowserLauncher GetBrowserLauncher(TestBrowser browser, bool allowFirefoxSystemAccess = false, FirefoxLaunchOptions? firefoxOptions = null)
     {
         string executablePath = GetBrowserExecutable(browser);
 
@@ -70,6 +70,16 @@ public static class BrowserTestHelper
 
         BrowserLauncherBuilder builder = BrowserLauncher.Configure(launcherBrowser)
             .WithReleaseChannel(BrowserReleaseChannel.Alpha);
+
+        if (allowFirefoxSystemAccess)
+        {
+            builder.WithEnvironmentVariable("MOZ_REMOTE_ALLOW_SYSTEM_ACCESS", "1");
+        }
+
+        if (firefoxOptions is not null)
+        {
+            builder.WithBrowserOptions(firefoxOptions);
+        }
 
         if (string.IsNullOrEmpty(executablePath))
         {

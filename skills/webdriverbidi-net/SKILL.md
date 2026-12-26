@@ -16,7 +16,7 @@ WebDriverBiDi.NET is a protocol-level .NET client for [WebDriver BiDi](https://w
 - `WebDriverBiDi`: the client. Targets .NET Standard 2.0 and .NET 10 and 11; AOT-compatible on .NET 10+.
 - `WebDriverBiDi.Analyzers`: Roslyn analyzers that catch the mistakes below at compile time. Always add it.
 - `WebDriverBiDi.Extensions`: one-call shortcuts, such as `NavigateAsync(contextId, url)`, and `InputBuilder` for input actions.
-- `WebDriverBiDi.Chromium`: modules for what Chromium-based browsers add to the protocol: CDP and the accessibility tree. Construct a module before `StartAsync`.
+- `WebDriverBiDi.Chromium` and `WebDriverBiDi.Firefox`: modules for what one browser adds to the protocol: CDP and the accessibility tree in Chromium-based browsers; script debugging, profiling and listing extensions in Firefox. Construct a module before `StartAsync`.
 - `WebDriverBiDi.Logging`: `ILogger` integration.
 
 The library is at 0.x: any release may change its API. Pin an exact version.

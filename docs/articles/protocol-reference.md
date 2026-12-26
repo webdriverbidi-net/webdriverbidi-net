@@ -314,7 +314,7 @@ Commands for simulating a virtual digital wallet during credential presentation 
 
 ## Browser Vendor Extensions
 
-Commands and events that one browser adds to the protocol. They are not part of any WebDriver BiDi specification, and are in the `WebDriverBiDi.Chromium` package.
+Commands and events that one browser adds to the protocol. They are not part of any WebDriver BiDi specification, and are in the `WebDriverBiDi.Chromium` and `WebDriverBiDi.Firefox` packages.
 
 | Protocol Method | Command API | Result API | Module Guide |
 |-----------------|-------------|------------|--------------|
@@ -322,12 +322,27 @@ Commands and events that one browser adds to the protocol. They are not part of 
 | `goog:cdp.getSession` | [GetSessionCommandParameters](xref:WebDriverBiDi.Chromium.Cdp.GetSessionCommandParameters) | [GetSessionCommandResult](xref:WebDriverBiDi.Chromium.Cdp.GetSessionCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#chrome-devtools-protocol) |
 | `goog:cdp.resolveRealm` | [ResolveRealmCommandParameters](xref:WebDriverBiDi.Chromium.Cdp.ResolveRealmCommandParameters) | [ResolveRealmCommandResult](xref:WebDriverBiDi.Chromium.Cdp.ResolveRealmCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#chrome-devtools-protocol) |
 | `goog:cdp.sendCommand` | [SendCommandCommandParameters](xref:WebDriverBiDi.Chromium.Cdp.SendCommandCommandParameters) | [SendCommandCommandResult](xref:WebDriverBiDi.Chromium.Cdp.SendCommandCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#chrome-devtools-protocol) |
+| `moz:debugging.getScriptSource` | [GetScriptSourceCommandParameters](xref:WebDriverBiDi.Firefox.Debugging.GetScriptSourceCommandParameters) | [GetScriptSourceCommandResult](xref:WebDriverBiDi.Firefox.Debugging.GetScriptSourceCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#debugging-scripts) |
+| `moz:debugging.listScripts` | [ListScriptsCommandParameters](xref:WebDriverBiDi.Firefox.Debugging.ListScriptsCommandParameters) | [ListScriptsCommandResult](xref:WebDriverBiDi.Firefox.Debugging.ListScriptsCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#debugging-scripts) |
+| `moz:debugging.removeBreakpoint` | [RemoveBreakpointCommandParameters](xref:WebDriverBiDi.Firefox.Debugging.RemoveBreakpointCommandParameters) | [RemoveBreakpointCommandResult](xref:WebDriverBiDi.Firefox.Debugging.RemoveBreakpointCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#debugging-scripts) |
+| `moz:debugging.resume` | [ResumeCommandParameters](xref:WebDriverBiDi.Firefox.Debugging.ResumeCommandParameters) | [ResumeCommandResult](xref:WebDriverBiDi.Firefox.Debugging.ResumeCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#debugging-scripts) |
+| `moz:debugging.setBreakpoint` | [SetBreakpointCommandParameters](xref:WebDriverBiDi.Firefox.Debugging.SetBreakpointCommandParameters) | [SetBreakpointCommandResult](xref:WebDriverBiDi.Firefox.Debugging.SetBreakpointCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#debugging-scripts) |
+| `moz:debugging.setDebuggerEnabled` | [SetDebuggerEnabledCommandParameters](xref:WebDriverBiDi.Firefox.Debugging.SetDebuggerEnabledCommandParameters) | [SetDebuggerEnabledCommandResult](xref:WebDriverBiDi.Firefox.Debugging.SetDebuggerEnabledCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#debugging-scripts) |
+| `moz:debugging.stepInto` | [StepIntoCommandParameters](xref:WebDriverBiDi.Firefox.Debugging.StepIntoCommandParameters) | [StepIntoCommandResult](xref:WebDriverBiDi.Firefox.Debugging.StepIntoCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#debugging-scripts) |
+| `moz:debugging.stepOut` | [StepOutCommandParameters](xref:WebDriverBiDi.Firefox.Debugging.StepOutCommandParameters) | [StepOutCommandResult](xref:WebDriverBiDi.Firefox.Debugging.StepOutCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#debugging-scripts) |
+| `moz:debugging.stepOver` | [StepOverCommandParameters](xref:WebDriverBiDi.Firefox.Debugging.StepOverCommandParameters) | [StepOverCommandResult](xref:WebDriverBiDi.Firefox.Debugging.StepOverCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#debugging-scripts) |
+| `moz:profiler.isActive` | [IsActiveCommandParameters](xref:WebDriverBiDi.Firefox.Profiler.IsActiveCommandParameters) | [IsActiveCommandResult](xref:WebDriverBiDi.Firefox.Profiler.IsActiveCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#recording-profiles) |
+| `moz:profiler.start` | [StartPresetCommandParameters](xref:WebDriverBiDi.Firefox.Profiler.StartPresetCommandParameters), [StartOptionsCommandParameters](xref:WebDriverBiDi.Firefox.Profiler.StartOptionsCommandParameters) | [StartCommandResult](xref:WebDriverBiDi.Firefox.Profiler.StartCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#recording-profiles) |
+| `moz:profiler.stop` | [StopCommandParameters](xref:WebDriverBiDi.Firefox.Profiler.StopCommandParameters) | [StopCommandResult](xref:WebDriverBiDi.Firefox.Profiler.StopCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#recording-profiles) |
+| `webExtension.moz:listExtensions` | [ListExtensionsCommandParameters](xref:WebDriverBiDi.Firefox.WebExtension.ListExtensionsCommandParameters) | [ListExtensionsCommandResult](xref:WebDriverBiDi.Firefox.WebExtension.ListExtensionsCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#listing-installed-extensions) |
 
 ### Vendor Extension Events
 
 | Protocol Event | EventArgs API | Module Guide |
 |----------------|---------------|--------------|
 | `goog:cdp.<CDP event name>` | [CdpEventReceivedEventArgs](xref:WebDriverBiDi.Chromium.Cdp.CdpEventReceivedEventArgs) | [Vendor Extensions Guide](modules/vendor-extensions.md#receiving-events) |
+| `moz:debugging.paused` | [PausedEventArgs](xref:WebDriverBiDi.Firefox.Debugging.PausedEventArgs) | [Vendor Extensions Guide](modules/vendor-extensions.md#debugging-scripts) |
+| `moz:debugging.resumed` | [ResumedEventArgs](xref:WebDriverBiDi.Firefox.Debugging.ResumedEventArgs) | [Vendor Extensions Guide](modules/vendor-extensions.md#debugging-scripts) |
 
 ---
 

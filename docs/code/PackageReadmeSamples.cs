@@ -3,8 +3,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for license information.
 // </copyright>
 // Compiled counterparts for the code blocks in the packed package READMEs, src/WebDriverBiDi/README.md,
-// src/WebDriverBiDi.Logging/README.md, src/WebDriverBiDi.Extensions/README.md and
-// src/WebDriverBiDi.Chromium/README.md. The Extensions regions are also shown by
+// src/WebDriverBiDi.Logging/README.md, src/WebDriverBiDi.Extensions/README.md, src/WebDriverBiDi.Chromium/README.md
+// and src/WebDriverBiDi.Firefox/README.md. The Extensions regions are also shown by
 // docs/articles/advanced/webdriverbidi-extensions.md.
 //
 // Those files are shipped inside the NuGet packages and rendered by nuget.org, which knows nothing of
@@ -21,6 +21,9 @@ using Microsoft.Extensions.Logging;
 using WebDriverBiDi;
 using WebDriverBiDi.BrowsingContext;
 using WebDriverBiDi.Chromium.Cdp;
+using WebDriverBiDi.Firefox.Debugging;
+using WebDriverBiDi.Firefox.Profiler;
+using WebDriverBiDi.Firefox.WebExtension;
 using WebDriverBiDi.Input;
 using WebDriverBiDi.Network;
 using WebDriverBiDi.Script;
@@ -244,6 +247,72 @@ public static class PackageReadmeSamples
 
         // The browser sends the events of most CDP domains only once the domain is enabled.
         await cdp.SendCommandAsync(new SendCommandCommandParameters("Network.enable") { SessionId = session.SessionId });
+        #endregion
+    }
+
+    /// <summary>
+    /// The WebDriverBiDi.Firefox package README's quick start.
+    /// </summary>
+    /// <param name="webSocketUrl">The WebSocket URL to connect to.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static async Task FirefoxQuickStart(string webSocketUrl)
+    {
+        #region FirefoxQuickStart
+        await using BiDiDriver driver = new(TimeSpan.FromSeconds(30));
+        FirefoxWebExtensionModule extensions = new(driver); // Before StartAsync
+        await driver.StartAsync(webSocketUrl); // The URL of a session, as geckodriver reports it
+
+        ListExtensionsCommandResult installed = await extensions.ListExtensionsAsync();
+        foreach (ExtensionInfo extension in installed.Extensions)
+        {
+            Console.WriteLine($"{extension.Name} {extension.Version}");
+        }
+        #endregion
+    }
+
+    /// <summary>
+    /// The WebDriverBiDi.Firefox package README's debugging example.
+    /// </summary>
+    /// <param name="driver">A connected driver.</param>
+    /// <param name="debugging">The debugging module.</param>
+    /// <param name="contextId">The browsing context to use.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static async Task FirefoxDebugging(BiDiDriver driver, DebuggingModule debugging, string contextId)
+    {
+        #region FirefoxDebugging
+        TaskCompletionSource<PausedEventArgs> paused = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        debugging.OnPaused.AddObserver(e => { paused.TrySetResult(e); });
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(debugging.OnPaused.EventName));
+
+        await debugging.SetDebuggerEnabledAsync(
+            new SetDebuggerEnabledCommandParameters { IsDebuggerEnabled = true, Contexts = { contextId } });
+        await debugging.SetBreakpointAsync(
+            new SetBreakpointCommandParameters(new BreakpointLocation("https://example.com/app.js", 12)));
+
+        // Completes when the page runs line 12 of the script.
+        PausedEventArgs pause = await paused.Task;
+        Console.WriteLine($"Paused in {pause.CallFrames[0].FunctionName}");
+        await debugging.ResumeAsync(new ResumeCommandParameters(contextId));
+        #endregion
+    }
+
+    /// <summary>
+    /// The WebDriverBiDi.Firefox package README's profiling example.
+    /// </summary>
+    /// <param name="driver">A connected driver.</param>
+    /// <param name="profiler">The profiler module.</param>
+    /// <param name="contextId">The browsing context to use.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static async Task FirefoxProfiling(BiDiDriver driver, ProfilerModule profiler, string contextId)
+    {
+        #region FirefoxProfiling
+        await profiler.StartAsync(new StartPresetCommandParameters("web-developer"));
+
+        await driver.BrowsingContext.NavigateAsync(
+            new NavigateCommandParameters(contextId, "https://example.com") { Wait = ReadinessState.Complete });
+
+        StopCommandResult recording = await profiler.StopAsync();
+        Console.WriteLine($"Profile saved to {recording.ProfilePath}");
         #endregion
     }
 }
