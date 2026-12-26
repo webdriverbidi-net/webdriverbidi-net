@@ -165,7 +165,7 @@ Every method of a module is judged, not a fixed list of names: if the command yo
 
 ### BIDI005
 
-**Warning.** An event is subscribed to locally but its name is not included in `Session.SubscribeAsync()`, so the remote end never sends it and nothing arrives. All three subscription shapes count — `AddObserver`, `AddDataCollector` and `Subscribe` on a `ToObservable()` sequence — and the code fix adds the event to an existing subscription in the same method. A subscription sent through one driver does not count for an observer on another driver the method creates. See [Common Pitfalls — Event Subscription](../common-pitfalls.md#event-subscription).
+**Warning.** An event is subscribed to locally but its name is not included in `Session.SubscribeAsync()`, so the remote end never sends it and nothing arrives. All three subscription shapes count — `AddObserver`, `AddDataCollector` and `Subscribe` on a `ToObservable()` sequence — and the code fix adds the event to an existing subscription in the same method. A subscription sent through one driver does not count for an observer on another driver the method creates. An event that carries a whole module, as the event of `goog:cdp` does, is covered by a subscription to any event of that module. See [Common Pitfalls — Event Subscription](../common-pitfalls.md#event-subscription).
 
 ### BIDI006
 
@@ -607,7 +607,7 @@ The rule runs only where the .NET SDK enables its own trim or AOT analysis, sinc
 
 ### BIDI044
 
-**Warning.** A subscription is sent before the first observer is added for an event it names. `Session.SubscribeAsync()` tells the remote end to start sending the event, and the library delivers an event only to the observers present when it arrives, so anything sent before the observer is added is lost. See [Common Pitfalls — Event Subscription](../common-pitfalls.md#event-subscription).
+**Warning.** A subscription is sent before the first observer is added for an event it names. `Session.SubscribeAsync()` tells the remote end to start sending the event, and the library delivers an event only to the observers present when it arrives, so anything sent before the observer is added is lost. As for BIDI005, an event that carries a whole module is named by a subscription to any event of that module. See [Common Pitfalls — Event Subscription](../common-pitfalls.md#event-subscription).
 
 <!-- inline-csharp: written to trip the analyzer under discussion, so it cannot compile in the snippets project -->
 ```csharp

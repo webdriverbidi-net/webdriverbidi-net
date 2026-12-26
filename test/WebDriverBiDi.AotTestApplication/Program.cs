@@ -12,7 +12,11 @@ using System.Numerics;
 using System.Text.Json.Serialization;
 using WebDriverBiDi;
 using WebDriverBiDi.Client.Browsers;
+using WebDriverBiDi.Browser;
+using WebDriverBiDi.Chromium.Browser;
 using WebDriverBiDi.BrowsingContext;
+using WebDriverBiDi.Chromium.BrowsingContext;
+using WebDriverBiDi.Chromium.Cdp;
 using WebDriverBiDi.Input;
 using WebDriverBiDi.Log;
 using WebDriverBiDi.Protocol;
@@ -112,6 +116,11 @@ try
         capturedNavigation = e;
         Console.WriteLine($"Load event fired for {e.Url}");
     });
+
+    // The browser-specific modules register their events and JSON metadata, which must happen before the driver starts.
+    bool isChrome = browser.StartsWith("chrome", StringComparison.Ordinal);
+    CdpModule? cdpModule = isChrome ? new CdpModule(driver) : null;
+    ChromiumBrowsingContextModule? chromiumBrowsingContextModule = isChrome ? new ChromiumBrowsingContextModule(driver) : null;
 
     // A consumer-defined command type is unknown to the library's source-generated context.
     // Registering our own context is the documented AOT pattern; without it, the command
@@ -367,6 +376,53 @@ try
     }
 
     logObserver.Dispose();
+
+    // CDP parameters are object-typed, and CDP results and events are free-form objects.
+    if (cdpModule is not null)
+    {
+        TaskCompletionSource<CdpEventReceivedEventArgs> cdpEventSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using EventObserver<CdpEventReceivedEventArgs> cdpObserver = cdpModule.OnEventReceived.AddObserver(e => cdpEventSource.TrySetResult(e));
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters($"{CdpModule.CdpModuleName}.Runtime.consoleAPICalled"));
+        GetSessionCommandResult cdpSession = await cdpModule.GetSessionAsync(new GetSessionCommandParameters(contextId));
+        SendCommandCommandParameters cdpParams = new("Runtime.evaluate") { SessionId = cdpSession.SessionId };
+        cdpParams.CdpParameters["expression"] = "console.log('aot cdp probe'); ({ answer: 42 })";
+        cdpParams.CdpParameters["serializationOptions"] = new Dictionary<string, object?> { ["serialization"] = "json" };
+        SendCommandCommandResult cdpResult = await cdpModule.SendCommandAsync(cdpParams);
+        object? answer = ((cdpResult.Result["result"] as ReceivedDataDictionary)?["value"] as ReceivedDataDictionary)?["answer"];
+        if (answer is not 42L)
+        {
+            throw new InvalidOperationException($"Expected the CDP command to return a nested 42, but got: '{answer}'");
+        }
+
+        CdpEventReceivedEventArgs cdpEvent = await cdpEventSource.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        object? cdpConsoleText = ((cdpEvent.CdpParameters["args"] as ReceivedDataList)?[0] as ReceivedDataDictionary)?["value"];
+        if (cdpConsoleText is not "aot cdp probe")
+        {
+            throw new InvalidOperationException($"Expected a nested console argument in the CDP event, but got: '{cdpConsoleText}'");
+        }
+
+        Console.WriteLine($"CDP command and event round-tripped: {cdpEvent.CdpEventName}");
+    }
+
+    // The extension properties keep object-typed values, a list among them, in additional data.
+    if (isChrome)
+    {
+        CreateUserContextCommandParameters userContextParameters = new() { ProxyServer = "http://127.0.0.1:1", ProxyBypassList = ["localhost"] };
+        CreateUserContextCommandResult proxiedUserContext = await driver.Browser.CreateUserContextAsync(userContextParameters);
+        Console.WriteLine($"User context created with a proxy: {proxiedUserContext.UserContextId}");
+    }
+
+    // An accessibility tree is a recursive type of another assembly.
+    if (chromiumBrowsingContextModule is not null)
+    {
+        GetAccessibilityTreeCommandResult accessibilityTree = await chromiumBrowsingContextModule.GetAccessibilityTreeAsync(new GetAccessibilityTreeCommandParameters(contextId));
+        if (accessibilityTree.Root.AccessibilityId.Length == 0 || accessibilityTree.Root.Children.Count == 0)
+        {
+            throw new InvalidOperationException("Expected an accessibility tree with an identified root that has children");
+        }
+
+        Console.WriteLine($"Accessibility tree received: root role={accessibilityTree.Root.Role}");
+    }
 
     // An error response deserializes into WebDriverBiDiCommandException with its error code.
     try

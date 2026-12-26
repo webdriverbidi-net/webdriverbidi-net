@@ -99,6 +99,11 @@ public class WebDriverBiDiConventionTests
     private static readonly HashSet<string> NonProtocolEnums =
     [
         "WebDriverBiDi.EventObserverPriority",
+
+        // The extension properties of these types keep the protocol's strings in additional data, not the enum.
+        "WebDriverBiDi.Chromium.Network.CookiePriority",
+        "WebDriverBiDi.Chromium.Network.CookieSourceScheme",
+
         "WebDriverBiDi.JsonConverters.DiscriminatorPropertyMatchingBehavior",
         "WebDriverBiDi.JsonConverters.DiscriminatorPropertyMissingValueBehavior",
         "WebDriverBiDi.ObservableEventHandlerOptions",
@@ -295,8 +300,9 @@ public class WebDriverBiDiConventionTests
             // Every event name in the protocol is qualified by the module that raises it. The
             // module-name constants are public, so a copy-paste that builds one module's event name
             // from another module's constant compiles cleanly; this is what catches it.
+            // An event registered by prefix stands for the whole module, and carries the module's name.
             string expectedPrefix = $"{module.ModuleName}.";
-            if (!runtimeEventName.StartsWith(expectedPrefix, StringComparison.Ordinal))
+            if (runtimeEventName != module.ModuleName && !runtimeEventName.StartsWith(expectedPrefix, StringComparison.Ordinal))
             {
                 offenders.Add($"{key} (\"{runtimeEventName}\" is not qualified by its own module, \"{module.ModuleName}\")");
             }
@@ -308,12 +314,12 @@ public class WebDriverBiDiConventionTests
     [Fact]
     public void TestEveryModuleObservableEventIsCoveredByExaminingAttributes()
     {
-        // The sweep above reaches events through the driver's module properties, so a module the
-        // driver does not expose would be skipped silently and its events would go unchecked.
+        // The sweep above reaches events through the driver's module properties and the list of browser-specific
+        // modules, so a module in neither would be skipped silently and its events would go unchecked.
         // Comparing against the modules actually declared in the library closes that hole.
-        HashSet<Type> sweptModuleTypes = [.. GetDriverModules().Select(module => module.GetType())];
+        HashSet<Type> sweptModuleTypes = [.. GetLibraryModules().Select(module => module.GetType())];
         List<string> unreachable = [];
-        foreach (Type type in typeof(Module).Assembly.GetTypes())
+        foreach (Type type in LibraryAssemblies.Types)
         {
             if (type.IsAbstract || !typeof(Module).IsAssignableFrom(type))
             {
@@ -326,7 +332,7 @@ public class WebDriverBiDiConventionTests
             }
         }
 
-        Assert.True(unreachable.Count == 0, $"Every module in the library must be reachable from BiDiDriver, or its observable events escape the [ObservableEventName] sweep. Unreachable: {string.Join(", ", unreachable)}");
+        Assert.True(unreachable.Count == 0, $"Every module in the library must be reachable from BiDiDriver, or be created by LibraryAssemblies.CreateBrowserSpecificModules, or its observable events escape the [ObservableEventName] sweep. Unreachable: {string.Join(", ", unreachable)}");
     }
 
     [Fact]
@@ -435,12 +441,15 @@ public class WebDriverBiDiConventionTests
         // them. The list is written once, in ModuleCommandExceptions.xml, and each command includes it; a command
         // added without the include compiles and ships with no exception contract, and nothing else notices. The
         // compiler expands the include into the documentation file, so that file is what is checked.
-        string documentationPath = Path.ChangeExtension(typeof(BiDiDriver).Assembly.Location, ".xml");
-        Assert.True(File.Exists(documentationPath), $"The library's XML documentation file was not found at {documentationPath}.");
         Dictionary<string, XElement> membersByName = [];
-        foreach (XElement member in XDocument.Load(documentationPath).Descendants("member"))
+        foreach (Assembly assembly in LibraryAssemblies.All)
         {
-            membersByName[(string)member.Attribute("name")!] = member;
+            string documentationPath = Path.ChangeExtension(assembly.Location, ".xml");
+            Assert.True(File.Exists(documentationPath), $"The XML documentation file was not found at {documentationPath}.");
+            foreach (XElement member in XDocument.Load(documentationPath).Descendants("member"))
+            {
+                membersByName[(string)member.Attribute("name")!] = member;
+            }
         }
 
         string[] commandExceptions =
@@ -498,14 +507,14 @@ public class WebDriverBiDiConventionTests
         // leaves the wrong prefix produces a command the remote end rejects, or worse, routes to a
         // different module's command, and no compiler check can see it.
         Dictionary<string, string> moduleNameByNamespace = [];
-        foreach (Module module in GetDriverModules())
+        foreach (Module module in GetLibraryModules())
         {
             moduleNameByNamespace[module.GetType().Namespace!] = module.ModuleName;
         }
 
         List<string> offenders = [];
         int parametersTypeCount = 0;
-        foreach (Type type in typeof(CommandParameters).Assembly.GetTypes())
+        foreach (Type type in LibraryAssemblies.Types)
         {
             if (type.IsAbstract || !typeof(CommandParameters).IsAssignableFrom(type))
             {
@@ -681,7 +690,7 @@ public class WebDriverBiDiConventionTests
 
     private static IEnumerable<ModuleCommandMethod> GetModuleCommandMethods()
     {
-        foreach (Module module in GetDriverModules())
+        foreach (Module module in GetLibraryModules())
         {
             foreach (MethodInfo method in module.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).OrderBy(method => method.Name, StringComparer.Ordinal))
             {
@@ -701,7 +710,7 @@ public class WebDriverBiDiConventionTests
     {
         // Verifies that [JsonInclude] appears only where it changes what the serializer does.
         List<string> offenders = [];
-        foreach (Type type in typeof(CommandParameters).Assembly.GetTypes())
+        foreach (Type type in LibraryAssemblies.Types)
         {
             foreach (PropertyInfo property in type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
@@ -816,7 +825,7 @@ public class WebDriverBiDiConventionTests
     {
         // System.Text.Json refuses to serialize a runtime type its polymorphic base does not declare, and the
         // discriminated-union converter can never produce one, so an undeclared subtype fails only at run time.
-        Type[] libraryTypes = [.. typeof(CommandParameters).Assembly.GetTypes().Where(IsLibraryType)];
+        Type[] libraryTypes = [.. LibraryAssemblies.Types.Where(IsLibraryType)];
         List<string> offenders = [];
         int polymorphicTypeCount = 0;
         foreach (Type baseType in libraryTypes)
@@ -861,7 +870,7 @@ public class WebDriverBiDiConventionTests
 
     private static IEnumerable<Type> GetLibraryEnums()
     {
-        return typeof(CommandParameters).Assembly.GetTypes()
+        return LibraryAssemblies.Types
             .Where(type => type.IsEnum && IsLibraryType(type));
     }
 
@@ -978,8 +987,7 @@ public class WebDriverBiDiConventionTests
     /// <returns>The deserialized types.</returns>
     private static HashSet<Type> GetDeserializedTypes()
     {
-        Assembly assembly = typeof(CommandResult).Assembly;
-        Type[] assemblyTypes = assembly.GetTypes();
+        IReadOnlyList<Type> assemblyTypes = LibraryAssemblies.Types;
         Queue<Type> pending = new(assemblyTypes.Where(IsReceivedRootType));
         HashSet<Type> visited = [];
         while (pending.Count > 0)
@@ -995,14 +1003,14 @@ public class WebDriverBiDiConventionTests
                 pending.Enqueue(derived);
             }
 
-            if (type.BaseType is Type baseType && baseType.Assembly == assembly)
+            if (type.BaseType is Type baseType && LibraryAssemblies.Declare(baseType))
             {
                 pending.Enqueue(baseType);
             }
 
             foreach (PropertyInfo property in type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
-                foreach (Type reached in GetReachableTypes(property.PropertyType, assembly))
+                foreach (Type reached in GetReachableTypes(property.PropertyType))
                 {
                     pending.Enqueue(reached);
                 }
@@ -1010,7 +1018,7 @@ public class WebDriverBiDiConventionTests
 
             foreach (FieldInfo field in type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
-                foreach (Type reached in GetReachableTypes(field.FieldType, assembly))
+                foreach (Type reached in GetReachableTypes(field.FieldType))
                 {
                     pending.Enqueue(reached);
                 }
@@ -1038,11 +1046,12 @@ public class WebDriverBiDiConventionTests
     }
 
     /// <summary>
-    /// Gets the module instances a <see cref="BiDiDriver"/> constructs. The driver is the only place
-    /// they can be taken from: constructing a second instance of a module against the same driver
-    /// throws, because the module registers its event names with the driver as it is built.
+    /// Gets the module instances a <see cref="BiDiDriver"/> constructs, and one of each browser-specific module, which it
+    /// does not. The driver is the only place the former can be taken from: constructing a second instance of a
+    /// module against the same driver throws, because the module registers its event names with the driver as it
+    /// is built.
     /// </summary>
-    private static IEnumerable<Module> GetDriverModules()
+    private static IEnumerable<Module> GetLibraryModules()
     {
         BiDiDriver driver = new();
         foreach (PropertyInfo property in typeof(BiDiDriver).GetProperties(BindingFlags.Public | BindingFlags.Instance))
@@ -1052,11 +1061,16 @@ public class WebDriverBiDiConventionTests
                 yield return module;
             }
         }
+
+        foreach (Module module in LibraryAssemblies.CreateBrowserSpecificModules(driver))
+        {
+            yield return module;
+        }
     }
 
     private static IEnumerable<ModuleEventProperty> GetModuleObservableEventProperties()
     {
-        foreach (Module module in GetDriverModules())
+        foreach (Module module in GetLibraryModules())
         {
             // Inherited properties are swept deliberately. An ObservableEvent<T> declared on an
             // intermediate base class is still an event the module raises, and it must carry the
@@ -1188,11 +1202,10 @@ public class WebDriverBiDiConventionTests
     private static IEnumerable<PropertyInfo> GetSerializedDoubleProperties(IEnumerable<Type> types)
     {
         const BindingFlags MemberFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-        Assembly assembly = typeof(CommandParameters).Assembly;
         HashSet<Type> visited = [];
         foreach (Type type in types)
         {
-            for (Type? current = type; current is not null && current.Assembly == assembly && visited.Add(current); current = current.BaseType)
+            for (Type? current = type; current is not null && LibraryAssemblies.Declare(current) && visited.Add(current); current = current.BaseType)
             {
                 foreach (PropertyInfo property in current.GetProperties(MemberFlags))
                 {
@@ -1242,7 +1255,7 @@ public class WebDriverBiDiConventionTests
 
     private static IEnumerable<PropertyInfo> GetSpecRangeProperties()
     {
-        foreach (Type type in typeof(CommandParameters).Assembly.GetTypes())
+        foreach (Type type in LibraryAssemblies.Types)
         {
             foreach (PropertyInfo property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
@@ -1296,8 +1309,7 @@ public class WebDriverBiDiConventionTests
     /// <returns>The types serialized as part of a command payload.</returns>
     private static IEnumerable<Type> GetSentTypes()
     {
-        Assembly assembly = typeof(CommandParameters).Assembly;
-        Type[] assemblyTypes = assembly.GetTypes();
+        IReadOnlyList<Type> assemblyTypes = LibraryAssemblies.Types;
         Queue<Type> pending = new(assemblyTypes.Where(typeof(CommandParameters).IsAssignableFrom));
         HashSet<Type> visited = [];
         while (pending.Count > 0)
@@ -1317,7 +1329,7 @@ public class WebDriverBiDiConventionTests
 
             foreach (PropertyInfo property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
-                foreach (Type reached in GetReachableTypes(property.PropertyType, assembly))
+                foreach (Type reached in GetReachableTypes(property.PropertyType))
                 {
                     pending.Enqueue(reached);
                 }
@@ -1325,7 +1337,7 @@ public class WebDriverBiDiConventionTests
         }
     }
 
-    private static IEnumerable<Type> GetReachableTypes(Type type, Assembly assembly)
+    private static IEnumerable<Type> GetReachableTypes(Type type)
     {
         // Unwrap Nullable<T> and the element type of any generic collection, so that List<ArgumentValue>
         // reaches ArgumentValue. Only the library's own composite types are followed: primitives, enums,
@@ -1339,7 +1351,7 @@ public class WebDriverBiDiConventionTests
         {
             foreach (Type argument in candidate.GetGenericArguments())
             {
-                foreach (Type reached in GetReachableTypes(argument, assembly))
+                foreach (Type reached in GetReachableTypes(argument))
                 {
                     yield return reached;
                 }
@@ -1348,7 +1360,7 @@ public class WebDriverBiDiConventionTests
             yield break;
         }
 
-        if (candidate.Assembly == assembly && !candidate.IsEnum && !candidate.IsPrimitive)
+        if (LibraryAssemblies.Declare(candidate) && !candidate.IsEnum && !candidate.IsPrimitive)
         {
             yield return candidate;
         }

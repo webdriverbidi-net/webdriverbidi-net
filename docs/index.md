@@ -73,6 +73,7 @@ WebDriverBiDi.NET enables sophisticated browser automation scenarios:
 - [Speculation Module](articles/modules/speculation.md)
 - [User Agent Client Hints Module](articles/modules/user-agent-client-hints.md)
 - [Digital Credentials Module](articles/modules/digital-credentials.md)
+- [Browser Vendor Extensions](articles/modules/vendor-extensions.md)
 - [Additional Modules](articles/modules/additional-modules.md)
 
 ### Examples and Tutorials

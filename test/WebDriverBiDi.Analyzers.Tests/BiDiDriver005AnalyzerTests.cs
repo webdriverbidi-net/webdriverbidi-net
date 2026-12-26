@@ -1520,6 +1520,54 @@ public class BiDiDriver005AnalyzerTests
     }
 
     /// <summary>
+    /// Tests that the CDP module's event, which carries every event of its module, is matched by a subscription to
+    /// the module or to any one of its events, and by no other.
+    /// </summary>
+    /// <param name="subscribedName">The subscribed name.</param>
+    /// <param name="isMatch">A value indicating whether the subscription covers the event.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("goog:cdp", true)]
+    [InlineData("goog:cdp.Network.requestWillBeSent", true)]
+    [InlineData("goog:cdpOther.event", false)]
+    [InlineData("log.entryAdded", false)]
+    public async Task AddObserver_OnCdpModuleOfDerivedDriver_MatchesSubscriptionToAnyCdpEvent(string subscribedName, bool isMatch)
+    {
+        string observer = "driver.Cdp.OnEventReceived.AddObserver(e => { })";
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Chromium.Cdp;
+            using WebDriverBiDi.Session;
+
+            public class CdpDriver : BiDiDriver
+            {
+                public CdpDriver()
+                {
+                    this.Cdp = new CdpModule(this);
+                }
+
+                public CdpModule Cdp { get; }
+            }
+
+            public class TestClass
+            {
+                public async Task TestMethod()
+                {
+                    CdpDriver driver = new CdpDriver();
+                    {{(isMatch ? observer : "{|#0:" + observer + "|}")}};
+                    await driver.Session.SubscribeAsync(new SubscribeCommandParameters("{{subscribedName}}"));
+                }
+            }
+            """;
+
+        DiagnosticResult[] expected = isMatch
+            ? []
+            : [new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("goog:cdp")];
+        await AnalyzerTestHelpers.VerifyAnalyzerWithChromiumPackageAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
     /// Tests that handing the driver to a custom module's constructor does not stop the driver being judged: the
     /// module keeps the driver to send commands through it, and subscribes nothing.
     /// </summary>

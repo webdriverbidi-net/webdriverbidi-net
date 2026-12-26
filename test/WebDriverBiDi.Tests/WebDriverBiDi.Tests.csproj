@@ -25,6 +25,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\WebDriverBiDi\WebDriverBiDi.csproj" />
+
+    <!-- The convention tests check the browser-specific package too. -->
+    <ProjectReference Include="..\..\src\WebDriverBiDi.Chromium\WebDriverBiDi.Chromium.csproj" />
+    <ProjectReference Include="..\WebDriverBiDi.ProtocolTestUtilities\WebDriverBiDi.ProtocolTestUtilities.csproj" />
     <ProjectReference Include="..\WebDriverBiDi.NamedPipeTestApplication\WebDriverBiDi.NamedPipeTestApplication.csproj" />
   </ItemGroup>
 

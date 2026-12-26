@@ -94,7 +94,8 @@ When the remote end sends a family of events whose names you cannot list in adva
 `RegisterObservableEventPrefix(eventNamePrefix, eventSource)` instead: every event whose name begins with the prefix is
 deserialized as the same type and raised through the one event source. The prefix must end in a period, and two
 registered prefixes may not overlap. An event registered by its exact name keeps its own registration. Give the event
-source the name that subscribes to the whole family.
+source the name that subscribes to the whole family, as [`CdpModule`](../modules/vendor-extensions.md#chrome-devtools-protocol)
+does with `goog:cdp`.
 
 The event source is also how a module raises an event it produces itself rather than one the remote end sends:
 `NotifyObserversAsync(args)` notifies its observers, and `SetObserverErrorReporter(reporter)` sets the

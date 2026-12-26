@@ -105,6 +105,8 @@ WebDriverBiDi.NET includes the following modules:
 | **Speculation** | Navigation prefetching | `driver.Speculation` |
 | **UserAgentClientHints** | Emulates browser, platform, and device reporting | `driver.UserAgentClientHints` |
 
+Extensions specific to one browser, such as Chromium's `goog:cdp`, are in packages of their own; see [Browser Vendor Extensions](modules/vendor-extensions.md).
+
 ### Accessing Modules
 
 [!code-csharp[Accessing Modules](../code/core-concepts/CoreConceptsSamples.cs#AccessingModules)]

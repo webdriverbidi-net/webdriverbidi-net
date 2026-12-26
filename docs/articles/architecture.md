@@ -161,6 +161,8 @@ See `BrowsingContextModule` in the WebDriverBiDi.BrowsingContext namespace. Each
 - `SpeculationModule`: Navigation prefetching
 - `UserAgentClientHintsModule`: User agent client hints emulation
 
+Modules for the extensions of one browser, such as Chromium's `goog:cdp`, are in packages of their own; see [Browser Vendor Extensions](modules/vendor-extensions.md).
+
 ## Connection Types
 
 WebDriverBiDi.NET uses an abstract `Connection` class to support multiple transport layers, allowing communication with browsers through different mechanisms.

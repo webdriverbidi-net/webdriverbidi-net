@@ -68,9 +68,8 @@ public class RecursionConventionTests
 
     private static Dictionary<Type, List<Edge>> BuildGraph()
     {
-        Assembly assembly = typeof(BiDiDriver).Assembly;
         Dictionary<Type, List<Edge>> graph = [];
-        foreach (Type type in assembly.GetTypes().Where(type => type.IsClass && !type.IsGenericTypeDefinition))
+        foreach (Type type in LibraryAssemblies.Types.Where(type => type.IsClass && !type.IsGenericTypeDefinition))
         {
             List<Edge> edges = [];
             foreach (PropertyInfo property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
@@ -81,7 +80,7 @@ public class RecursionConventionTests
                 }
 
                 Type? memberConverter = property.GetCustomAttribute<JsonConverterAttribute>()?.ConverterType;
-                foreach (Type reached in GetReachableTypes(property.PropertyType, assembly))
+                foreach (Type reached in GetReachableTypes(property.PropertyType))
                 {
                     Type? converter = memberConverter ?? reached.GetCustomAttribute<JsonConverterAttribute>(false)?.ConverterType;
                     edges.Add(new Edge(type, reached, $"{property.DeclaringType!.Name}.{property.Name}", TestsStack(converter)));
@@ -153,7 +152,7 @@ public class RecursionConventionTests
         return property.GetMethod is { IsPublic: true } || property.GetCustomAttribute<JsonIncludeAttribute>() is not null;
     }
 
-    private static IEnumerable<Type> GetReachableTypes(Type type, Assembly assembly)
+    private static IEnumerable<Type> GetReachableTypes(Type type)
     {
         Type candidate = Nullable.GetUnderlyingType(type) ?? type;
         if (candidate.IsArray)
@@ -164,7 +163,7 @@ public class RecursionConventionTests
         {
             foreach (Type argument in candidate.GetGenericArguments())
             {
-                foreach (Type reached in GetReachableTypes(argument, assembly))
+                foreach (Type reached in GetReachableTypes(argument))
                 {
                     yield return reached;
                 }
@@ -173,7 +172,7 @@ public class RecursionConventionTests
             yield break;
         }
 
-        if (candidate.Assembly == assembly && candidate.IsClass)
+        if (LibraryAssemblies.Declare(candidate) && candidate.IsClass)
         {
             yield return candidate;
         }

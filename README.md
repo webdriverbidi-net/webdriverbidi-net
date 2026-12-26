@@ -17,6 +17,8 @@ common mistakes in code using the client
 integration
 * [WebDriverBiDi.Extensions](https://www.nuget.org/packages/WebDriverBiDi.Extensions): one-call extension
 methods for common commands, and a builder for input actions
+* [WebDriverBiDi.Chromium](https://www.nuget.org/packages/WebDriverBiDi.Chromium): the protocol extensions of
+Chromium-based browsers, for using the Chrome DevTools Protocol and reading the accessibility tree
 
 This library also includes support for other modules implementing support for the WebDriver BiDi protocol,
 but not included in that specification. The other specifications which have WebDriver BiDi support that are
@@ -105,6 +107,7 @@ The repository's projects are grouped below. Each project's `.csproj` file is na
 | `src/WebDriverBiDi.Analyzers.CodeFixProviders` | Code fixes for the analyzers' diagnostics | Included in `WebDriverBiDi.Analyzers` |
 | `src/WebDriverBiDi.Logging` | `Microsoft.Extensions.Logging` (`ILogger`) integration | `WebDriverBiDi.Logging` |
 | `src/WebDriverBiDi.Extensions` | Convenience extension methods and an input action builder | `WebDriverBiDi.Extensions` |
+| `src/WebDriverBiDi.Chromium` | Modules for the protocol extensions of Chromium-based browsers | `WebDriverBiDi.Chromium` |
 
 Dramaturge, a higher-level automation library built on this one that waits automatically for elements to be
 ready for interaction, with its browser launcher and command-line tool, is developed in its own repository,
@@ -126,6 +129,7 @@ ready for interaction, with its browser launcher and command-line tool, is devel
 | `test/WebDriverBiDi.Analyzers.Tests` | Tests for the analyzers and code fix providers |
 | `test/WebDriverBiDi.Logging.Tests` | Tests for the logging library |
 | `test/WebDriverBiDi.Extensions.Tests` | Unit tests for the extensions library |
+| `test/WebDriverBiDi.Chromium.Tests` | Unit tests for the Chromium library |
 | `test/WebDriverBiDi.NetFramework.Tests` | Runs the netstandard2.0 builds of the library and the extensions library on .NET Framework, for behavior only that runtime has; runs on Windows only |
 | `test/WebDriverBiDi.Integration.Tests` | Integration tests that run the main library against real browsers |
 | `test/WebDriverBiDi.Compatibility.Tests` | Checks that the main library works when consumed from each build configuration |
@@ -134,6 +138,7 @@ ready for interaction, with its browser launcher and command-line tool, is devel
 | `test/WebDriverBiDi.FakeBrowser` | Stand-in browser executable launched by the compatibility tests through the `WebDriverBiDi.Client` launcher |
 | `test/WebDriverBiDi.NamedPipeTestApplication` | Named-pipe test server used by the pipe connection unit tests |
 | `test/WebDriverBiDi.TestUtilities` | Helpers shared between test projects (not itself a test project) |
+| `test/WebDriverBiDi.ProtocolTestUtilities` | Helpers shared between the test projects that use the main library, such as a scripted connection (not itself a test project) |
 | `test/WebDriverBiDi.Benchmarks` | Performance benchmarks; see its [README](test/WebDriverBiDi.Benchmarks/README.md) |
 | `docs/code/WebDriverBiDi.DocSnippets.csproj` | The compilable code samples used in the documentation articles |
 
@@ -303,15 +308,16 @@ To update the DocFx tooling, you can use the following command:
 
     dotnet tool update -g docfx
 
-To build the documentation, use the following commands. The first three steps are required because
+To build the documentation, use the following commands. The first four steps are required because
 `docfx metadata` reads the API surface from the Release `netstandard2.0` builds of the main library
-and of the `WebDriverBiDi.Logging` and `WebDriverBiDi.Extensions` packages
+and of the `WebDriverBiDi.Logging`, `WebDriverBiDi.Extensions` and `WebDriverBiDi.Chromium` packages
 (see `docs/docfx.json`), which
 the snippets project does not produce by itself (it builds only the `net11.0` flavour of each):
 
     dotnet build src/WebDriverBiDi/WebDriverBiDi.csproj --configuration Release
     dotnet build src/WebDriverBiDi.Logging/WebDriverBiDi.Logging.csproj --configuration Release
     dotnet build src/WebDriverBiDi.Extensions/WebDriverBiDi.Extensions.csproj --configuration Release
+    dotnet build src/WebDriverBiDi.Chromium/WebDriverBiDi.Chromium.csproj --configuration Release
     dotnet build docs/code/WebDriverBiDi.DocSnippets.csproj
     docfx metadata docs/docfx.json
     docfx build docs/docfx.json
@@ -334,8 +340,8 @@ git describe --tags --abbrev=0
 Once the tag is pushed, the `Release` workflow does the rest: it runs the full test
 suite, publishes the documentation site, and packs and pushes the NuGet packages.
 Before pushing, it checks with `scripts/check-release-packages.sh` that the packages are exactly
-this repository's four, `WebDriverBiDi`, `WebDriverBiDi.Analyzers`, `WebDriverBiDi.Logging`, and
-`WebDriverBiDi.Extensions`, and fails without pushing anything otherwise; a new package is added
+this repository's five, `WebDriverBiDi`, `WebDriverBiDi.Analyzers`, `WebDriverBiDi.Logging`,
+`WebDriverBiDi.Extensions`, and `WebDriverBiDi.Chromium`, and fails without pushing anything otherwise; a new package is added
 to the script's list deliberately.
 Every version number the shipped assemblies and packages carry (`AssemblyVersion`,
 `FileVersion`, `InformationalVersion`, and `PackageVersion`) is derived from the

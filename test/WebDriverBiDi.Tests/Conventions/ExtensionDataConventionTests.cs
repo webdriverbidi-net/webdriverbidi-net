@@ -19,7 +19,7 @@ public class ExtensionDataConventionTests
     {
         List<string> offenders = [];
         int resultCount = 0;
-        foreach (Type type in typeof(CommandResult).Assembly.GetTypes())
+        foreach (Type type in LibraryAssemblies.Types)
         {
             if (!typeof(CommandResult).IsAssignableFrom(type))
             {
@@ -45,7 +45,7 @@ public class ExtensionDataConventionTests
     {
         TestWebSocketConnection connection = new();
         Transport transport = new(connection);
-        _ = new BiDiDriver(TimeSpan.FromSeconds(1), transport);
+        LibraryAssemblies.CreateBrowserSpecificModules(new BiDiDriver(TimeSpan.FromSeconds(1), transport));
 
         FieldInfo? field = transport.GetType().GetField("eventMessageTypes", BindingFlags.NonPublic | BindingFlags.Instance);
         Assert.NotNull(field);
@@ -58,7 +58,7 @@ public class ExtensionDataConventionTests
         Assert.True(registry.Count >= 25, $"The event payload sweep found only {registry.Count} registered events; the walk is broken.");
 
         List<string> offenders = [];
-        foreach (object? registration in registry.Values)
+        foreach (object? registration in registry.Values.Cast<object?>().Concat(GetPrefixRegistrations(transport)))
         {
             Type? messageType = registration?.GetType().GetProperty("EventMessageType")?.GetValue(registration) as Type;
             Assert.NotNull(messageType);
@@ -71,6 +71,15 @@ public class ExtensionDataConventionTests
         }
 
         Assert.True(offenders.Count == 0, $"Event payload types are payload roots; the transport captures their extension data. A type must declare [JsonExtensionData] exactly when it implements IExtensibleEventPayload. Offenders: {string.Join(", ", offenders)}");
+    }
+
+    private static IEnumerable<object> GetPrefixRegistrations(Transport transport)
+    {
+        object? prefixMap = transport.GetType().GetField("eventMessagePrefixTypes", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(transport);
+        IEnumerable<object>? registrations = prefixMap?.GetType().GetProperty("Values")?.GetValue(prefixMap) as IEnumerable<object>;
+        Assert.NotNull(registrations);
+        Assert.NotEmpty(registrations);
+        return registrations;
     }
 
     private static bool DeclaresExtensionData(Type type)

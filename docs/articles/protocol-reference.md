@@ -30,6 +30,7 @@ For each protocol method, this reference links to:
 - [User Agent Client Hints Module](#user-agent-client-hints-module)
 - [Web Extension Module](#web-extension-module)
 - [Digital Credentials Module](#digital-credentials-module)
+- [Browser Vendor Extensions](#browser-vendor-extensions)
 
 ---
 
@@ -308,6 +309,25 @@ Commands for simulating a virtual digital wallet during credential presentation 
 | Protocol Method | Command API | Result API | Module Guide |
 |-----------------|-------------|------------|--------------|
 | `digitalCredentials.setVirtualWalletBehavior` | [SetVirtualWalletBehaviorCommandParameters](xref:WebDriverBiDi.DigitalCredentials.SetVirtualWalletBehaviorCommandParameters) | [SetVirtualWalletBehaviorCommandResult](xref:WebDriverBiDi.DigitalCredentials.SetVirtualWalletBehaviorCommandResult) | [Digital Credentials Guide](modules/digital-credentials.md) |
+
+---
+
+## Browser Vendor Extensions
+
+Commands and events that one browser adds to the protocol. They are not part of any WebDriver BiDi specification, and are in the `WebDriverBiDi.Chromium` package.
+
+| Protocol Method | Command API | Result API | Module Guide |
+|-----------------|-------------|------------|--------------|
+| `goog:browsingContext.getAccessibilityTree` | [GetAccessibilityTreeCommandParameters](xref:WebDriverBiDi.Chromium.BrowsingContext.GetAccessibilityTreeCommandParameters) | [GetAccessibilityTreeCommandResult](xref:WebDriverBiDi.Chromium.BrowsingContext.GetAccessibilityTreeCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#reading-the-accessibility-tree) |
+| `goog:cdp.getSession` | [GetSessionCommandParameters](xref:WebDriverBiDi.Chromium.Cdp.GetSessionCommandParameters) | [GetSessionCommandResult](xref:WebDriverBiDi.Chromium.Cdp.GetSessionCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#chrome-devtools-protocol) |
+| `goog:cdp.resolveRealm` | [ResolveRealmCommandParameters](xref:WebDriverBiDi.Chromium.Cdp.ResolveRealmCommandParameters) | [ResolveRealmCommandResult](xref:WebDriverBiDi.Chromium.Cdp.ResolveRealmCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#chrome-devtools-protocol) |
+| `goog:cdp.sendCommand` | [SendCommandCommandParameters](xref:WebDriverBiDi.Chromium.Cdp.SendCommandCommandParameters) | [SendCommandCommandResult](xref:WebDriverBiDi.Chromium.Cdp.SendCommandCommandResult) | [Vendor Extensions Guide](modules/vendor-extensions.md#chrome-devtools-protocol) |
+
+### Vendor Extension Events
+
+| Protocol Event | EventArgs API | Module Guide |
+|----------------|---------------|--------------|
+| `goog:cdp.<CDP event name>` | [CdpEventReceivedEventArgs](xref:WebDriverBiDi.Chromium.Cdp.CdpEventReceivedEventArgs) | [Vendor Extensions Guide](modules/vendor-extensions.md#receiving-events) |
 
 ---
 
