@@ -633,6 +633,34 @@ public static class BrowsingContextModuleSamples
     }
 
     /// <summary>
+    /// Handle the contexts that are already open with the same code as new ones.
+    /// </summary>
+    public static async Task HandleExistingContexts(BiDiDriver driver)
+    {
+        #region HandleExistingContexts
+        void HandleContext(ContextCreatedEventArgs e)
+        {
+            Console.WriteLine($"Context: {e.BrowsingContextId}, parent: {e.ParentId ?? "none"}");
+        }
+
+        void HandleTree(BrowsingContextInfo context, string? parentId)
+        {
+            HandleContext(context.ToContextCreatedEventArgs(parentId));
+            foreach (BrowsingContextInfo child in context.Children ?? [])
+            {
+                HandleTree(child, context.BrowsingContextId);
+            }
+        }
+
+        GetTreeCommandResult tree = await driver.BrowsingContext.GetTreeAsync(new GetTreeCommandParameters());
+        foreach (BrowsingContextInfo context in tree.ContextTree)
+        {
+            HandleTree(context, null);
+        }
+        #endregion
+    }
+
+    /// <summary>
     /// User prompt events.
     /// </summary>
     public static void UserPromptEvents(BiDiDriver driver)
