@@ -2,7 +2,7 @@ namespace WebDriverBiDi.Log;
 
 using System.Text.Json;
 
-public class JavaScriptLogEntryTests
+public class JavaScriptEntryAddedEventArgsTests
 {
     [Fact]
     public void TestCanDeserialize()
@@ -19,15 +19,15 @@ public class JavaScriptLogEntryTests
                         "timestamp": {{epochTimestamp}}
                       }
                       """;
-        LogEntry? entry = JsonSerializer.Deserialize<LogEntry>(json);
-        Assert.NotNull(entry);
-        Assert.IsType<JavaScriptLogEntry>(entry);
+        EntryAddedEventArgs? eventArgs = JsonSerializer.Deserialize<EntryAddedEventArgs>(json);
+        Assert.NotNull(eventArgs);
+        Assert.IsType<JavaScriptEntryAddedEventArgs>(eventArgs);
 
-        Assert.Equal(LogLevel.Debug, entry.Level);
-        Assert.Equal("realmId", entry.Source.RealmId);
-        Assert.NotNull(entry.Text);
-        Assert.Equal("my log message", entry.Text);
-        Assert.Equal(epochTimestamp, entry.EpochTimestamp);
-        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), entry.Timestamp);
+        Assert.Equal(LogLevel.Debug, eventArgs.Level);
+        Assert.Equal("realmId", eventArgs.Source.RealmId);
+        Assert.NotNull(eventArgs.Text);
+        Assert.Equal("my log message", eventArgs.Text);
+        Assert.Equal(epochTimestamp, eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
     }
 }

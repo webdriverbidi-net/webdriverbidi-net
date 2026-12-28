@@ -15,13 +15,10 @@ public record UserPromptClosedEventArgs : WebDriverBiDiEventArgs
     /// <summary>
     /// Initializes a new instance of the <see cref="UserPromptClosedEventArgs" /> class.
     /// </summary>
-    /// <param name="browsingContextId">The browsing context for which the user prompt was closed.</param>
-    /// <param name="isAccepted">A value of true if the user prompt was accepted; false if it was canceled.</param>
     [JsonConstructor]
-    public UserPromptClosedEventArgs(string browsingContextId, bool isAccepted)
+    public UserPromptClosedEventArgs()
+        : base()
     {
-        this.BrowsingContextId = browsingContextId;
-        this.IsAccepted = isAccepted;
     }
 
     /// <summary>
@@ -30,7 +27,7 @@ public record UserPromptClosedEventArgs : WebDriverBiDiEventArgs
     [JsonPropertyName("context")]
     [JsonRequired]
     [JsonInclude]
-    public string BrowsingContextId { get; internal set; }
+    public string BrowsingContextId { get; internal set; } = string.Empty;
 
     /// <summary>
     /// Gets the type of the user prompt that was closed.

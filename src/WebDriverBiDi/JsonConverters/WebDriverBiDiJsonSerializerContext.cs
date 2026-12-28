@@ -140,7 +140,7 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(EventMessage<FileDialogOpenedEventArgs>))]
 
 // ── Log module (event handlers) ──
-[JsonSerializable(typeof(EventMessage<LogEntry>))]
+[JsonSerializable(typeof(EventMessage<EntryAddedEventArgs>))]
 
 // ── Network module (command responses and event handlers) ──
 [JsonSerializable(typeof(CommandResponseMessage<AddDataCollectorCommandResult>))]
@@ -369,8 +369,8 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(WheelScrollAction))]
 
 // ── Log module ──
-[JsonSerializable(typeof(ConsoleLogEntry))]
-[JsonSerializable(typeof(LogEntry))]
+[JsonSerializable(typeof(ConsoleEntryAddedEventArgs))]
+[JsonSerializable(typeof(EntryAddedEventArgs))]
 [JsonSerializable(typeof(LogLevel))]
 
 // ── Network module ──
@@ -438,10 +438,10 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(EvaluateResultException))]
 [JsonSerializable(typeof(EvaluateResultType))]
 [JsonSerializable(typeof(ExceptionDetails))]
-[JsonSerializable(typeof(GenericLogEntry))]
+[JsonSerializable(typeof(GenericEntryAddedEventArgs))]
 [JsonSerializable(typeof(GetRealmsCommandParameters))]
 [JsonSerializable(typeof(IncludeShadowTreeSerializationOption))]
-[JsonSerializable(typeof(JavaScriptLogEntry))]
+[JsonSerializable(typeof(JavaScriptEntryAddedEventArgs))]
 [JsonSerializable(typeof(KeyValuePairCollectionRemoteValue))]
 [JsonSerializable(typeof(List<RemoteValue>))]
 [JsonSerializable(typeof(LocalValue))]

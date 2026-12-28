@@ -16,15 +16,10 @@ public record UserPromptOpenedEventArgs : WebDriverBiDiEventArgs
     /// <summary>
     /// Initializes a new instance of the <see cref="UserPromptOpenedEventArgs" /> class.
     /// </summary>
-    /// <param name="browsingContextId">The browsing context for which the user prompt was opened.</param>
-    /// <param name="promptType">The type of the user prompt.</param>
-    /// <param name="message">The message displayed in the user prompt.</param>
     [JsonConstructor]
-    public UserPromptOpenedEventArgs(string browsingContextId, UserPromptType promptType, string message)
+    public UserPromptOpenedEventArgs()
+        : base()
     {
-        this.BrowsingContextId = browsingContextId;
-        this.PromptType = promptType;
-        this.Message = message;
     }
 
     /// <summary>
@@ -33,7 +28,7 @@ public record UserPromptOpenedEventArgs : WebDriverBiDiEventArgs
     [JsonPropertyName("context")]
     [JsonRequired]
     [JsonInclude]
-    public string BrowsingContextId { get; internal set; }
+    public string BrowsingContextId { get; internal set; } = string.Empty;
 
     /// <summary>
     /// Gets the prompt handler type for this event.
@@ -57,7 +52,7 @@ public record UserPromptOpenedEventArgs : WebDriverBiDiEventArgs
     [JsonPropertyName("message")]
     [JsonRequired]
     [JsonInclude]
-    public string Message { get; internal set; }
+    public string Message { get; internal set; } = string.Empty;
 
     /// <summary>
     /// Gets the default value of the user prompt, if any.

@@ -15,11 +15,10 @@ public record RealmDestroyedEventArgs : WebDriverBiDiEventArgs
     /// <summary>
     /// Initializes a new instance of the <see cref="RealmDestroyedEventArgs"/> class.
     /// </summary>
-    /// <param name="realmId">The ID of the realm being destroyed.</param>
     [JsonConstructor]
-    public RealmDestroyedEventArgs(string realmId)
+    public RealmDestroyedEventArgs()
+        : base()
     {
-        this.RealmId = realmId;
     }
 
     /// <summary>
@@ -28,5 +27,5 @@ public record RealmDestroyedEventArgs : WebDriverBiDiEventArgs
     [JsonPropertyName("realm")]
     [JsonRequired]
     [JsonInclude]
-    public string RealmId { get; internal set; }
+    public string RealmId { get; internal set; } = string.Empty;
 }

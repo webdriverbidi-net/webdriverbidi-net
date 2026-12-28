@@ -149,7 +149,7 @@ protocol-level logging, auditing, or routing custom module events.
 
 The `EventName` property contains the full protocol event name (e.g., `"log.entryAdded"`). `EventData`
 contains the deserialized event payload, whose concrete type depends on the event (for example,
-`log.entryAdded` carries a `LogEntry`). Only events whose name has been registered with the driver — the
+`log.entryAdded` carries an `EntryAddedEventArgs`). Only events whose name has been registered with the driver — the
 built-in module events, plus any custom events registered via `RegisterEvent` or `RegisterEventPrefix` before `StartAsync` — reach
 this observable. An event message the driver does not recognize is never delivered here; it is routed to
 [`OnUnknownMessageReceived`](#onunknownmessagereceived) and counted under `UnknownMessageBehavior`.

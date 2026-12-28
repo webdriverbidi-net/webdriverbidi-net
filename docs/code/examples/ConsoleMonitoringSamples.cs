@@ -198,13 +198,13 @@ public static class ConsoleMonitoringSamples
         // Only capture console API calls (not JavaScript errors)
         driver.Log.OnEntryAdded.AddObserver((EntryAddedEventArgs e) =>
         {
-            // Arguments is only present on a console API entry, so it is tested along with the type
-            if (e.Type == "console" && e.Arguments is not null)
+            // Only a console API entry has Method and Arguments
+            if (e is ConsoleEntryAddedEventArgs consoleEntry)
             {
-                Console.WriteLine($"console.{e.Method}() called");
-                Console.WriteLine($"  Arguments: {e.Arguments.Count}");
+                Console.WriteLine($"console.{consoleEntry.Method}() called");
+                Console.WriteLine($"  Arguments: {consoleEntry.Arguments.Count}");
 
-                foreach (var arg in e.Arguments)
+                foreach (var arg in consoleEntry.Arguments)
                 {
                     // console.log() takes arguments of any type, so test the type instead of
                     // asserting it. As<StringRemoteValue>() throws on the first number,
@@ -231,7 +231,7 @@ public static class ConsoleMonitoringSamples
         // Only capture JavaScript exceptions
         driver.Log.OnEntryAdded.AddObserver((EntryAddedEventArgs e) =>
         {
-            if (e.Type == "javascript" && e.Level == LogLevel.Error)
+            if (e is JavaScriptEntryAddedEventArgs && e.Level == LogLevel.Error)
             {
                 Console.WriteLine($"JavaScript Exception: {e.Text}");
             }

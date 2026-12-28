@@ -37,6 +37,12 @@ The Log module allows you to:
 
 ## Log Types
 
+`EntryAddedEventArgs` is abstract, and the type of the entry decides its type. A call to a console method is a
+`ConsoleEntryAddedEventArgs`, the only one with `Method` and `Arguments`. An uncaught JavaScript error is a
+`JavaScriptEntryAddedEventArgs`, and an entry of any other type is a `GenericEntryAddedEventArgs`. Test for the type with
+`is` or `TryAs<ConsoleEntryAddedEventArgs>()`. `As<T>()` throws a `WebDriverBiDiException` when the event args are a
+different type.
+
 ### Console Logs
 
 These come from `console.log()`, `console.error()`, etc.:

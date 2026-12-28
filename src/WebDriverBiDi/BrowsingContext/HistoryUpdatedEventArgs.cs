@@ -16,14 +16,10 @@ public record HistoryUpdatedEventArgs : WebDriverBiDiEventArgs
     /// <summary>
     /// Initializes a new instance of the <see cref="HistoryUpdatedEventArgs" /> class.
     /// </summary>
-    /// <param name="browsingContextId">The ID of the browsing context corresponding to the history item.</param>
-    /// <param name="url">The URL of the history item.</param>
     [JsonConstructor]
-    public HistoryUpdatedEventArgs(string browsingContextId, string url)
+    public HistoryUpdatedEventArgs()
+        : base()
     {
-        this.BrowsingContextId = browsingContextId;
-        this.Url = url;
-        this.EpochTimestamp = 0;
     }
 
     /// <summary>
@@ -32,7 +28,7 @@ public record HistoryUpdatedEventArgs : WebDriverBiDiEventArgs
     [JsonPropertyName("context")]
     [JsonRequired]
     [JsonInclude]
-    public string BrowsingContextId { get; internal set; }
+    public string BrowsingContextId { get; internal set; } = string.Empty;
 
     /// <summary>
     /// Gets the URL of the history entry.
@@ -40,7 +36,7 @@ public record HistoryUpdatedEventArgs : WebDriverBiDiEventArgs
     [JsonPropertyName("url")]
     [JsonRequired]
     [JsonInclude]
-    public string Url { get; internal set; }
+    public string Url { get; internal set; } = string.Empty;
 
     /// <summary>
     /// Gets the ID of the user context where the history was updated.

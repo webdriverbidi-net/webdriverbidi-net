@@ -2,7 +2,7 @@ namespace WebDriverBiDi.Log;
 
 using System.Text.Json;
 
-public class GenericLogEntryTests
+public class GenericEntryAddedEventArgsTests
 {
     [Fact]
     public void TestCanDeserializeWithNullText()
@@ -19,15 +19,15 @@ public class GenericLogEntryTests
                         "timestamp": {{epochTimestamp}}
                       }
                       """;
-        LogEntry? entry = JsonSerializer.Deserialize<LogEntry>(json);
-        Assert.NotNull(entry);
-        Assert.IsType<GenericLogEntry>(entry);
+        EntryAddedEventArgs? eventArgs = JsonSerializer.Deserialize<EntryAddedEventArgs>(json);
+        Assert.NotNull(eventArgs);
+        Assert.IsType<GenericEntryAddedEventArgs>(eventArgs);
 
-        Assert.Equal(LogLevel.Debug, entry.Level);
-        Assert.Equal("realmId", entry.Source.RealmId);
-        Assert.Null(entry.Text);
-        Assert.Equal((ulong)((ulong)(epochTimestamp)), entry.EpochTimestamp);
-        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), entry.Timestamp);
+        Assert.Equal(LogLevel.Debug, eventArgs.Level);
+        Assert.Equal("realmId", eventArgs.Source.RealmId);
+        Assert.Null(eventArgs.Text);
+        Assert.Equal((ulong)((ulong)(epochTimestamp)), eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
     }
 
     [Fact]
@@ -45,16 +45,16 @@ public class GenericLogEntryTests
                         "timestamp": {{epochTimestamp}}
                       }
                       """;
-        LogEntry? entry = JsonSerializer.Deserialize<LogEntry>(json);
-        Assert.NotNull(entry);
-        Assert.IsType<GenericLogEntry>(entry);
+        EntryAddedEventArgs? eventArgs = JsonSerializer.Deserialize<EntryAddedEventArgs>(json);
+        Assert.NotNull(eventArgs);
+        Assert.IsType<GenericEntryAddedEventArgs>(eventArgs);
 
-        Assert.Equal(LogLevel.Debug, entry.Level);
-        Assert.Equal("realmId", entry.Source.RealmId);
-        Assert.NotNull(entry.Text);
-        Assert.Equal("my log message", entry.Text);
-        Assert.Equal(epochTimestamp, entry.EpochTimestamp);
-        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), entry.Timestamp);
+        Assert.Equal(LogLevel.Debug, eventArgs.Level);
+        Assert.Equal("realmId", eventArgs.Source.RealmId);
+        Assert.NotNull(eventArgs.Text);
+        Assert.Equal("my log message", eventArgs.Text);
+        Assert.Equal(epochTimestamp, eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
     }
 
     [Fact]
@@ -72,16 +72,16 @@ public class GenericLogEntryTests
                         "timestamp": {{epochTimestamp}}
                       }
                       """;
-        LogEntry? entry = JsonSerializer.Deserialize<LogEntry>(json);
-        Assert.NotNull(entry);
-        Assert.IsType<GenericLogEntry>(entry);
+        EntryAddedEventArgs? eventArgs = JsonSerializer.Deserialize<EntryAddedEventArgs>(json);
+        Assert.NotNull(eventArgs);
+        Assert.IsType<GenericEntryAddedEventArgs>(eventArgs);
 
-        Assert.Equal(LogLevel.Info, entry.Level);
-        Assert.Equal("realmId", entry.Source.RealmId);
-        Assert.NotNull(entry.Text);
-        Assert.Equal("my log message", entry.Text);
-        Assert.Equal(epochTimestamp, entry.EpochTimestamp);
-        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), entry.Timestamp);
+        Assert.Equal(LogLevel.Info, eventArgs.Level);
+        Assert.Equal("realmId", eventArgs.Source.RealmId);
+        Assert.NotNull(eventArgs.Text);
+        Assert.Equal("my log message", eventArgs.Text);
+        Assert.Equal(epochTimestamp, eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
     }
 
     [Fact]
@@ -99,16 +99,16 @@ public class GenericLogEntryTests
                         "timestamp": {{epochTimestamp}}
                       }
                       """;
-        LogEntry? entry = JsonSerializer.Deserialize<LogEntry>(json);
-        Assert.NotNull(entry);
-        Assert.IsType<GenericLogEntry>(entry);
-        Assert.Equal(LogLevel.Warn, entry.Level);
+        EntryAddedEventArgs? eventArgs = JsonSerializer.Deserialize<EntryAddedEventArgs>(json);
+        Assert.NotNull(eventArgs);
+        Assert.IsType<GenericEntryAddedEventArgs>(eventArgs);
+        Assert.Equal(LogLevel.Warn, eventArgs.Level);
 
-        Assert.Equal("realmId", entry.Source.RealmId);
-        Assert.NotNull(entry.Text);
-        Assert.Equal("my log message", entry.Text);
-        Assert.Equal(epochTimestamp, entry.EpochTimestamp);
-        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), entry.Timestamp);
+        Assert.Equal("realmId", eventArgs.Source.RealmId);
+        Assert.NotNull(eventArgs.Text);
+        Assert.Equal("my log message", eventArgs.Text);
+        Assert.Equal(epochTimestamp, eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
     }
 
     [Fact]
@@ -126,16 +126,16 @@ public class GenericLogEntryTests
                         "timestamp": {{epochTimestamp}}
                       }
                       """;
-        LogEntry? entry = JsonSerializer.Deserialize<LogEntry>(json);
-        Assert.NotNull(entry);
-        Assert.IsType<GenericLogEntry>(entry);
+        EntryAddedEventArgs? eventArgs = JsonSerializer.Deserialize<EntryAddedEventArgs>(json);
+        Assert.NotNull(eventArgs);
+        Assert.IsType<GenericEntryAddedEventArgs>(eventArgs);
 
-        Assert.Equal(LogLevel.Error, entry.Level);
-        Assert.Equal("realmId", entry.Source.RealmId);
-        Assert.NotNull(entry.Text);
-        Assert.Equal("my log message", entry.Text);
-        Assert.Equal(epochTimestamp, entry.EpochTimestamp);
-        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), entry.Timestamp);
+        Assert.Equal(LogLevel.Error, eventArgs.Level);
+        Assert.Equal("realmId", eventArgs.Source.RealmId);
+        Assert.NotNull(eventArgs.Text);
+        Assert.Equal("my log message", eventArgs.Text);
+        Assert.Equal(epochTimestamp, eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
     }
 
     [Theory]
@@ -156,11 +156,11 @@ public class GenericLogEntryTests
                         "timestamp": {{timestamp}}
                       }
                       """;
-        LogEntry? entry = JsonSerializer.Deserialize<LogEntry>(json);
-        Assert.NotNull(entry);
-        Assert.Equal(timestamp, entry.EpochTimestamp);
-        Assert.Equal(DateTime.MaxValue, entry.Timestamp);
-        Assert.Equal(DateTimeKind.Utc, entry.Timestamp.Kind);
+        EntryAddedEventArgs? eventArgs = JsonSerializer.Deserialize<EntryAddedEventArgs>(json);
+        Assert.NotNull(eventArgs);
+        Assert.Equal(timestamp, eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.MaxValue, eventArgs.Timestamp);
+        Assert.Equal(DateTimeKind.Utc, eventArgs.Timestamp.Kind);
     }
 
     [Fact]
@@ -177,9 +177,9 @@ public class GenericLogEntryTests
                         "timestamp": 253402300799999
                       }
                       """;
-        LogEntry? entry = JsonSerializer.Deserialize<LogEntry>(json);
-        Assert.NotNull(entry);
-        Assert.Equal(253402300799999UL, entry.EpochTimestamp);
-        Assert.Equal(new DateTime(9999, 12, 31, 23, 59, 59, 999, DateTimeKind.Utc), entry.Timestamp);
+        EntryAddedEventArgs? eventArgs = JsonSerializer.Deserialize<EntryAddedEventArgs>(json);
+        Assert.NotNull(eventArgs);
+        Assert.Equal(253402300799999UL, eventArgs.EpochTimestamp);
+        Assert.Equal(new DateTime(9999, 12, 31, 23, 59, 59, 999, DateTimeKind.Utc), eventArgs.Timestamp);
     }
 }
