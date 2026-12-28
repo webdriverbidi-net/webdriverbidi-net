@@ -50,7 +50,7 @@ public class SetUserAgentOverrideCoordinatesCommandParametersTests
     {
         SetUserAgentOverrideCommandParameters properties = new()
         {
-            Contexts =
+            BrowsingContextIds =
             {
                 "context1",
                 "context2",
@@ -84,7 +84,7 @@ public class SetUserAgentOverrideCoordinatesCommandParametersTests
     {
         SetUserAgentOverrideCommandParameters properties = new()
         {
-            UserContexts =
+            UserContextIds =
             {
                 "userContext1",
                 "userContext2",
@@ -120,8 +120,8 @@ public class SetUserAgentOverrideCoordinatesCommandParametersTests
         Assert.NotNull(properties);
 
         Assert.Null(properties.UserAgent);
-        Assert.Empty(properties.Contexts);
-        Assert.Empty(properties.UserContexts);
+        Assert.Empty(properties.BrowsingContextIds);
+        Assert.Empty(properties.UserContextIds);
     }
 
     [Fact]

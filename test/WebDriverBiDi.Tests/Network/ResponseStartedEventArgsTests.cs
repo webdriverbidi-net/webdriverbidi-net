@@ -85,7 +85,7 @@ public class ResponseStartedEventArgsTests
         // Also proper ResponseData deserialization is tested elsewhere.
         Assert.NotNull(eventArgs.Request);
         Assert.False(eventArgs.IsBlocked);
-        Assert.Null(eventArgs.Intercepts);
+        Assert.Null(eventArgs.InterceptIds);
         Assert.NotNull(eventArgs.Response);
     }
 

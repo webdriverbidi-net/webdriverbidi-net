@@ -22,7 +22,7 @@ public abstract class SourceActions
     /// <param name="sourceId">The unique ID of the input source.</param>
     protected SourceActions(string sourceId)
     {
-        this.Id = sourceId;
+        this.SourceId = sourceId;
     }
 
     /// <summary>
@@ -32,8 +32,8 @@ public abstract class SourceActions
     public abstract string Type { get; }
 
     /// <summary>
-    /// Gets or sets the ID of the device.
+    /// Gets or sets the unique ID of the input source.
     /// </summary>
     [JsonPropertyName("id")]
-    public string Id { get; set; }
+    public string SourceId { get; set; }
 }

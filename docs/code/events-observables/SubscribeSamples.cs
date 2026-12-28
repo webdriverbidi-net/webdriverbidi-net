@@ -58,7 +58,7 @@ public static class SubscribeSamples
             new SubscribeCommandParameters(driver.Network.OnBeforeRequestSent.EventName);
 
         // Only receive events for this specific context
-        subscribe.Contexts.Add(contextId);
+        subscribe.BrowsingContextIds.Add(contextId);
 
         await driver.Session.SubscribeAsync(subscribe);
         #endregion

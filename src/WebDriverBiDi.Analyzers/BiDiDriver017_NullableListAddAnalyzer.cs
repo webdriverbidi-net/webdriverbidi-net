@@ -108,10 +108,10 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
 
         // Only flag when the receiver is a property access (not a local variable that we can't easily fix)
         // We need the property to be on a type - memberAccess.Expression could be IdentifierName (local)
-        // or another MemberAccess. For params.Contexts.Add(), the receiver is params.Contexts - the
-        // expression is params (IdentifierName) and the member is Contexts. So memberAccess is
-        // the full "params.Contexts" - the expression part is "params". We need to verify the member
-        // (Contexts) is a property. GetSymbolInfo on memberAccess gives us the property symbol.
+        // or another MemberAccess. For params.BrowsingContextIds.Add(), the receiver is params.BrowsingContextIds - the
+        // expression is params (IdentifierName) and the member is BrowsingContextIds. So memberAccess is
+        // the full "params.BrowsingContextIds" - the expression part is "params". We need to verify the member
+        // (BrowsingContextIds) is a property. GetSymbolInfo on memberAccess gives us the property symbol.
         ISymbol? receiverSymbol = semanticModel.GetSymbolInfo(memberAccess.Expression).Symbol;
         if (receiverSymbol is not IPropertySymbol propertySymbol)
         {

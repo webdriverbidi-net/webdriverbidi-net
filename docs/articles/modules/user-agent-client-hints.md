@@ -70,7 +70,7 @@ To clear the client hints override and restore default browser behavior, use the
 
 [!code-csharp[Target Specific User Contexts](../../code/modules/UserAgentClientHintsModuleSamples.cs#TargetSpecificUserContexts)]
 
-While `Contexts` and `UserContexts` are left empty they are omitted from the command and the override applies to all contexts. Add entries to scope the override to specific browsing contexts or user contexts. The two are mutually exclusive: a command that names both is rejected with `invalid argument`.
+While `BrowsingContextIds` and `UserContextIds` are left empty they are omitted from the command and the override applies to all contexts. Add entries to scope the override to specific browsing contexts or user contexts. The two are mutually exclusive: a command that names both is rejected with `invalid argument`.
 
 ## Common Patterns
 
@@ -126,7 +126,7 @@ While `Contexts` and `UserContexts` are left empty they are omitted from the com
 **Solution**:
 - Use `SetClientHintsOverrideCommandParameters.ResetClientHintsOverride` explicitly
 - Ensure you're not passing a parameters object with `ClientHints` set to an empty `ClientHintsMetadata` (use the reset property instead)
-- Reset at the scope the override was set for: the remote end keeps the global, per-user-context and per-context overrides separately, and a reset clears only the scope it is sent for. An override set for a context survives a user-context-wide or global reset and still takes precedence, so reset it with the same `Contexts` it was set with
+- Reset at the scope the override was set for: the remote end keeps the global, per-user-context and per-context overrides separately, and a reset clears only the scope it is sent for. An override set for a context survives a user-context-wide or global reset and still takes precedence, so reset it with the same `BrowsingContextIds` it was set with
 
 ## Next Steps
 

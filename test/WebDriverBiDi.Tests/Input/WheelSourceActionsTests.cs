@@ -104,7 +104,7 @@ public class WheelSourceActionsTests
     public void TestCanSerializeParametersWithExplicitSourceId()
     {
         WheelSourceActions properties = new("my wheel source");
-        Assert.Equal("my wheel source", properties.Id);
+        Assert.Equal("my wheel source", properties.SourceId);
 
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -125,8 +125,8 @@ public class WheelSourceActionsTests
     {
         WheelSourceActions first = new();
         WheelSourceActions second = new();
-        Assert.False(string.IsNullOrEmpty(first.Id));
-        Assert.NotEqual(first.Id, second.Id);
+        Assert.False(string.IsNullOrEmpty(first.SourceId));
+        Assert.NotEqual(first.SourceId, second.SourceId);
     }
 
     [Fact]
@@ -161,7 +161,7 @@ public class WheelSourceActionsTests
     [Fact]
     public void TestCanSetSourceId()
     {
-        WheelSourceActions properties = new("mySource") { Id = "myOtherSource" };
+        WheelSourceActions properties = new("mySource") { SourceId = "myOtherSource" };
         Assert.Equal("""{"type":"wheel","actions":[],"id":"myOtherSource"}""", JsonSerializer.Serialize(properties));
     }
 }

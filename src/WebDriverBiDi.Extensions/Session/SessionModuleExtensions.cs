@@ -23,7 +23,7 @@ public static class SessionModuleExtensions
         public async Task<string> SubscribeAsync(IEnumerable<string> eventNames, IEnumerable<string>? browsingContextIds = null, TimeSpan? timeoutOverride = null, CancellationToken cancellationToken = default)
         {
             SubscribeCommandParameters parameters = new(eventNames);
-            parameters.Contexts.AddRange(browsingContextIds ?? []);
+            parameters.BrowsingContextIds.AddRange(browsingContextIds ?? []);
             SubscribeCommandResult result = await module.SubscribeAsync(parameters, timeoutOverride, cancellationToken).ConfigureAwait(false);
             return result.SubscriptionId;
         }

@@ -40,7 +40,7 @@ public class SetGeolocationOverrideErrorCommandParametersTests
     {
         SetGeolocationOverrideErrorCommandParameters properties = new()
         {
-            Contexts =
+            BrowsingContextIds =
             {
                 "context1",
                 "context2",
@@ -73,7 +73,7 @@ public class SetGeolocationOverrideErrorCommandParametersTests
     {
         SetGeolocationOverrideErrorCommandParameters properties = new()
         {
-            UserContexts =
+            UserContextIds =
             {
                 "userContext1",
                 "userContext2",

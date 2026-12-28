@@ -509,7 +509,7 @@ If events are not received:
 1. **Add observer before subscribing**: Call `AddObserver` before `Session.SubscribeAsync`.
 2. **Subscribe to the event**: Adding an observer alone is not enough—you must call `Session.SubscribeAsync` with the event names.
 3. **Use correct event names**: Prefer `driver.Log.OnEntryAdded.EventName` over string literals to avoid typos.
-4. **Check context filtering**: If you passed `Contexts` or `UserContexts` to `SubscribeCommandParameters`, events are limited to those contexts.
+4. **Check context filtering**: If you passed `BrowsingContextIds` or `UserContextIds` to `SubscribeCommandParameters`, events are limited to those contexts.
 
 ### See Also
 

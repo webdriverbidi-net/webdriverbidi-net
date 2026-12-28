@@ -69,7 +69,7 @@ public class SetForcedColorsModeThemeOverrideCommandParametersTests
         SetForcedColorsModeThemeOverrideCommandParameters properties = new()
         {
             Theme = ForcedColorsModeTheme.Dark,
-            Contexts =
+            BrowsingContextIds =
             {
                 "context1",
                 "context2",
@@ -104,7 +104,7 @@ public class SetForcedColorsModeThemeOverrideCommandParametersTests
         SetForcedColorsModeThemeOverrideCommandParameters properties = new()
         {
             Theme = ForcedColorsModeTheme.Dark,
-            UserContexts =
+            UserContextIds =
             {
                 "userContext1",
                 "userContext2",
@@ -140,8 +140,8 @@ public class SetForcedColorsModeThemeOverrideCommandParametersTests
         Assert.NotNull(properties);
 
         Assert.Null(properties.Theme);
-        Assert.Empty(properties.Contexts);
-        Assert.Empty(properties.UserContexts);
+        Assert.Empty(properties.BrowsingContextIds);
+        Assert.Empty(properties.UserContextIds);
     }
 
     [Fact]

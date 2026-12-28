@@ -77,7 +77,7 @@ public class AddDataCollectorCommandParameters : CommandParameters<AddDataCollec
     /// the command.
     /// </remarks>
     [JsonIgnore]
-    public List<string> Contexts { get; } = [];
+    public List<string> BrowsingContextIds { get; } = [];
 
     /// <summary>
     /// Gets the list of user context IDs for which to collect network data.
@@ -89,7 +89,7 @@ public class AddDataCollectorCommandParameters : CommandParameters<AddDataCollec
     /// the command.
     /// </remarks>
     [JsonIgnore]
-    public List<string> UserContexts { get; } = [];
+    public List<string> UserContextIds { get; } = [];
 
     /// <summary>
     /// Gets the list of browsing context IDs for which to collect network data for serialization purposes.
@@ -97,16 +97,16 @@ public class AddDataCollectorCommandParameters : CommandParameters<AddDataCollec
     [JsonPropertyName("contexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<string>? SerializableContexts
+    internal List<string>? SerializableBrowsingContextIds
     {
         get
         {
-            if (this.Contexts.Count == 0)
+            if (this.BrowsingContextIds.Count == 0)
             {
                 return null;
             }
 
-            return this.Contexts;
+            return this.BrowsingContextIds;
         }
     }
 
@@ -116,16 +116,16 @@ public class AddDataCollectorCommandParameters : CommandParameters<AddDataCollec
     [JsonPropertyName("userContexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<string>? SerializableUserContexts
+    internal List<string>? SerializableUserContextIds
     {
         get
         {
-            if (this.UserContexts.Count == 0)
+            if (this.UserContextIds.Count == 0)
             {
                 return null;
             }
 
-            return this.UserContexts;
+            return this.UserContextIds;
         }
     }
 }

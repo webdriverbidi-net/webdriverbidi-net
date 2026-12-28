@@ -126,7 +126,7 @@ subscribing:
 
 Sent types — the `CommandParameters` classes and the objects nested inside them — expose optional lists in two shapes, and the way you add items differs:
 
-- **Read-only, always initialized** — `List<string> Contexts { get; }`, `UserContexts`, `StartNodes`, `Arguments`, `UrlPatterns`, `PageRanges`, and every other optional list. Add items with a collection initializer or `.Add()`. An empty list means "not specified": the property is omitted from the payload, and an empty array is never sent (for lists the protocol requires to be non-empty, the browser would reject it; for the rest, omission and `[]` mean the same thing).
+- **Read-only, always initialized** — `List<string> BrowsingContextIds { get; }`, `UserContextIds`, `StartNodes`, `Arguments`, `UrlPatterns`, `PageRanges`, and every other optional list. Add items with a collection initializer or `.Add()`. An empty list means "not specified": the property is omitted from the payload, and an empty array is never sent (for lists the protocol requires to be non-empty, the browser would reject it; for the rest, omission and `[]` mean the same thing).
 - **Nullable and settable** — `Headers` and `Cookies` on `ContinueRequestCommandParameters`, `ContinueResponseCommandParameters` and `ProvideResponseCommandParameters`, plus `Brands` and `FullVersionList` on `ClientHintsMetadata`. Here the protocol gives a present-but-empty array its own meaning — `[]` replaces the headers or cookies with none, or overrides the browser's own client hint with an empty value, while omission keeps the originals — so `null` omits the property and an empty list sends `[]`.
 
 [!code-csharp[Nullable Collection Example](../code/common-pitfalls/CommonPitfallsSamples.cs#NullableCollectionExample)]

@@ -16,7 +16,7 @@ public class SetExtraHeadersCommandParameters : CommandParameters<SetExtraHeader
     /// Gets a pre-initialized instance of <see cref="SetExtraHeadersCommandParameters"/>
     /// with the <see cref="Headers"/> property set to an empty list to clear the extra headers
     /// at whichever scope the instance targets: the session-wide headers when neither
-    /// <see cref="Contexts"/> nor <see cref="UserContexts"/> is populated, or the headers of the
+    /// <see cref="BrowsingContextIds"/> nor <see cref="UserContextIds"/> is populated, or the headers of the
     /// named contexts or user contexts otherwise; the remote end keeps each scope separately.
     /// Returns a new instance on each access to allow for modification of the properties without
     /// affecting other uses. Functionally equivalent to using the parameterless constructor, but
@@ -53,7 +53,7 @@ public class SetExtraHeadersCommandParameters : CommandParameters<SetExtraHeader
     /// </para>
     /// </remarks>
     [JsonIgnore]
-    public List<string> Contexts { get; } = [];
+    public List<string> BrowsingContextIds { get; } = [];
 
     /// <summary>
     /// Gets the user contexts, if any, for which to set the extra headers.
@@ -71,7 +71,7 @@ public class SetExtraHeadersCommandParameters : CommandParameters<SetExtraHeader
     /// </para>
     /// </remarks>
     [JsonIgnore]
-    public List<string> UserContexts { get; } = [];
+    public List<string> UserContextIds { get; } = [];
 
     /// <summary>
     /// Gets the browsing contexts, if any, for which to set the extra headers, for serialization purposes.
@@ -79,16 +79,16 @@ public class SetExtraHeadersCommandParameters : CommandParameters<SetExtraHeader
     [JsonPropertyName("contexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<string>? SerializableContexts
+    internal List<string>? SerializableBrowsingContextIds
     {
         get
         {
-            if (this.Contexts.Count == 0)
+            if (this.BrowsingContextIds.Count == 0)
             {
                 return null;
             }
 
-            return this.Contexts;
+            return this.BrowsingContextIds;
         }
     }
 
@@ -98,16 +98,16 @@ public class SetExtraHeadersCommandParameters : CommandParameters<SetExtraHeader
     [JsonPropertyName("userContexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<string>? SerializableUserContexts
+    internal List<string>? SerializableUserContextIds
     {
         get
         {
-            if (this.UserContexts.Count == 0)
+            if (this.UserContextIds.Count == 0)
             {
                 return null;
             }
 
-            return this.UserContexts;
+            return this.UserContextIds;
         }
     }
 }

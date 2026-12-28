@@ -49,7 +49,7 @@ public class SetTextLayoutModeOverrideCommandParametersTests
     {
         SetTextLayoutModeOverrideCommandParameters properties = new()
         {
-            Contexts =
+            BrowsingContextIds =
             {
                 "context1",
                 "context2",
@@ -82,7 +82,7 @@ public class SetTextLayoutModeOverrideCommandParametersTests
     {
         SetTextLayoutModeOverrideCommandParameters properties = new()
         {
-            UserContexts =
+            UserContextIds =
             {
                 "userContext1",
                 "userContext2",
@@ -117,8 +117,8 @@ public class SetTextLayoutModeOverrideCommandParametersTests
         Assert.NotNull(properties);
 
         Assert.Null(properties.TextLayoutMode);
-        Assert.Empty(properties.Contexts);
-        Assert.Empty(properties.UserContexts);
+        Assert.Empty(properties.BrowsingContextIds);
+        Assert.Empty(properties.UserContextIds);
     }
 
     [Fact]

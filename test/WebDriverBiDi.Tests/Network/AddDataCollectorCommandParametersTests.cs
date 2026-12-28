@@ -142,7 +142,7 @@ public class AddDataCollectorCommandParametersTests
     public void TestCanSerializeParametersWithBrowsingContexts()
     {
         AddDataCollectorCommandParameters properties = new(100, DataType.Response);
-        properties.Contexts.Add("myContext");
+        properties.BrowsingContextIds.Add("myContext");
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
 
@@ -176,7 +176,7 @@ public class AddDataCollectorCommandParametersTests
     public void TestCanSerializeParametersWithUserContexts()
     {
         AddDataCollectorCommandParameters properties = new(100, DataType.Response);
-        properties.UserContexts.Add("myUserContext");
+        properties.UserContextIds.Add("myUserContext");
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
 

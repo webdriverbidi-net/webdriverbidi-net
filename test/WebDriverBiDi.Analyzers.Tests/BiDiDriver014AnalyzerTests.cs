@@ -380,7 +380,7 @@ public class BiDiDriver014AnalyzerTests
 
     /// <summary>
     /// Tests that populating a property suppresses the diagnostic. The real
-    /// <c>SetTimeZoneOverrideCommandParameters.Contexts</c> is a get-only list, so it is configured
+    /// <c>SetTimeZoneOverrideCommandParameters.BrowsingContextIds</c> is a get-only list, so it is configured
     /// with <c>Add</c>; the analyzer treats a member call on the tracked variable as configuration.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
@@ -396,9 +396,9 @@ public class BiDiDriver014AnalyzerTests
                 {
                     public void TestMethod()
                     {
-                        // This is correct - populating the Contexts list
+                        // This is correct - populating the BrowsingContextIds list
                         var parameters = new SetTimeZoneOverrideCommandParameters();
-                        parameters.Contexts.Add("context1");
+                        parameters.BrowsingContextIds.Add("context1");
                     }
                 }
             }
@@ -713,7 +713,7 @@ public class BiDiDriver014AnalyzerTests
 
                     [JsonPropertyName("contexts")]
                     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-                    public List<string>? Contexts { get; set; }
+                    public List<string>? BrowsingContextIds { get; set; }
                 }
             }
 
@@ -1339,7 +1339,7 @@ public class BiDiDriver014AnalyzerTests
                     public void TestMethod()
                     {
                         var parameters = new SetTimeZoneOverrideCommandParameters();
-                        parameters.Contexts[0] = "context1";
+                        parameters.BrowsingContextIds[0] = "context1";
                     }
                 }
             }
@@ -1411,13 +1411,13 @@ public class BiDiDriver014AnalyzerTests
                     public void TestMethod(List<string> ids)
                     {
                         var lambda = new SetTimeZoneOverrideCommandParameters();
-                        ids.ForEach(id => lambda.Contexts.Add(id));
+                        ids.ForEach(id => lambda.BrowsingContextIds.Add(id));
 
                         var grouped = new SetTimeZoneOverrideCommandParameters();
-                        ids.ForEach(grouped.Contexts.Add);
+                        ids.ForEach(grouped.BrowsingContextIds.Add);
 
                         var passed = new SetTimeZoneOverrideCommandParameters();
-                        Fill(passed.Contexts);
+                        Fill(passed.BrowsingContextIds);
 
                         var deconstructed = new SetTimeZoneOverrideCommandParameters();
                         (deconstructed.TimeZone, _) = ("UTC", 0);
@@ -1448,12 +1448,12 @@ public class BiDiDriver014AnalyzerTests
                     {
                         var parameters = {|#0:new SetTimeZoneOverrideCommandParameters()|};
                         string? zone = parameters.TimeZone;
-                        if (parameters.Contexts.Count > 0)
+                        if (parameters.BrowsingContextIds.Count > 0)
                         {
                             zone = null;
                         }
 
-                        return parameters.Contexts.Count;
+                        return parameters.BrowsingContextIds.Count;
                     }
                 }
             }
@@ -1529,7 +1529,7 @@ public class BiDiDriver014AnalyzerTests
                         await driver.Emulation.SetTimeZoneOverrideAsync(parenthesized);
 
                         var member = new SetTimeZoneOverrideCommandParameters();
-                        member.Contexts!.Add("context");
+                        member.BrowsingContextIds!.Add("context");
                         await driver.Emulation.SetTimeZoneOverrideAsync(member);
                     }
                 }
@@ -1602,11 +1602,11 @@ public class BiDiDriver014AnalyzerTests
                         await driver.Emulation.SetTimeZoneOverrideAsync(assigned!);
 
                         var called = new SetTimeZoneOverrideCommandParameters();
-                        called?.Contexts.Add("context");
+                        called?.BrowsingContextIds.Add("context");
                         await driver.Emulation.SetTimeZoneOverrideAsync(called!);
 
                         var nested = new SetTimeZoneOverrideCommandParameters();
-                        nested?.Contexts?.Add("context");
+                        nested?.BrowsingContextIds?.Add("context");
                         await driver.Emulation.SetTimeZoneOverrideAsync(nested!);
                     }
 

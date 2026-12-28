@@ -105,7 +105,7 @@ public class AddPreloadScriptCommandParametersTests
     {
         AddPreloadScriptCommandParameters properties = new("myFunctionDeclaration")
         {
-            Contexts =
+            BrowsingContextIds =
             {
                 "context1",
                 "context2",
@@ -139,7 +139,7 @@ public class AddPreloadScriptCommandParametersTests
     {
         AddPreloadScriptCommandParameters properties = new("myFunctionDeclaration")
         {
-            UserContexts =
+            UserContextIds =
             {
                 "userContext1",
                 "userContext2",

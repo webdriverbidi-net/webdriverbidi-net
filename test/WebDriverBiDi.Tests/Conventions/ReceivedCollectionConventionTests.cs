@@ -70,7 +70,7 @@ public class ReceivedCollectionConventionTests
         [
             "WebDriverBiDi.Script.GetRealmsCommandResult.SerializableRealms",
             "WebDriverBiDi.Script.StackTrace.SerializableCallFrames",
-            "WebDriverBiDi.Network.BaseNetworkEventArgs.SerializableIntercepts",
+            "WebDriverBiDi.Network.BaseNetworkEventArgs.SerializableInterceptIds",
             "WebDriverBiDi.Session.ManualProxyConfigurationResult.SerializableNoProxyAddresses",
             "WebDriverBiDi.Script.NodeProperties.SerializableAttributes",
         ];
@@ -125,7 +125,7 @@ public class ReceivedCollectionConventionTests
 
             // Members are collected from their declaring type, so a base class that no member is typed
             // as must still be walked; otherwise a member declared on a shared base (such as
-            // BaseNetworkEventArgs.SerializableIntercepts, inherited by all five network events) is
+            // BaseNetworkEventArgs.SerializableInterceptIds, inherited by all five network events) is
             // never examined and this convention silently guards nothing for it.
             if (current.BaseType is Type baseType && LibraryAssemblies.Declare(baseType))
             {

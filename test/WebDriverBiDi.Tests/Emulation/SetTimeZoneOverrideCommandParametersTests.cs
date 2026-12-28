@@ -50,7 +50,7 @@ public class SetTimeZoneOverrideCoordinatesCommandParametersTests
     {
         SetTimeZoneOverrideCommandParameters properties = new()
         {
-            Contexts =
+            BrowsingContextIds =
             {
                 "context1",
                 "context2",
@@ -84,7 +84,7 @@ public class SetTimeZoneOverrideCoordinatesCommandParametersTests
     {
         SetTimeZoneOverrideCommandParameters properties = new()
         {
-            UserContexts =
+            UserContextIds =
             {
                 "userContext1",
                 "userContext2",
@@ -120,8 +120,8 @@ public class SetTimeZoneOverrideCoordinatesCommandParametersTests
         Assert.NotNull(properties);
 
         Assert.Null(properties.TimeZone);
-        Assert.Empty(properties.Contexts);
-        Assert.Empty(properties.UserContexts);
+        Assert.Empty(properties.BrowsingContextIds);
+        Assert.Empty(properties.UserContextIds);
     }
 
     [Fact]

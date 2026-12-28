@@ -2440,7 +2440,7 @@ public class BiDiDriver015AnalyzerTests
                     public async Task TestMethod()
                     {
                         BiDiDriver driver = new BiDiDriver();
-                        await driver.Session.SubscribeAsync(new {|CS1729:SubscribeCommandParameters|} { Contexts = { "context" } });
+                        await driver.Session.SubscribeAsync(new {|CS1729:SubscribeCommandParameters|} { BrowsingContextIds = { "context" } });
                     }
                 }
             }

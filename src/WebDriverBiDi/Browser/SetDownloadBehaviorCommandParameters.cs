@@ -52,7 +52,7 @@ public class SetDownloadBehaviorCommandParameters : CommandParameters<SetDownloa
     /// the command.
     /// </remarks>
     [JsonIgnore]
-    public List<string> UserContexts { get; } = [];
+    public List<string> UserContextIds { get; } = [];
 
     /// <summary>
     /// Gets the list of user contexts for which to set the download behavior, for serialization purposes.
@@ -60,16 +60,16 @@ public class SetDownloadBehaviorCommandParameters : CommandParameters<SetDownloa
     [JsonPropertyName("userContexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<string>? SerializableUserContexts
+    internal List<string>? SerializableUserContextIds
     {
         get
         {
-            if (this.UserContexts.Count == 0)
+            if (this.UserContextIds.Count == 0)
             {
                 return null;
             }
 
-            return this.UserContexts;
+            return this.UserContextIds;
         }
     }
 }

@@ -29,11 +29,11 @@ public class ContextCreatedEventArgsTests
         Assert.Equal("http://example.com", eventArgs.Url);
         Assert.Equal("myClientWindowId", eventArgs.ClientWindowId);
         Assert.Equal("myUserContextId", eventArgs.UserContextId);
-        Assert.Equal("openerContext", eventArgs.OriginalOpener);
+        Assert.Equal("openerContext", eventArgs.OriginalOpenerId);
         Assert.False(eventArgs.HasPlannedNavigation);
         Assert.NotNull(eventArgs.Children);
         Assert.Empty(eventArgs.Children);
-        Assert.Null(eventArgs.Parent);
+        Assert.Null(eventArgs.ParentId);
         Assert.Null(eventArgs.Title);
     }
 
@@ -96,7 +96,7 @@ public class ContextCreatedEventArgsTests
         Assert.NotNull(eventArgs.Children);
         Assert.Single(eventArgs.Children);
         Assert.Equal("childContextId", eventArgs.Children[0].BrowsingContextId);
-        Assert.Null(eventArgs.Parent);
+        Assert.Null(eventArgs.ParentId);
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public class ContextCreatedEventArgsTests
         Assert.NotNull(eventArgs);
 
         Assert.Equal("myContextId", eventArgs.BrowsingContextId);
-        Assert.Equal("parentContextId", eventArgs.Parent);
+        Assert.Equal("parentContextId", eventArgs.ParentId);
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public class ContextCreatedEventArgsTests
         Assert.NotNull(eventArgs);
 
         Assert.Equal("myContextId", eventArgs.BrowsingContextId);
-        Assert.Null(eventArgs.OriginalOpener);
+        Assert.Null(eventArgs.OriginalOpenerId);
     }
 
     [Fact]

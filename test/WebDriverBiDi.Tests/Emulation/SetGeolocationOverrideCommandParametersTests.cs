@@ -20,8 +20,8 @@ public class SetGeolocationOverrideCommandParametersTests
         Assert.IsType<SetGeolocationOverrideCommandParameters>(properties, exactMatch: false);
 
         Assert.Null(((SetGeolocationOverrideCoordinatesCommandParameters)properties).Coordinates);
-        Assert.Empty(properties.Contexts);
-        Assert.Empty(properties.UserContexts);
+        Assert.Empty(properties.BrowsingContextIds);
+        Assert.Empty(properties.UserContextIds);
     }
 
     [Fact]

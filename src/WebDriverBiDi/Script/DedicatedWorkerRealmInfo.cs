@@ -26,7 +26,7 @@ public record DedicatedWorkerRealmInfo : RealmInfo
     /// Gets the read-only list of IDs of realms that are owners of this realm.
     /// </summary>
     [JsonIgnore]
-    public IList<string> Owners => this.SerializableOwners.AsReadOnly();
+    public IList<string> OwnerIds => this.SerializableOwnerIds.AsReadOnly();
 
     /// <summary>
     /// Gets or sets the list of IDs of realms that are owners of this realm for serialization purposes.
@@ -35,5 +35,5 @@ public record DedicatedWorkerRealmInfo : RealmInfo
     [JsonRequired]
     [JsonInclude]
     [JsonConverter(typeof(NonNullElementListJsonConverter<string>))]
-    internal List<string> SerializableOwners { get; set; } = [];
+    internal List<string> SerializableOwnerIds { get; set; } = [];
 }

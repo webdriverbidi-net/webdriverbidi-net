@@ -437,7 +437,7 @@ try
         using EventObserver<PausedEventArgs> pausedObserver = debuggingModule.OnPaused.AddObserver(e => pausedSource.TrySetResult(e));
         await driver.Session.SubscribeAsync(new SubscribeCommandParameters(debuggingModule.OnPaused.EventName));
         SetDebuggerEnabledCommandParameters enableParams = new() { IsDebuggerEnabled = true };
-        enableParams.Contexts.Add(contextId);
+        enableParams.BrowsingContextIds.Add(contextId);
         await debuggingModule.SetDebuggerEnabledAsync(enableParams);
 
         Task<EvaluateResult> pausedEvaluation = driver.Script.EvaluateAsync(new EvaluateCommandParameters("(function probe(count) { debugger; let later = 1; return count * 2; })(21)", new ContextTarget(contextId), true));

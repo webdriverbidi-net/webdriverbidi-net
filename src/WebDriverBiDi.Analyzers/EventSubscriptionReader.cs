@@ -254,7 +254,7 @@ internal static class EventSubscriptionReader
         // target-typed new(...) equivalents.
         // Events is exposed as a mutable list, so an object initializer can add to the set the
         // constructor arguments established. An initializer leaves the event set intact only when
-        // every one of its elements assigns some other member (Contexts or UserContexts); anything
+        // every one of its elements assigns some other member (BrowsingContextIds or UserContextIds); anything
         // else — an assignment to Events, or a collection-initializer element, which adds an event
         // directly — puts events into the set that are not written in the constructor arguments.
         if (objectCreation.Initializer != null && MayExtendEventList(objectCreation.Initializer))

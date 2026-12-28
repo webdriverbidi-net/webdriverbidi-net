@@ -78,7 +78,7 @@ exception. The rule, keyed to the WebDriver BiDi CDDL of the member being serial
   array is never sent. This applies whether the CDDL is `[+x]` (where an empty array would be
   rejected) or `[*x]` (where the spec treats an absent field and an empty array identically,
   e.g. `addIntercept` "urlPatterns … if present, or an empty list otherwise"). Examples:
-  `Contexts`/`UserContexts` throughout, `LocateNodesCommandParameters.StartNodes`,
+  `BrowsingContextIds`/`UserContextIds` throughout, `LocateNodesCommandParameters.StartNodes`,
   `CallFunctionCommandParameters.Arguments`, `AddPreloadScriptCommandParameters.Arguments`,
   `AddInterceptCommandParameters.UrlPatterns`, `PrintCommandParameters.PageRanges`, the
   Bluetooth `Simulate*ResponseCommandParameters.Data` lists.

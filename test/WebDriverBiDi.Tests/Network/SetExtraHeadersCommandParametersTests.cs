@@ -67,7 +67,7 @@ public class SetExtraHeadersCommandParametersTests
     {
         SetExtraHeadersCommandParameters properties = new()
         {
-            Contexts = { "myContext" }
+            BrowsingContextIds = { "myContext" }
         };
         properties.Headers.Add(new Header("X-Extra-Header", "headerValue"));
         string json = JsonSerializer.Serialize(properties);
@@ -110,7 +110,7 @@ public class SetExtraHeadersCommandParametersTests
     {
         SetExtraHeadersCommandParameters properties = new()
         {
-            UserContexts = { "myUserContext" }
+            UserContextIds = { "myUserContext" }
         };
         properties.Headers.Add(new Header("X-Extra-Header", "headerValue"));
         string json = JsonSerializer.Serialize(properties);

@@ -39,7 +39,7 @@ public record ContextDestroyedEventArgs : WebDriverBiDiEventArgs
     /// <summary>
     /// Gets the browsing context ID of the original opener of this browsing context.
     /// </summary>
-    public string? OriginalOpener => this.info.OriginalOpener;
+    public string? OriginalOpenerId => this.info.OriginalOpenerId;
 
     /// <summary>
     /// Gets the URL of the browsing context.
@@ -56,7 +56,7 @@ public record ContextDestroyedEventArgs : WebDriverBiDiEventArgs
     /// <summary>
     /// Gets the browsing context ID of the parent browsing context.
     /// </summary>
-    public string? Parent => this.info.Parent;
+    public string? ParentId => this.info.ParentId;
 
     /// <summary>
     /// Gets the title of the document located in the browsing context for top-level

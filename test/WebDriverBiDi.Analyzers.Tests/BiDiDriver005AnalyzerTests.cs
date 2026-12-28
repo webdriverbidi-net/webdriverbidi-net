@@ -2574,7 +2574,7 @@ public class BiDiDriver005AnalyzerTests
 
                 public SubscribeCommandParameters(string[] events) { }
 
-                public string[] Contexts { get; set; } = new string[0];
+                public string[] BrowsingContextIds { get; set; } = new string[0];
 
                 public void Add(string eventName) => this.events.Add(eventName);
 
@@ -3246,7 +3246,7 @@ public class BiDiDriver005AnalyzerTests
                     public async Task SetupAsync()
                     {
                         BiDiDriver driver = new BiDiDriver();
-                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters { Contexts = new string[0] });
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters { BrowsingContextIds = new string[0] });
                         using EventObserver<EntryAddedEventArgs> observer =
                             {|#0:driver.Log.OnEntryAdded.AddObserver(e => Task.CompletedTask)|};
                     }
