@@ -614,8 +614,8 @@ public static class CoreConceptsSamples
             // Use the reference in another script call
             CallFunctionCommandParameters clickParams = new CallFunctionCommandParameters(
                 "(element) => element.click()",
-                target,
-                false);
+                false,
+                target);
             clickParams.Arguments.Add(elementRef);
             await driver.Script.CallFunctionAsync(clickParams);
         }
@@ -632,8 +632,8 @@ public static class CoreConceptsSamples
         #region CreatingLocalValues
         CallFunctionCommandParameters @params = new CallFunctionCommandParameters(
             "(a, b, c) => a + b + c.length",
-            new ContextTarget(contextId),
-            true);
+            true,
+            new ContextTarget(contextId));
 
         // Add arguments as local values
         @params.Arguments.Add(LocalValue.Number(5));

@@ -30,8 +30,8 @@ public record ChannelValue : LocalValue
     public string Type { get; } = "channel";
 
     /// <summary>
-    /// Gets the value of this ChannelValue.
+    /// Gets or sets the value of this ChannelValue.
     /// </summary>
     [JsonPropertyName("value")]
-    public ChannelProperties Value { get; }
+    public ChannelProperties Value { get; set; }
 }

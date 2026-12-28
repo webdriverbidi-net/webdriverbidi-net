@@ -103,7 +103,7 @@ public class ElementStateInspector
         {
             Sandbox = this.sandboxName,
         };
-        CallFunctionCommandParameters visibilityFunctionParams = new(visibleFunctionDefinition, contextTarget, true);
+        CallFunctionCommandParameters visibilityFunctionParams = new(visibleFunctionDefinition, true, contextTarget);
         visibilityFunctionParams.Arguments.Add(element);
         EvaluateResult visibilityScriptResult = await this.driver.Script.CallFunctionAsync(visibilityFunctionParams).ConfigureAwait(false);
         if (visibilityScriptResult.ResultType == EvaluateResultType.Exception)
@@ -132,7 +132,7 @@ public class ElementStateInspector
         {
             Sandbox = this.sandboxName,
         };
-        CallFunctionCommandParameters visibilityFunctionParams = new(visibleFunctionDefinition, contextTarget, true);
+        CallFunctionCommandParameters visibilityFunctionParams = new(visibleFunctionDefinition, true, contextTarget);
         visibilityFunctionParams.Arguments.Add(element);
         EvaluateResult visibilityScriptResult = await this.driver.Script.CallFunctionAsync(visibilityFunctionParams).ConfigureAwait(false);
         if (visibilityScriptResult.ResultType == EvaluateResultType.Exception)
@@ -163,7 +163,7 @@ public class ElementStateInspector
         {
             Sandbox = this.sandboxName,
         };
-        CallFunctionCommandParameters waitFunctionParams = new(waitFunctionDefinition, contextTarget, true);
+        CallFunctionCommandParameters waitFunctionParams = new(waitFunctionDefinition, true, contextTarget);
         waitFunctionParams.Arguments.Add(element);
         waitFunctionParams.Arguments.Add(LocalValue.String(interactionType.ToString().ToLowerInvariant()));
         waitFunctionParams.Arguments.Add(LocalValue.Number(int.MaxValue));

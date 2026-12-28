@@ -33,4 +33,12 @@ public class ChannelValueTests
         ChannelValue copy = value with { };
         Assert.Equal(value, copy);
     }
+
+    [Fact]
+    public void TestCanSetValue()
+    {
+        ChannelProperties value = new("myOtherChannel");
+        ChannelValue properties = new(new ChannelProperties("myChannel")) { Value = value };
+        Assert.Same(value, properties.Value);
+    }
 }

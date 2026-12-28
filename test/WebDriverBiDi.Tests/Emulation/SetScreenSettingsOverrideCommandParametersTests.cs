@@ -28,11 +28,11 @@ public class SetScreenSettingsOverrideCommandParametersTests
     }
 
     [Fact]
-    public void TestCanSerializeParametersWithDefaultScreenArea()
+    public void TestCanSerializeParametersWithZeroSizedScreenArea()
     {
         SetScreenSettingsOverrideCommandParameters properties = new()
         {
-            ScreenArea = new(),
+            ScreenArea = new(0, 0),
         };
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -64,11 +64,7 @@ public class SetScreenSettingsOverrideCommandParametersTests
     {
         SetScreenSettingsOverrideCommandParameters properties = new()
         {
-            ScreenArea = new()
-            {
-                Width = 1280,
-                Height = 1024,
-            },
+            ScreenArea = new(1280, 1024),
         };
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);

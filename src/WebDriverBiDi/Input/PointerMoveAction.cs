@@ -16,9 +16,13 @@ public class PointerMoveAction : PointerAction, IPointerSourceAction
     /// <summary>
     /// Initializes a new instance of the <see cref="PointerMoveAction"/> class.
     /// </summary>
-    public PointerMoveAction()
+    /// <param name="x">The horizontal distance of the move, measured in pixels from the origin point.</param>
+    /// <param name="y">The vertical distance of the move, measured in pixels from the origin point.</param>
+    public PointerMoveAction(double x, double y)
         : base()
     {
+        this.X = x;
+        this.Y = y;
     }
 
     /// <summary>
@@ -32,14 +36,14 @@ public class PointerMoveAction : PointerAction, IPointerSourceAction
     /// </summary>
     [JsonPropertyName("x")]
     [JsonConverter(typeof(FixedDoubleJsonConverter))]
-    public double X { get; set; } = 0;
+    public double X { get; set; }
 
     /// <summary>
     /// Gets or sets the vertical distance of the move, measured in pixels from the origin point.
     /// </summary>
     [JsonPropertyName("y")]
     [JsonConverter(typeof(FixedDoubleJsonConverter))]
-    public double Y { get; set; } = 0;
+    public double Y { get; set; }
 
     /// <summary>
     /// Gets or sets the duration of the move.

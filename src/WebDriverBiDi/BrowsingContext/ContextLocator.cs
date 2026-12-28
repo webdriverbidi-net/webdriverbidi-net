@@ -23,7 +23,7 @@ public class ContextLocator : Locator
     public ContextLocator(string browsingContextId)
         : base()
     {
-        this.contextAttributes["context"] = browsingContextId;
+        this.BrowsingContextId = browsingContextId;
     }
 
     /// <summary>
@@ -33,10 +33,10 @@ public class ContextLocator : Locator
     public override string Type => this.type;
 
     /// <summary>
-    /// Gets the browsing context for which to get the context node.
+    /// Gets or sets the ID of the browsing context for which to get the context node.
     /// </summary>
     [JsonIgnore]
-    public string BrowsingContextId => this.contextAttributes["context"];
+    public string BrowsingContextId { get => this.contextAttributes["context"]; set => this.contextAttributes["context"] = value; }
 
     /// <summary>
     /// Gets the context attributes to use in locating nodes, for serialization purposes.

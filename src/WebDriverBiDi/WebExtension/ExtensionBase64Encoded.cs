@@ -17,17 +17,10 @@ public class ExtensionBase64Encoded : ExtensionData
     /// <summary>
     /// Initializes a new instance of the <see cref="ExtensionBase64Encoded"/> class.
     /// </summary>
-    public ExtensionBase64Encoded()
+    /// <param name="value">A web extension zip archive represented as a base64-encoded string.</param>
+    public ExtensionBase64Encoded(string value)
     {
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="ExtensionBase64Encoded"/> class.
-    /// </summary>
-    /// <param name="extensionValue">A web extension zip archive represented as a base64-encoded string.</param>
-    public ExtensionBase64Encoded(string extensionValue)
-    {
-        this.Value = extensionValue;
+        this.Value = value;
     }
 
     /// <summary>
@@ -40,5 +33,5 @@ public class ExtensionBase64Encoded : ExtensionData
     /// Gets or sets a web extension zip archive represented as a base64-encoded string.
     /// </summary>
     [JsonPropertyName("value")]
-    public string Value { get; set; } = string.Empty;
+    public string Value { get; set; }
 }

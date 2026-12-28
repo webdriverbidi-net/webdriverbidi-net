@@ -14,19 +14,22 @@ using System.Text.Json.Serialization;
 public class UnsubscribeByAttributesCommandParameters : UnsubscribeCommandParameters
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="UnsubscribeByAttributesCommandParameters"/> class for a single event.
+    /// Initializes a new instance of the <see cref="UnsubscribeByAttributesCommandParameters"/> class.
     /// </summary>
     /// <param name="eventName">The event from which to unsubscribe.</param>
-    public UnsubscribeByAttributesCommandParameters(string eventName)
-        : this([eventName])
+    /// <param name="additionalEventNames">The additional events from which to unsubscribe.</param>
+    public UnsubscribeByAttributesCommandParameters(string eventName, params string[] additionalEventNames)
+        : base()
     {
+        this.Events.Add(eventName);
+        this.Events.AddRange(additionalEventNames);
     }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UnsubscribeByAttributesCommandParameters"/> class.
     /// </summary>
-    /// <param name="events">The list of events from which to unsubscribe.</param>
-    public UnsubscribeByAttributesCommandParameters(IList<string> events)
+    /// <param name="events">The events from which to unsubscribe.</param>
+    public UnsubscribeByAttributesCommandParameters(IEnumerable<string> events)
         : base()
     {
         this.Events.AddRange(events);

@@ -10,35 +10,28 @@ using System.Text.Json.Serialization;
 /// <summary>
 /// A request header describing a cookie.
 /// </summary>
-public class CookieHeader
+public partial class CookieHeader
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="CookieHeader"/> class.
     /// </summary>
-    public CookieHeader()
-    {
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="CookieHeader"/> class with the specified name and string value.
-    /// </summary>
     /// <param name="name">The name of the cookie.</param>
-    /// <param name="value">The string value of the cookie.</param>
-    public CookieHeader(string name, string value)
+    /// <param name="value">The value of the cookie.</param>
+    public CookieHeader(string name, BytesValue value)
     {
         this.Name = name;
-        this.Value = BytesValue.FromString(value);
+        this.Value = value;
     }
 
     /// <summary>
     /// Gets or sets the name of the cookie.
     /// </summary>
     [JsonPropertyName("name")]
-    public string Name { get; set; } = string.Empty;
+    public string Name { get; set; }
 
     /// <summary>
     /// Gets or sets the value of the cookie.
     /// </summary>
     [JsonPropertyName("value")]
-    public BytesValue Value { get; set; } = BytesValue.Empty;
+    public BytesValue Value { get; set; }
 }

@@ -18,13 +18,11 @@ public class SimulateAdvertisementScanEntry
     /// Initializes a new instance of the <see cref="SimulateAdvertisementScanEntry"/> class.
     /// </summary>
     /// <param name="deviceAddress">The physical address of the simulated Bluetooth peripheral.</param>
-    /// <param name="receivedSignalStrengthIndicator">The simulated strength of signal, as expressed in dBm.</param>
-    /// <param name="scanRecord">The <see cref="ScanRecord"/> representing the data for this scan for Bluetooth devices.</param>
-    public SimulateAdvertisementScanEntry(string deviceAddress, double receivedSignalStrengthIndicator, ScanRecord scanRecord)
+    /// <param name="rssi">The simulated strength of signal, as expressed in dBm.</param>
+    public SimulateAdvertisementScanEntry(string deviceAddress, double rssi)
     {
         this.DeviceAddress = deviceAddress;
-        this.Rssi = receivedSignalStrengthIndicator;
-        this.ScanRecord = scanRecord;
+        this.Rssi = rssi;
     }
 
     /// <summary>
@@ -49,5 +47,5 @@ public class SimulateAdvertisementScanEntry
     /// Gets or sets the scan record data for this advertisement scan entry.
     /// </summary>
     [JsonPropertyName("scanRecord")]
-    public ScanRecord ScanRecord { get; set; }
+    public ScanRecord ScanRecord { get; set; } = new();
 }

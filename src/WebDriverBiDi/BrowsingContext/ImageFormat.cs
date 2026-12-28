@@ -16,16 +16,17 @@ public class ImageFormat
     /// <summary>
     /// Initializes a new instance of the <see cref="ImageFormat"/> class.
     /// </summary>
-    public ImageFormat()
+    /// <param name="type">The MIME type of the image format, such as "image/png".</param>
+    public ImageFormat(string type)
     {
+        this.Type = type;
     }
 
     /// <summary>
-    /// Gets or sets the MIME type of the image format. The initial value is "image/png"; the
-    /// member is always sent, as the protocol makes it required within an image format.
+    /// Gets or sets the MIME type of the image format, such as "image/png".
     /// </summary>
     [JsonPropertyName("type")]
-    public string Type { get; set; } = "image/png";
+    public string Type { get; set; }
 
     /// <summary>
     /// Gets or sets the quality of the image format.

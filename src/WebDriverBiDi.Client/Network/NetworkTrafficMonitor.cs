@@ -236,7 +236,8 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
             starting.AuthInterceptId = (await network.AddInterceptAsync(intercept, cancellationToken: cancellationToken).ConfigureAwait(false)).InterceptId;
         }
 
-        SubscribeCommandParameters subscribe = new(subscribedEvents, starting.BrowsingContextIds.Length > 0 ? [.. starting.BrowsingContextIds] : null);
+        SubscribeCommandParameters subscribe = new(subscribedEvents);
+        subscribe.Contexts.AddRange(starting.BrowsingContextIds);
         starting.SubscriptionId = (await this.driver.Session.SubscribeAsync(subscribe, cancellationToken: cancellationToken).ConfigureAwait(false)).SubscriptionId;
     }
 
@@ -286,7 +287,7 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
         if (this.pendingRequests.Count < current.MaxRetainedRequests)
         {
             Task<GetDataCommandResult>? requestBody = current.CollectorId is not null && e.Request.BodySize > 0
-                ? Task.Run(() => this.driver.Network.GetDataAsync(new GetDataCommandParameters(requestId, DataType.Request) { CollectorId = current.CollectorId, DisownCollectedData = true }))
+                ? Task.Run(() => this.driver.Network.GetDataAsync(new GetDataCommandParameters(DataType.Request, requestId) { CollectorId = current.CollectorId, DisownCollectedData = true }))
                 : null;
             this.pendingRequests[GetRequestKey(requestId, e.RedirectCount)] = new NetworkRequest(e.Request, e.Timestamp, e.RedirectCount, e.BrowsingContextId, e.NavigationId, requestBody);
         }
@@ -321,7 +322,7 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
 
         // A redirect's body is not kept by browsers, and the collector holds data for the chain's final response only.
         Task<GetDataCommandResult>? responseBody = current.CollectorId is not null && !IsRedirect(e.Response.Status)
-            ? Task.Run(() => this.driver.Network.GetDataAsync(new GetDataCommandParameters(requestId, DataType.Response) { CollectorId = current.CollectorId, DisownCollectedData = true }))
+            ? Task.Run(() => this.driver.Network.GetDataAsync(new GetDataCommandParameters(DataType.Response, requestId) { CollectorId = current.CollectorId, DisownCollectedData = true }))
             : null;
         networkRequest.SetResponseReceived(e.Response, e.Request.Timings, responseBody);
     }

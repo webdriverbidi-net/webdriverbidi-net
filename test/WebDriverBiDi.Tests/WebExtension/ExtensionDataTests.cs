@@ -28,9 +28,9 @@ public class ExtensionDataTests
     }
 
     [Fact]
-    public void TestCanSerializeExtensionPathExtensionDataWithNoArgs()
+    public void TestCanSerializeExtensionPathExtensionDataSetAfterConstruction()
     {
-        ExtensionPath value = new();
+        ExtensionPath value = new("myPath") { Path = "myOtherValue" };
         string json = JsonSerializer.Serialize(value);
         JObject parsed = JObject.Parse(json);
 
@@ -46,7 +46,7 @@ public class ExtensionDataTests
         JToken? path = parsed["path"];
         Assert.NotNull(path);
         Assert.Equal(JTokenType.String, path.Type);
-        Assert.Equal(string.Empty, path.Value<string>());
+        Assert.Equal("myOtherValue", path.Value<string>());
     }
 
     [Fact]
@@ -72,9 +72,9 @@ public class ExtensionDataTests
     }
 
     [Fact]
-    public void TestCanSerializeExtensionArchivePathExtensionDataWithNoArgs()
+    public void TestCanSerializeExtensionArchivePathExtensionDataSetAfterConstruction()
     {
-        ExtensionArchivePath value = new();
+        ExtensionArchivePath value = new("myPath.zip") { Path = "myOtherValue" };
         string json = JsonSerializer.Serialize(value);
         JObject parsed = JObject.Parse(json);
 
@@ -90,7 +90,7 @@ public class ExtensionDataTests
         JToken? path = parsed["path"];
         Assert.NotNull(path);
         Assert.Equal(JTokenType.String, path.Type);
-        Assert.Equal(string.Empty, path.Value<string>());
+        Assert.Equal("myOtherValue", path.Value<string>());
     }
 
     [Fact]
@@ -116,9 +116,9 @@ public class ExtensionDataTests
     }
 
     [Fact]
-    public void TestCanSerializeExtensionBase64EncodedExtensionDataWithNoArgs()
+    public void TestCanSerializeExtensionBase64EncodedExtensionDataSetAfterConstruction()
     {
-        ExtensionBase64Encoded value = new();
+        ExtensionBase64Encoded value = new("Base64 Encoded Data") { Value = "myOtherValue" };
         string json = JsonSerializer.Serialize(value);
         JObject parsed = JObject.Parse(json);
 
@@ -134,6 +134,6 @@ public class ExtensionDataTests
         JToken? valueToken = parsed["value"];
         Assert.NotNull(valueToken);
         Assert.Equal(JTokenType.String, valueToken.Type);
-        Assert.Equal(string.Empty, valueToken.Value<string>());
+        Assert.Equal("myOtherValue", valueToken.Value<string>());
     }
 }

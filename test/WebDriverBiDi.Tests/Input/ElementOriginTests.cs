@@ -50,4 +50,11 @@ public class ElementOriginTests
         Assert.Equal(JTokenType.String, sharedId.Type);
         Assert.Equal("testSharedId", sharedId.Value<string>());
     }
+
+    [Fact]
+    public void TestCanSetElement()
+    {
+        ElementOrigin properties = new(new SharedReference("mySharedId")) { Element = new SharedReference("myOtherSharedId") };
+        Assert.Equal("""{"type":"element","element":{"sharedId":"myOtherSharedId"}}""", JsonSerializer.Serialize(properties));
+    }
 }

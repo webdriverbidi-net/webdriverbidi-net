@@ -91,8 +91,8 @@ public class ScriptSamples
 
         CallFunctionCommandParameters parameters = new CallFunctionCommandParameters(
             functionDefinition,
-            new ContextTarget(contextId),
-            true);
+            true,
+            new ContextTarget(contextId));
         parameters.Arguments.Add(LocalValue.Number(5));
         parameters.Arguments.Add(LocalValue.Number(10));
 
@@ -128,8 +128,8 @@ public class ScriptSamples
 
             CallFunctionCommandParameters parameters = new CallFunctionCommandParameters(
                 functionDefinition,
-                new ContextTarget(contextId),
-                false);
+                false,
+                new ContextTarget(contextId));
             parameters.Arguments.Add(element.ToSharedReference());
 
             await driver.Script.CallFunctionAsync(parameters);
@@ -164,8 +164,8 @@ public class ScriptSamples
 
             CallFunctionCommandParameters parameters = new CallFunctionCommandParameters(
                 functionDefinition,
-                new ContextTarget(contextId),
-                false);
+                false,
+                new ContextTarget(contextId));
             parameters.Arguments.Add(divElement.ToSharedReference());
             parameters.Arguments.Add(LocalValue.String("class"));
 
@@ -573,8 +573,8 @@ public class ScriptSamples
         #region LocalValuePrimitives
         CallFunctionCommandParameters parameters = new CallFunctionCommandParameters(
             "(str, num, bool) => ({ str, num, bool })",
-            new ContextTarget(contextId),
-            true);
+            true,
+            new ContextTarget(contextId));
 
         parameters.Arguments.Add(LocalValue.String("Hello"));
         parameters.Arguments.Add(LocalValue.Number(42));
@@ -755,8 +755,8 @@ public class ScriptSamples
 
         CallFunctionCommandParameters parameters = new CallFunctionCommandParameters(
             functionDefinition,
-            new ContextTarget(contextId),
-            true  // awaitPromise = true
+            true,  // awaitPromise = true
+            new ContextTarget(contextId)
         );
 
         EvaluateResult result = await driver.Script.CallFunctionAsync(parameters);
@@ -822,8 +822,8 @@ public class ScriptSamples
         // Click element
         CallFunctionCommandParameters clickParams = new CallFunctionCommandParameters(
             "(element) => element.click()",
-            new ContextTarget(contextId),
-            false);
+            false,
+            new ContextTarget(contextId));
         clickParams.Arguments.Add(element.ToSharedReference());
         await driver.Script.CallFunctionAsync(clickParams);
         #endregion
@@ -851,8 +851,8 @@ public class ScriptSamples
 
         CallFunctionCommandParameters parameters = new CallFunctionCommandParameters(
             functionDefinition,
-            new ContextTarget(contextId),
-            false);
+            false,
+            new ContextTarget(contextId));
         parameters.Arguments.Add(elementReference);
 
         EvaluateResult result = await driver.Script.CallFunctionAsync(parameters);

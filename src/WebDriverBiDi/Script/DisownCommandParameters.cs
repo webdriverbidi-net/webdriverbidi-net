@@ -10,17 +10,15 @@ using System.Text.Json.Serialization;
 /// <summary>
 /// Provides parameters for the script.disown command.
 /// </summary>
-public class DisownCommandParameters : CommandParameters<DisownCommandResult>
+public partial class DisownCommandParameters : CommandParameters<DisownCommandResult>
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="DisownCommandParameters"/> class.
     /// </summary>
     /// <param name="target">The script target containing handles to disown.</param>
-    /// <param name="handleValues">The handles to disown.</param>
-    public DisownCommandParameters(Target target, params string[] handleValues)
+    public DisownCommandParameters(Target target)
     {
         this.Target = target;
-        this.Handles.AddRange(handleValues);
     }
 
     /// <summary>

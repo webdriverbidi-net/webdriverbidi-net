@@ -6737,7 +6737,7 @@ public class TransportTests
 
         // The writer starts no object or array at the maximum depth itself, so the deepest value it writes is
         // one level shallower than the deepest the reader accepts. Each nested array uses two levels.
-        CallFunctionCommandParameters parameters = new("() => {}", new ContextTarget("context"), true);
+        CallFunctionCommandParameters parameters = new("() => {}", true, new ContextTarget("context"));
         parameters.Arguments.Add(CreateNestedLocalValue((MaxJsonDepth - 6) / 2));
         Command command = await transport.SendCommandAsync(parameters, TestContext.Current.CancellationToken);
 
@@ -6751,7 +6751,7 @@ public class TransportTests
         await using Transport transport = new(connection);
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
 
-        CallFunctionCommandParameters parameters = new("() => {}", new ContextTarget("context"), true);
+        CallFunctionCommandParameters parameters = new("() => {}", true, new ContextTarget("context"));
         parameters.Arguments.Add(CreateNestedLocalValue(MaxJsonDepth / 2));
         WebDriverBiDiSerializationException exception = await Assert.ThrowsAsync<WebDriverBiDiSerializationException>(() => transport.SendCommandAsync(parameters, TestContext.Current.CancellationToken));
 

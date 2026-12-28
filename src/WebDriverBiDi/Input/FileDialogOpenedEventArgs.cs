@@ -46,7 +46,7 @@ public record FileDialogOpenedEventArgs : WebDriverBiDiEventArgs
 
     /// <summary>
     /// Gets the reference to the element that invoked the file dialog, if present. Call
-    /// <see cref="SharedReferenceInfo.ToSharedReference"/> on the returned value to obtain a mutable
+    /// <see cref="SharedReferenceInfoExtensions.ToSharedReference"/> on the returned value to obtain a mutable
     /// <see cref="SharedReference"/> for use as an argument to subsequent commands.
     /// </summary>
     [JsonPropertyName("element")]

@@ -115,7 +115,7 @@ public static class QuickReferenceSamples
         {
             Parameters = new PointerParameters { PointerType = PointerType.Mouse },
         };
-        mouseSource.Actions.Add(new PointerMoveAction { X = 100, Y = 100 });
+        mouseSource.Actions.Add(new PointerMoveAction(100, 100));
         mouseSource.Actions.Add(new PointerDownAction(0));
         mouseSource.Actions.Add(new PointerUpAction(0));
         p.Actions.Add(mouseSource);

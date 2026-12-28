@@ -14,19 +14,22 @@ using System.Text.Json.Serialization;
 public class UnsubscribeByIdsCommandParameters : UnsubscribeCommandParameters
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="UnsubscribeByIdsCommandParameters"/> class for a single subscription.
+    /// Initializes a new instance of the <see cref="UnsubscribeByIdsCommandParameters"/> class.
     /// </summary>
     /// <param name="subscriptionId">The ID of the subscription from which to unsubscribe.</param>
-    public UnsubscribeByIdsCommandParameters(string subscriptionId)
-        : this([subscriptionId])
+    /// <param name="additionalSubscriptionIds">The IDs of additional subscriptions from which to unsubscribe.</param>
+    public UnsubscribeByIdsCommandParameters(string subscriptionId, params string[] additionalSubscriptionIds)
+        : base()
     {
+        this.SubscriptionIds.Add(subscriptionId);
+        this.SubscriptionIds.AddRange(additionalSubscriptionIds);
     }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UnsubscribeByIdsCommandParameters"/> class.
     /// </summary>
-    /// <param name="subscriptionIds">The list of IDs of subscriptions from which to unsubscribe.</param>
-    public UnsubscribeByIdsCommandParameters(IList<string> subscriptionIds)
+    /// <param name="subscriptionIds">The IDs of the subscriptions from which to unsubscribe.</param>
+    public UnsubscribeByIdsCommandParameters(IEnumerable<string> subscriptionIds)
         : base()
     {
         this.SubscriptionIds.AddRange(subscriptionIds);

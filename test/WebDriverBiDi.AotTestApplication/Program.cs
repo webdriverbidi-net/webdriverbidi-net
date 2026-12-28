@@ -204,7 +204,7 @@ try
     // Call a function with arguments — this exercises the CallFunctionCommandParameters
     // serialization path, which resolves the ArgumentValue polymorphic type hierarchy
     // including RemoteReference subtypes (RemoteObjectReference, SharedReference).
-    CallFunctionCommandParameters callParams = new("(name) => `Hello, ${name}!`", new ContextTarget(contextId), true);
+    CallFunctionCommandParameters callParams = new("(name) => `Hello, ${name}!`", true, new ContextTarget(contextId));
     callParams.Arguments.Add(LocalValue.String("World"));
     EvaluateResult callResult = await driver.Script.CallFunctionAsync(callParams);
 
@@ -231,7 +231,7 @@ try
     }
 
     // LocalValue.Number(decimal) must serialize under the source-generated context (CQ-3).
-    CallFunctionCommandParameters decimalParams = new("(n) => n * 2", new ContextTarget(contextId), true);
+    CallFunctionCommandParameters decimalParams = new("(n) => n * 2", true, new ContextTarget(contextId));
     decimalParams.Arguments.Add(LocalValue.Number(2.5m));
     EvaluateResult decimalResult = await driver.Script.CallFunctionAsync(decimalParams);
     if (decimalResult is not EvaluateResultSuccess decimalSuccess)
@@ -284,8 +284,8 @@ try
     CallFunctionCommandParameters polymorphicParams = new(
         "(map, obj, pattern, when, big, list, unique) => "
             + "`${map.get('k')}|${obj.k}|${pattern.source}|${when.getUTCFullYear()}|${big}|${list.length}|${unique.size}`",
-        new ContextTarget(contextId),
-        true);
+        true,
+        new ContextTarget(contextId));
     polymorphicParams.Arguments.Add(LocalValue.Map(new Dictionary<string, LocalValue> { ["k"] = LocalValue.String("mapValue") }));
     polymorphicParams.Arguments.Add(LocalValue.Object(new Dictionary<string, LocalValue> { ["k"] = LocalValue.String("objectValue") }));
     polymorphicParams.Arguments.Add(LocalValue.RegExp("ab+c", "i"));
@@ -311,7 +311,7 @@ try
     // is the only command that reaches it.
     PerformActionsCommandParameters actionsParams = new(contextId);
     PointerSourceActions pointerActions = new("aot-pointer");
-    pointerActions.Actions.Add(new PointerMoveAction { X = 5, Y = 7, Origin = Origin.Viewport });
+    pointerActions.Actions.Add(new PointerMoveAction(5, 7) { Origin = Origin.Viewport });
     actionsParams.Actions.Add(pointerActions);
     await driver.Input.PerformActionsAsync(actionsParams);
     Console.WriteLine("performActions with a pointer move accepted.");
@@ -348,7 +348,7 @@ try
     // WheelScrollAction.SerializableOrigin, which, like the pointer move above, is object-typed.
     PerformActionsCommandParameters scrollParams = new(contextId);
     WheelSourceActions wheelActions = new("aot-wheel");
-    wheelActions.Actions.Add(new WheelScrollAction { DeltaY = 10, Origin = Origin.Element(headingResult.Nodes[0].ToSharedReference()) });
+    wheelActions.Actions.Add(new WheelScrollAction(0, 0, 0, 10) { Origin = Origin.Element(headingResult.Nodes[0].ToSharedReference()) });
     scrollParams.Actions.Add(wheelActions);
     await driver.Input.PerformActionsAsync(scrollParams);
     Console.WriteLine("performActions with a wheel scroll from an element origin accepted.");

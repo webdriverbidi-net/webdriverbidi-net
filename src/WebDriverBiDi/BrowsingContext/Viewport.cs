@@ -15,19 +15,12 @@ public class Viewport
     /// <summary>
     /// Initializes a new instance of the <see cref="Viewport"/> class.
     /// </summary>
-    [JsonConstructor]
-    public Viewport()
-        : this(false)
+    /// <param name="width">The width of the viewport.</param>
+    /// <param name="height">The height of the viewport.</param>
+    public Viewport(ulong width, ulong height)
     {
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="Viewport"/> class.
-    /// </summary>
-    /// <param name="useDefaultViewport">A value indicating whether the viewport should be reset to its default settings.</param>
-    private Viewport(bool useDefaultViewport)
-    {
-        this.IsResetViewport = useDefaultViewport;
+        this.Width = width;
+        this.Height = height;
     }
 
     /// <summary>
@@ -37,25 +30,25 @@ public class Viewport
     /// The returned instance is a sentinel: it serializes as <see langword="null"/> to request the
     /// default viewport, so any value assigned to <see cref="Height"/> or <see cref="Width"/> on it
     /// is ignored rather than sent. To set an explicit size, construct a <see cref="Viewport"/> with
-    /// the parameterless constructor instead.
+    /// its width and height instead.
     /// </remarks>
-    public static Viewport ResetToDefaultViewport => new(true);
-
-    /// <summary>
-    /// Gets or sets the height of the viewport.
-    /// </summary>
-    [JsonPropertyName("height")]
-    public ulong Height { get; set; } = 0;
+    public static Viewport ResetToDefaultViewport => new(0, 0) { IsResetViewport = true };
 
     /// <summary>
     /// Gets or sets the width of the viewport.
     /// </summary>
     [JsonPropertyName("width")]
-    public ulong Width { get; set; } = 0;
+    public ulong Width { get; set; }
+
+    /// <summary>
+    /// Gets or sets the height of the viewport.
+    /// </summary>
+    [JsonPropertyName("height")]
+    public ulong Height { get; set; }
 
     /// <summary>
     /// Gets a value indicating whether to reset the viewport to its default size.
     /// </summary>
     [JsonIgnore]
-    internal bool IsResetViewport { get; }
+    internal bool IsResetViewport { get; private set; }
 }

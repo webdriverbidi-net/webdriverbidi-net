@@ -237,7 +237,7 @@ public class NetworkModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         NetworkModule module = driver.Network;
 
-        DisownDataCommandParameters commandParameters = new("myCollectorId", "myRequestId", DataType.Response);
+        DisownDataCommandParameters commandParameters = new(DataType.Response, "myCollectorId", "myRequestId");
         DisownDataCommandResult result = await module.DisownDataAsync(commandParameters, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
@@ -293,7 +293,7 @@ public class NetworkModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         NetworkModule module = driver.Network;
 
-        GetDataCommandParameters commandParameters = new("myRequestId", DataType.Response);
+        GetDataCommandParameters commandParameters = new(DataType.Response, "myRequestId");
         GetDataCommandResult result = await module.GetDataAsync(commandParameters, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);

@@ -2312,13 +2312,18 @@ public class BiDiDriver015AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that a literal in the events argument is reported when the events are passed by name after another list.
+    /// Tests that a literal is reported in every argument that names events.
     /// </summary>
+    /// <param name="arguments">The constructor arguments of the subscription.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
-    [Fact]
-    public async Task StringLiteral_InEventsPassedByNameAfterUserContexts_ReportsWarning()
+    [Theory]
+    [InlineData("driver.Network.OnBeforeRequestSent.EventName, {|#0:\"log.entryAdded\"|}")]
+    [InlineData("driver.Network.OnBeforeRequestSent.EventName, new[] { {|#0:\"log.entryAdded\"|} }")]
+    [InlineData("events: new[] { {|#0:\"log.entryAdded\"|} }")]
+    [InlineData("additionalEventNames: new[] { {|#0:\"log.entryAdded\"|} }, eventName: driver.Network.OnBeforeRequestSent.EventName")]
+    public async Task StringLiteral_InEachFormOfEventsArguments_ReportsWarning(string arguments)
     {
-        string test = """
+        string test = $$"""
             using System.Threading.Tasks;
             using WebDriverBiDi;
             using WebDriverBiDi.Session;
@@ -2330,7 +2335,7 @@ public class BiDiDriver015AnalyzerTests
                     public async Task TestMethod()
                     {
                         BiDiDriver driver = new BiDiDriver();
-                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(userContexts: new[] { "default" }, events: new[] { {|#0:"log.entryAdded"|} }));
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters({{arguments}}));
                     }
                 }
             }

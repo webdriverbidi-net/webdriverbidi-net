@@ -32,8 +32,8 @@ public abstract class SourceActions
     public abstract string Type { get; }
 
     /// <summary>
-    /// Gets the ID of the device.
+    /// Gets or sets the ID of the device.
     /// </summary>
     [JsonPropertyName("id")]
-    public string Id { get; }
+    public string Id { get; set; }
 }

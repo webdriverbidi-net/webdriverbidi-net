@@ -121,4 +121,11 @@ public class NoneSourceActionsTests
         Assert.False(string.IsNullOrEmpty(first.Id));
         Assert.NotEqual(first.Id, second.Id);
     }
+
+    [Fact]
+    public void TestCanSetSourceId()
+    {
+        NoneSourceActions properties = new("mySource") { Id = "myOtherSource" };
+        Assert.Equal("""{"type":"none","actions":[],"id":"myOtherSource"}""", JsonSerializer.Serialize(properties));
+    }
 }

@@ -72,11 +72,9 @@ public static class BluetoothModuleSamples
     public static async Task BasicAdvertisement(BiDiDriver driver, string contextId)
     {
         #region BasicAdvertisement
-        ScanRecord scanRecord = new ScanRecord();
         SimulateAdvertisementScanEntry scanEntry = new SimulateAdvertisementScanEntry(
             "00:00:00:00:00:00",
-            -50,
-            scanRecord);
+            -50);
 
         SimulateAdvertisementCommandParameters @params =
             new SimulateAdvertisementCommandParameters(contextId, scanEntry);
@@ -93,19 +91,16 @@ public static class BluetoothModuleSamples
     {
         #region AdvertisementwithSignalStrength
         // Simulate weak signal
-        ScanRecord scanRecord = new ScanRecord();
         SimulateAdvertisementScanEntry weakSignal = new SimulateAdvertisementScanEntry(
             "00:00:00:00:00:00",
-            -80,
-            scanRecord);
+            -80);
         await driver.Bluetooth.SimulateAdvertisementAsync(
             new SimulateAdvertisementCommandParameters(contextId, weakSignal));
 
         // Simulate strong signal
         SimulateAdvertisementScanEntry strongSignal = new SimulateAdvertisementScanEntry(
             "00:00:00:00:00:00",
-            -30,
-            scanRecord);
+            -30);
         await driver.Bluetooth.SimulateAdvertisementAsync(
             new SimulateAdvertisementCommandParameters(contextId, strongSignal));
         #endregion

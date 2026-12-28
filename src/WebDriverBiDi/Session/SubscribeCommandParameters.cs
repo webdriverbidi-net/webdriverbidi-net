@@ -12,41 +12,24 @@ using System.Text.Json.Serialization;
 /// </summary>
 public class SubscribeCommandParameters : CommandParameters<SubscribeCommandResult>
 {
-    private readonly List<string> eventList = [];
-
-    private readonly List<string> contextList = [];
-
-    private readonly List<string> userContextList = [];
-
     /// <summary>
-    /// Initializes a new instance of the <see cref="SubscribeCommandParameters"/> class for a single event.
+    /// Initializes a new instance of the <see cref="SubscribeCommandParameters"/> class.
     /// </summary>
     /// <param name="eventName">The event to which to subscribe.</param>
-    /// <param name="contexts">The list of browsing context IDs for which to subscribe to the specified event.</param>
-    /// <param name="userContexts">The list of user context IDs for which to subscribe to the specified event.</param>
-    public SubscribeCommandParameters(string eventName, IList<string>? contexts = null, IList<string>? userContexts = null)
-        : this([eventName], contexts, userContexts)
+    /// <param name="additionalEventNames">The additional events to which to subscribe.</param>
+    public SubscribeCommandParameters(string eventName, params string[] additionalEventNames)
     {
+        this.Events.Add(eventName);
+        this.Events.AddRange(additionalEventNames);
     }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SubscribeCommandParameters"/> class.
     /// </summary>
-    /// <param name="events">The list of events to which to subscribe.</param>
-    /// <param name="contexts">The list of browsing context IDs for which to subscribe to the specified events.</param>
-    /// <param name="userContexts">The list of user context IDs for which to subscribe to the specified events.</param>
-    public SubscribeCommandParameters(IList<string> events, IList<string>? contexts = null, IList<string>? userContexts = null)
+    /// <param name="events">The events to which to subscribe.</param>
+    public SubscribeCommandParameters(IEnumerable<string> events)
     {
-        this.eventList.AddRange(events);
-        if (contexts is not null)
-        {
-            this.contextList.AddRange(contexts);
-        }
-
-        if (userContexts is not null)
-        {
-            this.userContextList.AddRange(userContexts);
-        }
+        this.Events.AddRange(events);
     }
 
     /// <summary>
@@ -59,19 +42,19 @@ public class SubscribeCommandParameters : CommandParameters<SubscribeCommandResu
     /// Gets the list of events to which to subscribe.
     /// </summary>
     [JsonPropertyName("events")]
-    public List<string> Events => this.eventList;
+    public List<string> Events { get; } = [];
 
     /// <summary>
     /// Gets the list of browsing context IDs for which to subscribe to the specified events.
     /// </summary>
     [JsonIgnore]
-    public List<string> Contexts => this.contextList;
+    public List<string> Contexts { get; } = [];
 
     /// <summary>
     /// Gets the list of user context IDs for which to subscribe to the specified events.
     /// </summary>
     [JsonIgnore]
-    public List<string> UserContexts => this.userContextList;
+    public List<string> UserContexts { get; } = [];
 
     /// <summary>
     /// Gets the list of browsing context IDs for which to subscribe to the specified events for serialization purposes.
@@ -88,12 +71,12 @@ public class SubscribeCommandParameters : CommandParameters<SubscribeCommandResu
     {
         get
         {
-            if (this.contextList.Count == 0)
+            if (this.Contexts.Count == 0)
             {
                 return null;
             }
 
-            return this.contextList;
+            return this.Contexts;
         }
     }
 
@@ -112,12 +95,12 @@ public class SubscribeCommandParameters : CommandParameters<SubscribeCommandResu
     {
         get
         {
-            if (this.userContextList.Count == 0)
+            if (this.UserContexts.Count == 0)
             {
                 return null;
             }
 
-            return this.userContextList;
+            return this.UserContexts;
         }
     }
 }

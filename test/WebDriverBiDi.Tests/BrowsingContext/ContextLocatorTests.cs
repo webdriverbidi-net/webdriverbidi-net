@@ -42,4 +42,12 @@ public class ContextLocatorTests
         Assert.Equal(JTokenType.String, context.Type);
         Assert.Equal("myContext", context.Value<string>());
     }
+
+    [Fact]
+    public void TestCanSetBrowsingContextId()
+    {
+        ContextLocator properties = new("myContext") { BrowsingContextId = "myOtherContext" };
+        Assert.Equal("myOtherContext", properties.BrowsingContextId);
+        Assert.Equal("""{"type":"context","value":{"context":"myOtherContext"}}""", JsonSerializer.Serialize(properties));
+    }
 }

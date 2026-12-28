@@ -8,7 +8,7 @@ public class CookieHeaderTests
     [Fact]
     public void TestCanSerialize()
     {
-        CookieHeader cookieHeader = new();
+        CookieHeader cookieHeader = new(string.Empty, BytesValue.FromString(string.Empty));
         string json = JsonSerializer.Serialize(cookieHeader);
         JObject serialized = JObject.Parse(json);
 
@@ -80,7 +80,7 @@ public class CookieHeaderTests
     [Fact]
     public void TestCanSerializeWithPropertySetValues()
     {
-        CookieHeader cookieHeader = new()
+        CookieHeader cookieHeader = new("initialName", "initialValue")
         {
             Name = "cookieName",
             Value = BytesValue.FromString("cookieValue")
@@ -118,15 +118,11 @@ public class CookieHeaderTests
     }
 
     [Fact]
-    public void TestCanSerializeWithPropertySetAndBynaryValue()
+    public void TestCanSerializeWithBinaryValue()
     {
         byte[] cookieValue = new byte[] { 0x41, 0x42, 0x43 };
         string base64Value = Convert.ToBase64String(cookieValue);
-        CookieHeader cookieHeader = new()
-        {
-            Name = "cookieName",
-            Value = BytesValue.FromByteArray(cookieValue)
-        };
+        CookieHeader cookieHeader = new("cookieName", BytesValue.FromByteArray(cookieValue));
         string json = JsonSerializer.Serialize(cookieHeader);
         JObject serialized = JObject.Parse(json);
 

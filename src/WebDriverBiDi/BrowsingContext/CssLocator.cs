@@ -31,8 +31,8 @@ public class CssLocator : Locator
     public override string Type => this.type;
 
     /// <summary>
-    /// Gets the CSS selector to use in locating nodes.
+    /// Gets or sets the CSS selector to use in locating nodes.
     /// </summary>
     [JsonPropertyName("value")]
-    public string Value { get; }
+    public string Value { get; set; }
 }

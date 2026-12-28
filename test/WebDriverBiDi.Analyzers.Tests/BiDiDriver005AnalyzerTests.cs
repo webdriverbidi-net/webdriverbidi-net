@@ -3874,13 +3874,21 @@ public class BiDiDriver005AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that the events are read from the argument named for them, not from the first argument.
+    /// Tests that every argument that names events is read, whether it is positional, named, single or an array.
     /// </summary>
+    /// <param name="arguments">The constructor arguments of the subscription.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
-    [Fact]
-    public async Task AddObserver_WithEventsPassedByNameAfterUserContexts_NoDiagnostic()
+    [Theory]
+    [InlineData("\"network.beforeRequestSent\", \"log.entryAdded\"")]
+    [InlineData("\"network.beforeRequestSent\", \"browsingContext.load\", \"log.entryAdded\"")]
+    [InlineData("\"network.beforeRequestSent\", new[] { \"log.entryAdded\" }")]
+    [InlineData("events: new[] { \"log.entryAdded\" }")]
+    [InlineData("additionalEventNames: new[] { \"browsingContext.load\" }, eventName: \"log.entryAdded\"")]
+    [InlineData("additionalEventNames: \"log.entryAdded\", eventName: \"browsingContext.load\"")]
+    [InlineData("\"network.beforeRequestSent\", moreEvents")]
+    public async Task AddObserver_WithEachFormOfEventsArguments_NoDiagnostic(string arguments)
     {
-        string test = """
+        string test = $$"""
             using System;
             using System.Threading.Tasks;
             using WebDriverBiDi;
@@ -3892,10 +3900,13 @@ public class BiDiDriver005AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        string[] moreEvents = GetEvents();
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         driver.Log.OnEntryAdded.AddObserver(async (e) => { });
-                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(userContexts: new[] { "default" }, events: new[] { "log.entryAdded" }));
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters({{arguments}}));
                     }
+
+                    private static string[] GetEvents() => new[] { "log.entryAdded" };
                 }
             }
             """;

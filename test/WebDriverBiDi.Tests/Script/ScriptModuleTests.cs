@@ -32,7 +32,7 @@ public class ScriptModuleTests
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
-        EvaluateResult result = await module.CallFunctionAsync(new CallFunctionCommandParameters("myFunction() {}", new ContextTarget("myContextId"), true), cancellationToken: TestContext.Current.CancellationToken);
+        EvaluateResult result = await module.CallFunctionAsync(new CallFunctionCommandParameters("myFunction() {}", true, new ContextTarget("myContextId")), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.IsType<EvaluateResultSuccess>(result);
@@ -58,7 +58,7 @@ public class ScriptModuleTests
         Dictionary<object, LocalValue> mapEntries = [];
         LocalValue map = LocalValue.Map(mapEntries);
         mapEntries[1] = LocalValue.String("hello");
-        CallFunctionCommandParameters parameters = new("myFunction() {}", new ContextTarget("myContextId"), true);
+        CallFunctionCommandParameters parameters = new("myFunction() {}", true, new ContextTarget("myContextId"));
         parameters.Arguments.Add(map);
 
         WebDriverBiDiSerializationException exception = await Assert.ThrowsAsync<WebDriverBiDiSerializationException>(
@@ -103,7 +103,7 @@ public class ScriptModuleTests
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
-        EvaluateResult result = await module.CallFunctionAsync(new CallFunctionCommandParameters("myFunction() {}", new ContextTarget("myContextId"), true), cancellationToken: TestContext.Current.CancellationToken);
+        EvaluateResult result = await module.CallFunctionAsync(new CallFunctionCommandParameters("myFunction() {}", true, new ContextTarget("myContextId")), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.IsType<EvaluateResultException>(result);

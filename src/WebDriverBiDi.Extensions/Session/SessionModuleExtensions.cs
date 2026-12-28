@@ -22,7 +22,8 @@ public static class SessionModuleExtensions
         /// <returns>The ID of the subscription, for <see cref="UnsubscribeAsync"/>.</returns>
         public async Task<string> SubscribeAsync(IEnumerable<string> eventNames, IEnumerable<string>? browsingContextIds = null, TimeSpan? timeoutOverride = null, CancellationToken cancellationToken = default)
         {
-            SubscribeCommandParameters parameters = new([.. eventNames], browsingContextIds?.ToList());
+            SubscribeCommandParameters parameters = new(eventNames);
+            parameters.Contexts.AddRange(browsingContextIds ?? []);
             SubscribeCommandResult result = await module.SubscribeAsync(parameters, timeoutOverride, cancellationToken).ConfigureAwait(false);
             return result.SubscriptionId;
         }

@@ -306,7 +306,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Gets the events argument of a validated parameters construction, or <see langword="null"/> when
+    /// Gets the last events argument of a validated parameters construction, or <see langword="null"/> when
     /// the construction names its events somewhere the code fix cannot amend in place.
     /// </summary>
     /// <param name="context">The analysis context.</param>
@@ -315,9 +315,17 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     private static ExpressionSyntax? GetAmendableEventsArgument(SyntaxNodeAnalysisContext context, BaseObjectCreationExpressionSyntax objectCreation)
     {
         // Its events were read, so a construction that passes arguments binds to a constructor.
-        return objectCreation.ArgumentList is { Arguments.Count: > 0 } argumentList
-            ? AnalyzerSymbolHelpers.GetSubscribeEventsArgument(context.SemanticModel, objectCreation, argumentList)!.Expression
-            : null;
+        if (objectCreation.ArgumentList is not { Arguments.Count: > 0 } argumentList)
+        {
+            return null;
+        }
+
+        ExpressionSyntax lastArgument = AnalyzerSymbolHelpers.GetSubscribeEventsArguments(context.SemanticModel, objectCreation, argumentList)!.Last();
+
+        // No argument can follow a single event name passed by name to the params parameter.
+        bool isSingleAdditionalEvent = lastArgument.Parent is ArgumentSyntax { NameColon.Name.Identifier.ValueText: "additionalEventNames" }
+            && context.SemanticModel.GetTypeInfo(lastArgument).Type?.SpecialType == SpecialType.System_String;
+        return isSingleAdditionalEvent ? null : lastArgument;
     }
 
     /// <summary>

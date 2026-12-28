@@ -612,7 +612,7 @@ public class PerformanceSamples
             // Read the collected data, disowning it so the collector frees it as it is retrieved. This has
             // to happen while the collector still exists, so it belongs here rather than after the removal.
             GetDataCommandParameters getDataParams =
-                new GetDataCommandParameters(requestId, DataType.Request)
+                new GetDataCommandParameters(DataType.Request, requestId)
             {
                 CollectorId = collector.CollectorId,
                 DisownCollectedData = true  // Free memory after retrieval

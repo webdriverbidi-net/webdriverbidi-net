@@ -8,14 +8,14 @@ public class CallFunctionCommandParametersTests
     [Fact]
     public void TestCommandName()
     {
-        CallFunctionCommandParameters properties = new("myFunction", new RealmTarget("myRealm"), true);
+        CallFunctionCommandParameters properties = new("myFunction", true, new RealmTarget("myRealm"));
         Assert.Equal("script.callFunction", properties.MethodName);
     }
 
     [Fact]
     public void TestCanSerializeParameters()
     {
-        CallFunctionCommandParameters properties = new("myFunction", new RealmTarget("myRealm"), true);
+        CallFunctionCommandParameters properties = new("myFunction", true, new RealmTarget("myRealm"));
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
 
@@ -39,7 +39,7 @@ public class CallFunctionCommandParametersTests
     [Fact]
     public void TestCanSerializeParametersWithOptionalValues()
     {
-        CallFunctionCommandParameters properties = new("myFunction", new RealmTarget("myRealm"), true);
+        CallFunctionCommandParameters properties = new("myFunction", true, new RealmTarget("myRealm"));
         properties.Arguments.Add(LocalValue.String("myArgument"));
         properties.ThisObject = LocalValue.String("thisObject");
         properties.ResultOwnership = ResultOwnership.None;
@@ -99,7 +99,7 @@ public class CallFunctionCommandParametersTests
         // This test verifies that ChannelValue can be serialized as an ArgumentValue
         // in the Arguments list. This requires ChannelValue to be registered as a
         // JsonDerivedType on ArgumentValue for proper polymorphic serialization.
-        CallFunctionCommandParameters properties = new("myFunction", new RealmTarget("myRealm"), false);
+        CallFunctionCommandParameters properties = new("myFunction", false, new RealmTarget("myRealm"));
         ChannelProperties channelProperties = new("myChannel")
         {
             Ownership = ResultOwnership.Root,

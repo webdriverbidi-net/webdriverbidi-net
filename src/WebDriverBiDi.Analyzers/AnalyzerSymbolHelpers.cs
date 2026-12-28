@@ -386,25 +386,35 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Gets the argument naming the events of a <c>SubscribeCommandParameters</c> construction, whether it is written
+    /// Gets the arguments naming the events of a <c>SubscribeCommandParameters</c> construction, whether they are written
     /// positionally or by name.
     /// </summary>
     /// <param name="semanticModel">The semantic model of the construction's document.</param>
     /// <param name="objectCreation">The construction.</param>
     /// <param name="argumentList">The construction's argument list, which passes at least one argument.</param>
-    /// <returns>The events argument, or <see langword="null"/> when the construction binds to no constructor.</returns>
+    /// <returns>The events arguments, or <see langword="null"/> when the construction binds to no constructor.</returns>
     /// <remarks>
-    /// Both constructors take the events first, as <c>events</c> or as the single <c>eventName</c>, and require
-    /// them, so a construction that binds passes an argument for that parameter.
+    /// Both constructors require their first parameter, <c>events</c> or <c>eventName</c>, so a construction that binds
+    /// passes an argument for it. Any more event names are for the <see langword="params"/> parameter after
+    /// <c>eventName</c>, as single arguments or as one array.
     /// </remarks>
-    internal static ArgumentSyntax? GetSubscribeEventsArgument(SemanticModel semanticModel, BaseObjectCreationExpressionSyntax objectCreation, ArgumentListSyntax argumentList)
+    internal static IReadOnlyList<ExpressionSyntax>? GetSubscribeEventsArguments(SemanticModel semanticModel, BaseObjectCreationExpressionSyntax objectCreation, ArgumentListSyntax argumentList)
     {
         if (semanticModel.GetSymbolInfo(objectCreation).Symbol is not IMethodSymbol constructor)
         {
             return null;
         }
 
-        return GetArgumentForParameter(argumentList, constructor, constructor.Parameters[0].Name)!;
+        List<ExpressionSyntax> eventsArguments = [GetArgumentForParameter(argumentList, constructor, constructor.Parameters[0].Name)!.Expression];
+        IParameterSymbol lastParameter = constructor.Parameters[constructor.Parameters.Length - 1];
+        if (lastParameter.IsParams)
+        {
+            eventsArguments.AddRange(argumentList.Arguments
+                .Where((argument, index) => argument.NameColon is null ? index >= lastParameter.Ordinal : argument.NameColon.Name.Identifier.ValueText == lastParameter.Name)
+                .Select(argument => argument.Expression));
+        }
+
+        return eventsArguments;
     }
 
     /// <summary>

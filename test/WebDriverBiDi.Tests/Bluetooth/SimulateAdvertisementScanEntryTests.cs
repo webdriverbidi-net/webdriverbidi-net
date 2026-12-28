@@ -8,7 +8,7 @@ public class SimulateAdvertisementScanEntryTests
     [Fact]
     public void TestCanSerialize()
     {
-        SimulateAdvertisementScanEntry properties = new("08:08:08:08:08", -10.1, new ScanRecord());
+        SimulateAdvertisementScanEntry properties = new("08:08:08:08:08", -10.1);
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(3, serialized.Count);
@@ -38,7 +38,7 @@ public class SimulateAdvertisementScanEntryTests
     {
         // An integer-valued signal strength is still written with a decimal point, as every double the
         // library sends is.
-        SimulateAdvertisementScanEntry properties = new("08:08:08:08:08", -50, new ScanRecord());
+        SimulateAdvertisementScanEntry properties = new("08:08:08:08:08", -50);
         string json = JsonSerializer.Serialize(properties);
         Assert.Contains("\"rssi\":-50.0", json);
         JObject serialized = JObject.Parse(json);
@@ -46,5 +46,13 @@ public class SimulateAdvertisementScanEntryTests
         Assert.NotNull(rssi);
         Assert.Equal(JTokenType.Float, rssi.Type);
         Assert.Equal(-50.0, rssi.Value<double>());
+    }
+
+    [Fact]
+    public void TestCanSetScanRecord()
+    {
+        ScanRecord scanRecord = new() { Name = "myDevice" };
+        SimulateAdvertisementScanEntry properties = new("08:08:08:08:08", -50) { ScanRecord = scanRecord };
+        Assert.Same(scanRecord, properties.ScanRecord);
     }
 }

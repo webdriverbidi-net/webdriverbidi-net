@@ -127,4 +127,11 @@ public class AddInterceptCommandParametersTests
         Assert.Equal(JTokenType.String, pattern.Type);
         Assert.Equal("https://example.com/*", pattern.Value<string>());
     }
+
+    [Fact]
+    public void TestCanConstructWithListOfPhases()
+    {
+        AddInterceptCommandParameters properties = new([InterceptPhase.BeforeRequestSent, InterceptPhase.AuthRequired, InterceptPhase.BeforeRequestSent]);
+        Assert.Equal("""{"phases":["beforeRequestSent","authRequired"]}""", JsonSerializer.Serialize(properties));
+    }
 }

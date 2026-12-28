@@ -125,8 +125,26 @@ public class BiDiDriver005_MissingEventSubscriptionCodeFixProvider : CodeFixProv
         InvocationExpressionSyntax addObserverCall = (InvocationExpressionSyntax)root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
         ExpressionSyntax eventsArgument = (ExpressionSyntax)root.FindNode(eventsArgumentSpan, getInnermostNodeForTie: true);
 
-        ExpressionSyntax updatedEventsArgument = AddEventNameToArrayExpression(eventsArgument, BuildEventNameExpression(addObserverCall), CodeFixHelpers.GetLanguageVersion(document));
-        return document.WithSyntaxRoot(root.ReplaceNode(eventsArgument, updatedEventsArgument));
+        ExpressionSyntax eventName = BuildEventNameExpression(addObserverCall);
+        if (AddEventNameToArrayExpression(eventsArgument, eventName) is { } updatedEventsArgument)
+        {
+            return document.WithSyntaxRoot(root.ReplaceNode(eventsArgument, updatedEventsArgument));
+        }
+
+        // Otherwise this is an event name: new SubscribeCommandParameters("event1") or
+        // new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName, "event2"). The new event follows it as
+        // another argument.
+        //
+        // No type test guards this last case, because it cannot be reached with anything but a
+        // string-typed expression: BIDI005 reports only when it could read every subscribed event name
+        // (see ExtractEventNamesFromSubscribeParameters), and the shapes it can read are exactly an array
+        // creation, a collection expression, and a string constant or ObservableEvent.EventName access.
+        // A shape it cannot read makes the subscription set unknowable and produces no diagnostic, so the
+        // fix is never asked about it.
+        ArgumentSyntax argument = (ArgumentSyntax)eventsArgument.Parent!;
+        ArgumentListSyntax argumentList = (ArgumentListSyntax)argument.Parent!;
+        ArgumentListSyntax updatedArgumentList = argumentList.WithArguments(argumentList.Arguments.Insert(argumentList.Arguments.IndexOf(argument) + 1, SyntaxFactory.Argument(eventName)));
+        return document.WithSyntaxRoot(root.ReplaceNode(argumentList, updatedArgumentList));
     }
 
     /// <summary>
@@ -167,7 +185,7 @@ public class BiDiDriver005_MissingEventSubscriptionCodeFixProvider : CodeFixProv
         return observableEvent;
     }
 
-    private static ExpressionSyntax AddEventNameToArrayExpression(ExpressionSyntax arrayExpression, ExpressionSyntax newElement, LanguageVersion languageVersion)
+    private static ExpressionSyntax? AddEventNameToArrayExpression(ExpressionSyntax arrayExpression, ExpressionSyntax newElement)
     {
         // Handle: new[] { "event1", "event2" }
         if (arrayExpression is ImplicitArrayCreationExpressionSyntax implicitArray)
@@ -193,44 +211,6 @@ public class BiDiDriver005_MissingEventSubscriptionCodeFixProvider : CodeFixProv
             return collectionExpression.WithElements(newElements);
         }
 
-        // Otherwise this is the single-event constructor: new SubscribeCommandParameters("event1") or
-        // new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName). The existing argument and
-        // the new event become a collection expression.
-        //
-        // No type test guards this last case, because it cannot be reached with anything but a
-        // string-typed expression: BIDI005 reports only when it could read every subscribed event name
-        // (see TryGetSubscribedEventNames), and the shapes it can read are exactly an array creation, a
-        // collection expression, and a string constant or ObservableEvent.EventName access — the first
-        // two of which are handled above. A shape it cannot read makes the subscription set unknowable
-        // and produces no diagnostic, so the fix is never asked about it.
-        //
-        // A collection expression is the natural spelling, but it is C# 12. Emitting one into a project
-        // on an older language version hands the developer a fix that does not compile, and C# 7.3 is
-        // the default for the netstandard2.0 and net472 consumers this library supports. The implicit
-        // array form means the same thing, compiles on every version, and is one of the shapes the
-        // analyzer already reads back, so it is used wherever a collection expression is not available.
-        if (languageVersion < LanguageVersion.CSharp12)
-        {
-            return SyntaxFactory.ImplicitArrayCreationExpression(
-                SyntaxFactory.InitializerExpression(
-                    SyntaxKind.ArrayInitializerExpression,
-                    SyntaxFactory.SeparatedList<ExpressionSyntax>(new SyntaxNodeOrToken[]
-                    {
-                        arrayExpression.WithoutTrivia(),
-                        SyntaxFactory.Token(SyntaxKind.CommaToken).WithTrailingTrivia(SyntaxFactory.Space),
-                        newElement,
-                    })))
-                .WithTriviaFrom(arrayExpression);
-        }
-
-        // The comments around the single argument stay around the list that replaces it.
-        return SyntaxFactory.CollectionExpression(
-            SyntaxFactory.SeparatedList<CollectionElementSyntax>(new SyntaxNodeOrToken[]
-            {
-                SyntaxFactory.ExpressionElement(arrayExpression.WithoutTrivia()),
-                SyntaxFactory.Token(SyntaxKind.CommaToken).WithTrailingTrivia(SyntaxFactory.Space),
-                SyntaxFactory.ExpressionElement(newElement),
-            }))
-            .WithTriviaFrom(arrayExpression);
+        return null;
     }
 }

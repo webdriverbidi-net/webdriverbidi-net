@@ -31,8 +31,8 @@ public class XPathLocator : Locator
     public override string Type => this.type;
 
     /// <summary>
-    /// Gets the XPath to use to locate nodes.
+    /// Gets or sets the XPath to use to locate nodes.
     /// </summary>
     [JsonPropertyName("value")]
-    public string Value { get; }
+    public string Value { get; set; }
 }

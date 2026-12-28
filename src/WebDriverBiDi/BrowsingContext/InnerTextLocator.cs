@@ -32,10 +32,10 @@ public class InnerTextLocator : Locator
     public override string Type => this.type;
 
     /// <summary>
-    /// Gets the text to use in locating nodes.
+    /// Gets or sets the text to use in locating nodes.
     /// </summary>
     [JsonPropertyName("value")]
-    public string Value { get; }
+    public string Value { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the locator should ignore case when matching.

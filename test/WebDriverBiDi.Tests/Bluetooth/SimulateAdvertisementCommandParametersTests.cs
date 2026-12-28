@@ -8,14 +8,14 @@ public class SimulateAdvertisementCommandParametersTests
     [Fact]
     public void TestCommandName()
     {
-        SimulateAdvertisementCommandParameters properties = new("myContext", new SimulateAdvertisementScanEntry("08:08:08:08:08", -10.1, new ScanRecord()));
+        SimulateAdvertisementCommandParameters properties = new("myContext", new SimulateAdvertisementScanEntry("08:08:08:08:08", -10.1));
         Assert.Equal("bluetooth.simulateAdvertisement", properties.MethodName);
     }
 
     [Fact]
     public void TestCanSerializeParameters()
     {
-        SimulateAdvertisementCommandParameters properties = new("myContext", new SimulateAdvertisementScanEntry("08:08:08:08:08", -10.1, new ScanRecord()));
+        SimulateAdvertisementCommandParameters properties = new("myContext", new SimulateAdvertisementScanEntry("08:08:08:08:08", -10.1));
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(2, serialized.Count);

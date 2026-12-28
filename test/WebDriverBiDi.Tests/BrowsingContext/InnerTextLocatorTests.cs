@@ -212,4 +212,11 @@ public class InnerTextLocatorTests
         Assert.Equal(JTokenType.String, matchTypeProperty.Type);
         Assert.Equal("partial", matchTypeProperty.Value<string>());
     }
+
+    [Fact]
+    public void TestCanSetValue()
+    {
+        InnerTextLocator properties = new("text") { Value = "other" };
+        Assert.Equal("""{"type":"innerText","value":"other"}""", JsonSerializer.Serialize(properties));
+    }
 }

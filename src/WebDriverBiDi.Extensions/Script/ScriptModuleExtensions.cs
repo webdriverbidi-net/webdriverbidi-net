@@ -86,7 +86,7 @@ public static class ScriptModuleExtensions
             {
                 Sandbox = sandbox,
             };
-            CallFunctionCommandParameters parameters = new(functionDeclaration, target, true);
+            CallFunctionCommandParameters parameters = new(functionDeclaration, true, target);
             if (arguments is not null)
             {
                 parameters.Arguments.AddRange(arguments);

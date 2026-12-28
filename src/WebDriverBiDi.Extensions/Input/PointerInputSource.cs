@@ -89,10 +89,8 @@ public class PointerInputSource : InputSource
     /// <returns>The <see cref="InputAction"/> representing the action.</returns>
     public InputAction CreatePointerMove(double x, double y, Origin? origin = null, TimeSpan? duration = null, PointerActionProperties? additionalProperties = null)
     {
-        PointerMoveAction action = new()
+        PointerMoveAction action = new(x, y)
         {
-            X = x,
-            Y = y,
             Duration = duration,
             Origin = origin,
         };

@@ -16,13 +16,13 @@ public class CallFunctionCommandParameters : CommandParameters<EvaluateResult>
     /// Initializes a new instance of the <see cref="CallFunctionCommandParameters"/> class.
     /// </summary>
     /// <param name="functionDeclaration">The function declaration.</param>
-    /// <param name="scriptTarget">The script target in which to call the function.</param>
     /// <param name="awaitPromise"><see langword="true" /> to await the script evaluation as a Promise; otherwise, <see langword="false" />.</param>
-    public CallFunctionCommandParameters(string functionDeclaration, Target scriptTarget, bool awaitPromise)
+    /// <param name="scriptTarget">The script target in which to call the function.</param>
+    public CallFunctionCommandParameters(string functionDeclaration, bool awaitPromise, Target scriptTarget)
     {
         this.FunctionDeclaration = functionDeclaration;
-        this.ScriptTarget = scriptTarget;
         this.AwaitPromise = awaitPromise;
+        this.ScriptTarget = scriptTarget;
     }
 
     /// <summary>

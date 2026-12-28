@@ -307,7 +307,7 @@ public static class NetworkInterceptionSamples
                 try
                 {
                     GetDataCommandParameters getDataParams =
-                        new GetDataCommandParameters(e.Request.RequestId, DataType.Response)
+                        new GetDataCommandParameters(DataType.Response, e.Request.RequestId)
                         {
                             CollectorId = collectorId,
                             DisownCollectedData = true

@@ -10,7 +10,7 @@ public class WheelScrollActionTests
     [Fact]
     public void TestCanSerializeParameters()
     {
-        WheelScrollAction properties = new();
+        WheelScrollAction properties = new(0, 0, 0, 0);
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(5, serialized.Count);
@@ -49,7 +49,7 @@ public class WheelScrollActionTests
     [Fact]
     public void TestCanSerializeParametersWithOptionalDuration()
     {
-        WheelScrollAction properties = new()
+        WheelScrollAction properties = new(0, 0, 0, 0)
         {
             Duration = TimeSpan.FromMilliseconds(1),
         };
@@ -97,7 +97,7 @@ public class WheelScrollActionTests
     [Fact]
     public void TestCanSerializeParametersWithOptionalViewportOrigin()
     {
-        WheelScrollAction properties = new()
+        WheelScrollAction properties = new(0, 0, 0, 0)
         {
             Origin = Origin.Viewport
         };
@@ -145,7 +145,7 @@ public class WheelScrollActionTests
     [Fact]
     public void TestCanSerializeParametersWithOptionalPointerOrigin()
     {
-        WheelScrollAction properties = new()
+        WheelScrollAction properties = new(0, 0, 0, 0)
         {
             Origin = Origin.Pointer
         };
@@ -207,7 +207,7 @@ public class WheelScrollActionTests
         Assert.NotNull(remoteValue);
         Assert.IsType<NodeRemoteValue>(remoteValue);
         SharedReference node = ((NodeRemoteValue)remoteValue).ToSharedReference();
-        WheelScrollAction properties = new()
+        WheelScrollAction properties = new(0, 0, 0, 0)
         {
             Origin = Origin.Element(new ElementOrigin(node))
         };
@@ -279,11 +279,7 @@ public class WheelScrollActionTests
     {
         // x and y are spec js-int, so a scroll starting from a negative position (for example on a
         // secondary monitor left of the primary) must serialize.
-        WheelScrollAction properties = new()
-        {
-            X = -100,
-            Y = -200,
-        };
+        WheelScrollAction properties = new(-100, -200, 0, 0);
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
 
@@ -297,7 +293,7 @@ public class WheelScrollActionTests
         // The protocol transmits duration as an unsigned integer, so a negative TimeSpan cannot be
         // represented on the wire. The setter rejects it with a message naming the property rather
         // than letting an OverflowException surface later from inside serialization.
-        WheelScrollAction properties = new();
+        WheelScrollAction properties = new(0, 0, 0, 0);
         Assert.Contains("Duration must not be negative", Assert.ThrowsAny<ArgumentOutOfRangeException>(() => properties.Duration = TimeSpan.FromMilliseconds(-1)).Message);
 
         // A null and a non-negative value are both accepted, exercising the setter's other paths.

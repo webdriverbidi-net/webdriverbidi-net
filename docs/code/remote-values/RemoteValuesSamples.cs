@@ -349,8 +349,8 @@ public static class RemoteValuesSamples
             // Use in another script call
             CallFunctionCommandParameters clickParams = new CallFunctionCommandParameters(
                 "(element) => element.click()",
-                target,
-                false);
+                false,
+                target);
             clickParams.Arguments.Add(elementRef);
 
             await driver.Script.CallFunctionAsync(clickParams);
@@ -368,8 +368,8 @@ public static class RemoteValuesSamples
         #region LocalValuePrimitives
         CallFunctionCommandParameters parameters = new CallFunctionCommandParameters(
             "(str, num, bool) => console.log(str, num, bool)",
-            target,
-            false);
+            false,
+            target);
 
         parameters.Arguments.Add(LocalValue.String("Hello"));
         parameters.Arguments.Add(LocalValue.Number(42));
@@ -604,8 +604,8 @@ public static class RemoteValuesSamples
                 visible: element.offsetParent !== null
             })
             """,
-            target,
-            false);
+            false,
+            target);
         propsParams.Arguments.Add(element.ToSharedReference());
 
         EvaluateResult propsResult = await driver.Script.CallFunctionAsync(propsParams);

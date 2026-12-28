@@ -32,4 +32,11 @@ public class CssLocatorTests
         Assert.Equal(JTokenType.String, valueProperty.Type);
         Assert.Equal(".selector", valueProperty.Value<string>());
     }
+
+    [Fact]
+    public void TestCanSetValue()
+    {
+        CssLocator properties = new(".selector") { Value = "other" };
+        Assert.Equal("""{"type":"css","value":"other"}""", JsonSerializer.Serialize(properties));
+    }
 }

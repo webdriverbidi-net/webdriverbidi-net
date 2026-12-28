@@ -99,7 +99,7 @@ public class DriverIntegrationTests
             LocalValue.Number(5),
         ];
 
-        CallFunctionCommandParameters callFunctionParams = new(functionDefinition, new ContextTarget(browsingContextId), true);
+        CallFunctionCommandParameters callFunctionParams = new(functionDefinition, true, new ContextTarget(browsingContextId));
         callFunctionParams.Arguments.AddRange(arguments);
 
         EvaluateResult scriptResult = await driver.Script.CallFunctionAsync(callFunctionParams, cancellationToken: TestContext.Current.CancellationToken);
@@ -473,7 +473,7 @@ public class DriverIntegrationTests
         Assert.NotNull(button.SharedId);
 
         // The shared ID identifies the DOM node to the standard commands.
-        CallFunctionCommandParameters tagNameParams = new("element => element.tagName", new ContextTarget(browsingContextId), true);
+        CallFunctionCommandParameters tagNameParams = new("element => element.tagName", true, new ContextTarget(browsingContextId));
         tagNameParams.Arguments.Add(new SharedReference(button.SharedId));
         EvaluateResult tagName = await driver.Script.CallFunctionAsync(tagNameParams, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal("BUTTON", Assert.IsType<StringRemoteValue>(Assert.IsType<EvaluateResultSuccess>(tagName).Result).Value);

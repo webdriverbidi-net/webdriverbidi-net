@@ -33,18 +33,11 @@ public class CommandProcessingBenchmarks
     {
         return new CaptureScreenshotCommandParameters("test-context-id")
         {
-            Format = new ImageFormat()
+            Format = new ImageFormat("image/png")
             {
-                Type = "image/png",
                 Quality = 0.9
             },
-            Clip = new BoxClipRectangle()
-            {
-                X = 0,
-                Y = 0,
-                Width = 1920,
-                Height = 1080
-            },
+            Clip = new BoxClipRectangle(0, 0, 1920, 1080),
             Origin = ScreenshotOrigin.Viewport
         };
     }
@@ -85,8 +78,8 @@ public class CommandProcessingBenchmarks
     {
         CallFunctionCommandParameters command = new(
             "function(a, b, c) { return a + b + c; }",
-            new ContextTarget("test-context-id"),
-            awaitPromise: false);
+            awaitPromise: false,
+            new ContextTarget("test-context-id"));
 
         command.Arguments.Add(LocalValue.String("test"));
         command.Arguments.Add(LocalValue.Number(42));

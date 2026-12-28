@@ -22,7 +22,7 @@ public class NonNullElementListJsonConverterTests
                         { "name": "second", "value": { "type": "string", "value": "secondValue" } }
                       ]
                       """;
-        List<Header>? result = JsonSerializer.Deserialize<List<Header>>(json, Options<Header>());
+        List<ReadOnlyHeader>? result = JsonSerializer.Deserialize<List<ReadOnlyHeader>>(json, Options<ReadOnlyHeader>());
         Assert.NotNull(result);
         Assert.Equal(2, result.Count);
         Assert.Equal("first", result[0].Name);
@@ -32,7 +32,7 @@ public class NonNullElementListJsonConverterTests
     [Fact]
     public void TestDeserializingValidEmptyArray()
     {
-        List<Header>? result = JsonSerializer.Deserialize<List<Header>>("[]", Options<Header>());
+        List<ReadOnlyHeader>? result = JsonSerializer.Deserialize<List<ReadOnlyHeader>>("[]", Options<ReadOnlyHeader>());
         Assert.NotNull(result);
         Assert.Empty(result);
     }
@@ -46,22 +46,22 @@ public class NonNullElementListJsonConverterTests
                         null
                       ]
                       """;
-        JsonException exception = Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<List<Header>>(json, Options<Header>()));
+        JsonException exception = Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<List<ReadOnlyHeader>>(json, Options<ReadOnlyHeader>()));
         Assert.Contains("may not be null", exception.Message);
-        Assert.Contains("Header", exception.Message);
+        Assert.Contains("ReadOnlyHeader", exception.Message);
     }
 
     [Fact]
     public void TestDeserializingArrayOfOnlyNullThrows()
     {
-        JsonException exception = Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<List<Header>>("[null]", Options<Header>()));
+        JsonException exception = Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<List<ReadOnlyHeader>>("[null]", Options<ReadOnlyHeader>()));
         Assert.Contains("may not be null", exception.Message);
     }
 
     [Fact]
     public void TestDeserializingNonArrayThrows()
     {
-        JsonException exception = Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<List<Header>>("\"not-an-array\"", Options<Header>()));
+        JsonException exception = Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<List<ReadOnlyHeader>>("\"not-an-array\"", Options<ReadOnlyHeader>()));
         Assert.Contains("must be an array", exception.Message);
         Assert.Contains("String", exception.Message);
     }
@@ -108,7 +108,7 @@ public class NonNullElementListJsonConverterTests
             new Header("second", "secondValue"),
         ];
         string json = JsonSerializer.Serialize(headers, Options<Header>());
-        List<Header>? result = JsonSerializer.Deserialize<List<Header>>(json, Options<Header>());
+        List<ReadOnlyHeader>? result = JsonSerializer.Deserialize<List<ReadOnlyHeader>>(json, Options<ReadOnlyHeader>());
         Assert.NotNull(result);
         Assert.Equal(2, result.Count);
         Assert.Equal("first", result[0].Name);
@@ -120,6 +120,6 @@ public class NonNullElementListJsonConverterTests
     {
         // A null for the list itself, rather than for an element, is the serializer's business: it
         // short-circuits before the converter is invoked, so a nullable member stays null.
-        Assert.Null(JsonSerializer.Deserialize<List<Header>>("null", Options<Header>()));
+        Assert.Null(JsonSerializer.Deserialize<List<ReadOnlyHeader>>("null", Options<ReadOnlyHeader>()));
     }
 }

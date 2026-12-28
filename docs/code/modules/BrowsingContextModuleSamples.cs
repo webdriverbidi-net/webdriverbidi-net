@@ -302,11 +302,7 @@ public static class BrowsingContextModuleSamples
         SetViewportCommandParameters parameters = new SetViewportCommandParameters
         {
             BrowsingContextId = contextId,
-            Viewport = new Viewport
-            {
-                Width = 800,
-                Height = 600
-            },
+            Viewport = new Viewport(800, 600),
             DevicePixelRatio = 1.0
         };
 
@@ -413,13 +409,7 @@ public static class BrowsingContextModuleSamples
         CaptureScreenshotCommandParameters parameters =
             new CaptureScreenshotCommandParameters(contextId)
             {
-                Clip = new BoxClipRectangle()
-                {
-                    X = 100,
-                    Y = 100,
-                    Width = 800,
-                    Height = 600
-                }
+                Clip = new BoxClipRectangle(100, 100, 800, 600)
             };
 
         CaptureScreenshotCommandResult result =
