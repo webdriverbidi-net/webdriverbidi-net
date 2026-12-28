@@ -12,7 +12,6 @@ using System.Text.Json.Serialization;
 /// Object representing a local value for use as an argument in script execution.
 /// </summary>
 [JsonDerivedType(typeof(LocalArgumentValue))]
-[JsonDerivedType(typeof(RemoteReference))]
 [JsonDerivedType(typeof(RemoteObjectReference))]
 [JsonDerivedType(typeof(SharedReference))]
 [JsonDerivedType(typeof(ChannelValue))]

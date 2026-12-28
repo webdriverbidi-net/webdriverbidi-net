@@ -5,6 +5,8 @@
 
 namespace WebDriverBiDi.Browser;
 
+using System.Text.Json.Serialization;
+
 /// <summary>
 /// Class describing the settings for dismissing file dialogs in the browser.
 /// </summary>
@@ -14,7 +16,12 @@ public class FileDialogBehaviorDismiss : FileDialogBehavior
     /// Initializes a new instance of the <see cref="FileDialogBehaviorDismiss"/> class.
     /// </summary>
     public FileDialogBehaviorDismiss()
-        : base(FileDialogBehaviorType.Dismiss)
     {
     }
+
+    /// <summary>
+    /// Gets the type of file dialog behavior, accept or dismiss.
+    /// </summary>
+    [JsonPropertyName("type")]
+    public override string Type => "dismiss";
 }

@@ -6,15 +6,12 @@
 namespace WebDriverBiDi.Script;
 
 using System.Text.Json.Serialization;
-using WebDriverBiDi.JsonConverters;
 
 /// <summary>
 /// Abstract base class for script targets.
 /// </summary>
-[JsonConverter(typeof(DiscriminatedUnionJsonConverter<Target>))]
-[DiscriminatedTypePresence]
-[DiscriminatedDerivedType(typeof(ContextTarget), "context")]
-[DiscriminatedDerivedType(typeof(RealmTarget), "realm")]
-public abstract record Target
+[JsonDerivedType(typeof(ContextTarget))]
+[JsonDerivedType(typeof(RealmTarget))]
+public abstract class Target
 {
 }

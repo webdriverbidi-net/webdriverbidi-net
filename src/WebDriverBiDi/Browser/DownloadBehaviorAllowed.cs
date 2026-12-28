@@ -17,10 +17,15 @@ public class DownloadBehaviorAllowed : DownloadBehavior
     /// </summary>
     /// <param name="destinationFolder">The destination folder to which to download files.</param>
     public DownloadBehaviorAllowed(string destinationFolder)
-        : base(DownloadBehaviorType.Allowed)
     {
         this.DestinationFolder = destinationFolder;
     }
+
+    /// <summary>
+    /// Gets the type of download behavior, allowed or denied.
+    /// </summary>
+    [JsonPropertyName("type")]
+    public override string Type => "allowed";
 
     /// <summary>
     /// Gets or sets the destination folder for downloaded files.

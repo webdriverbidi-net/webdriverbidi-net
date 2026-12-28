@@ -12,7 +12,7 @@ using System.Text.Json.Serialization;
 /// </summary>
 [JsonDerivedType(typeof(RemoteObjectReference))]
 [JsonDerivedType(typeof(SharedReference))]
-public record RemoteReference : LocalValue
+public abstract record RemoteReference : LocalValue
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="RemoteReference"/> class.

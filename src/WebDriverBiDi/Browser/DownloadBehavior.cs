@@ -12,20 +12,18 @@ using System.Text.Json.Serialization;
 /// </summary>
 [JsonDerivedType(typeof(DownloadBehaviorAllowed))]
 [JsonDerivedType(typeof(DownloadBehaviorDenied))]
-public class DownloadBehavior
+public abstract class DownloadBehavior
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="DownloadBehavior"/> class.
     /// </summary>
-    /// <param name="type">The <see cref="DownloadBehaviorType"/> to which to set the download behavior.</param>
-    protected DownloadBehavior(DownloadBehaviorType type)
+    protected DownloadBehavior()
     {
-        this.Type = type;
     }
 
     /// <summary>
     /// Gets the type of download behavior, allowed or denied.
     /// </summary>
     [JsonPropertyName("type")]
-    public DownloadBehaviorType Type { get; }
+    public abstract string Type { get; }
 }
