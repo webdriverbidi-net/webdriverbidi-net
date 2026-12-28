@@ -16,7 +16,7 @@ using WebDriverBiDi.JsonConverters;
 [DiscriminatedTypeProperty("type")]
 [DiscriminatedDerivedType(typeof(EvaluateResultSuccess), "success")]
 [DiscriminatedDerivedType(typeof(EvaluateResultException), "exception")]
-public record EvaluateResult : CommandResult
+public abstract record EvaluateResult : CommandResult
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="EvaluateResult"/> class.

@@ -22,9 +22,14 @@ public class UrlPatternPattern : UrlPattern
     /// Initializes a new instance of the <see cref="UrlPatternPattern"/> class.
     /// </summary>
     public UrlPatternPattern()
-        : base(UrlPatternType.Pattern)
     {
     }
+
+    /// <summary>
+    /// Gets the type of this UrlPattern.
+    /// </summary>
+    [JsonPropertyName("type")]
+    public override string Type => "pattern";
 
     /// <summary>
     /// Gets or sets the protocol to match.

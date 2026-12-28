@@ -10,25 +10,22 @@ using System.Text.Json.Serialization;
 /// <summary>
 /// Object representing a script target that is a browsing context.
 /// </summary>
-public record ContextTarget : Target
+public class ContextTarget : Target
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="ContextTarget"/> class.
     /// </summary>
     /// <param name="browsingContextId">The ID of the browsing context of the script target.</param>
-    [JsonConstructor]
     public ContextTarget(string browsingContextId)
     {
         this.BrowsingContextId = browsingContextId;
     }
 
     /// <summary>
-    /// Gets the ID of the browsing context used as a script target.
+    /// Gets or sets the ID of the browsing context used as a script target.
     /// </summary>
     [JsonPropertyName("context")]
-    [JsonRequired]
-    [JsonInclude]
-    public string BrowsingContextId { get; internal set; }
+    public string BrowsingContextId { get; set; }
 
     /// <summary>
     /// Gets or sets the name of the sandbox.

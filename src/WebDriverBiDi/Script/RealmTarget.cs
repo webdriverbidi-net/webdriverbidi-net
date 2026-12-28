@@ -10,23 +10,20 @@ using System.Text.Json.Serialization;
 /// <summary>
 /// A script target for a realm.
 /// </summary>
-public record RealmTarget : Target
+public class RealmTarget : Target
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="RealmTarget"/> class.
     /// </summary>
     /// <param name="realmId">The ID of the realm.</param>
-    [JsonConstructor]
     public RealmTarget(string realmId)
     {
         this.RealmId = realmId;
     }
 
     /// <summary>
-    /// Gets the ID of the realm.
+    /// Gets or sets the ID of the realm.
     /// </summary>
     [JsonPropertyName("realm")]
-    [JsonRequired]
-    [JsonInclude]
-    public string RealmId { get; internal set; }
+    public string RealmId { get; set; }
 }

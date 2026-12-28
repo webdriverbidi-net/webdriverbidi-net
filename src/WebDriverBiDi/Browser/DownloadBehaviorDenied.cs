@@ -5,6 +5,8 @@
 
 namespace WebDriverBiDi.Browser;
 
+using System.Text.Json.Serialization;
+
 /// <summary>
 /// Class describing the settings for denying download in the browser.
 /// </summary>
@@ -14,7 +16,12 @@ public class DownloadBehaviorDenied : DownloadBehavior
     /// Initializes a new instance of the <see cref="DownloadBehaviorDenied"/> class.
     /// </summary>
     public DownloadBehaviorDenied()
-        : base(DownloadBehaviorType.Denied)
     {
     }
+
+    /// <summary>
+    /// Gets the type of download behavior, allowed or denied.
+    /// </summary>
+    [JsonPropertyName("type")]
+    public override string Type => "denied";
 }

@@ -6,39 +6,6 @@ using Newtonsoft.Json.Linq;
 public class ContextTargetTests
 {
     [Fact]
-    public void TestCanDeserialize()
-    {
-        string json = @"{ ""context"": ""myContext"" }";
-        Target? target = JsonSerializer.Deserialize<Target>(json);
-        Assert.NotNull(target);
-        Assert.IsType<ContextTarget>(target);
-        ContextTarget contextTarget = (ContextTarget)target;
-
-        Assert.Equal("myContext", contextTarget.BrowsingContextId);
-        Assert.Null(contextTarget.Sandbox);
-    }
-
-    [Fact]
-    public void TestCanDeserializeWithSandbox()
-    {
-        string json = @"{ ""context"": ""myContext"", ""sandbox"": ""mySandbox"" }";
-        Target? target = JsonSerializer.Deserialize<Target>(json);
-        Assert.NotNull(target);
-        Assert.IsType<ContextTarget>(target);
-        ContextTarget contextTarget = (ContextTarget)target;
-
-        Assert.Equal("myContext", contextTarget.BrowsingContextId);
-        Assert.Equal("mySandbox", contextTarget.Sandbox);
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidJsonThrows()
-    {
-        string json = @"{ ""invalid"": ""invalidValue"" }";
-        Assert.Contains("missing required properties including: 'context", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ContextTarget>(json)).Message);
-    }
-
-    [Fact]
     public void TestCanSerialize()
     {
         Target target = new ContextTarget("myContext")
@@ -61,11 +28,9 @@ public class ContextTargetTests
     }
 
     [Fact]
-    public void TestCopySemantics()
+    public void TestCanChangeBrowsingContextId()
     {
-        Target target = new ContextTarget("myContext");
-        Target copy = target with { };
-        Assert.IsType<ContextTarget>(copy);
-        Assert.Equal(target, copy);
+        Target target = new ContextTarget("first") { BrowsingContextId = "second" };
+        Assert.Equal("""{"context":"second"}""", JsonSerializer.Serialize(target));
     }
 }

@@ -18,11 +18,16 @@ public class FileDialogBehaviorAccept : FileDialogBehavior
     /// <param name="path">The path to select in file dialogs.</param>
     /// <param name="additionalPaths">The additional paths to select in file dialogs.</param>
     public FileDialogBehaviorAccept(string path, params string[] additionalPaths)
-        : base(FileDialogBehaviorType.Accept)
     {
         this.Paths.Add(path);
         this.Paths.AddRange(additionalPaths);
     }
+
+    /// <summary>
+    /// Gets the type of file dialog behavior, accept or dismiss.
+    /// </summary>
+    [JsonPropertyName("type")]
+    public override string Type => "accept";
 
     /// <summary>
     /// Gets the list of file or directory paths to select in file dialogs.

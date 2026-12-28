@@ -6,24 +6,6 @@ using Newtonsoft.Json.Linq;
 public class RealmTargetTests
 {
     [Fact]
-    public void TestCanDeserialize()
-    {
-        string json = @"{ ""realm"": ""myRealm"" }";
-        Target? target = JsonSerializer.Deserialize<Target>(json);
-        Assert.NotNull(target);
-        Assert.IsType<RealmTarget>(target);
-        RealmTarget realmTarget = (RealmTarget)target;
-        Assert.Equal("myRealm", realmTarget.RealmId);
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidJsonThrows()
-    {
-        string json = @"{ ""invalid"": ""invalidValue"" }";
-        Assert.Contains("missing required properties including: 'realm", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<RealmTarget>(json)).Message);
-    }
-
-    [Fact]
     public void TestCanSerialize()
     {
         Target target = new RealmTarget("myRealm");
@@ -39,11 +21,9 @@ public class RealmTargetTests
     }
 
     [Fact]
-    public void TestCopySemantics()
+    public void TestCanChangeRealmId()
     {
-        Target target = new RealmTarget("myContext");
-        Target copy = target with { };
-        Assert.IsType<RealmTarget>(copy);
-        Assert.Equal(target, copy);
+        Target target = new RealmTarget("first") { RealmId = "second" };
+        Assert.Equal("""{"realm":"second"}""", JsonSerializer.Serialize(target));
     }
 }

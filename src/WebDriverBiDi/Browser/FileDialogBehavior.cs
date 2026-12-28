@@ -12,20 +12,18 @@ using System.Text.Json.Serialization;
 /// </summary>
 [JsonDerivedType(typeof(FileDialogBehaviorAccept))]
 [JsonDerivedType(typeof(FileDialogBehaviorDismiss))]
-public class FileDialogBehavior
+public abstract class FileDialogBehavior
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="FileDialogBehavior"/> class.
     /// </summary>
-    /// <param name="type">The <see cref="FileDialogBehaviorType"/> to which to set the file dialog behavior.</param>
-    protected FileDialogBehavior(FileDialogBehaviorType type)
+    protected FileDialogBehavior()
     {
-        this.Type = type;
     }
 
     /// <summary>
     /// Gets the type of file dialog behavior, accept or dismiss.
     /// </summary>
     [JsonPropertyName("type")]
-    public FileDialogBehaviorType Type { get; }
+    public abstract string Type { get; }
 }

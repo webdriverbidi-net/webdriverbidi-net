@@ -235,11 +235,9 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(DownloadBehavior))]
 [JsonSerializable(typeof(DownloadBehaviorAllowed))]
 [JsonSerializable(typeof(DownloadBehaviorDenied))]
-[JsonSerializable(typeof(DownloadBehaviorType))]
 [JsonSerializable(typeof(FileDialogBehavior))]
 [JsonSerializable(typeof(FileDialogBehaviorAccept))]
 [JsonSerializable(typeof(FileDialogBehaviorDismiss))]
-[JsonSerializable(typeof(FileDialogBehaviorType))]
 [JsonSerializable(typeof(GetClientWindowsCommandParameters))]
 [JsonSerializable(typeof(GetUserContextsCommandParameters))]
 [JsonSerializable(typeof(RemoveUserContextCommandParameters))]
@@ -413,7 +411,6 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(UrlPattern))]
 [JsonSerializable(typeof(UrlPatternPattern))]
 [JsonSerializable(typeof(UrlPatternString))]
-[JsonSerializable(typeof(UrlPatternType))]
 
 // ── Permissions module ──
 [JsonSerializable(typeof(PermissionDescriptor))]

@@ -33,10 +33,15 @@ public class UrlPatternString : UrlPattern
     /// </summary>
     /// <param name="pattern">The pattern to match.</param>
     public UrlPatternString(string pattern)
-        : base(UrlPatternType.String)
     {
         this.Pattern = pattern;
     }
+
+    /// <summary>
+    /// Gets the type of this UrlPattern.
+    /// </summary>
+    [JsonPropertyName("type")]
+    public override string Type => "string";
 
     /// <summary>
     /// Gets or sets the pattern to match, a complete URL.
