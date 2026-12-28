@@ -13,9 +13,10 @@ public class SubscribeCommandParametersTests
     }
 
     [Fact]
-    public void TestCannotInitializeWithEmptyEventList()
+    public void TestSendsEmptyEventListForRemoteEndToReject()
     {
-        Assert.Throws<ArgumentException>(() => new SubscribeCommandParameters(Array.Empty<string>()));
+        SubscribeCommandParameters properties = new(Array.Empty<string>());
+        Assert.Equal("""{"events":[]}""", JsonSerializer.Serialize(properties));
     }
 
     [Fact]

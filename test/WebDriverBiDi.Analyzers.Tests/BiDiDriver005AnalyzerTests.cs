@@ -1761,7 +1761,7 @@ public class BiDiDriver005AnalyzerTests
         // SYNTHETIC: keeps a hand-written stub. SubscribeAsync is called with
         // new SubscribeCommandParameters() (no args) to exercise the objectCreation zero-argument
         // branch. The real SubscribeCommandParameters has no parameterless constructor (every overload
-        // requires at least one event), so this cannot be reproduced against the real assembly.
+        // requires the events), so this cannot be reproduced against the real assembly.
         // Use a stub SessionModule that has a SubscribeCommandParameters with no required args,
         // so we can call new SubscribeCommandParameters() — exercises line 224 false branch.
         string testCode = """
