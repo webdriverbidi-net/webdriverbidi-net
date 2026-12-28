@@ -41,36 +41,4 @@ public class DirectProxyConfigurationTests
         Assert.Equal(JTokenType.String, additionalName.Type);
         Assert.Equal("additionalValue", additionalName.Value<string>());
     }
-
-    [Fact]
-    public void TestCanDeserialize()
-    {
-        string json = """
-                      {
-                        "proxyType": "direct"
-                      }
-                      """;
-        ProxyConfiguration? deserialized = JsonSerializer.Deserialize<ProxyConfiguration>(json);
-        Assert.NotNull(deserialized);
-
-        Assert.Equal(ProxyType.Direct, deserialized.ProxyType);
-        Assert.IsType<DirectProxyConfiguration>(deserialized);
-    }
-
-    [Fact]
-    public void TestCanDeserializeWithAdditionalData()
-    {
-        string json = """
-                      {
-                        "proxyType": "direct",
-                        "additionalName": "additionalValue"
-                      }
-                      """;
-        ProxyConfiguration? deserialized = JsonSerializer.Deserialize<ProxyConfiguration>(json);
-        Assert.NotNull(deserialized);
-
-        Assert.Equal(ProxyType.Direct, deserialized.ProxyType);
-        Assert.IsType<DirectProxyConfiguration>(deserialized);
-        Assert.Single(deserialized.AdditionalData);
-    }
 }

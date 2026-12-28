@@ -12,7 +12,8 @@ public class WindowProxyPropertiesTests
                         "context": "myContextId"
                       }
                       """;
-        WindowProxyProperties windowProxyProperties = JsonSerializer.Deserialize<WindowProxyProperties>(json);
+        WindowProxyProperties? windowProxyProperties = JsonSerializer.Deserialize<WindowProxyProperties>(json);
+        Assert.NotNull(windowProxyProperties);
         Assert.Equal("myContextId", windowProxyProperties.BrowsingContextId);
     }
 
@@ -24,8 +25,9 @@ public class WindowProxyPropertiesTests
                         "context": "myContextId"
                       }
                       """;
-        WindowProxyProperties windowProxyProperties = JsonSerializer.Deserialize<WindowProxyProperties>(json);
-        WindowProxyProperties copy = windowProxyProperties;
+        WindowProxyProperties? windowProxyProperties = JsonSerializer.Deserialize<WindowProxyProperties>(json);
+        Assert.NotNull(windowProxyProperties);
+        WindowProxyProperties copy = windowProxyProperties with { };
         Assert.Equal(windowProxyProperties, copy);
     }
 

@@ -64,14 +64,14 @@ public class ReceivedCollectionConventionTests
         // The sweep walks a type graph, so a mistake in the walk would silently guard nothing and the
         // test above would pass vacuously. Assert that it still reaches a representative member of each
         // shape it is responsible for: a command result list, a list nested inside a received object, a
-        // list on an event payload, a list on a type that is both sent and received, and the one map.
+        // list on an event payload, a list on a variant of a received union, and the one map.
         HashSet<string> found = [.. GetDeserializableCollectionProperties().Select(property => $"{property.DeclaringType!.FullName}.{property.Name}")];
         string[] expected =
         [
             "WebDriverBiDi.Script.GetRealmsCommandResult.SerializableRealms",
             "WebDriverBiDi.Script.StackTrace.SerializableCallFrames",
             "WebDriverBiDi.Network.BaseNetworkEventArgs.SerializableIntercepts",
-            "WebDriverBiDi.Session.ManualProxyConfiguration.SerializableNoProxyAddresses",
+            "WebDriverBiDi.Session.ManualProxyConfigurationResult.SerializableNoProxyAddresses",
             "WebDriverBiDi.Script.NodeProperties.SerializableAttributes",
         ];
         foreach (string member in expected)

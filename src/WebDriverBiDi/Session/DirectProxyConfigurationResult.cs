@@ -5,6 +5,8 @@
 
 namespace WebDriverBiDi.Session;
 
+using System.Text.Json.Serialization;
+
 /// <summary>
 /// Object representing a read only direct proxy configuration used by the browser for this session.
 /// </summary>
@@ -13,9 +15,10 @@ public record DirectProxyConfigurationResult : ProxyConfigurationResult
     /// <summary>
     /// Initializes a new instance of the <see cref="DirectProxyConfigurationResult"/> class.
     /// </summary>
-    /// <param name="proxy">The direct proxy configuration.</param>
-    internal DirectProxyConfigurationResult(DirectProxyConfiguration proxy)
-        : base(proxy)
+    [JsonConstructor]
+    internal DirectProxyConfigurationResult()
+        : base()
     {
+        this.ProxyType = ProxyType.Direct;
     }
 }

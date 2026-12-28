@@ -78,9 +78,7 @@ public class ManualProxyConfigurationResultTests
         Assert.Equal("ssl.proxy", proxyConfig.SslProxy);
         Assert.Equal("socks.proxy", proxyConfig.SocksProxy);
         Assert.Equal(5UL, proxyConfig.SocksVersion);
-        // Omitting noProxy and sending an empty array mean the same thing to the remote end, so a
-        // payload without the member reports an empty list rather than null.
-        Assert.Empty(proxyConfig.NoProxyAddresses);
+        Assert.Null(proxyConfig.NoProxyAddresses);
         Assert.Empty(proxyConfig.AdditionalData);
     }
 
@@ -88,8 +86,7 @@ public class ManualProxyConfigurationResultTests
     public void TestCanDeserializeWithNullNoProxyList()
     {
         // The protocol defines no array member whose value may be null, so this payload is malformed;
-        // it is accepted as "no addresses" rather than faulting the session, and the projection stays
-        // non-null either way. ProxyConfigurationResult constructor is internal; go through
+        // it is read as a missing member rather than faulting the session. ProxyConfigurationResult constructor is internal; go through
         // CapabilitiesResult deserialization.
         string json = """
                       {
@@ -113,7 +110,7 @@ public class ManualProxyConfigurationResultTests
         ManualProxyConfigurationResult proxyConfig = proxyResult.As<ManualProxyConfigurationResult>();
 
         Assert.Equal("http.proxy", proxyConfig.HttpProxy);
-        Assert.Empty(proxyConfig.NoProxyAddresses);
+        Assert.Null(proxyConfig.NoProxyAddresses);
     }
 
     [Fact]

@@ -19,19 +19,4 @@ public class SystemProxyConfigurationTests
         Assert.Equal(JTokenType.String, proxyType.Type);
         Assert.Equal("system", proxyType.Value<string>());
     }
-
-    [Fact]
-    public void TestCanDeserialize()
-    {
-        string json = """
-                      {
-                        "proxyType": "system"
-                      }
-                      """;
-        ProxyConfiguration? deserialized = JsonSerializer.Deserialize<ProxyConfiguration>(json);
-        Assert.NotNull(deserialized);
-
-        Assert.Equal(ProxyType.System, deserialized.ProxyType);
-        Assert.IsType<SystemProxyConfiguration>(deserialized);
-    }
 }

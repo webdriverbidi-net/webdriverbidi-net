@@ -5,29 +5,34 @@
 
 namespace WebDriverBiDi.Network;
 
+using System.Text.Json.Serialization;
+
 /// <summary>
 /// A read-only header from a request.
 /// </summary>
 public record ReadOnlyHeader
 {
-    private readonly Header header;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="ReadOnlyHeader"/> class.
     /// </summary>
-    /// <param name="header">The header to make read-only.</param>
-    internal ReadOnlyHeader(Header header)
+    [JsonConstructor]
+    internal ReadOnlyHeader()
     {
-        this.header = header;
     }
 
     /// <summary>
     /// Gets the name of the header.
     /// </summary>
-    public string Name => this.header.Name;
+    [JsonPropertyName("name")]
+    [JsonRequired]
+    [JsonInclude]
+    public string Name { get; internal set; } = string.Empty;
 
     /// <summary>
     /// Gets the value of the header.
     /// </summary>
-    public BytesValue Value => this.header.Value;
+    [JsonPropertyName("value")]
+    [JsonRequired]
+    [JsonInclude]
+    public BytesValue Value { get; internal set; } = BytesValue.Empty;
 }

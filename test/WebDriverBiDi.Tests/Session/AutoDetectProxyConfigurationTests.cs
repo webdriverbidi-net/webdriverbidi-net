@@ -19,19 +19,4 @@ public class AutoDetectProxyConfigurationTests
         Assert.Equal(JTokenType.String, proxyType.Type);
         Assert.Equal("autodetect", proxyType.Value<string>());
     }
-
-    [Fact]
-    public void TestCanDeserialize()
-    {
-        string json = """
-                      {
-                        "proxyType": "autodetect"
-                      }
-                      """;
-        ProxyConfiguration? deserialized = JsonSerializer.Deserialize<ProxyConfiguration>(json);
-        Assert.NotNull(deserialized);
-
-        Assert.Equal(ProxyType.AutoDetect, deserialized.ProxyType);
-        Assert.IsType<AutoDetectProxyConfiguration>(deserialized);
-    }
 }

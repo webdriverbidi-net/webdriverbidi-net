@@ -178,24 +178,4 @@ public class ManualProxyConfigurationTests
         Assert.Single(serialized);
         Assert.False(serialized.ContainsKey("noProxy"));
     }
-
-    [Fact]
-    public void TestCanDeserialize()
-    {
-        string json = """
-                      {
-                        "proxyType": "manual"
-                      }
-                      """;
-        ProxyConfiguration? deserialized = JsonSerializer.Deserialize<ProxyConfiguration>(json);
-        Assert.NotNull(deserialized);
-
-        Assert.Equal(ProxyType.Manual, deserialized.ProxyType);
-        Assert.IsType<ManualProxyConfiguration>(deserialized);
-        ManualProxyConfiguration deserializedResult = (ManualProxyConfiguration)deserialized;
-        Assert.Null(deserializedResult.HttpProxy);
-        Assert.Null(deserializedResult.SslProxy);
-        Assert.Null(deserializedResult.SocksProxy);
-        Assert.Null(deserializedResult.SocksVersion);
-    }
 }

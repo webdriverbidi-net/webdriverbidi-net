@@ -5,6 +5,9 @@
 
 namespace WebDriverBiDi.Session;
 
+using System.Text.Json.Serialization;
+using WebDriverBiDi.JsonConverters;
+
 /// <summary>
 /// Object representing a read-only manual proxy configuration used by the browser for this session.
 /// </summary>
@@ -13,40 +16,56 @@ public record ManualProxyConfigurationResult : ProxyConfigurationResult
     /// <summary>
     /// Initializes a new instance of the <see cref="ManualProxyConfigurationResult"/> class.
     /// </summary>
-    /// <param name="proxy">The manual proxy configuration.</param>
-    internal ManualProxyConfigurationResult(ManualProxyConfiguration proxy)
-        : base(proxy)
+    [JsonConstructor]
+    internal ManualProxyConfigurationResult()
+        : base()
     {
+        this.ProxyType = ProxyType.Manual;
     }
 
     /// <summary>
     /// Gets the address to be used to proxy HTTP commands.
     /// </summary>
-    public string? HttpProxy => this.ProxyConfiguration.HttpProxy;
+    [JsonPropertyName("httpProxy")]
+    [JsonInclude]
+    public string? HttpProxy { get; internal set; }
 
     /// <summary>
     /// Gets the address to be used to proxy HTTPS commands.
     /// </summary>
-    public string? SslProxy => this.ProxyConfiguration.SslProxy;
+    [JsonPropertyName("sslProxy")]
+    [JsonInclude]
+    public string? SslProxy { get; internal set; }
 
     /// <summary>
     /// Gets the address of a SOCKS proxy used to proxy commands.
     /// </summary>
-    public string? SocksProxy => this.ProxyConfiguration.SocksProxy;
+    [JsonPropertyName("socksProxy")]
+    [JsonInclude]
+    public string? SocksProxy { get; internal set; }
 
     /// <summary>
     /// Gets the version of the SOCKS proxy to be used.
     /// </summary>
-    public ulong? SocksVersion => this.ProxyConfiguration.SocksVersion;
+    [JsonPropertyName("socksVersion")]
+    [JsonInclude]
+    public ulong? SocksVersion { get; internal set; }
 
     /// <summary>
-    /// Gets a list of addresses to be bypassed by the proxy.
+    /// Gets the read-only list of addresses to be bypassed by the proxy, if any.
     /// </summary>
     /// <remarks>
-    /// The protocol makes this member optional, and a payload that omits it carries the same meaning as
-    /// one that sends an empty array, so both are reported here as an empty list.
+    /// This is <see langword="null"/> when the browser does not report the list. That has the same meaning as an
+    /// empty list: no addresses bypass the proxy.
     /// </remarks>
-    public IList<string> NoProxyAddresses => this.ProxyConfiguration.NoProxyAddresses.AsReadOnly();
+    [JsonIgnore]
+    public IList<string>? NoProxyAddresses => this.SerializableNoProxyAddresses?.AsReadOnly();
 
-    private ManualProxyConfiguration ProxyConfiguration => this.ProxyConfigurationAs<ManualProxyConfiguration>();
+    /// <summary>
+    /// Gets or sets the list of addresses to be bypassed by the proxy for serialization purposes.
+    /// </summary>
+    [JsonPropertyName("noProxy")]
+    [JsonInclude]
+    [JsonConverter(typeof(NonNullElementListJsonConverter<string>))]
+    internal List<string>? SerializableNoProxyAddresses { get; set; }
 }

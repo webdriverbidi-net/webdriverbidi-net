@@ -15,7 +15,6 @@ using WebDriverBiDi.JsonConverters;
 /// </summary>
 public record ResponseData
 {
-    private List<ReadOnlyHeader>? readOnlyHeaders;
     private List<AuthChallenge>? authChallenges;
 
     /// <summary>
@@ -73,16 +72,7 @@ public record ResponseData
     /// Gets the headers of the response.
     /// </summary>
     [JsonIgnore]
-    public IList<ReadOnlyHeader> Headers
-    {
-        get
-        {
-            // Project once, atomically: the read-only list is built and assigned in a single step so a
-            // concurrent first read (for example from a RunHandlerAsynchronously handler on the thread
-            // pool) can never observe a half-populated list.
-            return (this.readOnlyHeaders ??= this.SerializableHeaders.ConvertAll(header => new ReadOnlyHeader(header))).AsReadOnly();
-        }
-    }
+    public IList<ReadOnlyHeader> Headers => this.SerializableHeaders.AsReadOnly();
 
     /// <summary>
     /// Gets the MIME type of the response.
@@ -178,8 +168,8 @@ public record ResponseData
     [JsonPropertyName("headers")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(NonNullElementListJsonConverter<Header>))]
-    internal List<Header> SerializableHeaders { get; set; } = [];
+    [JsonConverter(typeof(NonNullElementListJsonConverter<ReadOnlyHeader>))]
+    internal List<ReadOnlyHeader> SerializableHeaders { get; set; } = [];
 
     /// <summary>
     /// Gets or sets the extension properties of this response for serialization purposes.

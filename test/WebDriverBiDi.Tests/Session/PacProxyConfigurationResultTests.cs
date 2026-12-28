@@ -63,4 +63,15 @@ public class PacProxyConfigurationResultTests
         PacProxyConfigurationResult copy = proxyConfig with { };
         Assert.Equal(proxyConfig, copy);
     }
+
+    [Fact]
+    public void TestDeserializeWithMissingUrlThrows()
+    {
+        string json = """
+                      {
+                        "proxyType": "pac"
+                      }
+                      """;
+        Assert.Contains("proxyAutoconfigUrl", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ProxyConfigurationResult>(json)).Message);
+    }
 }

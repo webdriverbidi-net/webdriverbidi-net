@@ -1,6 +1,5 @@
 ﻿namespace WebDriverBiDi.Session;
 
-using System.Reflection;
 using System.Text.Json;
 
 public class CapabilitiesResultTests
@@ -389,7 +388,7 @@ public class CapabilitiesResultTests
                         "capName": "capValue"
                       }
                       """;
-        Assert.Contains("JSON for 'ProxyConfiguration' proxyType property contains unknown value 'proxyautoconfig'", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json)).Message);
+        Assert.Contains("JSON for 'ProxyConfigurationResult' proxyType property contains unknown value 'proxyautoconfig'", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json)).Message);
         // spell-checker: enable
     }
 
@@ -714,30 +713,6 @@ public class CapabilitiesResultTests
     }
 
     [Fact]
-    public void TestProxyReturnsCachedInstanceOnRepeatedAccess()
-    {
-        string json = """
-                      {
-                        "browserName": "greatBrowser",
-                        "browserVersion": "101.5b",
-                        "platformName": "otherOS",
-                        "userAgent": "WebDriverBidi.NET/1.0",
-                        "acceptInsecureCerts": true,
-                        "setWindowRect": true,
-                        "proxy": {
-                          "proxyType": "direct"
-                        }
-                      }
-                      """;
-        CapabilitiesResult? result = JsonSerializer.Deserialize<CapabilitiesResult>(json);
-        Assert.NotNull(result);
-        ProxyConfigurationResult? first = result.Proxy;
-        ProxyConfigurationResult? second = result.Proxy;
-        Assert.NotNull(first);
-        Assert.Same(first, second);
-    }
-
-    [Fact]
     public void TestAdditionalCapabilitiesReturnsCachedInstanceOnRepeatedAccess()
     {
         string json = """
@@ -759,56 +734,6 @@ public class CapabilitiesResultTests
     }
 
     [Fact]
-    public void TestUnhandledPromptBehaviorReturnsCachedInstanceOnRepeatedAccess()
-    {
-        string json = """
-                      {
-                        "browserName": "greatBrowser",
-                        "browserVersion": "101.5b",
-                        "platformName": "otherOS",
-                        "userAgent": "WebDriverBidi.NET/1.0",
-                        "acceptInsecureCerts": true,
-                        "setWindowRect": true,
-                        "unhandledPromptBehavior": {
-                          "default": "accept"
-                        }
-                      }
-                      """;
-        CapabilitiesResult? result = JsonSerializer.Deserialize<CapabilitiesResult>(json);
-        Assert.NotNull(result);
-        UserPromptHandlerResult? first = result.UnhandledPromptBehavior;
-        UserPromptHandlerResult? second = result.UnhandledPromptBehavior;
-        Assert.NotNull(first);
-        Assert.Same(first, second);
-    }
-
-    [Fact]
-    public void TestProxyReturnsCachedInstanceForEachProxyType()
-    {
-        string[] proxyJsonValues = ["\"proxyType\": \"direct\"", "\"proxyType\": \"system\"", "\"proxyType\": \"autodetect\"", "\"proxyType\": \"pac\", \"proxyAutoconfigUrl\": \"http://proxy.example\"", "\"proxyType\": \"manual\", \"httpProxy\": \"http.proxy\""];
-        foreach (string proxyJson in proxyJsonValues)
-        {
-            string json = $$"""
-                          {
-                            "browserName": "greatBrowser",
-                            "browserVersion": "101.5b",
-                            "platformName": "otherOS",
-                            "userAgent": "WebDriverBidi.NET/1.0",
-                            "acceptInsecureCerts": true,
-                            "setWindowRect": true,
-                            "proxy": { {{proxyJson}} }
-                          }
-                          """;
-            CapabilitiesResult? result = JsonSerializer.Deserialize<CapabilitiesResult>(json);
-            Assert.NotNull(result);
-            ProxyConfigurationResult? first = result.Proxy;
-            ProxyConfigurationResult? second = result.Proxy;
-            Assert.NotNull(first);
-            Assert.Same(first, second);
-        }
-    }
-
-    [Fact]
     public void TestDeserializingWithInvalidWebSocketUrlTypeThrows()
     {
         string json = """
@@ -827,40 +752,5 @@ public class CapabilitiesResultTests
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json));
-    }
-
-    [Fact]
-    public void TestProxyReturnsNullForUnknownProxyType()
-    {
-        // The _ => null branch in the Proxy switch expression cannot be reached through normal
-        // JSON deserialization: the DiscriminatedUnionJsonConverter throws for any unknown
-        // proxyType string before control reaches the switch. This test exercises it directly
-        // by injecting a ProxyConfiguration whose ProxyType is an out-of-range enum value via
-        // reflection, simulating what would happen if a future spec version added a new proxy
-        // type before the library was updated.
-        // Deserialize without a proxy so that the Proxy cached field stays null, ensuring
-        // the switch expression is entered when we inject an unknown ProxyType below.
-        string json = """
-                      {
-                        "browserName": "greatBrowser",
-                        "browserVersion": "101.5b",
-                        "platformName": "otherOS",
-                        "userAgent": "WebDriverBidi.NET/1.0",
-                        "acceptInsecureCerts": true,
-                        "setWindowRect": true
-                      }
-                      """;
-        CapabilitiesResult result = JsonSerializer.Deserialize<CapabilitiesResult>(json)!;
-
-        // Inject a ProxyConfiguration with an out-of-range ProxyType value, simulating a
-        // future spec proxy type the library does not yet handle.
-        ProxyConfiguration unknownProxy = new DirectProxyConfiguration();
-        PropertyInfo proxyTypeProperty = typeof(ProxyConfiguration).GetProperty("ProxyType", BindingFlags.Public | BindingFlags.Instance)!;
-        proxyTypeProperty.SetValue(unknownProxy, (ProxyType)99);
-
-        PropertyInfo serializableProxyProperty = typeof(CapabilitiesResult).GetProperty("SerializableProxy", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        serializableProxyProperty.SetValue(result, unknownProxy);
-
-        Assert.Null(result.Proxy);
     }
 }

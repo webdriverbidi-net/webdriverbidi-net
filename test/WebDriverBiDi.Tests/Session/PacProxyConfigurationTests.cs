@@ -25,33 +25,4 @@ public class PacProxyConfigurationTests
         Assert.Equal(JTokenType.String, proxyAutoconfigUrl.Type);
         Assert.Equal("proxy.autoconfig.url", proxyAutoconfigUrl.Value<string>());
     }
-
-    [Fact]
-    public void TestCanDeserialize()
-    {
-        string json = """
-                      {
-                        "proxyType": "pac",
-                        "proxyAutoconfigUrl": "proxy.autoconfig.url"
-                      }
-                      """;
-        ProxyConfiguration? deserialized = JsonSerializer.Deserialize<ProxyConfiguration>(json);
-        Assert.NotNull(deserialized);
-
-        Assert.Equal(ProxyType.ProxyAutoConfig, deserialized.ProxyType);
-        Assert.IsType<PacProxyConfiguration>(deserialized);
-        PacProxyConfiguration deserializedResult = (PacProxyConfiguration)deserialized;
-        Assert.Equal("proxy.autoconfig.url", deserializedResult.ProxyAutoConfigUrl);
-    }
-
-    [Fact]
-    public void TestDeserializeWithMissingUrlThrows()
-    {
-        string json = """
-                      {
-                        "proxyType": "pac"
-                      }
-                      """;
-        Assert.Contains("proxyAutoconfigUrl", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ProxyConfiguration>(json)).Message);
-    }
 }

@@ -187,9 +187,8 @@ equality. A record's synthesized `Equals` and `GetHashCode` compare every instan
 private fields and compiler-generated backing fields, and many received records hold fields whose types
 compare by reference: the `ReceivedDataDictionary` on every command result and event args type, the
 `List<T>` backing fields behind read-only projections, lazily populated caches, and the private reference
-a received wrapper holds to the object it projects (`ReadOnlyHeader` over `Header`,
-`UserPromptHandlerResult`, `ProxyConfigurationResult` and its derived records, `ContextCreatedEventArgs`,
-`ContextDestroyedEventArgs`, `RealmCreatedEventArgs`). Equality of received types is therefore unspecified.
+a received wrapper holds to the object it projects (`ContextCreatedEventArgs`, `ContextDestroyedEventArgs`,
+`RealmCreatedEventArgs`). Equality of received types is therefore unspecified.
 Nothing in the library or its samples compares, hashes or de-duplicates them, and the equality assertions
 in the tests compare a record only with its own `with { }` copy, which shares every reference-typed field
 and so compares equal whatever those fields' types do. Do **not** report reference-based or
@@ -430,9 +429,11 @@ a verification failure equivalent to not reading the implementation at all.
 whether the JSON serializer is capable of deserializing it.** A type is "received" only if a
 public property, return value, or event-args member hands a deserialized instance to the
 consumer. Trace every deserialization site to the public surface: if the deserialized instance
-is held in an `internal` member and exposed only through an immutable wrapper (e.g.
-`CapabilitiesResult.SerializableProxy` → `ProxyConfigurationResult`), the type is a *sent* type
-for the purposes of the immutability rule, and its mutable members are by design (README:
+is held in an `internal` member and exposed only through an immutable projection, the type is not
+handed to the consumer. A type that is both sent and received is two types in this library, one for
+each direction (`ProxyConfiguration` and `ProxyConfigurationResult`, `Header` and `ReadOnlyHeader`):
+the received one is read from the JSON directly, and the other is a *sent* type for the purposes
+of the immutability rule, and its mutable members are by design (README:
 "objects being sent from the local end to the remote end are intended to have settable
 properties"). Cite the exposure path in the finding. A consumer deserializing the type
 themselves is outside the library's contract and is not evidence of a leak. The library's

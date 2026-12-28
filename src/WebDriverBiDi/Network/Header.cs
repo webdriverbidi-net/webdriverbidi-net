@@ -35,13 +35,11 @@ public class Header
     /// Gets or sets the name of the header.
     /// </summary>
     [JsonPropertyName("name")]
-    [JsonRequired]
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the value of the header.
     /// </summary>
     [JsonPropertyName("value")]
-    [JsonRequired]
     public BytesValue Value { get; set; } = BytesValue.Empty;
 }

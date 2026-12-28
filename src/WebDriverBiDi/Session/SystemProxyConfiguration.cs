@@ -15,9 +15,13 @@ public class SystemProxyConfiguration : ProxyConfiguration
     /// <summary>
     /// Initializes a new instance of the <see cref="SystemProxyConfiguration"/> class.
     /// </summary>
-    [JsonConstructor]
     public SystemProxyConfiguration()
-        : base(ProxyType.System)
     {
     }
+
+    /// <summary>
+    /// Gets the type of proxy configuration.
+    /// </summary>
+    [JsonPropertyName("proxyType")]
+    public override string ProxyType => "system";
 }
