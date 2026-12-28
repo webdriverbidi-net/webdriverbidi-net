@@ -216,6 +216,13 @@ page the context will load.
 
 [!code-csharp[Context Lifecycle Events](../../code/modules/BrowsingContextModuleSamples.cs#ContextLifecycleEvents)]
 
+The events report only contexts created after you subscribe. To handle contexts that are already open with the same
+code, convert each one in a `GetTreeAsync` result with `ToContextCreatedEventArgs()`. The protocol does not send a
+parent ID with the children in a tree, so pass the parent's ID when converting a child; without it, the child looks
+like a top-level context. `HasPlannedNavigation` is `null` on a converted context.
+
+[!code-csharp[Handle Existing Contexts](../../code/modules/BrowsingContextModuleSamples.cs#HandleExistingContexts)]
+
 ### User Prompt Events
 
 [!code-csharp[User Prompt Events](../../code/modules/BrowsingContextModuleSamples.cs#UserPromptEvents)]
