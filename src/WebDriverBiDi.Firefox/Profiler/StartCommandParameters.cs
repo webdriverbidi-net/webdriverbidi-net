@@ -34,5 +34,5 @@ public class StartCommandParameters : CommandParameters<StartCommandResult>
     /// </remarks>
     [JsonPropertyName("activeContext")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? ActiveBrowsingContextId { get; set; }
+    public string? ActiveContextId { get; set; }
 }

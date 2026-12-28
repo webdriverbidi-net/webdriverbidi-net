@@ -287,7 +287,7 @@ public static class PackageReadmeSamples
         await debugging.SetDebuggerEnabledAsync(
             new SetDebuggerEnabledCommandParameters { IsDebuggerEnabled = true, BrowsingContextIds = { contextId } });
         await debugging.SetBreakpointAsync(
-            new SetBreakpointCommandParameters(new BreakpointLocation("https://example.com/app.js", 12)));
+            new SetBreakpointCommandParameters(12, "https://example.com/app.js"));
 
         // Completes when the page runs line 12 of the script.
         PausedEventArgs pause = await paused.Task;

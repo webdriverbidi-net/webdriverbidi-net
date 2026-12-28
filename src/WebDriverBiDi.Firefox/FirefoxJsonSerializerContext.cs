@@ -16,7 +16,6 @@ using WebDriverBiDi.Firefox.WebExtension;
 /// types can be serialized without reflection.
 /// </summary>
 // ── Debugging ──
-[JsonSerializable(typeof(BreakpointLocation))]
 [JsonSerializable(typeof(CallFrame))]
 [JsonSerializable(typeof(CallFrameLocation))]
 [JsonSerializable(typeof(CallFrameScope))]

@@ -15,10 +15,12 @@ public class SetBreakpointCommandParameters : CommandParameters<SetBreakpointCom
     /// <summary>
     /// Initializes a new instance of the <see cref="SetBreakpointCommandParameters"/> class.
     /// </summary>
-    /// <param name="location">The location at which to set the breakpoint.</param>
-    public SetBreakpointCommandParameters(BreakpointLocation location)
+    /// <param name="lineNumber">The line of the script, where the first line is 1.</param>
+    /// <param name="url">The URL of the script.</param>
+    public SetBreakpointCommandParameters(ulong lineNumber, string url)
     {
-        this.Location = location;
+        this.LineNumber = lineNumber;
+        this.Url = url;
     }
 
     /// <summary>
@@ -28,8 +30,43 @@ public class SetBreakpointCommandParameters : CommandParameters<SetBreakpointCom
     public override string MethodName => "moz:debugging.setBreakpoint";
 
     /// <summary>
-    /// Gets or sets the location at which to set the breakpoint.
+    /// Gets or sets the line of the script at which to set the breakpoint, where the first line is 1.
+    /// </summary>
+    [JsonIgnore]
+    public ulong LineNumber { get; set; }
+
+    /// <summary>
+    /// Gets or sets the URL of the script in which to set the breakpoint.
+    /// </summary>
+    [JsonIgnore]
+    public string Url { get; set; }
+
+    /// <summary>
+    /// Gets or sets the column of the line. When <see langword="null"/>, the browser chooses it.
+    /// </summary>
+    [JsonIgnore]
+    public ulong? ColumnNumber { get; set; }
+
+    /// <summary>
+    /// Gets the location at which to set the breakpoint, for serialization purposes.
     /// </summary>
     [JsonPropertyName("location")]
-    public BreakpointLocation Location { get; set; }
+    [JsonInclude]
+    internal Dictionary<string, object> SerializableLocation
+    {
+        get
+        {
+            Dictionary<string, object> location = new()
+            {
+                ["line"] = this.LineNumber,
+                ["url"] = this.Url,
+            };
+            if (this.ColumnNumber is ulong columnNumber)
+            {
+                location["column"] = columnNumber;
+            }
+
+            return location;
+        }
+    }
 }

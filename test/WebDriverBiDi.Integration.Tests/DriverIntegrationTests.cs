@@ -661,7 +661,7 @@ public class DriverIntegrationTests
         GetScriptSourceCommandResult source = await module.GetScriptSourceAsync(new GetScriptSourceCommandParameters(browsingContextId, scriptUrl), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Contains("function work(count)", source.Source, StringComparison.Ordinal);
 
-        SetBreakpointCommandResult breakpoint = await module.SetBreakpointAsync(new SetBreakpointCommandParameters(new BreakpointLocation(scriptUrl, 6)), cancellationToken: TestContext.Current.CancellationToken);
+        SetBreakpointCommandResult breakpoint = await module.SetBreakpointAsync(new SetBreakpointCommandParameters(6, scriptUrl), cancellationToken: TestContext.Current.CancellationToken);
         Task<EvaluateResult> evaluation = driver.Script.EvaluateAsync(new EvaluateCommandParameters("work(21)", new ContextTarget(browsingContextId), false), IntegrationTestTimeout, TestContext.Current.CancellationToken);
 
         PausedEventArgs paused = await ReadAsync(pauses);
@@ -727,7 +727,7 @@ public class DriverIntegrationTests
             Assert.Null(discarded.ProfilePath);
             Assert.False((await module.IsActiveAsync(cancellationToken: TestContext.Current.CancellationToken)).IsActive);
 
-            StartOptionsCommandParameters startParams = new(1000000, 10) { ActiveBrowsingContextId = browsingContextId };
+            StartOptionsCommandParameters startParams = new(1000000, 10) { ActiveContextId = browsingContextId };
             startParams.Features.Add("js");
             startParams.Threads.Add("GeckoMain");
             await module.StartAsync(startParams, cancellationToken: TestContext.Current.CancellationToken);

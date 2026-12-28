@@ -17,7 +17,7 @@ public record CdpEventReceivedEventArgs : WebDriverBiDiEventArgs
     /// Initializes a new instance of the <see cref="CdpEventReceivedEventArgs"/> class.
     /// </summary>
     [JsonConstructor]
-    internal CdpEventReceivedEventArgs()
+    public CdpEventReceivedEventArgs()
     {
     }
 

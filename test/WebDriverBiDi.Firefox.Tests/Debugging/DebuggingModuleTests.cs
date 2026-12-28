@@ -78,17 +78,17 @@ public class DebuggingModuleTests
     }
 
     [Theory]
-    [InlineData(null, """{"location":{"url":"https://example.com/a.js","line":10}}""")]
-    [InlineData(4UL, """{"location":{"url":"https://example.com/a.js","line":10,"column":4}}""")]
+    [InlineData(null, """{"location":{"line":10,"url":"https://example.com/a.js"}}""")]
+    [InlineData(4UL, """{"location":{"line":10,"url":"https://example.com/a.js","column":4}}""")]
     public async Task TestSetBreakpoint(ulong? columnNumber, string expectedParameters)
     {
         TestWebSocketConnection connection = RespondingConnection.Create("""{"breakpoint":"myBreakpoint"}""");
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         DebuggingModule module = new(driver);
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
-        BreakpointLocation location = new("https://example.com/a.js", 10) { ColumnNumber = columnNumber };
+        SetBreakpointCommandParameters parameters = new(10, "https://example.com/a.js") { ColumnNumber = columnNumber };
 
-        SetBreakpointCommandResult result = await module.SetBreakpointAsync(new SetBreakpointCommandParameters(location), cancellationToken: TestContext.Current.CancellationToken);
+        SetBreakpointCommandResult result = await module.SetBreakpointAsync(parameters, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal("myBreakpoint", result.BreakpointId);
         Assert.Equal(result, result with { });
@@ -286,8 +286,8 @@ public class DebuggingModuleTests
     private static string CreatePausedEvent(string variablesJson)
     {
         return $$$"""
-            {"type":"event","method":"moz:debugging.paused","params":{"context":"myContext","url":"https://example.com/a.js","line":10,"column":4,"callFrames":[{
-              "callFrameId":"myFrame","functionName":"work","location":{"url":"https://example.com/a.js","line":10,"column":4},
+            {"type":"event","method":"moz:debugging.paused","params":{"context":"myContext","line":10,"url":"https://example.com/a.js","column":4,"callFrames":[{
+              "callFrameId":"myFrame","functionName":"work","location":{"line":10,"url":"https://example.com/a.js","column":4},
               "scopeChain":[{"type":"function","variables":{ {{{variablesJson}}} }}]}]}}
             """;
     }

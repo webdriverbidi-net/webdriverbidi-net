@@ -88,7 +88,7 @@ public class StartOptionsCommandParametersTests
     [Fact]
     public void TestCanSerializeParametersWithActiveBrowsingContext()
     {
-        StartOptionsCommandParameters properties = new(1000, 5) { ActiveBrowsingContextId = "myContext" };
+        StartOptionsCommandParameters properties = new(1000, 5) { ActiveContextId = "myContext" };
         string json = JsonSerializer.Serialize(properties, this.options);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(5, serialized.Count);
