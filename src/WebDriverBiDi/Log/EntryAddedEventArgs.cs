@@ -110,7 +110,7 @@ public abstract record EntryAddedEventArgs : WebDriverBiDiEventArgs
             return castValue;
         }
 
-        throw new WebDriverBiDiException($"This EntryAddedEventArgs cannot be cast to {typeof(T)}");
+        throw new WebDriverBiDiException($"EntryAddedEventArgs of type '{this.Type}' cannot be cast to type '{typeof(T).Name}'");
     }
 
     /// <summary>

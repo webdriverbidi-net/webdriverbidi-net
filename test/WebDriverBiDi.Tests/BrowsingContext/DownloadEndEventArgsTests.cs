@@ -341,7 +341,7 @@ public class DownloadEndEventArgsTests
     public void TestCannotCastToImproperSubclassType()
     {
         DownloadEndEventArgs eventArgs = DeserializeCompleteEventArgs(this.options);
-        Assert.Contains("cannot be cast", Assert.ThrowsAny<WebDriverBiDiException>(() => eventArgs.As<DownloadCanceledEventArgs>()).Message);
+        Assert.Equal("DownloadEndEventArgs of type 'Complete' cannot be cast to type 'DownloadCanceledEventArgs'", Assert.ThrowsAny<WebDriverBiDiException>(() => eventArgs.As<DownloadCanceledEventArgs>()).Message);
     }
 
     [Fact]

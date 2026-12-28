@@ -228,6 +228,7 @@ using WebDriverBiDi.WebExtension;
 
 // ── Browser module ──
 [JsonSerializable(typeof(ClientWindowInfo))]
+[JsonSerializable(typeof(ClientWindowNamedState))]
 [JsonSerializable(typeof(ClientWindowState))]
 [JsonSerializable(typeof(Browser.CloseCommandParameters), TypeInfoPropertyName = "BrowserCloseCommandParameters")]
 [JsonSerializable(typeof(Browser.CloseCommandResult), TypeInfoPropertyName = "BrowserCloseCommandResult")]
@@ -242,6 +243,8 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(GetUserContextsCommandParameters))]
 [JsonSerializable(typeof(RemoveUserContextCommandParameters))]
 [JsonSerializable(typeof(SetClientWindowStateCommandParameters))]
+[JsonSerializable(typeof(SetClientWindowStateNamedCommandParameters))]
+[JsonSerializable(typeof(SetClientWindowStateRectCommandParameters))]
 [JsonSerializable(typeof(SetDownloadBehaviorCommandParameters))]
 [JsonSerializable(typeof(SetFileDialogBehaviorCommandParameters))]
 [JsonSerializable(typeof(UserContextInfo))]
@@ -384,8 +387,10 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(CollectorType))]
 [JsonSerializable(typeof(ContinueRequestCommandParameters))]
 [JsonSerializable(typeof(ContinueResponseCommandParameters))]
-[JsonSerializable(typeof(ContinueWithAuthActionType))]
 [JsonSerializable(typeof(ContinueWithAuthCommandParameters))]
+[JsonSerializable(typeof(ContinueWithAuthCredentialsCommandParameters))]
+[JsonSerializable(typeof(ContinueWithAuthNoCredentialsAction))]
+[JsonSerializable(typeof(ContinueWithAuthNoCredentialsCommandParameters))]
 [JsonSerializable(typeof(Cookie))]
 [JsonSerializable(typeof(CookieHeader))]
 [JsonSerializable(typeof(CookieSameSiteValue))]

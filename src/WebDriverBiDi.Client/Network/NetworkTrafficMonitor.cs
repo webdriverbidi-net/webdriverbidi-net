@@ -351,15 +351,18 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
         string requestId = e.Request.RequestId;
         int attempt = this.authAttempts.AddOrUpdate(requestId, 1, (_, previous) => previous + 1);
         AuthChallengeCredentials? credentials = current.Credentials.FirstOrDefault(candidate => candidate.Matches(e.Response.AuthChallenges));
-        ContinueWithAuthCommandParameters authParams = new(requestId);
-        if (credentials is not null && attempt <= current.MaxAuthAttempts)
+        ContinueWithAuthCommandParameters authParams;
+        if (credentials is null)
         {
-            authParams.Action = ContinueWithAuthActionType.ProvideCredentials;
-            authParams.Credentials = credentials.Credentials;
+            authParams = new ContinueWithAuthNoCredentialsCommandParameters(requestId, ContinueWithAuthNoCredentialsAction.Default);
         }
-        else if (credentials is not null)
+        else if (attempt <= current.MaxAuthAttempts)
         {
-            authParams.Action = ContinueWithAuthActionType.Cancel;
+            authParams = new ContinueWithAuthCredentialsCommandParameters(requestId, credentials.Credentials);
+        }
+        else
+        {
+            authParams = new ContinueWithAuthNoCredentialsCommandParameters(requestId, ContinueWithAuthNoCredentialsAction.Cancel);
         }
 
         await Task.Yield();
@@ -371,7 +374,7 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
         {
             // A challenge that is not answered leaves the request blocked, so it is canceled instead. The original
             // exception is rethrown, and the driver reports it through OnEventHandlerErrorOccurred.
-            await ReleaseBlockedRequestAsync(() => this.driver.Network.ContinueWithAuthAsync(new ContinueWithAuthCommandParameters(requestId) { Action = ContinueWithAuthActionType.Cancel })).ConfigureAwait(false);
+            await ReleaseBlockedRequestAsync(() => this.driver.Network.ContinueWithAuthAsync(new ContinueWithAuthNoCredentialsCommandParameters(requestId, ContinueWithAuthNoCredentialsAction.Cancel))).ConfigureAwait(false);
             throw;
         }
     }

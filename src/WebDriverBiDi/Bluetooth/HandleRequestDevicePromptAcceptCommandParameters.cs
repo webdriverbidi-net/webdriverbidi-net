@@ -19,19 +19,20 @@ public class HandleRequestDevicePromptAcceptCommandParameters : HandleRequestDev
     /// <param name="promptId">The ID of the prompt to accept.</param>
     /// <param name="deviceId">The ID of the device for which to accept the prompt.</param>
     public HandleRequestDevicePromptAcceptCommandParameters(string browsingContextId, string promptId, string deviceId)
-        : base(browsingContextId, promptId, true, deviceId)
+        : base(browsingContextId, promptId)
     {
+        this.DeviceId = deviceId;
     }
+
+    /// <summary>
+    /// Gets a value indicating whether to accept the prompt, which is always <see langword="true"/>.
+    /// </summary>
+    [JsonPropertyName("accept")]
+    public bool Accept => true;
 
     /// <summary>
     /// Gets or sets the ID of the device for which to accept the prompt.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Thrown when read before a device ID has been set.</exception>
-    /// <exception cref="ArgumentNullException">Thrown when a null is assigned.</exception>
-    [JsonIgnore]
-    public string DeviceId
-    {
-        get => this.SerializableDeviceId ?? throw new InvalidOperationException("DeviceId cannot be null");
-        set => this.SerializableDeviceId = value ?? throw new ArgumentNullException(nameof(value));
-    }
+    [JsonPropertyName("device")]
+    public string DeviceId { get; set; }
 }

@@ -212,11 +212,7 @@ public class NetworkModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         NetworkModule module = driver.Network;
 
-        ContinueWithAuthCommandResult result = await module.ContinueWithAuthAsync(new ContinueWithAuthCommandParameters("requestId")
-        {
-            Action = ContinueWithAuthActionType.ProvideCredentials,
-            Credentials = new AuthCredentials("username", "password")
-        }, cancellationToken: TestContext.Current.CancellationToken);
+        ContinueWithAuthCommandResult result = await module.ContinueWithAuthAsync(new ContinueWithAuthCredentialsCommandParameters("requestId", new AuthCredentials("username", "password")), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }

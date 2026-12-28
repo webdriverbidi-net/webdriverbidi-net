@@ -15,12 +15,12 @@ using WebDriverBiDi.JsonConverters;
 public enum ResultOwnership
 {
     /// <summary>
-    /// Use no ownership model.
-    /// </summary>
-    None,
-
-    /// <summary>
     /// Values are owned by root.
     /// </summary>
     Root,
+
+    /// <summary>
+    /// Use no ownership model.
+    /// </summary>
+    None,
 }

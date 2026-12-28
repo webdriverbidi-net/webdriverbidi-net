@@ -438,7 +438,7 @@ public class EntryAddedEventArgsTests
     public void TestCannotCastToImproperSubclassType()
     {
         EntryAddedEventArgs eventArgs = DeserializeJavaScriptEventArgs(this.options);
-        Assert.Contains("cannot be cast", Assert.ThrowsAny<WebDriverBiDiException>(() => eventArgs.As<ConsoleEntryAddedEventArgs>()).Message);
+        Assert.Equal("EntryAddedEventArgs of type 'javascript' cannot be cast to type 'ConsoleEntryAddedEventArgs'", Assert.ThrowsAny<WebDriverBiDiException>(() => eventArgs.As<ConsoleEntryAddedEventArgs>()).Message);
     }
 
     [Fact]

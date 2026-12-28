@@ -363,9 +363,8 @@ public class BrowserModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowserModule module = driver.Browser;
 
-        SetClientWindowStateCommandResult result = await module.SetClientWindowStateAsync(new SetClientWindowStateCommandParameters("myClientWindow")
+        SetClientWindowStateCommandResult result = await module.SetClientWindowStateAsync(new SetClientWindowStateRectCommandParameters("myClientWindow")
         {
-            State = ClientWindowState.Normal,
             X = 100,
             Y = 200,
             Width = 640,

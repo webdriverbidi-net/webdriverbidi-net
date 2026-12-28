@@ -78,7 +78,7 @@ public abstract record ProxyConfigurationResult
             return castValue;
         }
 
-        throw new WebDriverBiDiException($"This ProxyConfigurationResult cannot be cast to {typeof(T)}");
+        throw new WebDriverBiDiException($"ProxyConfigurationResult of type '{this.ProxyType}' cannot be cast to type '{typeof(T).Name}'");
     }
 
     /// <summary>

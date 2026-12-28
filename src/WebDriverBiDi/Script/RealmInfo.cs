@@ -70,7 +70,7 @@ public abstract record RealmInfo
             return castValue;
         }
 
-        throw new WebDriverBiDiException($"This RealmInfo cannot be cast to {typeof(T)}");
+        throw new WebDriverBiDiException($"RealmInfo of type '{this.Type}' cannot be cast to type '{typeof(T).Name}'");
     }
 
     /// <summary>

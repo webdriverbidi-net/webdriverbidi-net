@@ -12,8 +12,6 @@ using System.Text.Json.Serialization;
 /// </summary>
 public class SetBypassCSPCommandParameters : CommandParameters<SetBypassCSPCommandResult>
 {
-    private bool? bypass;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="SetBypassCSPCommandParameters"/> class.
     /// </summary>
@@ -41,11 +39,15 @@ public class SetBypassCSPCommandParameters : CommandParameters<SetBypassCSPComma
 
     /// <summary>
     /// Gets or sets a value indicating whether to bypass content security policies (CSP)
-    /// for the specified contexts. Note that <see langword="null"/> and <see langword="false"/>
-    /// are functionally equivalent.
+    /// for the specified contexts.
     /// </summary>
-    [JsonIgnore]
-    public bool? Bypass { get => this.bypass; set => this.bypass = value; }
+    /// <remarks>
+    /// The protocol only supports enabling the bypass: the valid values are <see langword="true"/> to bypass
+    /// content security policies, or <see langword="null"/> to clear the override. Sending <see langword="false"/>
+    /// is not defined by the protocol, and the remote end is expected to reject it.
+    /// </remarks>
+    [JsonPropertyName("bypass")]
+    public bool? Bypass { get; set; }
 
     /// <summary>
     /// Gets the browsing contexts for which to bypass content security policies (CSP).
@@ -82,25 +84,6 @@ public class SetBypassCSPCommandParameters : CommandParameters<SetBypassCSPComma
     /// </remarks>
     [JsonIgnore]
     public List<string> UserContexts { get; } = [];
-
-    /// <summary>
-    /// Gets a value indicating whether to bypass content security policies (CSP)
-    /// is enabled or disabled for the specified contexts for serialization purposes.
-    /// </summary>
-    [JsonPropertyName("bypass")]
-    [JsonInclude]
-    internal bool? SerializableBypass
-    {
-        get
-        {
-            if (this.bypass.HasValue && this.bypass.Value)
-            {
-                return true;
-            }
-
-            return null;
-        }
-    }
 
     /// <summary>
     /// Gets the browsing contexts for which to bypass content security policies (CSP), for serialization purposes.
