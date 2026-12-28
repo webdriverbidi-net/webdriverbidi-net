@@ -402,7 +402,7 @@ overrides:
 | `StartConnectionAsync` | Establishes the connection. Returns only once it is established, throws if it cannot be. |
 | `StopConnectionAsync` | Whatever this transport must exchange with the remote end to close by agreement. Called on every stop, including when the connection is not active. |
 | `SendConnectionDataAsync` | Writes one message to the transport. Its cancellation token is canceled only when the connection stops; the caller's own token is honored only before the write begins, so an implementation never has to recover from a message abandoned part-way. |
-| `ReceiveDataAsync` | The receive loop, started for you once the connection is established. |
+| `ReceiveDataAsync` | The receive loop, started for you once the connection is established. The connection is active only until the task it returns completes, as described below. |
 | `DisposeAsyncCore` | Releases the resources the custom connection owns. |
 | `IsConnectionOpen` | Reports whether the transport-specific connection is open. `IsActive` combines it with the state of the receive loop, as described below. |
 
@@ -428,6 +428,13 @@ channel may still be open. That ordering is what lets a `Transport` recover from
 the loss: its next connect starts the connection again instead of adopting it, because a connection that
 nothing reads can never answer a command. `DisposeAsync` still stops a connection whose channel is open,
 whatever the state of its loop.
+
+This applies even to a transport that needs no loop because it delivers messages to you, such as through an event or
+a callback. Do not return `Task.CompletedTask` from `ReceiveDataAsync` in that case: the connection becomes inactive
+at once, and sending the first command fails with `WebDriverBiDiConnectionException`. Return a task that stays
+incomplete while the connection is in use, and complete it in two cases: when the remote end closes the connection,
+after calling `NotifyRemoteDisconnectedObserversAsync`, and when `ConnectionCancellationToken` is canceled. Without
+the second, `StopAsync` waits for the whole `ShutdownTimeout`.
 
 The public `MessageBuffer` class is the pooled accumulator for a message that arrives in more than one
 read. `Append` adds a piece, `TakeOwnership` hands the completed block to the consumer and leaves the
