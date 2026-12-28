@@ -16,7 +16,7 @@ public class ContinueWithAuthCommandParameters : CommandParameters<ContinueWithA
     /// Initializes a new instance of the <see cref="ContinueWithAuthCommandParameters" /> class.
     /// </summary>
     /// <param name="requestId">The ID of the request to continue.</param>
-    public ContinueWithAuthCommandParameters(string requestId)
+    protected ContinueWithAuthCommandParameters(string requestId)
     {
         this.RequestId = requestId;
     }
@@ -32,26 +32,4 @@ public class ContinueWithAuthCommandParameters : CommandParameters<ContinueWithA
     /// </summary>
     [JsonPropertyName("request")]
     public string RequestId { get; set; }
-
-    /// <summary>
-    /// Gets or sets the action to use with continuing this request.
-    /// </summary>
-    [JsonPropertyName("action")]
-    public ContinueWithAuthActionType Action { get; set; } = ContinueWithAuthActionType.Default;
-
-    /// <summary>
-    /// Gets or sets the credentials to be used when continuing this request.
-    /// Credentials are only sent when the action is set to <see cref="ContinueWithAuthActionType.ProvideCredentials" />.
-    /// </summary>
-    [JsonIgnore]
-    public AuthCredentials Credentials { get; set; } = new();
-
-    /// <summary>
-    /// Gets the credentials to be used for continuing the request for authorization purposes.
-    /// Credentials are only sent when the action is set to <see cref="ContinueWithAuthActionType.ProvideCredentials" />.
-    /// </summary>
-    [JsonPropertyName("credentials")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonInclude]
-    internal AuthCredentials? SerializableCredentials => this.Action == ContinueWithAuthActionType.ProvideCredentials ? this.Credentials : null;
 }

@@ -17,14 +17,10 @@ public class HandleRequestDevicePromptCommandParameters : CommandParameters<Hand
     /// </summary>
     /// <param name="browsingContextId">The browsing context ID for which to handle the prompt.</param>
     /// <param name="promptId">The ID of the prompt to handle.</param>
-    /// <param name="accept">A value indicating whether to accept the prompt.</param>
-    /// <param name="deviceId">The ID of the device for which to accept the prompt, if the prompt is being accepted.</param>
-    protected HandleRequestDevicePromptCommandParameters(string browsingContextId, string promptId, bool accept, string? deviceId = null)
+    protected HandleRequestDevicePromptCommandParameters(string browsingContextId, string promptId)
     {
         this.BrowsingContextId = browsingContextId;
         this.PromptId = promptId;
-        this.Accept = accept;
-        this.SerializableDeviceId = deviceId;
     }
 
     /// <summary>
@@ -44,18 +40,4 @@ public class HandleRequestDevicePromptCommandParameters : CommandParameters<Hand
     /// </summary>
     [JsonPropertyName("prompt")]
     public string PromptId { get; set; }
-
-    /// <summary>
-    /// Gets a value indicating whether to accept the prompt.
-    /// </summary>
-    [JsonPropertyName("accept")]
-    public bool Accept { get; }
-
-    /// <summary>
-    /// Gets or sets the ID of the device for serialization purposes.
-    /// </summary>
-    [JsonPropertyName("device")]
-    [JsonInclude]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    internal string? SerializableDeviceId { get; set; }
 }

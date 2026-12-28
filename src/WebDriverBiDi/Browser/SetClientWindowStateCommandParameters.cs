@@ -16,7 +16,7 @@ public class SetClientWindowStateCommandParameters : CommandParameters<SetClient
     /// Initializes a new instance of the <see cref="SetClientWindowStateCommandParameters"/> class.
     /// </summary>
     /// <param name="clientWindowId">The ID of the client window for which to set the state.</param>
-    public SetClientWindowStateCommandParameters(string clientWindowId)
+    protected SetClientWindowStateCommandParameters(string clientWindowId)
     {
         this.ClientWindowId = clientWindowId;
     }
@@ -32,46 +32,4 @@ public class SetClientWindowStateCommandParameters : CommandParameters<SetClient
     /// </summary>
     [JsonPropertyName("clientWindow")]
     public string ClientWindowId { get; set; }
-
-    /// <summary>
-    /// Gets or sets a value indicating the state of the client window.
-    /// </summary>
-    [JsonPropertyName("state")]
-    public ClientWindowState State { get; set; } = ClientWindowState.Normal;
-
-    /// <summary>
-    /// Gets or sets the value in CSS pixels of the left edge of the client window.
-    /// This parameter is ignored if the <see cref="State"/> property is set to a value other
-    /// than <see cref="ClientWindowState.Normal"/>.
-    /// </summary>
-    [JsonPropertyName("x")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public long? X { get => this.State == ClientWindowState.Normal ? field : null; set; }
-
-    /// <summary>
-    /// Gets or sets the value in CSS pixels of the top edge of the client window.
-    /// This parameter is ignored if the <see cref="State"/> property is set to a value other
-    /// than <see cref="ClientWindowState.Normal"/>.
-    /// </summary>
-    [JsonPropertyName("y")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public long? Y { get => this.State == ClientWindowState.Normal ? field : null; set; }
-
-    /// <summary>
-    /// Gets or sets the value in CSS pixels of the width of the client window.
-    /// This parameter is ignored if the <see cref="State"/> property is set to a value other
-    /// than <see cref="ClientWindowState.Normal"/>.
-    /// </summary>
-    [JsonPropertyName("width")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ulong? Width { get => this.State == ClientWindowState.Normal ? field : null; set; }
-
-    /// <summary>
-    /// Gets or sets the value in CSS pixels of the height of the client window.
-    /// This parameter is ignored if the <see cref="State"/> property is set to a value other
-    /// than <see cref="ClientWindowState.Normal"/>.
-    /// </summary>
-    [JsonPropertyName("height")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ulong? Height { get => this.State == ClientWindowState.Normal ? field : null; set; }
 }

@@ -59,8 +59,8 @@ public class SetBypassCSPCommandParametersTests
         Assert.True(serialized.ContainsKey("bypass"));
         JToken? bypass = serialized["bypass"];
         Assert.NotNull(bypass);
-        Assert.Equal(JTokenType.Null, bypass.Type);
-        Assert.Null(bypass.Value<bool?>());
+        Assert.Equal(JTokenType.Boolean, bypass.Type);
+        Assert.False(bypass.Value<bool>());
     }
 
     [Fact]

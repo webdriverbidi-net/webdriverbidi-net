@@ -122,15 +122,13 @@ public static class BrowserModuleSamples
         string clientWindowId = windowsResult.ClientWindows[0].ClientWindowId;
 
         // Maximize window
-        SetClientWindowStateCommandParameters parameters =
-            new SetClientWindowStateCommandParameters(clientWindowId)
-            {
-                State = ClientWindowState.Maximized,
-            };
+        SetClientWindowStateNamedCommandParameters parameters =
+            new SetClientWindowStateNamedCommandParameters(clientWindowId, ClientWindowNamedState.Maximized);
 
         await driver.Browser.SetClientWindowStateAsync(parameters);
 
-        // Other states: Minimized, Fullscreen, Normal
+        // Other named states: Minimized, Fullscreen. To return the window to the
+        // normal state, use SetClientWindowStateRectCommandParameters.
         #endregion
     }
 
@@ -140,10 +138,9 @@ public static class BrowserModuleSamples
     public static async Task SetWindowSize(BiDiDriver driver, string clientWindowId)
     {
         #region SetWindowSize
-        SetClientWindowStateCommandParameters parameters =
-            new SetClientWindowStateCommandParameters(clientWindowId)
+        SetClientWindowStateRectCommandParameters parameters =
+            new SetClientWindowStateRectCommandParameters(clientWindowId)
             {
-                State = ClientWindowState.Normal,
                 Width = 1280,
                 Height = 720
             };
@@ -289,9 +286,8 @@ public static class BrowserModuleSamples
         {
             // Restore each window to the same normal size
             await driver.Browser.SetClientWindowStateAsync(
-                new SetClientWindowStateCommandParameters(window.ClientWindowId)
+                new SetClientWindowStateRectCommandParameters(window.ClientWindowId)
                 {
-                    State = ClientWindowState.Normal,
                     Width = 640,
                     Height = 480
                 });

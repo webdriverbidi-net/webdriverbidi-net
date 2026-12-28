@@ -20,14 +20,14 @@ public enum ScrollIntoViewAlignment
     Start,
 
     /// <summary>
-    /// Scroll the element to the end edge of the container on that axis (bottom or right, for left-to-right languages).
-    /// </summary>
-    End,
-
-    /// <summary>
     /// Scroll the element to the center of the container.
     /// </summary>
     Center,
+
+    /// <summary>
+    /// Scroll the element to the end edge of the container on that axis (bottom or right, for left-to-right languages).
+    /// </summary>
+    End,
 
     /// <summary>
     /// Scroll the element to the nearest edge of the container to bring it into view.

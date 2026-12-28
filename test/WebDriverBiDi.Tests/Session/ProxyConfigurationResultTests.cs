@@ -19,7 +19,7 @@ public class ProxyConfigurationResultTests
         // as a WebDriverBiDiException. A caller catching that type around a downcast of any other
         // discriminated result must catch this one too.
         ProxyConfigurationResult proxyResult = DeserializeManualProxy();
-        Assert.Contains("cannot be cast", Assert.ThrowsAny<WebDriverBiDiException>(() => proxyResult.As<PacProxyConfigurationResult>()).Message);
+        Assert.Equal("ProxyConfigurationResult of type 'Manual' cannot be cast to type 'PacProxyConfigurationResult'", Assert.ThrowsAny<WebDriverBiDiException>(() => proxyResult.As<PacProxyConfigurationResult>()).Message);
     }
 
     [Fact]

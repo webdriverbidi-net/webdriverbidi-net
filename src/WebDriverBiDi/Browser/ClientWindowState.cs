@@ -15,15 +15,12 @@ using WebDriverBiDi.JsonConverters;
 public enum ClientWindowState
 {
     /// <summary>
-    /// The client window state is normal.
+    /// The client window state is full screen, usually meaning that the window's
+    /// content is sized to take up the full width and height of the system's current
+    /// display, and not displaying so-called "chrome" elements, like a menu bar,
+    /// toolbar, and so on.
     /// </summary>
-    Normal,
-
-    /// <summary>
-    /// The client window state is minimized, usually meaning that the window
-    /// is represented by an icon, and having zero width and height.
-    /// </summary>
-    Minimized,
+    Fullscreen,
 
     /// <summary>
     /// The client window state is maximized, usually meaning that the window
@@ -34,10 +31,13 @@ public enum ClientWindowState
     Maximized,
 
     /// <summary>
-    /// The client window state is full screen, usually meaning that the window's
-    /// content is sized to take up the full width and height of the system's current
-    /// display, and not displaying so-called "chrome" elements, like a menu bar,
-    /// toolbar, and so on.
+    /// The client window state is minimized, usually meaning that the window
+    /// is represented by an icon, and having zero width and height.
     /// </summary>
-    Fullscreen,
+    Minimized,
+
+    /// <summary>
+    /// The client window state is normal.
+    /// </summary>
+    Normal,
 }

@@ -8,14 +8,18 @@ public class ContinueWithAuthCommandParametersTests
     [Fact]
     public void TestCommandName()
     {
-        ContinueWithAuthCommandParameters properties = new("requestId");
-        Assert.Equal("network.continueWithAuth", properties.MethodName);
+        ContinueWithAuthCommandParameters credentialsParameters = new ContinueWithAuthCredentialsCommandParameters("requestId", new AuthCredentials("myUserName", "myPassword"));
+        Assert.Equal("network.continueWithAuth", credentialsParameters.MethodName);
+        ContinueWithAuthCommandParameters noCredentialsParameters = new ContinueWithAuthNoCredentialsCommandParameters("requestId", ContinueWithAuthNoCredentialsAction.Default);
+        Assert.Equal("network.continueWithAuth", noCredentialsParameters.MethodName);
     }
 
-    [Fact]
-    public void TestCanSerializeParameters()
+    [Theory]
+    [InlineData(ContinueWithAuthNoCredentialsAction.Default, "default")]
+    [InlineData(ContinueWithAuthNoCredentialsAction.Cancel, "cancel")]
+    public void TestCanSerializeNoCredentialsParameters(ContinueWithAuthNoCredentialsAction noCredentialsAction, string expected)
     {
-        ContinueWithAuthCommandParameters properties = new("requestId");
+        ContinueWithAuthNoCredentialsCommandParameters properties = new("requestId", noCredentialsAction);
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
 
@@ -30,15 +34,16 @@ public class ContinueWithAuthCommandParametersTests
         JToken? action = serialized["action"];
         Assert.NotNull(action);
         Assert.Equal(JTokenType.String, action.Type);
-        Assert.Equal("default", action.Value<string>());
+        Assert.Equal(expected, action.Value<string>());
     }
 
     [Fact]
-    public void TestCanSerializeParametersWithCancelAction()
+    public void TestCanModifyPropertiesInNoCredentialsParameters()
     {
-        ContinueWithAuthCommandParameters properties = new("requestId")
+        ContinueWithAuthNoCredentialsCommandParameters properties = new("requestId", ContinueWithAuthNoCredentialsAction.Default)
         {
-            Action = ContinueWithAuthActionType.Cancel
+            RequestId = "otherRequestId",
+            Action = ContinueWithAuthNoCredentialsAction.Cancel,
         };
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -48,7 +53,7 @@ public class ContinueWithAuthCommandParametersTests
         JToken? request = serialized["request"];
         Assert.NotNull(request);
         Assert.Equal(JTokenType.String, request.Type);
-        Assert.Equal("requestId", request.Value<string>());
+        Assert.Equal("otherRequestId", request.Value<string>());
 
         Assert.True(serialized.ContainsKey("action"));
         JToken? action = serialized["action"];
@@ -58,60 +63,9 @@ public class ContinueWithAuthCommandParametersTests
     }
 
     [Fact]
-    public void TestCanSerializeParametersWithProvideCredentialsAction()
+    public void TestCanSerializeCredentialsParameters()
     {
-        ContinueWithAuthCommandParameters properties = new("requestId")
-        {
-            Action = ContinueWithAuthActionType.ProvideCredentials
-        };
-        string json = JsonSerializer.Serialize(properties);
-        JObject serialized = JObject.Parse(json);
-
-        Assert.Equal(3, serialized.Count);
-        Assert.True(serialized.ContainsKey("request"));
-        JToken? request = serialized["request"];
-        Assert.NotNull(request);
-        Assert.Equal(JTokenType.String, request.Type);
-        Assert.Equal("requestId", request.Value<string>());
-
-        Assert.True(serialized.ContainsKey("action"));
-        JToken? action = serialized["action"];
-        Assert.NotNull(action);
-        Assert.Equal(JTokenType.String, action.Type);
-        Assert.Equal("provideCredentials", action.Value<string>());
-
-        Assert.True(serialized.ContainsKey("credentials"));
-        JToken? credentialsToken = serialized["credentials"];
-        Assert.NotNull(credentialsToken);
-        Assert.Equal(JTokenType.Object, credentialsToken.Type);
-        JObject? credentialsObject = credentialsToken as JObject;
-        Assert.NotNull(credentialsObject);
-        Assert.Equal(3, credentialsObject.Count);
-        Assert.True(credentialsObject.ContainsKey("type"));
-        JToken? credType = credentialsObject["type"];
-        Assert.NotNull(credType);
-        Assert.Equal(JTokenType.String, credType.Type);
-        Assert.Equal("password", credType.Value<string>());
-        Assert.True(credentialsObject.ContainsKey("username"));
-        JToken? username = credentialsObject["username"];
-        Assert.NotNull(username);
-        Assert.Equal(JTokenType.String, username.Type);
-        Assert.Equal(string.Empty, username.Value<string>());
-        Assert.True(credentialsObject.ContainsKey("password"));
-        JToken? password = credentialsObject["password"];
-        Assert.NotNull(password);
-        Assert.Equal(JTokenType.String, password.Type);
-        Assert.Equal(string.Empty, password.Value<string>());
-    }
-
-    [Fact]
-    public void TestCanSerializeParametersWithProvideCredentialsActionAndCredentials()
-    {
-        ContinueWithAuthCommandParameters properties = new("requestId")
-        {
-            Action = ContinueWithAuthActionType.ProvideCredentials,
-            Credentials = new AuthCredentials("myUserName", "myPassword")
-        };
+        ContinueWithAuthCredentialsCommandParameters properties = new("requestId", new AuthCredentials("myUserName", "myPassword"));
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
 
@@ -150,5 +104,53 @@ public class ContinueWithAuthCommandParametersTests
         Assert.NotNull(password);
         Assert.Equal(JTokenType.String, password.Type);
         Assert.Equal("myPassword", password.Value<string>());
+    }
+
+    [Fact]
+    public void TestCanModifyPropertiesInCredentialsParameters()
+    {
+        ContinueWithAuthCredentialsCommandParameters properties = new("requestId", new AuthCredentials("myUserName", "myPassword"))
+        {
+            RequestId = "otherRequestId",
+            Credentials = new AuthCredentials("otherUserName", "otherPassword"),
+        };
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+
+        Assert.Equal(3, serialized.Count);
+        Assert.True(serialized.ContainsKey("request"));
+        JToken? request = serialized["request"];
+        Assert.NotNull(request);
+        Assert.Equal(JTokenType.String, request.Type);
+        Assert.Equal("otherRequestId", request.Value<string>());
+
+        Assert.True(serialized.ContainsKey("action"));
+        JToken? action = serialized["action"];
+        Assert.NotNull(action);
+        Assert.Equal(JTokenType.String, action.Type);
+        Assert.Equal("provideCredentials", action.Value<string>());
+
+        Assert.True(serialized.ContainsKey("credentials"));
+        JToken? credentialsToken = serialized["credentials"];
+        Assert.NotNull(credentialsToken);
+        Assert.Equal(JTokenType.Object, credentialsToken.Type);
+        JObject? credentialsObject = credentialsToken as JObject;
+        Assert.NotNull(credentialsObject);
+        Assert.Equal(3, credentialsObject.Count);
+        Assert.True(credentialsObject.ContainsKey("type"));
+        JToken? credType = credentialsObject["type"];
+        Assert.NotNull(credType);
+        Assert.Equal(JTokenType.String, credType.Type);
+        Assert.Equal("password", credType.Value<string>());
+        Assert.True(credentialsObject.ContainsKey("username"));
+        JToken? username = credentialsObject["username"];
+        Assert.NotNull(username);
+        Assert.Equal(JTokenType.String, username.Type);
+        Assert.Equal("otherUserName", username.Value<string>());
+        Assert.True(credentialsObject.ContainsKey("password"));
+        JToken? password = credentialsObject["password"];
+        Assert.NotNull(password);
+        Assert.Equal(JTokenType.String, password.Type);
+        Assert.Equal("otherPassword", password.Value<string>());
     }
 }

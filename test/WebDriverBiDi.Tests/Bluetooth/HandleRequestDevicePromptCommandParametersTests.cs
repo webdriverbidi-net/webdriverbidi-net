@@ -17,7 +17,7 @@ public class HandleRequestDevicePromptCommandParametersTests
     [Fact]
     public void TestCanSerializeAcceptParameters()
     {
-        HandleRequestDevicePromptCommandParameters properties = new HandleRequestDevicePromptAcceptCommandParameters("myContext", "myPrompt", "myDevice");
+        HandleRequestDevicePromptAcceptCommandParameters properties = new("myContext", "myPrompt", "myDevice");
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(4, serialized.Count);
@@ -88,7 +88,7 @@ public class HandleRequestDevicePromptCommandParametersTests
     [Fact]
     public void TestCanSerializeCancelParameters()
     {
-        HandleRequestDevicePromptCommandParameters properties = new HandleRequestDevicePromptCancelCommandParameters("myContext", "myPrompt");
+        HandleRequestDevicePromptCancelCommandParameters properties = new("myContext", "myPrompt");
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(3, serialized.Count);
@@ -156,19 +156,5 @@ public class HandleRequestDevicePromptCommandParametersTests
         HandleRequestDevicePromptAcceptCommandParameters parameters = new("myContext", "myPrompt", "myDevice");
         parameters.DeviceId = "myNewDevice";
         Assert.Equal("myNewDevice", parameters.DeviceId);
-    }
-
-    [Fact]
-    public void TestAcceptParametersThrowsWhenGettingDeviceIdWhenNull()
-    {
-        HandleRequestDevicePromptAcceptCommandParameters parameters = new("myContext", "myPrompt", null!);
-        Assert.Equal("DeviceId cannot be null", Assert.ThrowsAny<InvalidOperationException>(() => _ = parameters.DeviceId).Message);
-    }
-
-    [Fact]
-    public void TestAcceptParametersThrowsWhenSettingDeviceIdToNull()
-    {
-        HandleRequestDevicePromptAcceptCommandParameters parameters = new("myContext", "myPrompt", "myDevice");
-        Assert.Throws<ArgumentNullException>(() => parameters.DeviceId = null!);
     }
 }

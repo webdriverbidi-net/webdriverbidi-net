@@ -1,4 +1,4 @@
-// <copyright file="ContinueWithAuthActionType.cs" company="WebDriverBiDi.NET Committers">
+// <copyright file="ContinueWithAuthNoCredentialsAction.cs" company="WebDriverBiDi.NET Committers">
 // Copyright (c) WebDriverBiDi.NET Committers. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 // </copyright>
@@ -9,10 +9,11 @@ using System.Text.Json.Serialization;
 using WebDriverBiDi.JsonConverters;
 
 /// <summary>
-/// The enumerated value of actions allowed when using the network.continueWithAuth command.
+/// The enumerated values of the actions with which the network.continueWithAuth command continues a request
+/// without credentials.
 /// </summary>
-[JsonConverter(typeof(EnumValueJsonConverter<ContinueWithAuthActionType>))]
-public enum ContinueWithAuthActionType
+[JsonConverter(typeof(EnumValueJsonConverter<ContinueWithAuthNoCredentialsAction>))]
+public enum ContinueWithAuthNoCredentialsAction
 {
     /// <summary>
     /// The command will perform the default action.
@@ -23,10 +24,4 @@ public enum ContinueWithAuthActionType
     /// The command will cancel the auth request.
     /// </summary>
     Cancel,
-
-    /// <summary>
-    /// The command will use the provided credentials.
-    /// </summary>
-    [StringEnumValue("provideCredentials")]
-    ProvideCredentials,
 }

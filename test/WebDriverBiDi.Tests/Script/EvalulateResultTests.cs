@@ -86,7 +86,7 @@ public class EvaluateResultTests
         EvaluateResult? info = JsonSerializer.Deserialize<EvaluateResult>(json);
         Assert.NotNull(info);
         Assert.IsType<EvaluateResultSuccess>(info);
-        Assert.Contains("cannot be cast", Assert.ThrowsAny<WebDriverBiDiException>(() => info.As<EvaluateResultException>()).Message);
+        Assert.Equal("EvaluateResult of type 'Success' cannot be cast to type 'EvaluateResultException'", Assert.ThrowsAny<WebDriverBiDiException>(() => info.As<EvaluateResultException>()).Message);
     }
 
     [Fact]

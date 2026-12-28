@@ -8,14 +8,16 @@ public class SetClientWindowStateCommandParametersTests
     [Fact]
     public void TestCommandName()
     {
-        SetClientWindowStateCommandParameters properties = new("myWindowId");
-        Assert.Equal("browser.setClientWindowState", properties.MethodName);
+        SetClientWindowStateCommandParameters namedParameters = new SetClientWindowStateNamedCommandParameters("myWindowId", ClientWindowNamedState.Maximized);
+        Assert.Equal("browser.setClientWindowState", namedParameters.MethodName);
+        SetClientWindowStateCommandParameters rectParameters = new SetClientWindowStateRectCommandParameters("myWindowId");
+        Assert.Equal("browser.setClientWindowState", rectParameters.MethodName);
     }
 
     [Fact]
-    public void TestCanSerializeParameters()
+    public void TestCanSerializeRectParameters()
     {
-        SetClientWindowStateCommandParameters properties = new("myWindowId");
+        SetClientWindowStateRectCommandParameters properties = new("myWindowId");
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(2, serialized.Count);
@@ -34,9 +36,9 @@ public class SetClientWindowStateCommandParametersTests
     }
 
     [Fact]
-    public void TestCanSerializeParametersWithSpecifiedSizeAndLocation()
+    public void TestCanSerializeRectParametersWithSpecifiedSizeAndLocation()
     {
-        SetClientWindowStateCommandParameters properties = new("myWindowId")
+        SetClientWindowStateRectCommandParameters properties = new("myWindowId")
         {
             X = 100,
             Y = 200,
@@ -84,17 +86,13 @@ public class SetClientWindowStateCommandParametersTests
         Assert.Equal(400UL, height.Value<ulong>());
     }
 
-    [Fact]
-    public void TestCanSerializeParametersWithMaximizedState()
+    [Theory]
+    [InlineData(ClientWindowNamedState.Fullscreen, "fullscreen")]
+    [InlineData(ClientWindowNamedState.Maximized, "maximized")]
+    [InlineData(ClientWindowNamedState.Minimized, "minimized")]
+    public void TestCanSerializeNamedParameters(ClientWindowNamedState namedState, string expected)
     {
-        SetClientWindowStateCommandParameters properties = new("myWindowId")
-        {
-            State = ClientWindowState.Maximized,
-            X = 100,
-            Y = 200,
-            Width = 300,
-            Height = 400,
-        };
+        SetClientWindowStateNamedCommandParameters properties = new("myWindowId", namedState);
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(2, serialized.Count);
@@ -109,19 +107,16 @@ public class SetClientWindowStateCommandParametersTests
         JToken? state = serialized["state"];
         Assert.NotNull(state);
         Assert.Equal(JTokenType.String, state.Type);
-        Assert.Equal("maximized", state.Value<string>());
+        Assert.Equal(expected, state.Value<string>());
     }
 
     [Fact]
-    public void TestCanSerializeParametersWithMinimizedState()
+    public void TestCanModifyPropertiesInNamedParameters()
     {
-        SetClientWindowStateCommandParameters properties = new("myWindowId")
+        SetClientWindowStateNamedCommandParameters properties = new("myWindowId", ClientWindowNamedState.Maximized)
         {
-            State = ClientWindowState.Minimized,
-            X = 100,
-            Y = 200,
-            Width = 300,
-            Height = 400,
+            ClientWindowId = "myOtherWindowId",
+            State = ClientWindowNamedState.Minimized,
         };
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -131,40 +126,12 @@ public class SetClientWindowStateCommandParametersTests
         JToken? clientWindow = serialized["clientWindow"];
         Assert.NotNull(clientWindow);
         Assert.Equal(JTokenType.String, clientWindow.Type);
-        Assert.Equal("myWindowId", clientWindow.Value<string>());
+        Assert.Equal("myOtherWindowId", clientWindow.Value<string>());
 
         Assert.True(serialized.ContainsKey("state"));
         JToken? state = serialized["state"];
         Assert.NotNull(state);
         Assert.Equal(JTokenType.String, state.Type);
         Assert.Equal("minimized", state.Value<string>());
-    }
-
-    [Fact]
-    public void TestCanSerializeParametersWithFullscreenState()
-    {
-        SetClientWindowStateCommandParameters properties = new("myWindowId")
-        {
-            State = ClientWindowState.Fullscreen,
-            X = 100,
-            Y = 200,
-            Width = 300,
-            Height = 400,
-        };
-        string json = JsonSerializer.Serialize(properties);
-        JObject serialized = JObject.Parse(json);
-        Assert.Equal(2, serialized.Count);
-
-        Assert.True(serialized.ContainsKey("clientWindow"));
-        JToken? clientWindow = serialized["clientWindow"];
-        Assert.NotNull(clientWindow);
-        Assert.Equal(JTokenType.String, clientWindow.Type);
-        Assert.Equal("myWindowId", clientWindow.Value<string>());
-
-        Assert.True(serialized.ContainsKey("state"));
-        JToken? state = serialized["state"];
-        Assert.NotNull(state);
-        Assert.Equal(JTokenType.String, state.Type);
-        Assert.Equal("fullscreen", state.Value<string>());
     }
 }

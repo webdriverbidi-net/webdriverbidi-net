@@ -130,7 +130,7 @@ public class RealmInfoTests
         RealmInfo? info = JsonSerializer.Deserialize<RealmInfo>(json);
         Assert.NotNull(info);
         Assert.IsType<ServiceWorkerRealmInfo>(info);
-        Assert.Contains("cannot be cast", Assert.ThrowsAny<WebDriverBiDiException>(() => info.As<SharedWorkerRealmInfo>()).Message);
+        Assert.Equal("RealmInfo of type 'ServiceWorker' cannot be cast to type 'SharedWorkerRealmInfo'", Assert.ThrowsAny<WebDriverBiDiException>(() => info.As<SharedWorkerRealmInfo>()).Message);
     }
 
     [Fact]

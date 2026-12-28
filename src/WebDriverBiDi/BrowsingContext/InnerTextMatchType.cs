@@ -15,12 +15,12 @@ using WebDriverBiDi.JsonConverters;
 public enum InnerTextMatchType
 {
     /// <summary>
-    /// Locator matches a substring of the inner text.
-    /// </summary>
-    Partial,
-
-    /// <summary>
     /// Locator matches the full value of the inner text.
     /// </summary>
     Full,
+
+    /// <summary>
+    /// Locator matches a substring of the inner text.
+    /// </summary>
+    Partial,
 }

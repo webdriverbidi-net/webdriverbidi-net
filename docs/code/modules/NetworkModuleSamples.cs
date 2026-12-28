@@ -184,12 +184,10 @@ public static class NetworkModuleSamples
         {
             await Task.Yield(); // Leave the dispatching thread before issuing a command
             // Provide credentials
-            ContinueWithAuthCommandParameters parameters =
-                new ContinueWithAuthCommandParameters(e.Request.RequestId)
-                {
-                    Action = ContinueWithAuthActionType.ProvideCredentials,
-                    Credentials = new AuthCredentials("myuser", "mypassword"),
-                };
+            ContinueWithAuthCredentialsCommandParameters parameters =
+                new ContinueWithAuthCredentialsCommandParameters(
+                    e.Request.RequestId,
+                    new AuthCredentials("myuser", "mypassword"));
 
             await driver.Network.ContinueWithAuthAsync(parameters);
         },

@@ -61,7 +61,7 @@ public abstract record DownloadEndEventArgs : NavigationEventArgs
             return castValue;
         }
 
-        throw new WebDriverBiDiException($"This DownloadEndEventArgs cannot be cast to {typeof(T)}");
+        throw new WebDriverBiDiException($"DownloadEndEventArgs of type '{this.Status}' cannot be cast to type '{typeof(T).Name}'");
     }
 
     /// <summary>

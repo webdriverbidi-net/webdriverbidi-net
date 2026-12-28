@@ -5,6 +5,8 @@
 
 namespace WebDriverBiDi.Bluetooth;
 
+using System.Text.Json.Serialization;
+
 /// <summary>
 /// Provides parameters for the bluetooth.handleRequestDevicePrompt command to cancel the prompt.
 /// </summary>
@@ -16,7 +18,13 @@ public class HandleRequestDevicePromptCancelCommandParameters : HandleRequestDev
     /// <param name="browsingContextId">The browsing context ID for which to cancel the prompt.</param>
     /// <param name="promptId">The ID of the prompt to cancel.</param>
     public HandleRequestDevicePromptCancelCommandParameters(string browsingContextId, string promptId)
-        : base(browsingContextId, promptId, false)
+        : base(browsingContextId, promptId)
     {
     }
+
+    /// <summary>
+    /// Gets a value indicating whether to accept the prompt, which is always <see langword="false"/>.
+    /// </summary>
+    [JsonPropertyName("accept")]
+    public bool Accept => false;
 }

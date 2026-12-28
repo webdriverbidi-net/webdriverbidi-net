@@ -20,6 +20,11 @@ public enum UserPromptType
     Alert,
 
     /// <summary>
+    /// A prompt informing the user that the operation will unload the current page.
+    /// </summary>
+    BeforeUnload,
+
+    /// <summary>
     /// A confirmation asking the user to choose yes or no.
     /// </summary>
     Confirm,
@@ -28,9 +33,4 @@ public enum UserPromptType
     /// A prompt asking the user to provide textual information.
     /// </summary>
     Prompt,
-
-    /// <summary>
-    /// A prompt informing the user that the operation will unload the current page.
-    /// </summary>
-    BeforeUnload,
 }
