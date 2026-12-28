@@ -12,7 +12,7 @@ using System.Text.Json.Serialization;
 /// </summary>
 /// <remarks>
 /// Unlike most emulation commands, this one has no global form: the specification requires the command to
-/// name a scope, so a call that leaves both <see cref="Contexts"/> and <see cref="UserContexts"/> empty is
+/// name a scope, so a call that leaves both <see cref="BrowsingContextIds"/> and <see cref="UserContextIds"/> empty is
 /// rejected with <see cref="ErrorCode.InvalidArgument"/>. Add at least one browsing context or user context
 /// before executing the command. <c>emulation.setNetworkConditions</c>, by contrast, does accept an
 /// unscoped call, and applies the network conditions it was given as the session-wide default,
@@ -70,7 +70,7 @@ public class SetTimeZoneOverrideCommandParameters : CommandParameters<SetTimeZon
     /// </para>
     /// </remarks>
     [JsonIgnore]
-    public List<string> Contexts { get; } = [];
+    public List<string> BrowsingContextIds { get; } = [];
 
     /// <summary>
     /// Gets the user contexts for which to set the time zone override.
@@ -88,7 +88,7 @@ public class SetTimeZoneOverrideCommandParameters : CommandParameters<SetTimeZon
     /// </para>
     /// </remarks>
     [JsonIgnore]
-    public List<string> UserContexts { get; } = [];
+    public List<string> UserContextIds { get; } = [];
 
     /// <summary>
     /// Gets the browsing contexts for which to set the time zone override, for serialization purposes.
@@ -96,16 +96,16 @@ public class SetTimeZoneOverrideCommandParameters : CommandParameters<SetTimeZon
     [JsonPropertyName("contexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<string>? SerializableContexts
+    internal List<string>? SerializableBrowsingContextIds
     {
         get
         {
-            if (this.Contexts.Count == 0)
+            if (this.BrowsingContextIds.Count == 0)
             {
                 return null;
             }
 
-            return this.Contexts;
+            return this.BrowsingContextIds;
         }
     }
 
@@ -115,16 +115,16 @@ public class SetTimeZoneOverrideCommandParameters : CommandParameters<SetTimeZon
     [JsonPropertyName("userContexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<string>? SerializableUserContexts
+    internal List<string>? SerializableUserContextIds
     {
         get
         {
-            if (this.UserContexts.Count == 0)
+            if (this.UserContextIds.Count == 0)
             {
                 return null;
             }
 
-            return this.UserContexts;
+            return this.UserContextIds;
         }
     }
 }

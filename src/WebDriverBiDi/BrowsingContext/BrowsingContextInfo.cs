@@ -47,7 +47,7 @@ public record BrowsingContextInfo : IExtensibleEventPayload
     [JsonPropertyName("originalOpener")]
     [JsonRequired]
     [JsonInclude]
-    public string? OriginalOpener { get; internal set; } = null;
+    public string? OriginalOpenerId { get; internal set; } = null;
 
     /// <summary>
     /// Gets the URL of the browsing context.
@@ -81,7 +81,7 @@ public record BrowsingContextInfo : IExtensibleEventPayload
     /// </summary>
     [JsonPropertyName("parent")]
     [JsonInclude]
-    public string? Parent { get; internal set; }
+    public string? ParentId { get; internal set; }
 
     /// <summary>
     /// Gets the title of the document located in the browsing context for top-level

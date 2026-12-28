@@ -72,7 +72,7 @@ public static class AdditionalDataSamples
         // ResetTimeZoneOverride returns a new SetTimeZoneOverrideCommandParameters instance,
         // which still needs the scope to reset: a context or a user-context list
         SetTimeZoneOverrideCommandParameters reset = SetTimeZoneOverrideCommandParameters.ResetTimeZoneOverride;
-        reset.Contexts.Add(contextId);
+        reset.BrowsingContextIds.Add(contextId);
         await driver.Emulation.SetTimeZoneOverrideAsync(reset);
         #endregion
     }

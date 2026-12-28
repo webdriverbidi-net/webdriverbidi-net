@@ -214,7 +214,7 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
         if (starting.CaptureBodies)
         {
             AddDataCollectorCommandParameters collector = new(starting.MaxBodySize, DataType.Request, DataType.Response);
-            collector.Contexts.AddRange(starting.BrowsingContextIds);
+            collector.BrowsingContextIds.AddRange(starting.BrowsingContextIds);
             starting.CollectorId = (await network.AddDataCollectorAsync(collector, cancellationToken: cancellationToken).ConfigureAwait(false)).CollectorId;
         }
 
@@ -223,7 +223,7 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
         foreach (NetworkRequestModification modification in starting.Modifications)
         {
             AddInterceptCommandParameters intercept = new(InterceptPhase.BeforeRequestSent);
-            intercept.Contexts.AddRange(starting.BrowsingContextIds);
+            intercept.BrowsingContextIds.AddRange(starting.BrowsingContextIds);
             intercept.UrlPatterns.Add(new UrlPatternString(modification.UrlPattern));
             string interceptId = (await network.AddInterceptAsync(intercept, cancellationToken: cancellationToken).ConfigureAwait(false)).InterceptId;
             starting.RequestIntercepts.Add(new RequestIntercept(interceptId, modification));
@@ -232,12 +232,12 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
         if (starting.Credentials.Length > 0)
         {
             AddInterceptCommandParameters intercept = new(InterceptPhase.AuthRequired);
-            intercept.Contexts.AddRange(starting.BrowsingContextIds);
+            intercept.BrowsingContextIds.AddRange(starting.BrowsingContextIds);
             starting.AuthInterceptId = (await network.AddInterceptAsync(intercept, cancellationToken: cancellationToken).ConfigureAwait(false)).InterceptId;
         }
 
         SubscribeCommandParameters subscribe = new(subscribedEvents);
-        subscribe.Contexts.AddRange(starting.BrowsingContextIds);
+        subscribe.BrowsingContextIds.AddRange(starting.BrowsingContextIds);
         starting.SubscriptionId = (await this.driver.Session.SubscribeAsync(subscribe, cancellationToken: cancellationToken).ConfigureAwait(false)).SubscriptionId;
     }
 
@@ -298,11 +298,11 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
 
         // A request blocked by one of this monitor's intercepts stays blocked until the monitor continues it, whether
         // or not it was recorded. A request blocked only by an intercept that other code added is left for that code.
-        if (e.IsBlocked && e.Intercepts is not null)
+        if (e.IsBlocked && e.InterceptIds is not null)
         {
             foreach ((string interceptId, NetworkRequestModification modification) in current.RequestIntercepts)
             {
-                if (e.Intercepts.Contains(interceptId))
+                if (e.InterceptIds.Contains(interceptId))
                 {
                     await this.ApplyModificationAsync(requestId, modification, e.Request).ConfigureAwait(false);
                     return;
@@ -341,7 +341,7 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
     private async Task HandleAuthRequiredAsync(MonitoringSession current, AuthRequiredEventArgs e)
     {
         // Only a request blocked by this monitor's own auth intercept is the monitor's to continue.
-        if (!e.IsBlocked || e.Intercepts is null || !e.Intercepts.Contains(current.AuthInterceptId!))
+        if (!e.IsBlocked || e.InterceptIds is null || !e.InterceptIds.Contains(current.AuthInterceptId!))
         {
             return;
         }

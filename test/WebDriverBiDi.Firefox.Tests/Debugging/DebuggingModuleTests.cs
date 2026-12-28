@@ -24,8 +24,8 @@ public class DebuggingModuleTests
         DebuggingModule module = new(driver);
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         SetDebuggerEnabledCommandParameters parameters = new() { IsDebuggerEnabled = true };
-        parameters.Contexts.Add("myContext");
-        parameters.UserContexts.Add("myUserContext");
+        parameters.BrowsingContextIds.Add("myContext");
+        parameters.UserContextIds.Add("myUserContext");
 
         SetDebuggerEnabledCommandResult result = await module.SetDebuggerEnabledAsync(parameters, cancellationToken: TestContext.Current.CancellationToken);
 

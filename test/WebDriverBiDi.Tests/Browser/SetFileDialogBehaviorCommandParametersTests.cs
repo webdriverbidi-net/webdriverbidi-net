@@ -31,7 +31,7 @@ public class SetFileDialogBehaviorCommandParametersTests
     {
         SetFileDialogBehaviorCommandParameters properties = new()
         {
-            UserContexts = { "myUserContext" },
+            UserContextIds = { "myUserContext" },
         };
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -132,7 +132,7 @@ public class SetFileDialogBehaviorCommandParametersTests
         SetFileDialogBehaviorCommandParameters properties = new()
         {
             FileDialogBehavior = new FileDialogBehaviorAccept("/path/to/file.txt"),
-            UserContexts = { "myUserContext" },
+            UserContextIds = { "myUserContext" },
         };
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -205,7 +205,7 @@ public class SetFileDialogBehaviorCommandParametersTests
         SetFileDialogBehaviorCommandParameters properties = new()
         {
             FileDialogBehavior = new FileDialogBehaviorDismiss(),
-            UserContexts = { "myUserContext" },
+            UserContextIds = { "myUserContext" },
         };
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -245,7 +245,7 @@ public class SetFileDialogBehaviorCommandParametersTests
         Assert.NotNull(properties);
 
         Assert.Null(properties.FileDialogBehavior);
-        Assert.Empty(properties.UserContexts);
+        Assert.Empty(properties.UserContextIds);
     }
 
     [Fact]

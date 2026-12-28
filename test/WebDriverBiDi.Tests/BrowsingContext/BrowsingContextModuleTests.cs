@@ -481,11 +481,11 @@ public class BrowsingContextModuleTests
         {
             Assert.Equal("myContext", e.BrowsingContextId);
             Assert.Equal("default", e.UserContextId);
-            Assert.Equal("openerContext", e.OriginalOpener);
+            Assert.Equal("openerContext", e.OriginalOpenerId);
             Assert.Equal("https://example.com", e.Url);
             Assert.NotNull(e.Children);
             Assert.Empty(e.Children);
-            Assert.Null(e.Parent);
+            Assert.Null(e.ParentId);
 
             taskCompletionSource.TrySetResult();
         });
@@ -524,10 +524,10 @@ public class BrowsingContextModuleTests
         {
             Assert.Equal("myContext", e.BrowsingContextId);
             Assert.Equal("default", e.UserContextId);
-            Assert.Equal("openerContext", e.OriginalOpener);
+            Assert.Equal("openerContext", e.OriginalOpenerId);
             Assert.Equal("https://example.com", e.Url);
             Assert.Null(e.Children);
-            Assert.Null(e.Parent);
+            Assert.Null(e.ParentId);
 
             taskCompletionSource.TrySetResult();
         });
@@ -566,7 +566,7 @@ public class BrowsingContextModuleTests
             Assert.Equal("https://example.com", e.Url);
             Assert.NotNull(e.Children);
             Assert.Empty(e.Children);
-            Assert.Null(e.Parent);
+            Assert.Null(e.ParentId);
 
             taskCompletionSource.TrySetResult();
         });

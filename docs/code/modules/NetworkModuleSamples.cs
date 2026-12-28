@@ -206,7 +206,7 @@ public static class NetworkModuleSamples
             new AddInterceptCommandParameters(InterceptPhase.BeforeRequestSent);
 
         // Optional: limit to specific contexts
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         // Optional: URL patterns to intercept
         parameters.UrlPatterns.AddRange(
@@ -367,7 +367,7 @@ public static class NetworkModuleSamples
         AddDataCollectorCommandParameters parameters =
             new AddDataCollectorCommandParameters(maxSize, DataType.Response);
 
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         AddDataCollectorCommandResult result =
             await driver.Network.AddDataCollectorAsync(parameters);
@@ -526,7 +526,7 @@ public static class NetworkModuleSamples
         SetCacheBehaviorCommandParameters parameters =
             new SetCacheBehaviorCommandParameters(CacheBehavior.Bypass)
             {
-                Contexts = { contextId },
+                BrowsingContextIds = { contextId },
             };
 
         await driver.Network.SetCacheBehaviorAsync(parameters);
@@ -542,7 +542,7 @@ public static class NetworkModuleSamples
         SetCacheBehaviorCommandParameters parameters =
             new SetCacheBehaviorCommandParameters(CacheBehavior.Default)
             {
-                Contexts = { contextId },
+                BrowsingContextIds = { contextId },
             };
 
         await driver.Network.SetCacheBehaviorAsync(parameters);
@@ -739,7 +739,7 @@ public static class NetworkModuleSamples
         // Set up data collector
         AddDataCollectorCommandParameters addParams =
             new AddDataCollectorCommandParameters(Convert.ToUInt64(Math.Pow(2, 26)), DataType.Response);
-        addParams.Contexts.Add(contextId);
+        addParams.BrowsingContextIds.Add(contextId);
 
         AddDataCollectorCommandResult collectorResult =
             await driver.Network.AddDataCollectorAsync(addParams);
@@ -798,7 +798,7 @@ public static class NetworkModuleSamples
 
         AddInterceptCommandParameters addIntercept =
             new AddInterceptCommandParameters(InterceptPhase.BeforeRequestSent);
-        addIntercept.Contexts.Add(contextId);
+        addIntercept.BrowsingContextIds.Add(contextId);
 
         AddInterceptCommandResult interceptResult = await driver.Network.AddInterceptAsync(addIntercept);
 

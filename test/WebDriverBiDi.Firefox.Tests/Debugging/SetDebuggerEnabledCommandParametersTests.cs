@@ -66,7 +66,7 @@ public class SetDebuggerEnabledCommandParametersTests
     [Fact]
     public void TestCanSerializeParametersWithContexts()
     {
-        SetDebuggerEnabledCommandParameters properties = new() { Contexts = { "context1", "context2" } };
+        SetDebuggerEnabledCommandParameters properties = new() { BrowsingContextIds = { "context1", "context2" } };
         string json = JsonSerializer.Serialize(properties, this.options);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(2, serialized.Count);
@@ -86,7 +86,7 @@ public class SetDebuggerEnabledCommandParametersTests
     [Fact]
     public void TestCanSerializeParametersWithUserContexts()
     {
-        SetDebuggerEnabledCommandParameters properties = new() { UserContexts = { "userContext1", "userContext2" } };
+        SetDebuggerEnabledCommandParameters properties = new() { UserContextIds = { "userContext1", "userContext2" } };
         string json = JsonSerializer.Serialize(properties, this.options);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(2, serialized.Count);
@@ -108,8 +108,8 @@ public class SetDebuggerEnabledCommandParametersTests
     {
         SetDebuggerEnabledCommandParameters properties = SetDebuggerEnabledCommandParameters.ResetDebuggerEnabled;
         Assert.Null(properties.IsDebuggerEnabled);
-        Assert.Empty(properties.Contexts);
-        Assert.Empty(properties.UserContexts);
+        Assert.Empty(properties.BrowsingContextIds);
+        Assert.Empty(properties.UserContextIds);
     }
 
     [Fact]

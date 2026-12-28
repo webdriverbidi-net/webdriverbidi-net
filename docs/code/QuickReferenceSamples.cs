@@ -84,7 +84,7 @@ public static class QuickReferenceSamples
     {
         AddInterceptCommandParameters p =
             new AddInterceptCommandParameters(InterceptPhase.BeforeRequestSent);
-        p.Contexts.Add(contextId);
+        p.BrowsingContextIds.Add(contextId);
         AddInterceptCommandResult result = await driver.Network.AddInterceptAsync(p);
     }
 

@@ -46,7 +46,7 @@ public class InputBuilder
     {
         KeySourceActions source = new();
         this.AddSource(source);
-        return new KeyInputSource(source.Id);
+        return new KeyInputSource(source.SourceId);
     }
 
     /// <summary>
@@ -64,7 +64,7 @@ public class InputBuilder
             },
         };
         this.AddSource(source);
-        return new PointerInputSource(source.Id, pointerType);
+        return new PointerInputSource(source.SourceId, pointerType);
     }
 
     /// <summary>
@@ -75,7 +75,7 @@ public class InputBuilder
     {
         WheelSourceActions source = new();
         this.AddSource(source);
-        return new WheelInputSource(source.Id);
+        return new WheelInputSource(source.SourceId);
     }
 
     /// <summary>
@@ -86,7 +86,7 @@ public class InputBuilder
     {
         NoneSourceActions source = new();
         this.AddSource(source);
-        return new NoneInputSource(source.Id);
+        return new NoneInputSource(source.SourceId);
     }
 
     /// <summary>
@@ -140,7 +140,7 @@ public class InputBuilder
 
         foreach (SourceActions source in this.sources.Values)
         {
-            if (!usedSources.Contains(source.Id))
+            if (!usedSources.Contains(source.SourceId))
             {
                 Append(source, null);
             }
@@ -198,6 +198,6 @@ public class InputBuilder
             Append(source, null);
         }
 
-        this.sources[source.Id] = source;
+        this.sources[source.SourceId] = source;
     }
 }

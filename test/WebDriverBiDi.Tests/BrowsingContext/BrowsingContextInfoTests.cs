@@ -30,10 +30,10 @@ public class BrowsingContextInfoTests
         Assert.Equal("http://example.com", info.Url);
         Assert.Equal("myClientWindowId", info.ClientWindowId);
         Assert.Equal("myUserContextId", info.UserContextId);
-        Assert.Equal("openerContext", info.OriginalOpener);
+        Assert.Equal("openerContext", info.OriginalOpenerId);
         Assert.NotNull(info.Children);
         Assert.Empty(info.Children);
-        Assert.Null(info.Parent);
+        Assert.Null(info.ParentId);
         Assert.Null(info.Title);
     }
 
@@ -66,10 +66,10 @@ public class BrowsingContextInfoTests
         Assert.Equal("myContextId", info.BrowsingContextId);
         Assert.Equal("http://example.com", info.Url);
         Assert.Equal("myClientWindowId", info.ClientWindowId);
-        Assert.Equal("openerContext", info.OriginalOpener);
+        Assert.Equal("openerContext", info.OriginalOpenerId);
         Assert.NotNull(info.Children);
         Assert.Single(info.Children);
-        Assert.Null(info.Parent);
+        Assert.Null(info.ParentId);
         Assert.Null(info.Title);
     }
 
@@ -94,11 +94,11 @@ public class BrowsingContextInfoTests
         Assert.Equal("myContextId", info.BrowsingContextId);
         Assert.Equal("http://example.com", info.Url);
         Assert.Equal("myClientWindowId", info.ClientWindowId);
-        Assert.Equal("openerContext", info.OriginalOpener);
+        Assert.Equal("openerContext", info.OriginalOpenerId);
         Assert.NotNull(info.Children);
         Assert.Empty(info.Children);
-        Assert.NotNull(info.Parent);
-        Assert.Equal("parentContextId", info.Parent);
+        Assert.NotNull(info.ParentId);
+        Assert.Equal("parentContextId", info.ParentId);
         Assert.Null(info.Title);
     }
 
@@ -123,10 +123,10 @@ public class BrowsingContextInfoTests
         Assert.Equal("myContextId", info.BrowsingContextId);
         Assert.Equal("http://example.com", info.Url);
         Assert.Equal("myClientWindowId", info.ClientWindowId);
-        Assert.Equal("openerContext", info.OriginalOpener);
+        Assert.Equal("openerContext", info.OriginalOpenerId);
         Assert.NotNull(info.Children);
         Assert.Empty(info.Children);
-        Assert.Null(info.Parent);
+        Assert.Null(info.ParentId);
         Assert.Equal("myTitle", info.Title);
     }
 
@@ -151,10 +151,10 @@ public class BrowsingContextInfoTests
         Assert.Equal("http://example.com", info.Url);
         Assert.Equal("myClientWindowId", info.ClientWindowId);
         Assert.Equal("myUserContextId", info.UserContextId);
-        Assert.Null(info.OriginalOpener);
+        Assert.Null(info.OriginalOpenerId);
         Assert.NotNull(info.Children);
         Assert.Empty(info.Children);
-        Assert.Null(info.Parent);
+        Assert.Null(info.ParentId);
         Assert.Null(info.Title);
     }
 

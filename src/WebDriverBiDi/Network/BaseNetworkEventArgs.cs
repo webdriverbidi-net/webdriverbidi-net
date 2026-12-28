@@ -74,10 +74,10 @@ public record BaseNetworkEventArgs : WebDriverBiDiEventArgs
     public RequestData Request { get; internal set; } = new();
 
     /// <summary>
-    /// Gets the list of network intercepts for this request.
+    /// Gets the list of IDs of the network intercepts for this request.
     /// </summary>
     [JsonIgnore]
-    public IList<string>? Intercepts => this.SerializableIntercepts?.AsReadOnly();
+    public IList<string>? InterceptIds => this.SerializableInterceptIds?.AsReadOnly();
 
     /// <summary>
     /// Gets the timestamp of the network event in UTC.
@@ -102,10 +102,10 @@ public record BaseNetworkEventArgs : WebDriverBiDiEventArgs
     }
 
     /// <summary>
-    /// Gets or sets the list of intercepts for this request, if any.
+    /// Gets or sets the list of IDs of the network intercepts for this request, if any, for serialization purposes.
     /// </summary>
     [JsonPropertyName("intercepts")]
     [JsonInclude]
     [JsonConverter(typeof(NonNullElementListJsonConverter<string>))]
-    internal List<string>? SerializableIntercepts { get; set; }
+    internal List<string>? SerializableInterceptIds { get; set; }
 }

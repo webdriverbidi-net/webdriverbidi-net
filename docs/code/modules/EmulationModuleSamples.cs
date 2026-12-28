@@ -38,7 +38,7 @@ public class EmulationModuleSamples
         SetUserAgentOverrideCommandParameters parameters = new SetUserAgentOverrideCommandParameters
         {
             UserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1",
-            Contexts = { contextId }
+            BrowsingContextIds = { contextId }
         };
 
         await driver.Emulation.SetUserAgentOverrideAsync(parameters);
@@ -68,7 +68,7 @@ public class EmulationModuleSamples
             new SetUserAgentOverrideCommandParameters
             {
                 UserAgent = iPhoneUA,
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             });
         #endregion
     }
@@ -81,7 +81,7 @@ public class EmulationModuleSamples
         #region ClearUserAgentOverride
         SetUserAgentOverrideCommandParameters parameters =
             SetUserAgentOverrideCommandParameters.ResetUserAgentOverride;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetUserAgentOverrideAsync(parameters);
         Console.WriteLine("User agent override cleared");
@@ -98,7 +98,7 @@ public class EmulationModuleSamples
             new SetForcedColorsModeThemeOverrideCommandParameters
             {
                 Theme = ForcedColorsModeTheme.Dark,
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             };
 
         await driver.Emulation.SetForcedColorsModeThemeOverrideAsync(parameters);
@@ -127,7 +127,7 @@ public class EmulationModuleSamples
         // Use reset property of command parameters to clear the override
         SetForcedColorsModeThemeOverrideCommandParameters parameters =
             SetForcedColorsModeThemeOverrideCommandParameters.ResetForcedColorsModeThemeOverride;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetForcedColorsModeThemeOverrideAsync(parameters);
         Console.WriteLine("Forced colors override cleared");
@@ -144,7 +144,7 @@ public class EmulationModuleSamples
             new SetGeolocationOverrideCoordinatesCommandParameters
             {
                 Coordinates = new GeolocationCoordinates(37.7749, -122.4194) { Accuracy = 100 },
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             };
 
         await driver.Emulation.SetGeolocationOverrideAsync(parameters);
@@ -183,7 +183,7 @@ public class EmulationModuleSamples
             new SetGeolocationOverrideCoordinatesCommandParameters
             {
                 Coordinates = new GeolocationCoordinates(40.7128, -74.0060) { Accuracy = 100 },
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             });
 
         // London
@@ -191,7 +191,7 @@ public class EmulationModuleSamples
             new SetGeolocationOverrideCoordinatesCommandParameters
             {
                 Coordinates = new GeolocationCoordinates(51.5074, -0.1278) { Accuracy = 100 },
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             });
 
         // Tokyo
@@ -199,7 +199,7 @@ public class EmulationModuleSamples
             new SetGeolocationOverrideCoordinatesCommandParameters
             {
                 Coordinates = new GeolocationCoordinates(35.6762, 139.6503) { Accuracy = 100 },
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             });
         #endregion
     }
@@ -212,7 +212,7 @@ public class EmulationModuleSamples
         #region ClearGeolocationOverride
         SetGeolocationOverrideCommandParameters parameters =
             SetGeolocationOverrideCommandParameters.ResetGeolocationOverride;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetGeolocationOverrideAsync(parameters);
         Console.WriteLine("Geolocation override cleared");
@@ -226,7 +226,7 @@ public class EmulationModuleSamples
     {
         #region SimulatePositionError
         SetGeolocationOverrideErrorCommandParameters parameters = new SetGeolocationOverrideErrorCommandParameters();
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetGeolocationOverrideAsync(parameters);
 
@@ -258,7 +258,7 @@ public class EmulationModuleSamples
         SetTimeZoneOverrideCommandParameters parameters = new SetTimeZoneOverrideCommandParameters
         {
             TimeZone = "America/Los_Angeles",
-            Contexts = { contextId }
+            BrowsingContextIds = { contextId }
         };
 
         await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
@@ -290,7 +290,7 @@ public class EmulationModuleSamples
             new SetTimeZoneOverrideCommandParameters
             {
                 TimeZone = "America/Los_Angeles",
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             });
 
         // Eastern Time (US East Coast)
@@ -298,7 +298,7 @@ public class EmulationModuleSamples
             new SetTimeZoneOverrideCommandParameters
             {
                 TimeZone = "America/New_York",
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             });
 
         // UTC
@@ -306,7 +306,7 @@ public class EmulationModuleSamples
             new SetTimeZoneOverrideCommandParameters
             {
                 TimeZone = "UTC",
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             });
 
         // Tokyo
@@ -314,7 +314,7 @@ public class EmulationModuleSamples
             new SetTimeZoneOverrideCommandParameters
             {
                 TimeZone = "Asia/Tokyo",
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             });
         #endregion
     }
@@ -327,7 +327,7 @@ public class EmulationModuleSamples
         #region ClearTimezoneOverride
         SetTimeZoneOverrideCommandParameters parameters =
             SetTimeZoneOverrideCommandParameters.ResetTimeZoneOverride;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
         Console.WriteLine("Timezone override cleared");
@@ -343,7 +343,7 @@ public class EmulationModuleSamples
         SetLocaleOverrideCommandParameters parameters = new SetLocaleOverrideCommandParameters
         {
             Locale = "fr-FR",
-            Contexts = { contextId }
+            BrowsingContextIds = { contextId }
         };
 
         await driver.Emulation.SetLocaleOverrideAsync(parameters);
@@ -372,7 +372,7 @@ public class EmulationModuleSamples
         #region ClearLocaleOverride
         SetLocaleOverrideCommandParameters parameters =
             SetLocaleOverrideCommandParameters.ResetLocaleOverride;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetLocaleOverrideAsync(parameters);
         Console.WriteLine("Locale override cleared");
@@ -388,7 +388,7 @@ public class EmulationModuleSamples
         SetNetworkConditionsCommandParameters parameters = new SetNetworkConditionsCommandParameters
         {
             NetworkConditions = new NetworkConditionsOffline(),
-            Contexts = { contextId }
+            BrowsingContextIds = { contextId }
         };
 
         await driver.Emulation.SetNetworkConditionsAsync(parameters);
@@ -404,7 +404,7 @@ public class EmulationModuleSamples
         #region ClearNetworkConditionsOverride
         SetNetworkConditionsCommandParameters parameters =
             SetNetworkConditionsCommandParameters.ResetNetworkConditions;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetNetworkConditionsAsync(parameters);
         Console.WriteLine("Network conditions override cleared");
@@ -423,7 +423,7 @@ public class EmulationModuleSamples
                 ScreenOrientation = new ScreenOrientation(
                     ScreenOrientationNatural.Portrait,
                     ScreenOrientationType.PortraitPrimary),
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             };
 
         await driver.Emulation.SetScreenOrientationOverrideAsync(parameters);
@@ -443,7 +443,7 @@ public class EmulationModuleSamples
                 ScreenOrientation = new ScreenOrientation(
                     ScreenOrientationNatural.Landscape,
                     ScreenOrientationType.LandscapePrimary),
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             };
 
         await driver.Emulation.SetScreenOrientationOverrideAsync(parameters);
@@ -459,7 +459,7 @@ public class EmulationModuleSamples
         #region ClearScreenOrientationOverride
         SetScreenOrientationOverrideCommandParameters parameters =
             SetScreenOrientationOverrideCommandParameters.ResetScreenOrientationOverride;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetScreenOrientationOverrideAsync(parameters);
         Console.WriteLine("Screen orientation override cleared");
@@ -476,7 +476,7 @@ public class EmulationModuleSamples
             new SetScreenSettingsOverrideCommandParameters
             {
                 ScreenArea = new ScreenArea(1920, 1080),
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             };
 
         await driver.Emulation.SetScreenSettingsOverrideAsync(parameters);
@@ -492,7 +492,7 @@ public class EmulationModuleSamples
         #region ClearScreenSettingsOverride
         SetScreenSettingsOverrideCommandParameters parameters =
             SetScreenSettingsOverrideCommandParameters.ResetScreenSettingsOverride;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetScreenSettingsOverrideAsync(parameters);
         Console.WriteLine("Screen settings override cleared");
@@ -508,7 +508,7 @@ public class EmulationModuleSamples
         SetScriptingEnabledCommandParameters parameters = new SetScriptingEnabledCommandParameters
         {
             IsScriptingEnabled = false,
-            Contexts = { contextId }
+            BrowsingContextIds = { contextId }
         };
 
         await driver.Emulation.SetScriptingEnabledAsync(parameters);
@@ -524,7 +524,7 @@ public class EmulationModuleSamples
         #region ClearScriptingOverride
         SetScriptingEnabledCommandParameters parameters =
             SetScriptingEnabledCommandParameters.ResetScriptingEnabled;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetScriptingEnabledAsync(parameters);
         Console.WriteLine("Scripting override cleared");
@@ -541,7 +541,7 @@ public class EmulationModuleSamples
             new SetScrollbarTypeOverrideCommandParameters
             {
                 ScrollbarType = ScrollbarType.Overlay,
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             };
 
         await driver.Emulation.SetScrollbarTypeOverrideAsync(parameters);
@@ -557,7 +557,7 @@ public class EmulationModuleSamples
         #region ClearScrollbarTypeOverride
         SetScrollbarTypeOverrideCommandParameters parameters =
             SetScrollbarTypeOverrideCommandParameters.ResetScrollbarTypeOverride;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetScrollbarTypeOverrideAsync(parameters);
         Console.WriteLine("Scrollbar type override cleared");
@@ -574,7 +574,7 @@ public class EmulationModuleSamples
             new SetTextLayoutModeOverrideCommandParameters()
             {
                 TextLayoutMode = TextLayoutMode.Mobile,
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             };
 
         await driver.Emulation.SetTextLayoutModeOverrideAsync(parameters);
@@ -590,7 +590,7 @@ public class EmulationModuleSamples
         #region ClearTextLayoutModeOverride
         SetTextLayoutModeOverrideCommandParameters parameters =
             SetTextLayoutModeOverrideCommandParameters.ResetTextLayoutModeOverride;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetTextLayoutModeOverrideAsync(parameters);
         Console.WriteLine("Text layout mode override cleared");
@@ -606,7 +606,7 @@ public class EmulationModuleSamples
         SetTouchOverrideCommandParameters parameters = new SetTouchOverrideCommandParameters
         {
             MaxTouchPoints = 5,
-            Contexts = { contextId }
+            BrowsingContextIds = { contextId }
         };
 
         await driver.Emulation.SetTouchOverrideAsync(parameters);
@@ -622,7 +622,7 @@ public class EmulationModuleSamples
         #region ClearTouchOverride
         SetTouchOverrideCommandParameters parameters =
             SetTouchOverrideCommandParameters.ResetTouchOverride;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetTouchOverrideAsync(parameters);
         Console.WriteLine("Touch override cleared");
@@ -642,7 +642,7 @@ public class EmulationModuleSamples
                 PrefersColorScheme = PrefersColorSchemeMediaFeatureValue.Dark,
                 PrefersReducedMotion = PrefersReducedMotionMediaFeatureValue.Reduce
             },
-            Contexts = { contextId }
+            BrowsingContextIds = { contextId }
         };
 
         await driver.Emulation.SetMediaFeaturesOverrideAsync(parameters);
@@ -658,7 +658,7 @@ public class EmulationModuleSamples
         #region ClearMediaFeaturesOverride
         SetMediaFeaturesOverrideCommandParameters parameters =
             SetMediaFeaturesOverrideCommandParameters.ResetMediaFeaturesOverride;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetMediaFeaturesOverrideAsync(parameters);
         Console.WriteLine("Media features override cleared");
@@ -674,7 +674,7 @@ public class EmulationModuleSamples
         SetViewportMetaOverrideCommandParameters parameters = new SetViewportMetaOverrideCommandParameters
         {
             IsViewportMetaOverridden = true,
-            Contexts = { contextId }
+            BrowsingContextIds = { contextId }
         };
 
         await driver.Emulation.SetViewportMetaOverrideAsync(parameters);
@@ -690,7 +690,7 @@ public class EmulationModuleSamples
         #region ClearViewportMetaOverride
         SetViewportMetaOverrideCommandParameters parameters =
             SetViewportMetaOverrideCommandParameters.ResetViewportMetaOverride;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetViewportMetaOverrideAsync(parameters);
         Console.WriteLine("Viewport meta override cleared");
@@ -721,7 +721,7 @@ public class EmulationModuleSamples
                     new SetUserAgentOverrideCommandParameters
                     {
                         UserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1",
-                        Contexts = { contextId }
+                        BrowsingContextIds = { contextId }
                     });
                 break;
 
@@ -738,7 +738,7 @@ public class EmulationModuleSamples
                     new SetUserAgentOverrideCommandParameters
                     {
                         UserAgent = "Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.45 Mobile Safari/537.36",
-                        Contexts = { contextId }
+                        BrowsingContextIds = { contextId }
                     });
                 break;
 
@@ -828,7 +828,7 @@ public class EmulationModuleSamples
                     {
                         PrefersColorScheme = colorScheme
                     },
-                    Contexts = { contextId }
+                    BrowsingContextIds = { contextId }
                 });
 
             // Navigate to page
@@ -883,7 +883,7 @@ public class EmulationModuleSamples
                 new SetGeolocationOverrideCoordinatesCommandParameters
                 {
                     Coordinates = location.Value,
-                    Contexts = { contextId }
+                    BrowsingContextIds = { contextId }
                 });
 
             // Navigate to location-aware page

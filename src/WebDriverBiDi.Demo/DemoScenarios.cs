@@ -560,7 +560,7 @@ public static class DemoScenarios
 
         AddInterceptCommandParameters addIntercept = new(InterceptPhase.BeforeRequestSent)
         {
-            Contexts = { contextId },
+            BrowsingContextIds = { contextId },
             UrlPatterns = { new UrlPatternPattern() { PathName = "simpleContent.html" } },
         };
         await driver.Network.AddInterceptAsync(addIntercept);
@@ -625,7 +625,7 @@ public static class DemoScenarios
         // Actual practice would probably require a larger allocation
         // for data collection.
         AddDataCollectorCommandParameters addCollectorParameters = new(Convert.ToUInt64(Math.Pow(2, 24)), DataType.Response);
-        addCollectorParameters.Contexts.Add(contextId);
+        addCollectorParameters.BrowsingContextIds.Add(contextId);
         AddDataCollectorCommandResult collectorResult = await driver.Network.AddDataCollectorAsync(addCollectorParameters);
         string collectorId = collectorResult.CollectorId;
 
@@ -964,7 +964,7 @@ public static class DemoScenarios
             }
         });
         SubscribeCommandParameters firstNetworkSubscribeParameters = new([driver.Network.OnBeforeRequestSent.EventName]);
-        firstNetworkSubscribeParameters.UserContexts.Add(firstUserContextId);
+        firstNetworkSubscribeParameters.UserContextIds.Add(firstUserContextId);
         SubscribeCommandResult firstNetworkSubscriptionResult = await driver.Session.SubscribeAsync(firstNetworkSubscribeParameters);
         string firstNetworkSubscriptionId = firstNetworkSubscriptionResult.SubscriptionId;
 
@@ -979,7 +979,7 @@ public static class DemoScenarios
             }
         });
         SubscribeCommandParameters secondNetworkSubscribeParameters = new([driver.Network.OnBeforeRequestSent.EventName]);
-        secondNetworkSubscribeParameters.UserContexts.Add(secondUserContextId);
+        secondNetworkSubscribeParameters.UserContextIds.Add(secondUserContextId);
         SubscribeCommandResult secondNetworkSubscriptionResult = await driver.Session.SubscribeAsync(secondNetworkSubscribeParameters);
         string secondNetworkSubscriptionId = secondNetworkSubscriptionResult.SubscriptionId;
 

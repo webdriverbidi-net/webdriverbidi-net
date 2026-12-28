@@ -66,7 +66,7 @@ public class BaseNetworkEventArgsTests
         // Note that proper RequestData deserialization is tested elsewhere.
         Assert.NotNull(eventArgs.Request);
         Assert.False(eventArgs.IsBlocked);
-        Assert.Null(eventArgs.Intercepts);
+        Assert.Null(eventArgs.InterceptIds);
     }
 
     [Fact]
@@ -98,9 +98,9 @@ public class BaseNetworkEventArgsTests
         // Note that proper RequestData deserialization is tested elsewhere.
         Assert.NotNull(eventArgs.Request);
         Assert.True(eventArgs.IsBlocked);
-        Assert.NotNull(eventArgs.Intercepts);
-        Assert.Single(eventArgs.Intercepts);
-        Assert.Equal("myInterceptId", eventArgs.Intercepts[0]);
+        Assert.NotNull(eventArgs.InterceptIds);
+        Assert.Single(eventArgs.InterceptIds);
+        Assert.Equal("myInterceptId", eventArgs.InterceptIds[0]);
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public class BaseNetworkEventArgsTests
         // Note that proper RequestData deserialization is tested elsewhere.
         Assert.NotNull(eventArgs.Request);
         Assert.False(eventArgs.IsBlocked);
-        Assert.Null(eventArgs.Intercepts);
+        Assert.Null(eventArgs.InterceptIds);
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public class BaseNetworkEventArgsTests
         // Note that proper RequestData deserialization is tested elsewhere.
         Assert.NotNull(eventArgs.Request);
         Assert.False(eventArgs.IsBlocked);
-        Assert.Null(eventArgs.Intercepts);
+        Assert.Null(eventArgs.InterceptIds);
     }
 
     [Fact]

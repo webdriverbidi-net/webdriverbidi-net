@@ -61,7 +61,7 @@ public class SetMediaFeaturesOverrideCommandParametersTests
     {
         SetMediaFeaturesOverrideCommandParameters properties = new()
         {
-            Contexts =
+            BrowsingContextIds =
             {
                 "context1",
                 "context2",
@@ -95,7 +95,7 @@ public class SetMediaFeaturesOverrideCommandParametersTests
     {
         SetMediaFeaturesOverrideCommandParameters properties = new()
         {
-            UserContexts =
+            UserContextIds =
             {
                 "userContext1",
                 "userContext2",
@@ -131,8 +131,8 @@ public class SetMediaFeaturesOverrideCommandParametersTests
         Assert.NotNull(properties);
 
         Assert.Null(properties.Features);
-        Assert.Empty(properties.Contexts);
-        Assert.Empty(properties.UserContexts);
+        Assert.Empty(properties.BrowsingContextIds);
+        Assert.Empty(properties.UserContextIds);
     }
 
     [Fact]

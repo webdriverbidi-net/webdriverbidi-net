@@ -292,7 +292,7 @@ public class DriverIntegrationTests
         await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Network.OnBeforeRequestSent.EventName), cancellationToken: TestContext.Current.CancellationToken);
 
         AddInterceptCommandParameters interceptParams = new(InterceptPhase.BeforeRequestSent);
-        interceptParams.Contexts.Add(browsingContextId);
+        interceptParams.BrowsingContextIds.Add(browsingContextId);
         interceptParams.UrlPatterns.Add(new UrlPatternString(detailsUrl));
         AddInterceptCommandResult intercept = await driver.Network.AddInterceptAsync(interceptParams, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -306,8 +306,8 @@ public class DriverIntegrationTests
 
         BeforeRequestSentEventArgs blocked = await blockedRequest.Task.WaitAsync(IntegrationTestTimeout, TestContext.Current.CancellationToken);
         Assert.False(navigation.IsCompleted);
-        Assert.NotNull(blocked.Intercepts);
-        Assert.Contains(intercept.InterceptId, blocked.Intercepts);
+        Assert.NotNull(blocked.InterceptIds);
+        Assert.Contains(intercept.InterceptId, blocked.InterceptIds);
 
         await driver.Network.ContinueRequestAsync(new ContinueRequestCommandParameters(blocked.Request.RequestId), cancellationToken: TestContext.Current.CancellationToken);
         NavigateCommandResult navigationResult = await navigation.WaitAsync(IntegrationTestTimeout, TestContext.Current.CancellationToken);
@@ -381,14 +381,14 @@ public class DriverIntegrationTests
         {
             UserAgent = OverrideUserAgent,
         };
-        overrideParams.Contexts.Add(browsingContextId);
+        overrideParams.BrowsingContextIds.Add(browsingContextId);
         await driver.Emulation.SetUserAgentOverrideAsync(overrideParams, cancellationToken: TestContext.Current.CancellationToken);
 
         await this.NavigateAsync(driver, browsingContextId, pageUrl);
         Assert.Equal(OverrideUserAgent, await this.GetUserAgentAsync(driver, browsingContextId));
 
         SetUserAgentOverrideCommandParameters resetParams = SetUserAgentOverrideCommandParameters.ResetUserAgentOverride;
-        resetParams.Contexts.Add(browsingContextId);
+        resetParams.BrowsingContextIds.Add(browsingContextId);
         await driver.Emulation.SetUserAgentOverrideAsync(resetParams, cancellationToken: TestContext.Current.CancellationToken);
 
         await this.NavigateAsync(driver, browsingContextId, pageUrl);
@@ -652,7 +652,7 @@ public class DriverIntegrationTests
         await driver.Session.SubscribeAsync(new SubscribeCommandParameters([module.OnPaused.EventName, module.OnResumed.EventName]), cancellationToken: TestContext.Current.CancellationToken);
 
         SetDebuggerEnabledCommandParameters enableParams = new() { IsDebuggerEnabled = true };
-        enableParams.Contexts.Add(browsingContextId);
+        enableParams.BrowsingContextIds.Add(browsingContextId);
         await module.SetDebuggerEnabledAsync(enableParams, cancellationToken: TestContext.Current.CancellationToken);
         await this.NavigateAsync(driver, browsingContextId, $"http://localhost:{server.Port}/debugged.html");
 
@@ -692,7 +692,7 @@ public class DriverIntegrationTests
         EvaluateResult secondEvaluation = await driver.Script.EvaluateAsync(new EvaluateCommandParameters("work(1)", new ContextTarget(browsingContextId), false), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(3, Assert.IsType<EvaluateResultSuccess>(secondEvaluation).Result.As<NumberRemoteValue>().Value);
         SetDebuggerEnabledCommandParameters resetParams = SetDebuggerEnabledCommandParameters.ResetDebuggerEnabled;
-        resetParams.Contexts.Add(browsingContextId);
+        resetParams.BrowsingContextIds.Add(browsingContextId);
         await module.SetDebuggerEnabledAsync(resetParams, cancellationToken: TestContext.Current.CancellationToken);
         await Assert.ThrowsAsync<WebDriverBiDiCommandException>(() => module.ListScriptsAsync(new ListScriptsCommandParameters(browsingContextId), cancellationToken: TestContext.Current.CancellationToken));
 

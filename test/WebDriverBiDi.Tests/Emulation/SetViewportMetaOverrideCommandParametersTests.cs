@@ -50,7 +50,7 @@ public class SetViewportMetaOverrideCommandParametersTests
     {
         SetViewportMetaOverrideCommandParameters properties = new()
         {
-            Contexts =
+            BrowsingContextIds =
             {
                 "context1",
                 "context2",
@@ -84,7 +84,7 @@ public class SetViewportMetaOverrideCommandParametersTests
     {
         SetViewportMetaOverrideCommandParameters properties = new()
         {
-            UserContexts =
+            UserContextIds =
             {
                 "userContext1",
                 "userContext2",
@@ -120,8 +120,8 @@ public class SetViewportMetaOverrideCommandParametersTests
         Assert.NotNull(properties);
 
         Assert.Null(properties.IsViewportMetaOverridden);
-        Assert.Empty(properties.Contexts);
-        Assert.Empty(properties.UserContexts);
+        Assert.Empty(properties.BrowsingContextIds);
+        Assert.Empty(properties.UserContextIds);
     }
 
     [Fact]

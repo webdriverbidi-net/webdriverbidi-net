@@ -41,7 +41,7 @@ public static class NetworkInterceptionSamples
             Console.WriteLine("Setting up network intercept...");
             AddInterceptCommandParameters addIntercept =
                 new AddInterceptCommandParameters(InterceptPhase.BeforeRequestSent);
-            addIntercept.Contexts.Add(contextId);
+            addIntercept.BrowsingContextIds.Add(contextId);
 
             AddInterceptCommandResult interceptResult =
                 await driver.Network.AddInterceptAsync(addIntercept);
@@ -281,7 +281,7 @@ public static class NetworkInterceptionSamples
         ulong maxSize = Convert.ToUInt64(Math.Pow(2, 24)); // 16 MB
         AddDataCollectorCommandParameters collectorParams =
             new AddDataCollectorCommandParameters(maxSize, DataType.Response);
-        collectorParams.Contexts.Add(contextId);
+        collectorParams.BrowsingContextIds.Add(contextId);
 
         AddDataCollectorCommandResult collectorResult =
             await driver.Network.AddDataCollectorAsync(collectorParams);
@@ -439,7 +439,7 @@ public static class NetworkInterceptionSamples
         // Intercept only on specific pages
         AddInterceptCommandParameters addIntercept =
             new AddInterceptCommandParameters(InterceptPhase.BeforeRequestSent);
-        addIntercept.Contexts.Add(contextId);
+        addIntercept.BrowsingContextIds.Add(contextId);
 
         await driver.Network.AddInterceptAsync(addIntercept);
 

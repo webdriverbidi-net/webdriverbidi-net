@@ -1274,7 +1274,7 @@ public class BiDiDriver005CodeFixProviderTests
                     public SubscribeCommandParameters() { }
                     public SubscribeCommandParameters(string eventName) { }
                     public SubscribeCommandParameters(string[] events) { }
-                    public string[] Contexts { get; set; } = new string[0];
+                    public string[] BrowsingContextIds { get; set; } = new string[0];
                 }
 
                 public class SubscribeCommandResult { }
@@ -1313,7 +1313,7 @@ public class BiDiDriver005CodeFixProviderTests
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         driver.Log.OnEntryAdded.AddObserver(async (e) => { });
-                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters { Contexts = new string[0] });
+                        await driver.Session.SubscribeAsync(new SubscribeCommandParameters { BrowsingContextIds = new string[0] });
                     }
                 }
             }
@@ -1371,7 +1371,7 @@ public class BiDiDriver005CodeFixProviderTests
                     public SubscribeCommandParameters() { }
                     public SubscribeCommandParameters(string eventName) { }
                     public SubscribeCommandParameters(string[] events) { }
-                    public string[] Contexts { get; set; } = new string[0];
+                    public string[] BrowsingContextIds { get; set; } = new string[0];
                 }
 
                 public class SubscribeCommandResult { }

@@ -153,7 +153,7 @@ public static class PermissionsModuleSamples
             new SetGeolocationOverrideCoordinatesCommandParameters
             {
                 Coordinates = new GeolocationCoordinates(37.7749, -122.4194) { Accuracy = 100 },
-                Contexts = { contextId }
+                BrowsingContextIds = { contextId }
             };
         await driver.Emulation.SetGeolocationOverrideAsync(geoParams);
 

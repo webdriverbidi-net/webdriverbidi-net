@@ -50,7 +50,7 @@ debugging.OnPaused.AddObserver(e => { paused.TrySetResult(e); });
 await driver.Session.SubscribeAsync(new SubscribeCommandParameters(debugging.OnPaused.EventName));
 
 await debugging.SetDebuggerEnabledAsync(
-    new SetDebuggerEnabledCommandParameters { IsDebuggerEnabled = true, Contexts = { contextId } });
+    new SetDebuggerEnabledCommandParameters { IsDebuggerEnabled = true, BrowsingContextIds = { contextId } });
 await debugging.SetBreakpointAsync(
     new SetBreakpointCommandParameters(new BreakpointLocation("https://example.com/app.js", 12)));
 

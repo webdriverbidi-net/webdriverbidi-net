@@ -22,8 +22,8 @@ public class DedicatedWorkerRealmInfoTests
         Assert.Equal("myRealm", realmInfo.RealmId);
         Assert.Equal("myOrigin", realmInfo.Origin);
         Assert.Equal(RealmType.DedicatedWorker, realmInfo.Type);
-        Assert.Single(realmInfo.Owners);
-        Assert.Equal("ownerRealm", realmInfo.Owners[0]);
+        Assert.Single(realmInfo.OwnerIds);
+        Assert.Equal("ownerRealm", realmInfo.OwnerIds[0]);
     }
 
     [Fact]

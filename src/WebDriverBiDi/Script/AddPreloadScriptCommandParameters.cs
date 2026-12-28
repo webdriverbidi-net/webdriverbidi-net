@@ -60,7 +60,7 @@ public class AddPreloadScriptCommandParameters : CommandParameters<AddPreloadScr
     /// </para>
     /// </remarks>
     [JsonIgnore]
-    public List<string> Contexts { get; } = [];
+    public List<string> BrowsingContextIds { get; } = [];
 
     /// <summary>
     /// Gets or sets the sandbox name of the preload script.
@@ -85,7 +85,7 @@ public class AddPreloadScriptCommandParameters : CommandParameters<AddPreloadScr
     /// </para>
     /// </remarks>
     [JsonIgnore]
-    public List<string> UserContexts { get; } = [];
+    public List<string> UserContextIds { get; } = [];
 
     /// <summary>
     /// Gets the browsing contexts for which to add the preload script, for serialization purposes.
@@ -93,16 +93,16 @@ public class AddPreloadScriptCommandParameters : CommandParameters<AddPreloadScr
     [JsonPropertyName("contexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<string>? SerializableContexts
+    internal List<string>? SerializableBrowsingContextIds
     {
         get
         {
-            if (this.Contexts.Count == 0)
+            if (this.BrowsingContextIds.Count == 0)
             {
                 return null;
             }
 
-            return this.Contexts;
+            return this.BrowsingContextIds;
         }
     }
 
@@ -112,16 +112,16 @@ public class AddPreloadScriptCommandParameters : CommandParameters<AddPreloadScr
     [JsonPropertyName("userContexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<string>? SerializableUserContexts
+    internal List<string>? SerializableUserContextIds
     {
         get
         {
-            if (this.UserContexts.Count == 0)
+            if (this.UserContextIds.Count == 0)
             {
                 return null;
             }
 
-            return this.UserContexts;
+            return this.UserContextIds;
         }
     }
 

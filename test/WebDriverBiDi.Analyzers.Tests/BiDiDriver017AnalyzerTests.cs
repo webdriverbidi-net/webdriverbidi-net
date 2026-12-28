@@ -1255,7 +1255,7 @@ public class BiDiDriver017AnalyzerTests
     [Fact]
     public async Task NonNullableListAdd_DoesNotReportWarning()
     {
-        // The real SetTimeZoneOverrideCommandParameters.Contexts is a non-nullable List<string>,
+        // The real SetTimeZoneOverrideCommandParameters.BrowsingContextIds is a non-nullable List<string>,
         // so IsNullableType returns false and BIDI017 does not report.
         string test = """
             #nullable enable
@@ -1268,7 +1268,7 @@ public class BiDiDriver017AnalyzerTests
                     public void TestMethod()
                     {
                         SetTimeZoneOverrideCommandParameters p = new SetTimeZoneOverrideCommandParameters();
-                        p.Contexts.Add("item");
+                        p.BrowsingContextIds.Add("item");
                     }
                 }
             }
@@ -1362,7 +1362,7 @@ public class BiDiDriver017AnalyzerTests
 
                 public class Parameters
                 {
-                    public ICollection<string>? Contexts { get; set; }
+                    public ICollection<string>? BrowsingContextIds { get; set; }
 
                     public IList<string>? Names { get; set; }
                 }
@@ -1372,7 +1372,7 @@ public class BiDiDriver017AnalyzerTests
                     public void TestMethod()
                     {
                         Parameters parameters = new Parameters();
-                        {|#0:parameters.Contexts|}.Add("context1");
+                        {|#0:parameters.BrowsingContextIds|}.Add("context1");
                         {|#1:parameters.Names|}.Add("name1");
                     }
                 }
@@ -1383,7 +1383,7 @@ public class BiDiDriver017AnalyzerTests
             BiDiDriver017_NullableListAddAnalyzer.DiagnosticId,
             Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
-            .WithArguments("string", "Contexts");
+            .WithArguments("string", "BrowsingContextIds");
         DiagnosticResult names = new DiagnosticResult(
             BiDiDriver017_NullableListAddAnalyzer.DiagnosticId,
             Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)

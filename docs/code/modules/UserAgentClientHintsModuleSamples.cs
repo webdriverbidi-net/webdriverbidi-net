@@ -144,7 +144,7 @@ public static class UserAgentClientHintsModuleSamples
             Brands = new List<BrandVersion> { new BrandVersion("Chromium", "120.0") },
             Mobile = true
         };
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.UserAgentClientHints.SetClientHintsOverrideAsync(parameters);
         #endregion
@@ -163,7 +163,7 @@ public static class UserAgentClientHintsModuleSamples
             Platform = "Linux",
             Architecture = "x86"
         };
-        parameters.UserContexts.Add(userContextId);
+        parameters.UserContextIds.Add(userContextId);
 
         await driver.UserAgentClientHints.SetClientHintsOverrideAsync(parameters);
         #endregion

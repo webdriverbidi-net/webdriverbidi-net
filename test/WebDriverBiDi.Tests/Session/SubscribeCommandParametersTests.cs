@@ -55,7 +55,7 @@ public class SubscribeCommandParametersTests
     public void TestCanSerializeParametersWithBrowsingContextData()
     {
         SubscribeCommandParameters properties = new(["some.event"]);
-        properties.Contexts.Add("myContext");
+        properties.BrowsingContextIds.Add("myContext");
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(2, serialized.Count);
@@ -79,7 +79,7 @@ public class SubscribeCommandParametersTests
     public void TestCanSerializeParametersWithUserContextData()
     {
         SubscribeCommandParameters properties = new(["some.event"]);
-        properties.UserContexts.Add("myUserContext");
+        properties.UserContextIds.Add("myUserContext");
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(2, serialized.Count);
@@ -118,8 +118,8 @@ public class SubscribeCommandParametersTests
     {
         SubscribeCommandParameters properties = new("some.event")
         {
-            Contexts = { "myContext" },
-            UserContexts = { "myUserContext" },
+            BrowsingContextIds = { "myContext" },
+            UserContextIds = { "myUserContext" },
         };
         Assert.Equal("""{"events":["some.event"],"contexts":["myContext"],"userContexts":["myUserContext"]}""", JsonSerializer.Serialize(properties));
     }

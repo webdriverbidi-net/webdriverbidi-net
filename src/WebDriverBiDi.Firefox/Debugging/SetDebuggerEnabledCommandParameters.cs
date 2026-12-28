@@ -11,7 +11,7 @@ using System.Text.Json.Serialization;
 /// Provides parameters for the moz:debugging.setDebuggerEnabled command.
 /// </summary>
 /// <remarks>
-/// Setting neither <see cref="Contexts"/> nor <see cref="UserContexts"/> applies the setting to the whole session.
+/// Setting neither <see cref="BrowsingContextIds"/> nor <see cref="UserContextIds"/> applies the setting to the whole session.
 /// </remarks>
 public class SetDebuggerEnabledCommandParameters : CommandParameters<SetDebuggerEnabledCommandResult>
 {
@@ -52,7 +52,7 @@ public class SetDebuggerEnabledCommandParameters : CommandParameters<SetDebugger
     /// Firefox rejects an empty list, so an empty list is omitted from the JSON payload.
     /// </remarks>
     [JsonIgnore]
-    public List<string> Contexts { get; } = [];
+    public List<string> BrowsingContextIds { get; } = [];
 
     /// <summary>
     /// Gets the user contexts for which to set whether the debugger is enabled.
@@ -61,7 +61,7 @@ public class SetDebuggerEnabledCommandParameters : CommandParameters<SetDebugger
     /// Firefox rejects an empty list, so an empty list is omitted from the JSON payload.
     /// </remarks>
     [JsonIgnore]
-    public List<string> UserContexts { get; } = [];
+    public List<string> UserContextIds { get; } = [];
 
     /// <summary>
     /// Gets the top-level browsing contexts for which to set whether the debugger is enabled, for serialization purposes.
@@ -69,16 +69,16 @@ public class SetDebuggerEnabledCommandParameters : CommandParameters<SetDebugger
     [JsonPropertyName("contexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<string>? SerializableContexts
+    internal List<string>? SerializableBrowsingContextIds
     {
         get
         {
-            if (this.Contexts.Count == 0)
+            if (this.BrowsingContextIds.Count == 0)
             {
                 return null;
             }
 
-            return this.Contexts;
+            return this.BrowsingContextIds;
         }
     }
 
@@ -88,16 +88,16 @@ public class SetDebuggerEnabledCommandParameters : CommandParameters<SetDebugger
     [JsonPropertyName("userContexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<string>? SerializableUserContexts
+    internal List<string>? SerializableUserContextIds
     {
         get
         {
-            if (this.UserContexts.Count == 0)
+            if (this.UserContextIds.Count == 0)
             {
                 return null;
             }
 
-            return this.UserContexts;
+            return this.UserContextIds;
         }
     }
 }

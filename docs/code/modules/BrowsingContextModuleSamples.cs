@@ -40,7 +40,7 @@ public static class BrowsingContextModuleSamples
         {
             Console.WriteLine($"Context ID: {context.BrowsingContextId}");
             Console.WriteLine($"URL: {context.Url}");
-            Console.WriteLine($"Parent: {context.Parent ?? "none"}");
+            Console.WriteLine($"Parent: {context.ParentId ?? "none"}");
             Console.WriteLine($"Children: {context.Children?.Count ?? 0}");
         }
         #endregion
@@ -334,7 +334,7 @@ public static class BrowsingContextModuleSamples
         #region EnableCSPBypass
         SetBypassCSPCommandParameters parameters = new SetBypassCSPCommandParameters
         {
-            Contexts = { contextId },
+            BrowsingContextIds = { contextId },
             Bypass = true
         };
 
@@ -349,7 +349,7 @@ public static class BrowsingContextModuleSamples
     {
         #region ClearCSPBypassOverride
         SetBypassCSPCommandParameters parameters = SetBypassCSPCommandParameters.ResetBypassCSP;
-        parameters.Contexts.Add(contextId);
+        parameters.BrowsingContextIds.Add(contextId);
 
         await driver.BrowsingContext.SetBypassCSPAsync(parameters);
         #endregion
@@ -620,7 +620,7 @@ public static class BrowsingContextModuleSamples
         {
             Console.WriteLine($"Context created: {e.BrowsingContextId}");
             Console.WriteLine($"URL: {e.Url}");
-            Console.WriteLine($"Original opener: {e.OriginalOpener ?? "user-initiated"}");
+            Console.WriteLine($"Original opener: {e.OriginalOpenerId ?? "user-initiated"}");
             Console.WriteLine($"Navigation planned: {e.HasPlannedNavigation}");
         });
 

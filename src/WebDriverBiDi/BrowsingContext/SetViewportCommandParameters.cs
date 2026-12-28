@@ -91,7 +91,7 @@ public class SetViewportCommandParameters : CommandParameters<SetViewportCommand
     /// Gets or sets the ID of the browsing context for which to set the viewport.
     /// </summary>
     /// <remarks>
-    /// This and <see cref="UserContexts"/> are mutually exclusive: a command that names both a browsing context
+    /// This and <see cref="UserContextIds"/> are mutually exclusive: a command that names both a browsing context
     /// and user contexts is rejected by the remote end with an <c>invalid argument</c> error.
     /// </remarks>
     [JsonPropertyName("context")]
@@ -147,7 +147,7 @@ public class SetViewportCommandParameters : CommandParameters<SetViewportCommand
     /// </para>
     /// </remarks>
     [JsonIgnore]
-    public List<string> UserContexts { get; } = [];
+    public List<string> UserContextIds { get; } = [];
 
     /// <summary>
     /// Gets the user context IDs for which to set the viewport, for serialization purposes.
@@ -155,16 +155,16 @@ public class SetViewportCommandParameters : CommandParameters<SetViewportCommand
     [JsonPropertyName("userContexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<string>? SerializableUserContexts
+    internal List<string>? SerializableUserContextIds
     {
         get
         {
-            if (this.UserContexts.Count == 0)
+            if (this.UserContextIds.Count == 0)
             {
                 return null;
             }
 
-            return this.UserContexts;
+            return this.UserContextIds;
         }
     }
 }

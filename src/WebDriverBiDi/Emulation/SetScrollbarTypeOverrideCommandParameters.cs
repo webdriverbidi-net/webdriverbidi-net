@@ -57,7 +57,7 @@ public class SetScrollbarTypeOverrideCommandParameters : CommandParameters<SetSc
     /// </para>
     /// </remarks>
     [JsonIgnore]
-    public List<string> Contexts { get; } = [];
+    public List<string> BrowsingContextIds { get; } = [];
 
     /// <summary>
     /// Gets the user contexts for which to set the scroll bar type override.
@@ -75,7 +75,7 @@ public class SetScrollbarTypeOverrideCommandParameters : CommandParameters<SetSc
     /// </para>
     /// </remarks>
     [JsonIgnore]
-    public List<string> UserContexts { get; } = [];
+    public List<string> UserContextIds { get; } = [];
 
     /// <summary>
     /// Gets the browsing contexts for which to set the scroll bar type override, for serialization purposes.
@@ -83,16 +83,16 @@ public class SetScrollbarTypeOverrideCommandParameters : CommandParameters<SetSc
     [JsonPropertyName("contexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<string>? SerializableContexts
+    internal List<string>? SerializableBrowsingContextIds
     {
         get
         {
-            if (this.Contexts.Count == 0)
+            if (this.BrowsingContextIds.Count == 0)
             {
                 return null;
             }
 
-            return this.Contexts;
+            return this.BrowsingContextIds;
         }
     }
 
@@ -102,16 +102,16 @@ public class SetScrollbarTypeOverrideCommandParameters : CommandParameters<SetSc
     [JsonPropertyName("userContexts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<string>? SerializableUserContexts
+    internal List<string>? SerializableUserContextIds
     {
         get
         {
-            if (this.UserContexts.Count == 0)
+            if (this.UserContextIds.Count == 0)
             {
                 return null;
             }
 
-            return this.UserContexts;
+            return this.UserContextIds;
         }
     }
 }

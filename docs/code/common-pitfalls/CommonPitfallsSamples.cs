@@ -227,13 +227,13 @@ public static class CommonPitfallsSamples
         SetLocaleOverrideCommandParameters localeParams = new SetLocaleOverrideCommandParameters()
         {
             Locale = "en-US",
-            Contexts = { contextId },          // collection initializer - no `new List<string>()`
+            BrowsingContextIds = { contextId },             // collection initializer - no `new List<string>()`
         };
         SetLocaleOverrideCommandParameters userContextLocaleParams = new SetLocaleOverrideCommandParameters()
         {
             Locale = "en-US",
         };
-        userContextLocaleParams.UserContexts.Add(userContextId);   // ...or add later
+        userContextLocaleParams.UserContextIds.Add(userContextId);  // ...or add later
 
         // Shape 2: nullable and settable. The headers and cookies of the network continueRequest,
         // continueResponse and provideResponse commands, and Brands and FullVersionList on ClientHintsMetadata,
@@ -265,7 +265,7 @@ public static class CommonPitfallsSamples
         SetLocaleOverrideCommandParameters p2 = new SetLocaleOverrideCommandParameters()
         {
             Locale = "en-US",
-            Contexts = { "<valid browsing context ID>" },
+            BrowsingContextIds = { "<valid browsing context ID>" },
         };
         // JSON sent: { "locale": "en-US", "contexts": ["<valid browsing context ID>"] }
 
@@ -288,7 +288,7 @@ public static class CommonPitfallsSamples
     {
         #region HandleNullableCollections
         // ✅ Read-only lists: nothing to initialize, just add
-        localeParams.Contexts.Add("<valid browsing context ID>");
+        localeParams.BrowsingContextIds.Add("<valid browsing context ID>");
 
         // ✅ Nullable lists: initialize before adding (analyzer BIDI017 flags a missing ??=)
         continueParams.Headers ??= [];

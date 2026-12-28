@@ -208,8 +208,8 @@ Three further events accompany a navigation but carry their own argument types: 
 
 `OnContextCreated` carries `ContextCreatedEventArgs` and `OnContextDestroyed` carries
 `ContextDestroyedEventArgs`. Both expose the same context properties as a `BrowsingContextInfo` in a
-`GetTreeAsync` result (`BrowsingContextId`, `Url`, `Title`, `UserContextId`, `ClientWindowId`, `OriginalOpener`,
-`Parent`, and `Children`). `ContextCreatedEventArgs` adds `HasPlannedNavigation`, a `bool?` that is `true` when
+`GetTreeAsync` result (`BrowsingContextId`, `Url`, `Title`, `UserContextId`, `ClientWindowId`, `OriginalOpenerId`,
+`ParentId`, and `Children`). `ContextCreatedEventArgs` adds `HasPlannedNavigation`, a `bool?` that is `true` when
 the browser will navigate the new context right after the event is sent, and `null` when the remote end omits the
 field, as the Chromium mapper does. When it is `true`, `Url` is usually the initial `about:blank` rather than the
 page the context will load.

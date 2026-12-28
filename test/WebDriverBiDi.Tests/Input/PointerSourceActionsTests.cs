@@ -269,7 +269,7 @@ public class PointerSourceActionsTests
     public void TestCanSerializeParametersWithExplicitSourceId()
     {
         PointerSourceActions properties = new("my pointer source");
-        Assert.Equal("my pointer source", properties.Id);
+        Assert.Equal("my pointer source", properties.SourceId);
 
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -290,8 +290,8 @@ public class PointerSourceActionsTests
     {
         PointerSourceActions first = new();
         PointerSourceActions second = new();
-        Assert.False(string.IsNullOrEmpty(first.Id));
-        Assert.NotEqual(first.Id, second.Id);
+        Assert.False(string.IsNullOrEmpty(first.SourceId));
+        Assert.NotEqual(first.SourceId, second.SourceId);
     }
 
     [Fact]
@@ -330,7 +330,7 @@ public class PointerSourceActionsTests
     [Fact]
     public void TestCanSetSourceId()
     {
-        PointerSourceActions properties = new("mySource") { Id = "myOtherSource" };
+        PointerSourceActions properties = new("mySource") { SourceId = "myOtherSource" };
         Assert.Equal("""{"type":"pointer","actions":[],"id":"myOtherSource"}""", JsonSerializer.Serialize(properties));
     }
 }

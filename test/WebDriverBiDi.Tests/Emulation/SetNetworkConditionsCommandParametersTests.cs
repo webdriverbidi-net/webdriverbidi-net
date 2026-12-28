@@ -58,7 +58,7 @@ public class SetNetworkConditionsCommandParametersTests
     {
         SetNetworkConditionsCommandParameters properties = new()
         {
-            Contexts =
+            BrowsingContextIds =
             {
                 "context1",
                 "context2",
@@ -92,7 +92,7 @@ public class SetNetworkConditionsCommandParametersTests
     {
         SetNetworkConditionsCommandParameters properties = new()
         {
-            UserContexts =
+            UserContextIds =
             {
                 "userContext1",
                 "userContext2",
@@ -128,8 +128,8 @@ public class SetNetworkConditionsCommandParametersTests
         Assert.NotNull(properties);
 
         Assert.Null(properties.NetworkConditions);
-        Assert.Empty(properties.Contexts);
-        Assert.Empty(properties.UserContexts);
+        Assert.Empty(properties.BrowsingContextIds);
+        Assert.Empty(properties.UserContextIds);
     }
 
     [Fact]

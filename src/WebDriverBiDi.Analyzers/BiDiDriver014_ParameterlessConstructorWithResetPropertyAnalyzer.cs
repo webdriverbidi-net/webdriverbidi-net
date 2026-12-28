@@ -273,9 +273,9 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
 
     /// <summary>
     /// Marks every tracked variable that the body configures through one of its members: a method called through it
-    /// (<c>parameters.Contexts.Add(id)</c>, in a lambda too), an assignment to a member (<c>parameters.TimeZone = "UTC"</c>,
+    /// (<c>parameters.BrowsingContextIds.Add(id)</c>, in a lambda too), an assignment to a member (<c>parameters.TimeZone = "UTC"</c>,
     /// also as a deconstruction target or inside a larger expression), or a member handed on
-    /// (<c>Fill(parameters.Contexts)</c>, <c>ids.ForEach(parameters.Contexts.Add)</c>).
+    /// (<c>Fill(parameters.BrowsingContextIds)</c>, <c>ids.ForEach(parameters.BrowsingContextIds.Add)</c>).
     /// </summary>
     /// <param name="body">The member body.</param>
     /// <param name="semanticModel">The semantic model for the body.</param>
@@ -296,7 +296,7 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
                 continue;
             }
 
-            // The chain is read through the wrappers it may carry: parameters!.TimeZone, parameters.Contexts!.Add(id),
+            // The chain is read through the wrappers it may carry: parameters!.TimeZone, parameters.BrowsingContextIds!.Add(id),
             // (flag ? parameters : other).TimeZone.
             ExpressionSyntax chainTop = mention;
             ExpressionSyntax? receiver = null;
@@ -337,7 +337,7 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
             case IsPatternExpressionSyntax patternMatch:
                 return patternMatch.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any();
 
-            // parameters?.TimeZone = "UTC", parameters?.Contexts.Add(id); parameters?.TimeZone alone only reads.
+            // parameters?.TimeZone = "UTC", parameters?.BrowsingContextIds.Add(id); parameters?.TimeZone alone only reads.
             case ConditionalAccessExpressionSyntax conditionalAccess:
                 ExpressionSyntax whenNotNull = conditionalAccess.WhenNotNull;
                 while (whenNotNull is ConditionalAccessExpressionSyntax nested)

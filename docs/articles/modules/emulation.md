@@ -25,7 +25,7 @@ The Emulation module allows you to:
 
 ## Scoping
 
-Every command in this module takes `Contexts` and `UserContexts` collections that limit the override to
+Every command in this module takes `BrowsingContextIds` and `UserContextIds` collections that limit the override to
 particular browsing contexts or user contexts. Leaving both empty means "not specified", and the two groups
 of commands treat that differently:
 
@@ -40,7 +40,7 @@ context before executing the command.
 The two scopes are mutually exclusive. A command that names both browsing contexts and user contexts is
 rejected with `invalid argument`, so scope each command one way or the other. The same holds outside this
 module wherever a command offers both, such as `browsingContext.setViewport` (whose `BrowsingContextId` and
-`UserContexts` cannot be combined), `browsingContext.setBypassCSP`, `network.setExtraHeaders` and
+`UserContextIds` cannot be combined), `browsingContext.setBypassCSP`, `network.setExtraHeaders` and
 `script.addPreloadScript`.
 
 ## Timeout and Cancellation

@@ -308,7 +308,7 @@ public class PerformanceSamples
             new SubscribeCommandParameters(driver.Network.OnResponseCompleted.EventName);
 
         // Even better: Subscribe only for specific contexts
-        subscribeParameters.Contexts.Add(contextId);
+        subscribeParameters.BrowsingContextIds.Add(contextId);
         #endregion
     }
 
@@ -438,7 +438,7 @@ public class PerformanceSamples
 
         // ✅ Even better: Scope to specific contexts
         subscribe.Events.Add(driver.Network.OnResponseCompleted.EventName);
-        subscribe.Contexts.Add(contextId);  // Only for this tab
+        subscribe.BrowsingContextIds.Add(contextId);  // Only for this tab
         #endregion
     }
 

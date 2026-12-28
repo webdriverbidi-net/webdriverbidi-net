@@ -223,7 +223,7 @@ public static class QuickReferenceRowSamples
     public static async Task AddDataCollector(BiDiDriver driver, string contextId)
     {
         AddDataCollectorCommandParameters p = new AddDataCollectorCommandParameters(1024 * 1024, DataType.Response);
-        p.Contexts.Add(contextId);
+        p.BrowsingContextIds.Add(contextId);
         await driver.Network.AddDataCollectorAsync(p);
     }
 

@@ -155,7 +155,7 @@ Use `SetExtraHeadersAsync` to add headers to *every* request without interceptin
 
 To remove the session-wide (unscoped) extra headers, use `SetExtraHeadersCommandParameters.ResetExtraHeaders`.
 Headers set for specific browsing contexts or user contexts are stored separately and are not affected;
-clear them by sending an empty `Headers` list with the same `Contexts` or `UserContexts` populated:
+clear them by sending an empty `Headers` list with the same `BrowsingContextIds` or `UserContextIds` populated:
 
 [!code-csharp[Clear Extra Headers](../../code/modules/NetworkModuleSamples.cs#ClearExtraHeaders)]
 

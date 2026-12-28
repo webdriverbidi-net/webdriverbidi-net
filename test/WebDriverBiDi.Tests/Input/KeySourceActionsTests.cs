@@ -86,7 +86,7 @@ public class KeySourceActionsTests
     public void TestCanSerializeParametersWithExplicitSourceId()
     {
         KeySourceActions properties = new("my key source");
-        Assert.Equal("my key source", properties.Id);
+        Assert.Equal("my key source", properties.SourceId);
 
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -107,8 +107,8 @@ public class KeySourceActionsTests
     {
         KeySourceActions first = new();
         KeySourceActions second = new();
-        Assert.False(string.IsNullOrEmpty(first.Id));
-        Assert.NotEqual(first.Id, second.Id);
+        Assert.False(string.IsNullOrEmpty(first.SourceId));
+        Assert.NotEqual(first.SourceId, second.SourceId);
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public class KeySourceActionsTests
     [Fact]
     public void TestCanSetSourceId()
     {
-        KeySourceActions properties = new("mySource") { Id = "myOtherSource" };
+        KeySourceActions properties = new("mySource") { SourceId = "myOtherSource" };
         Assert.Equal("""{"type":"key","actions":[],"id":"myOtherSource"}""", JsonSerializer.Serialize(properties));
     }
 }

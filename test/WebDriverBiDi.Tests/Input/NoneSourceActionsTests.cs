@@ -97,7 +97,7 @@ public class NoneSourceActionsTests
     public void TestCanSerializeParametersWithExplicitSourceId()
     {
         NoneSourceActions properties = new("my none source");
-        Assert.Equal("my none source", properties.Id);
+        Assert.Equal("my none source", properties.SourceId);
 
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -118,14 +118,14 @@ public class NoneSourceActionsTests
     {
         NoneSourceActions first = new();
         NoneSourceActions second = new();
-        Assert.False(string.IsNullOrEmpty(first.Id));
-        Assert.NotEqual(first.Id, second.Id);
+        Assert.False(string.IsNullOrEmpty(first.SourceId));
+        Assert.NotEqual(first.SourceId, second.SourceId);
     }
 
     [Fact]
     public void TestCanSetSourceId()
     {
-        NoneSourceActions properties = new("mySource") { Id = "myOtherSource" };
+        NoneSourceActions properties = new("mySource") { SourceId = "myOtherSource" };
         Assert.Equal("""{"type":"none","actions":[],"id":"myOtherSource"}""", JsonSerializer.Serialize(properties));
     }
 }

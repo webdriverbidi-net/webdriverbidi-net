@@ -5,7 +5,7 @@ Each module exposes its events as `ObservableEvent<T>` properties named `On…`,
 ## Two Steps
 
 1. `AddObserver(handler, options)` registers a handler locally and returns an `EventObserver<T>`.
-2. `driver.Session.SubscribeAsync(new SubscribeCommandParameters(eventName, ...))` tells the browser to send the events. To scope it, add to the `Contexts` or `UserContexts` of the parameters; a second constructor argument is another event name, not a context. It returns a subscription ID for `UnsubscribeAsync`.
+2. `driver.Session.SubscribeAsync(new SubscribeCommandParameters(eventName, ...))` tells the browser to send the events. To scope it, add to the `BrowsingContextIds` or `UserContextIds` of the parameters; a second constructor argument is another event name, not a context. It returns a subscription ID for `UnsubscribeAsync`.
 
 Add the observer first, so that no event arrives before a handler exists.
 
