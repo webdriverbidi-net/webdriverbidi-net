@@ -5,83 +5,131 @@
 
 namespace WebDriverBiDi.Log;
 
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Serialization;
+using WebDriverBiDi.Internal;
+using WebDriverBiDi.JsonConverters;
 using WebDriverBiDi.Script;
 
 /// <summary>
-/// Object containing event data for the event raised when a log entry is added.
+/// Object containing event data for the log.entryAdded event. The event data is a
+/// <see cref="ConsoleEntryAddedEventArgs"/> for a call to a console method, a
+/// <see cref="JavaScriptEntryAddedEventArgs"/> for an uncaught JavaScript error, and a
+/// <see cref="GenericEntryAddedEventArgs"/> for an entry of any other type.
 /// </summary>
-public record EntryAddedEventArgs : WebDriverBiDiEventArgs
+[JsonConverter(typeof(DiscriminatedUnionJsonConverter<EntryAddedEventArgs>))]
+[DiscriminatedTypeProperty("type", UnmatchedValueType = typeof(GenericEntryAddedEventArgs))]
+[DiscriminatedDerivedType(typeof(ConsoleEntryAddedEventArgs), "console")]
+[DiscriminatedDerivedType(typeof(JavaScriptEntryAddedEventArgs), "javascript")]
+public abstract record EntryAddedEventArgs : WebDriverBiDiEventArgs
 {
-    private readonly LogEntry entry;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="EntryAddedEventArgs" /> class.
     /// </summary>
-    /// <param name="entry">The data describing the log entry.</param>
-    public EntryAddedEventArgs(LogEntry entry)
+    internal EntryAddedEventArgs()
+        : base()
     {
-        this.entry = entry;
     }
 
     /// <summary>
-    /// Gets the type of log entry.
+    /// Gets the type of log entry. The type determines the type of this object: <c>console</c> for
+    /// <see cref="ConsoleEntryAddedEventArgs"/>, <c>javascript</c> for
+    /// <see cref="JavaScriptEntryAddedEventArgs"/>, and any other value for
+    /// <see cref="GenericEntryAddedEventArgs"/>.
     /// </summary>
-    public string Type => this.entry.Type;
+    [JsonPropertyName("type")]
+    [JsonRequired]
+    [JsonInclude]
+    public string Type { get; internal set; } = string.Empty;
 
     /// <summary>
     /// Gets the log level of the log entry.
     /// </summary>
-    public LogLevel Level => this.entry.Level;
+    [JsonPropertyName("level")]
+    [JsonRequired]
+    [JsonInclude]
+    public LogLevel Level { get; internal set; } = LogLevel.Error;
 
     /// <summary>
     /// Gets the source of the log entry.
     /// </summary>
-    public Source Source => this.entry.Source;
+    [JsonPropertyName("source")]
+    [JsonRequired]
+    [JsonInclude]
+    public Source Source { get; internal set; } = new();
 
     /// <summary>
     /// Gets the text of the log entry.
     /// </summary>
-    public string? Text => this.entry.Text;
-
-    /// <summary>
-    /// Gets the timestamp of the log entry.
-    /// </summary>
-    public DateTime Timestamp => this.entry.Timestamp;
+    [JsonPropertyName("text")]
+    [JsonRequired]
+    [JsonInclude]
+    public string? Text { get; internal set; }
 
     /// <summary>
     /// Gets the stack trace of the log entry.
     /// </summary>
-    public StackTrace? StackTrace => this.entry.StackTrace;
+    [JsonPropertyName("stackTrace")]
+    [JsonInclude]
+    public StackTrace? StackTrace { get; internal set; }
 
     /// <summary>
-    /// Gets the method name of the log entry.
+    /// Gets the timestamp in UTC of the log entry.
     /// </summary>
-    public string? Method
-    {
-        get
-        {
-            if (this.entry is not ConsoleLogEntry consoleLogEntry)
-            {
-                return null;
-            }
+    [JsonIgnore]
+    public DateTime Timestamp { get; internal set; } = DateTimeUtilities.UnixEpoch;
 
-            return consoleLogEntry.Method;
+    /// <summary>
+    /// Gets the timestamp as the total number of milliseconds elapsed since the start of the Unix epoch (1 January 1970 12:00AM UTC).
+    /// </summary>
+    [JsonPropertyName("timestamp")]
+    [JsonRequired]
+    [JsonInclude]
+    public ulong EpochTimestamp
+    {
+        get;
+        internal set
+        {
+            field = value;
+            this.Timestamp = DateTimeUtilities.FromUnixEpochMilliseconds(value);
         }
     }
 
     /// <summary>
-    /// Gets the read-only list of arguments for the log entry.
+    /// Casts this <see cref="EntryAddedEventArgs"/> to a type-specific entry added event args, throwing
+    /// if it is not of that type. Use <see cref="TryAs{T}"/> to test without throwing.
     /// </summary>
-    public IList<RemoteValue>? Arguments
+    /// <typeparam name="T">The specific type of EntryAddedEventArgs to return.</typeparam>
+    /// <returns>This instance cast to the specified type.</returns>
+    /// <exception cref="WebDriverBiDiException">Thrown if this EntryAddedEventArgs is not the specified type.</exception>
+    public T As<T>()
+        where T : EntryAddedEventArgs
     {
-        get
+        if (this is T castValue)
         {
-            if (this.entry is not ConsoleLogEntry consoleLogEntry)
-            {
-                return null;
-            }
-
-            return consoleLogEntry.Args;
+            return castValue;
         }
+
+        throw new WebDriverBiDiException($"This EntryAddedEventArgs cannot be cast to {typeof(T)}");
+    }
+
+    /// <summary>
+    /// Attempts to cast this <see cref="EntryAddedEventArgs"/> to a type-specific entry added event
+    /// args, returning <see langword="false"/> rather than throwing when it is not of that type.
+    /// </summary>
+    /// <typeparam name="T">The specific type of EntryAddedEventArgs to return.</typeparam>
+    /// <param name="result">When this method returns, contains the cast value or null if the cast failed.</param>
+    /// <returns><see langword="true"/> if the cast was successful; otherwise, <see langword="false"/>.</returns>
+    public bool TryAs<T>([NotNullWhen(true)] out T? result)
+        where T : EntryAddedEventArgs
+    {
+        if (this is T converted)
+        {
+            result = converted;
+            return true;
+        }
+
+        result = null;
+        return false;
     }
 }

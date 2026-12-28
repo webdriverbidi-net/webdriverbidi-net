@@ -17,8 +17,7 @@ public class LogModuleTests
         {
             Assert.Equal("javascript", e.Type);
             Assert.Equal("my log message", e.Text);
-            Assert.Null(e.Method);
-            Assert.Null(e.Arguments);
+            Assert.IsType<JavaScriptEntryAddedEventArgs>(e);
             Assert.NotNull(e.StackTrace);
             Assert.Empty(e.StackTrace.CallFrames);
 
@@ -63,8 +62,9 @@ public class LogModuleTests
         {
             Assert.Equal("console", e.Type);
             Assert.Equal("my log message", e.Text);
-            Assert.NotNull(e.Method);
-            Assert.NotNull(e.Arguments);
+            ConsoleEntryAddedEventArgs consoleEventArgs = Assert.IsType<ConsoleEntryAddedEventArgs>(e);
+            Assert.Equal("myMethod", consoleEventArgs.Method);
+            Assert.Empty(consoleEventArgs.Arguments);
             Assert.NotNull(e.Source);
             Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), e.Timestamp);
             Assert.NotNull(e.StackTrace);

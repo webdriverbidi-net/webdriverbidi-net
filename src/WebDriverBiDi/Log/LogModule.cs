@@ -26,7 +26,7 @@ public sealed class LogModule : Module
     public LogModule(IBiDiModuleHost driver)
         : base(driver)
     {
-        this.RegisterObservableEvent<LogEntry, EntryAddedEventArgs>(this.entryAddedEventSource, entry => new EntryAddedEventArgs(entry));
+        this.RegisterObservableEvent(this.entryAddedEventSource);
     }
 
     /// <summary>

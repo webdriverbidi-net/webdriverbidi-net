@@ -64,7 +64,6 @@ public static class LogModuleSamples
             Console.WriteLine($"Text: {e.Text}");            // Log message
             Console.WriteLine($"Timestamp: {e.Timestamp}");  // When logged
             Console.WriteLine($"Type: {e.Type}");            // "console", "javascript"
-            Console.WriteLine($"Method: {e.Method}");        // log, error, warn, etc.
 
             // Source is always present; its BrowsingContextId may be null for
             // realms not attached to a browsing context.
@@ -131,18 +130,15 @@ public static class LogModuleSamples
         #region ConsoleLogs
         driver.Log.OnEntryAdded.AddObserver((EntryAddedEventArgs e) =>
         {
-            if (e.Type == "console")
+            if (e is ConsoleEntryAddedEventArgs consoleEntry)
             {
-                Console.WriteLine($"Console method: {e.Method}");
-                Console.WriteLine($"Args: {e.Arguments?.Count ?? 0}");
+                Console.WriteLine($"Console method: {consoleEntry.Method}");  // log, error, warn, etc.
+                Console.WriteLine($"Args: {consoleEntry.Arguments.Count}");
 
-                if (e.Arguments != null)
+                foreach (RemoteValue arg in consoleEntry.Arguments)
                 {
-                    foreach (RemoteValue arg in e.Arguments)
-                    {
-                        Console.WriteLine($"  Type: {arg.Type}");
-                        Console.WriteLine($"  Value: {(arg as ValueHoldingRemoteValue)?.ValueObject ?? "null"}");
-                    }
+                    Console.WriteLine($"  Type: {arg.Type}");
+                    Console.WriteLine($"  Value: {(arg as ValueHoldingRemoteValue)?.ValueObject ?? "null"}");
                 }
             }
         });
@@ -157,7 +153,7 @@ public static class LogModuleSamples
         #region JavaScriptErrors
         driver.Log.OnEntryAdded.AddObserver((EntryAddedEventArgs e) =>
         {
-            if (e.Type == "javascript" && e.Level == LogLevel.Error)
+            if (e is JavaScriptEntryAddedEventArgs && e.Level == LogLevel.Error)
             {
                 Console.WriteLine($"JavaScript Error: {e.Text}");
             }
@@ -205,7 +201,7 @@ public static class LogModuleSamples
 
         driver.Log.OnEntryAdded.AddObserver((EntryAddedEventArgs e) =>
         {
-            if (e.Type == "javascript" && e.Level == LogLevel.Error)
+            if (e is JavaScriptEntryAddedEventArgs && e.Level == LogLevel.Error)
             {
                 hasErrors = true;
                 Console.WriteLine($"JavaScript error detected: {e.Text}");

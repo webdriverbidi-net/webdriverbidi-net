@@ -3,7 +3,7 @@ namespace WebDriverBiDi.Log;
 using System.Text.Json;
 using WebDriverBiDi.Script;
 
-public class ConsoleLogEntryTests
+public class ConsoleEntryAddedEventArgsTests
 {
     private readonly JsonSerializerOptions options = new()
     {
@@ -30,22 +30,22 @@ public class ConsoleLogEntryTests
                         }
                       }
                       """;
-        LogEntry? entry = JsonSerializer.Deserialize<LogEntry>(json, this.options);
-        Assert.NotNull(entry);
-        Assert.IsType<ConsoleLogEntry>(entry);
-        ConsoleLogEntry? consoleEntry = entry as ConsoleLogEntry;
-        Assert.NotNull(consoleEntry);
+        EntryAddedEventArgs? eventArgs = JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        Assert.IsType<ConsoleEntryAddedEventArgs>(eventArgs);
+        ConsoleEntryAddedEventArgs? consoleEventArgs = eventArgs as ConsoleEntryAddedEventArgs;
+        Assert.NotNull(consoleEventArgs);
 
-        Assert.Equal(LogLevel.Debug, consoleEntry.Level);
-        Assert.Equal("realmId", consoleEntry.Source.RealmId);
-        Assert.NotNull(consoleEntry.Text);
-        Assert.Equal("my log message", consoleEntry.Text);
-        Assert.Equal(epochTimestamp, consoleEntry.EpochTimestamp);
-        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), consoleEntry.Timestamp);
-        Assert.Equal("myMethod", consoleEntry.Method);
-        Assert.Empty(consoleEntry.Args);
-        Assert.NotNull(consoleEntry.StackTrace);
-        Assert.Empty(consoleEntry.StackTrace.CallFrames);
+        Assert.Equal(LogLevel.Debug, consoleEventArgs.Level);
+        Assert.Equal("realmId", consoleEventArgs.Source.RealmId);
+        Assert.NotNull(consoleEventArgs.Text);
+        Assert.Equal("my log message", consoleEventArgs.Text);
+        Assert.Equal(epochTimestamp, consoleEventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), consoleEventArgs.Timestamp);
+        Assert.Equal("myMethod", consoleEventArgs.Method);
+        Assert.Empty(consoleEventArgs.Arguments);
+        Assert.NotNull(consoleEventArgs.StackTrace);
+        Assert.Empty(consoleEventArgs.StackTrace.CallFrames);
     }
 
     [Fact]
@@ -70,22 +70,22 @@ public class ConsoleLogEntryTests
                         ]
                       }
                       """;
-        LogEntry? entry = JsonSerializer.Deserialize<LogEntry>(json, this.options);
-        Assert.NotNull(entry);
-        Assert.IsType<ConsoleLogEntry>(entry);
-        ConsoleLogEntry? consoleEntry = entry as ConsoleLogEntry;
-        Assert.NotNull(consoleEntry);
+        EntryAddedEventArgs? eventArgs = JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        Assert.IsType<ConsoleEntryAddedEventArgs>(eventArgs);
+        ConsoleEntryAddedEventArgs? consoleEventArgs = eventArgs as ConsoleEntryAddedEventArgs;
+        Assert.NotNull(consoleEventArgs);
 
-        Assert.Equal(LogLevel.Debug, consoleEntry.Level);
-        Assert.Equal("realmId", consoleEntry.Source.RealmId);
-        Assert.NotNull(consoleEntry.Text);
-        Assert.Equal("my log message", consoleEntry.Text);
-        Assert.Equal(epochTimestamp, consoleEntry.EpochTimestamp);
-        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), consoleEntry.Timestamp);
-        Assert.Equal("myMethod", consoleEntry.Method);
-        Assert.Single(consoleEntry.Args);
-        Assert.Equal(RemoteValueType.String, consoleEntry.Args[0].Type);
-        Assert.Equal("argValue", consoleEntry.Args[0].As<StringRemoteValue>().Value);
+        Assert.Equal(LogLevel.Debug, consoleEventArgs.Level);
+        Assert.Equal("realmId", consoleEventArgs.Source.RealmId);
+        Assert.NotNull(consoleEventArgs.Text);
+        Assert.Equal("my log message", consoleEventArgs.Text);
+        Assert.Equal(epochTimestamp, consoleEventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), consoleEventArgs.Timestamp);
+        Assert.Equal("myMethod", consoleEventArgs.Method);
+        Assert.Single(consoleEventArgs.Arguments);
+        Assert.Equal(RemoteValueType.String, consoleEventArgs.Arguments[0].Type);
+        Assert.Equal("argValue", consoleEventArgs.Arguments[0].As<StringRemoteValue>().Value);
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public class ConsoleLogEntryTests
                         "args": []
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LogEntry>(json, this.options));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public class ConsoleLogEntryTests
                         "args": []
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LogEntry>(json, this.options));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public class ConsoleLogEntryTests
                         "args": []
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LogEntry>(json, this.options));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public class ConsoleLogEntryTests
                         "method": "myMethod"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LogEntry>(json, this.options));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
     }
 
     [Fact]
@@ -188,7 +188,7 @@ public class ConsoleLogEntryTests
                         "args": "invalidArgs"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LogEntry>(json, this.options));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
     }
 
     [Fact]
@@ -209,7 +209,7 @@ public class ConsoleLogEntryTests
                         "args": null
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LogEntry>(json, this.options));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
     }
 
     [Fact]
@@ -230,6 +230,6 @@ public class ConsoleLogEntryTests
                         "args": [ "invalidArgs" ]
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LogEntry>(json, this.options));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
     }
 }

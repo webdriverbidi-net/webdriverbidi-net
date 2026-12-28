@@ -190,10 +190,8 @@ public class WebDriverBiDiJsonSerializerContextTests
             """
             {"type":"event","method":"browsingContext.load","params":{"context":"myContextId","navigation":"myNavigationId","timestamp":1735689600000,"url":"http://example.com/"}}
             """),
-        // The log module deserializes a LogEntry and converts it to the event args, so LogEntry — itself a
-        // discriminated union over the entry's "type" — is the received type.
         ["console log entry event"] = new(
-            typeof(EventMessage<LogEntry>),
+            typeof(EventMessage<EntryAddedEventArgs>),
             """
             {"type":"event","method":"log.entryAdded","params":{"type":"console","level":"warn","source":{"realm":"myRealmId","context":"myContextId"},"text":"myMessage","timestamp":1735689600000,"method":"warn","args":[{"type":"string","value":"myArgument"},{"type":"number","value":"NaN"}],"stackTrace":{"callFrames":[{"functionName":"myFunction","url":"http://example.com/script.js","lineNumber":5,"columnNumber":9}]}}}
             """),
@@ -223,12 +221,12 @@ public class WebDriverBiDiJsonSerializerContextTests
             {"type":"event","method":"browsingContext.downloadEnd","params":{"status":"canceled","download":"myDownloadId","context":"myContextId","navigation":null,"timestamp":1735689600000,"url":"http://example.com/file.zip"}}
             """),
         ["javascript log entry event"] = new(
-            typeof(EventMessage<LogEntry>),
+            typeof(EventMessage<EntryAddedEventArgs>),
             """
             {"type":"event","method":"log.entryAdded","params":{"type":"javascript","level":"error","source":{"realm":"myRealmId"},"text":"myError","timestamp":1735689600000,"stackTrace":{"callFrames":[]}}}
             """),
         ["generic log entry event"] = new(
-            typeof(EventMessage<LogEntry>),
+            typeof(EventMessage<EntryAddedEventArgs>),
             """
             {"type":"event","method":"log.entryAdded","params":{"type":"myCustomType","level":"info","source":{"realm":"myRealmId"},"text":null,"timestamp":1735689600000}}
             """),
@@ -600,7 +598,7 @@ public class WebDriverBiDiJsonSerializerContextTests
         }
 
         // Guard against the sweep reaching nothing, which would make the check below vacuous. There are
-        // five received unions today: RemoteValue, EvaluateResult, LogEntry, RealmInfo and
+        // five received unions today: RemoteValue, EvaluateResult, EntryAddedEventArgs, RealmInfo and
         // DownloadEndEventArgs.
         Assert.True(receivedUnions.Count >= 5, $"The discriminated-union sweep found only {receivedUnions.Count} received unions; the walk is broken.");
 

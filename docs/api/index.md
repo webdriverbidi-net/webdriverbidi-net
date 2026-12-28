@@ -80,9 +80,10 @@ Console log and browser error monitoring.
 
 **Key Classes:**
 - `LogModule` - Log module implementation
-- `LogEntry` - Log entry base class
-- `ConsoleLogEntry` - Console log entry
-- `EntryAddedEventArgs` - Log entry event arguments
+- `EntryAddedEventArgs` - Base class for log entry event arguments
+- `ConsoleEntryAddedEventArgs` - Event arguments for a call to a console method
+- `JavaScriptEntryAddedEventArgs` - Event arguments for an uncaught JavaScript error
+- `GenericEntryAddedEventArgs` - Event arguments for any other log entry
 
 ### WebDriverBiDi.Session
 

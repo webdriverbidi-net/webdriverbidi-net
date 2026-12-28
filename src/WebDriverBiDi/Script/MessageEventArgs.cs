@@ -17,15 +17,10 @@ public record MessageEventArgs : WebDriverBiDiEventArgs
     /// <summary>
     /// Initializes a new instance of the <see cref="MessageEventArgs"/> class.
     /// </summary>
-    /// <param name="channelId">The ID of the channel used for this message.</param>
-    /// <param name="data">The data for this message.</param>
-    /// <param name="source">The source for this message.</param>
     [JsonConstructor]
-    public MessageEventArgs(string channelId, RemoteValue data, Source source)
+    public MessageEventArgs()
+        : base()
     {
-        this.ChannelId = channelId;
-        this.Data = data;
-        this.Source = source;
     }
 
     /// <summary>
@@ -34,7 +29,7 @@ public record MessageEventArgs : WebDriverBiDiEventArgs
     [JsonPropertyName("channel")]
     [JsonInclude]
     [JsonRequired]
-    public string ChannelId { get; internal set; }
+    public string ChannelId { get; internal set; } = string.Empty;
 
     /// <summary>
     /// Gets the data for this message.
@@ -42,7 +37,7 @@ public record MessageEventArgs : WebDriverBiDiEventArgs
     [JsonPropertyName("data")]
     [JsonInclude]
     [JsonRequired]
-    public RemoteValue Data { get; internal set; }
+    public RemoteValue Data { get; internal set; } = new NullRemoteValue();
 
     /// <summary>
     /// Gets the source for this message.
@@ -50,5 +45,5 @@ public record MessageEventArgs : WebDriverBiDiEventArgs
     [JsonPropertyName("source")]
     [JsonInclude]
     [JsonRequired]
-    public Source Source { get; internal set; }
+    public Source Source { get; internal set; } = new();
 }

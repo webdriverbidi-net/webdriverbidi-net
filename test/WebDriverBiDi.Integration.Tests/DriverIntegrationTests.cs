@@ -253,8 +253,9 @@ public class DriverIntegrationTests
         Task[] capturedTasks = await logObserver.WaitForCapturedTasksAsync(1, IntegrationTestTimeout, TestContext.Current.CancellationToken);
         await Assert.Single(capturedTasks);
         Assert.NotNull(capturedEntry);
-        Assert.Equal("console", capturedEntry.Type);
-        Assert.Equal("log", capturedEntry.Method);
+        ConsoleEntryAddedEventArgs consoleEntry = Assert.IsType<ConsoleEntryAddedEventArgs>(capturedEntry);
+        Assert.Equal("console", consoleEntry.Type);
+        Assert.Equal("log", consoleEntry.Method);
         Assert.Equal(LogLevel.Info, capturedEntry.Level);
         Assert.Equal("integration log entry", capturedEntry.Text);
 
