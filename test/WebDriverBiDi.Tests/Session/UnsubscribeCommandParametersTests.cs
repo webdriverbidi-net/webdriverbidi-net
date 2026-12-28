@@ -48,11 +48,10 @@ public class UnsubscribeCommandParametersTests
     }
 
     [Fact]
-    public void TestConstructingByAttributesParametersWithEmptyEventListThrows()
+    public void TestSendsEmptyEventListForRemoteEndToReject()
     {
-        // The specification requires an unsubscription to name at least one event; an
-        // empty events list cannot be meaningful under any revision of the specification.
-        Assert.Contains("At least one event must be specified.", Assert.Throws<ArgumentException>(() => new UnsubscribeByAttributesCommandParameters([])).Message);
+        UnsubscribeByAttributesCommandParameters properties = new([]);
+        Assert.Equal("""{"events":[]}""", JsonSerializer.Serialize(properties));
     }
 
     [Fact]
@@ -89,11 +88,9 @@ public class UnsubscribeCommandParametersTests
     }
 
     [Fact]
-    public void TestConstructingByIdsParametersWithEmptySubscriptionIdListThrows()
+    public void TestSendsEmptySubscriptionIdListForRemoteEndToReject()
     {
-        // The specification requires an unsubscription to name at least one subscription
-        // ID; an empty subscription ID list cannot be meaningful under any revision of
-        // the specification.
-        Assert.Contains("At least one subscription ID must be specified.", Assert.Throws<ArgumentException>(() => new UnsubscribeByIdsCommandParameters([])).Message);
+        UnsubscribeByIdsCommandParameters properties = new([]);
+        Assert.Equal("""{"subscriptions":[]}""", JsonSerializer.Serialize(properties));
     }
 }
