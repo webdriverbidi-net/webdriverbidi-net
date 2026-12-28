@@ -24,6 +24,15 @@ public class FileDialogBehaviorAccept : FileDialogBehavior
     }
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="FileDialogBehaviorAccept"/> class.
+    /// </summary>
+    /// <param name="paths">The paths to select in file dialogs.</param>
+    public FileDialogBehaviorAccept(IEnumerable<string> paths)
+    {
+        this.Paths.AddRange(paths);
+    }
+
+    /// <summary>
     /// Gets the type of file dialog behavior, accept or dismiss.
     /// </summary>
     [JsonPropertyName("type")]

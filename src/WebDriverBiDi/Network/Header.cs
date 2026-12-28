@@ -10,36 +10,28 @@ using System.Text.Json.Serialization;
 /// <summary>
 /// A header from a request.
 /// </summary>
-public class Header
+public partial class Header
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="Header"/> class.
     /// </summary>
-    [JsonConstructor]
-    public Header()
-    {
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="Header"/> class with the specified name and string value.
-    /// </summary>
     /// <param name="name">The name of the header.</param>
-    /// <param name="value">The string value of the header.</param>
-    public Header(string name, string value)
+    /// <param name="value">The value of the header.</param>
+    public Header(string name, BytesValue value)
     {
         this.Name = name;
-        this.Value = BytesValue.FromString(value);
+        this.Value = value;
     }
 
     /// <summary>
     /// Gets or sets the name of the header.
     /// </summary>
     [JsonPropertyName("name")]
-    public string Name { get; set; } = string.Empty;
+    public string Name { get; set; }
 
     /// <summary>
     /// Gets or sets the value of the header.
     /// </summary>
     [JsonPropertyName("value")]
-    public BytesValue Value { get; set; } = BytesValue.Empty;
+    public BytesValue Value { get; set; }
 }

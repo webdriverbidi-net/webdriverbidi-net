@@ -29,8 +29,8 @@ public class ElementOrigin
     public string Type { get; } = "element";
 
     /// <summary>
-    /// Gets the reference to the element used as the origin.
+    /// Gets or sets the reference to the element used as the origin.
     /// </summary>
     [JsonPropertyName("element")]
-    public SharedReference Element { get; }
+    public SharedReference Element { get; set; }
 }

@@ -250,7 +250,7 @@ internal static class EventSubscriptionReader
         System.Collections.Generic.HashSet<string> eventNames)
     {
         // Handle: new SubscribeCommandParameters(new[] { "log.entryAdded", "network.beforeRequest" }),
-        // the single-event constructor new SubscribeCommandParameters("log.entryAdded"), and their
+        // the constructor new SubscribeCommandParameters("log.entryAdded", "network.beforeRequest"), and their
         // target-typed new(...) equivalents.
         // Events is exposed as a mutable list, so an object initializer can add to the set the
         // constructor arguments established. An initializer leaves the event set intact only when
@@ -271,12 +271,12 @@ internal static class EventSubscriptionReader
         }
 
         // A construction that binds to no constructor names its events nowhere this can read.
-        if (AnalyzerSymbolHelpers.GetSubscribeEventsArgument(context.SemanticModel, objectCreation, objectCreation.ArgumentList) is not { } eventsArgument)
+        if (AnalyzerSymbolHelpers.GetSubscribeEventsArguments(context.SemanticModel, objectCreation, objectCreation.ArgumentList) is not { } eventsArguments)
         {
             return false;
         }
 
-        return ExtractEventNamesFromArrayExpression(context, eventsArgument.Expression, eventNames);
+        return eventsArguments.All(eventsArgument => ExtractEventNamesFromArrayExpression(context, eventsArgument, eventNames));
     }
 
     private static bool MayExtendEventList(InitializerExpressionSyntax initializer)
@@ -323,8 +323,8 @@ internal static class EventSubscriptionReader
             return true;
         }
 
-        // Not an array: either the single-event constructor, SubscribeCommandParameters(string eventName, ...),
-        // whose argument is a string literal, a constant, or an ObservableEvent.EventName access; or an
+        // Not an array: either one event name, for SubscribeCommandParameters(string eventName, params string[] ...),
+        // which is a string literal, a constant, or an ObservableEvent.EventName access; or an
         // events list held in a variable, which ExtractStringLiteral reports as unknowable.
         return ExtractStringLiteral(context, expression, eventNames);
     }

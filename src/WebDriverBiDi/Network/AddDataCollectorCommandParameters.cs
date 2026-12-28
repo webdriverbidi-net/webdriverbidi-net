@@ -13,25 +13,33 @@ using System.Text.Json.Serialization;
 public class AddDataCollectorCommandParameters : CommandParameters<AddDataCollectorCommandResult>
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="AddDataCollectorCommandParameters" /> class.
+    /// Initializes a new instance of the <see cref="AddDataCollectorCommandParameters"/> class.
     /// </summary>
     /// <param name="maxEncodedDataSize">
     /// The maximum size (in bytes) allocated to be collected for each request or response collected.
     /// Note carefully that zero (0) is an invalid value for maximum size.
     /// </param>
-    /// <param name="collectionDataType">The <see cref="DataType"/> value specifying the type for which data will be collected.</param>
-    /// <param name="additionalCollectionDataTypes">
-    /// One or more additional <see cref="DataType"/> values specifying the type for which data will
-    /// also be collected.
-    /// </param>
-    public AddDataCollectorCommandParameters(ulong maxEncodedDataSize, DataType collectionDataType, params DataType[] additionalCollectionDataTypes)
+    /// <param name="dataType">The <see cref="DataType"/> for which data will be collected.</param>
+    /// <param name="additionalDataTypes">The additional <see cref="DataType"/>s for which data will be collected.</param>
+    public AddDataCollectorCommandParameters(ulong maxEncodedDataSize, DataType dataType, params DataType[] additionalDataTypes)
     {
         this.MaxEncodedDataSize = maxEncodedDataSize;
-        this.DataTypes.Add(collectionDataType);
-        foreach (DataType dataType in additionalCollectionDataTypes)
-        {
-            this.DataTypes.Add(dataType);
-        }
+        this.DataTypes.Add(dataType);
+        this.DataTypes.UnionWith(additionalDataTypes);
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AddDataCollectorCommandParameters"/> class.
+    /// </summary>
+    /// <param name="maxEncodedDataSize">
+    /// The maximum size (in bytes) allocated to be collected for each request or response collected.
+    /// Note carefully that zero (0) is an invalid value for maximum size.
+    /// </param>
+    /// <param name="dataTypes">The <see cref="DataType"/>s for which data will be collected.</param>
+    public AddDataCollectorCommandParameters(ulong maxEncodedDataSize, IEnumerable<DataType> dataTypes)
+    {
+        this.MaxEncodedDataSize = maxEncodedDataSize;
+        this.DataTypes.UnionWith(dataTypes);
     }
 
     /// <summary>

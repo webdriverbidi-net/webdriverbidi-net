@@ -35,7 +35,7 @@ A cheat sheet of common WebDriverBiDi.NET commands and patterns.
 | Operation | Code |
 |-----------|------|
 | Evaluate expression | `EvaluateResult r = await driver.Script.EvaluateAsync(new EvaluateCommandParameters(expression, new ContextTarget(contextId), true));` |
-| Call function | `EvaluateResult r = await driver.Script.CallFunctionAsync(new CallFunctionCommandParameters(functionDeclaration, new ContextTarget(contextId), true));` |
+| Call function | `EvaluateResult r = await driver.Script.CallFunctionAsync(new CallFunctionCommandParameters(functionDeclaration, true, new ContextTarget(contextId)));` |
 | Add preload script | `AddPreloadScriptCommandResult r = await driver.Script.AddPreloadScriptAsync(new AddPreloadScriptCommandParameters(script));` |
 | Get realms | `GetRealmsCommandResult realms = await driver.Script.GetRealmsAsync();` |
 
@@ -60,7 +60,7 @@ A cheat sheet of common WebDriverBiDi.NET commands and patterns.
 
 | Operation | Code |
 |-----------|------|
-| Perform actions | `PerformActionsCommandParameters p = new PerformActionsCommandParameters(contextId); PointerSourceActions mouse = new PointerSourceActions(); mouse.Actions.Add(new PointerMoveAction { X = 100, Y = 100 }); p.Actions.Add(mouse); await driver.Input.PerformActionsAsync(p);` |
+| Perform actions | `PerformActionsCommandParameters p = new PerformActionsCommandParameters(contextId); PointerSourceActions mouse = new PointerSourceActions(); mouse.Actions.Add(new PointerMoveAction(100, 100)); p.Actions.Add(mouse); await driver.Input.PerformActionsAsync(p);` |
 
 ## Digital Credentials
 

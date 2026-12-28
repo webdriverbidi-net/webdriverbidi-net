@@ -17,13 +17,6 @@ public class ExtensionArchivePath : ExtensionData
     /// <summary>
     /// Initializes a new instance of the <see cref="ExtensionArchivePath"/> class.
     /// </summary>
-    public ExtensionArchivePath()
-    {
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="ExtensionArchivePath"/> class.
-    /// </summary>
     /// <param name="path">The full path and file name to the zip archive file containing the extension.</param>
     public ExtensionArchivePath(string path)
     {
@@ -40,5 +33,5 @@ public class ExtensionArchivePath : ExtensionData
     /// Gets or sets the full path and file name to the zip archive file containing the extension.
     /// </summary>
     [JsonPropertyName("path")]
-    public string Path { get; set; } = string.Empty;
+    public string Path { get; set; }
 }

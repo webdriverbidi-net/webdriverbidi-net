@@ -29,7 +29,7 @@ public class BiDiDriver028AnalyzerTests
                 {
                     public void TestMethod()
                     {
-                        ImageFormat format = new ImageFormat { Quality = {|#0:1.5|} };
+                        ImageFormat format = new ImageFormat("image/png") { Quality = {|#0:1.5|} };
                     }
                 }
             }
@@ -83,10 +83,10 @@ public class BiDiDriver028AnalyzerTests
                 {
                     public void TestMethod(ImageFormat format, double someVariable)
                     {
-                        ImageFormat mid = new ImageFormat { Quality = 0.5 };
-                        ImageFormat low = new ImageFormat { Quality = 0.0 };
-                        ImageFormat high = new ImageFormat { Quality = 1.0 };
-                        ImageFormat none = new ImageFormat { Quality = null };
+                        ImageFormat mid = new ImageFormat("image/png") { Quality = 0.5 };
+                        ImageFormat low = new ImageFormat("image/png") { Quality = 0.0 };
+                        ImageFormat high = new ImageFormat("image/png") { Quality = 1.0 };
+                        ImageFormat none = new ImageFormat("image/png") { Quality = null };
                         format.Quality = someVariable;
                     }
                 }
@@ -643,7 +643,7 @@ public class BiDiDriver028AnalyzerTests
                 {
                     public void TestMethod()
                     {
-                        ImageFormat format = new ImageFormat { Quality = {|#0:"high"|} };
+                        ImageFormat format = new ImageFormat("image/png") { Quality = {|#0:"high"|} };
                     }
                 }
             }
@@ -671,7 +671,7 @@ public class BiDiDriver028AnalyzerTests
                 {
                     public void TestMethod()
                     {
-                        ImageFormat format = new ImageFormat { Quality = {|#0:true|} };
+                        ImageFormat format = new ImageFormat("image/png") { Quality = {|#0:true|} };
                     }
                 }
             }
@@ -700,7 +700,7 @@ public class BiDiDriver028AnalyzerTests
                 {
                     public void TestMethod()
                     {
-                        ImageFormat format = new ImageFormat { Quality = {|#0:'A'|} };
+                        ImageFormat format = new ImageFormat("image/png") { Quality = {|#0:'A'|} };
                     }
                 }
             }

@@ -140,13 +140,4 @@ public record Cookie
     [JsonExtensionData]
     [JsonInclude]
     internal Dictionary<string, JsonElement> SerializableAdditionalCapabilities { get; set; } = [];
-
-    /// <summary>
-    /// Converts this cookie to a <see cref="SetCookieHeader"/>.
-    /// </summary>
-    /// <returns>The SetCookieHeader representing this cookie.</returns>
-    public SetCookieHeader ToSetCookieHeader()
-    {
-        return new SetCookieHeader(this);
-    }
 }

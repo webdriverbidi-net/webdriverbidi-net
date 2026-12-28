@@ -93,4 +93,18 @@ public class UnsubscribeCommandParametersTests
         UnsubscribeByIdsCommandParameters properties = new([]);
         Assert.Equal("""{"subscriptions":[]}""", JsonSerializer.Serialize(properties));
     }
+
+    [Fact]
+    public void TestCanConstructByAttributesParametersWithAdditionalEventNames()
+    {
+        UnsubscribeByAttributesCommandParameters properties = new("some.event", "some.otherEvent");
+        Assert.Equal("""{"events":["some.event","some.otherEvent"]}""", JsonSerializer.Serialize(properties));
+    }
+
+    [Fact]
+    public void TestCanConstructByIdsParametersWithAdditionalSubscriptionIds()
+    {
+        UnsubscribeByIdsCommandParameters properties = new("mySubscriptionId", "myOtherSubscriptionId");
+        Assert.Equal("""{"subscriptions":["mySubscriptionId","myOtherSubscriptionId"]}""", JsonSerializer.Serialize(properties));
+    }
 }

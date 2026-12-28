@@ -66,10 +66,8 @@ public static class FormSubmissionSamples
         {
             Parameters = new PointerParameters { PointerType = PointerType.Mouse },
         };
-        mouseSource.Actions.Add(new PointerMoveAction
+        mouseSource.Actions.Add(new PointerMoveAction(0, 0)
         {
-            X = 0,
-            Y = 0,
             Origin = Origin.Element(inputElement.ToSharedReference()),
         });
         mouseSource.Actions.Add(new PointerDownAction(0));
@@ -199,10 +197,8 @@ public static class FormSubmissionSamples
             {
                 Parameters = new PointerParameters { PointerType = PointerType.Mouse },
             };
-            clickParamsMouse.Actions.Add(new PointerMoveAction
+            clickParamsMouse.Actions.Add(new PointerMoveAction(0, 0)
             {
-                X = 0,
-                Y = 0,
                 Origin = Origin.Element(checkboxElement.ToSharedReference()),
             });
             clickParamsMouse.Actions.Add(new PointerDownAction(0));
@@ -295,10 +291,8 @@ public static class FormSubmissionSamples
                 {
                     Parameters = new PointerParameters { PointerType = PointerType.Mouse },
                 };
-                clickParamsMouse.Actions.Add(new PointerMoveAction
+                clickParamsMouse.Actions.Add(new PointerMoveAction(0, 0)
                 {
-                    X = 0,
-                    Y = 0,
                     Origin = Origin.Element(inputElement.ToSharedReference()),
                 });
                 clickParamsMouse.Actions.Add(new PointerDownAction(0));
@@ -337,10 +331,8 @@ public static class FormSubmissionSamples
                     {
                         Parameters = new PointerParameters { PointerType = PointerType.Mouse },
                     };
-                    clickPhoneParamsMouse.Actions.Add(new PointerMoveAction
+                    clickPhoneParamsMouse.Actions.Add(new PointerMoveAction(0, 0)
                     {
-                        X = 0,
-                        Y = 0,
                         Origin = Origin.Element(phoneElement.ToSharedReference()),
                     });
                     clickPhoneParamsMouse.Actions.Add(new PointerDownAction(0));
@@ -385,10 +377,8 @@ public static class FormSubmissionSamples
                     {
                         Parameters = new PointerParameters { PointerType = PointerType.Mouse },
                     };
-                    clickSubmitParamsMouse.Actions.Add(new PointerMoveAction
+                    clickSubmitParamsMouse.Actions.Add(new PointerMoveAction(0, 0)
                     {
-                        X = 0,
-                        Y = 0,
                         Origin = Origin.Element(buttonElement.ToSharedReference()),
                     });
                     clickSubmitParamsMouse.Actions.Add(new PointerDownAction(0));

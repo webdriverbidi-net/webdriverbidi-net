@@ -101,10 +101,8 @@ public static class CommonScenariosSamples
                 {
                     Parameters = new PointerParameters { PointerType = PointerType.Mouse },
                 };
-                clickParamsMouse.Actions.Add(new PointerMoveAction
+                clickParamsMouse.Actions.Add(new PointerMoveAction(0, 0)
                 {
-                    X = 0,
-                    Y = 0,
                     Origin = Origin.Element(inputElement.ToSharedReference()),
                 });
                 clickParamsMouse.Actions.Add(new PointerDownAction(0));
@@ -507,8 +505,8 @@ public static class CommonScenariosSamples
             string addFunction = "(a, b) => a + b";
             CallFunctionCommandParameters funcParams = new CallFunctionCommandParameters(
                 addFunction,
-                new ContextTarget(contextId),
-                true);
+                true,
+                new ContextTarget(contextId));
             funcParams.Arguments.Add(LocalValue.Number(10));
             funcParams.Arguments.Add(LocalValue.Number(20));
 

@@ -13,17 +13,23 @@ using System.Text.Json.Serialization;
 public class AddInterceptCommandParameters : CommandParameters<AddInterceptCommandResult>
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="AddInterceptCommandParameters" /> class.
+    /// Initializes a new instance of the <see cref="AddInterceptCommandParameters"/> class.
     /// </summary>
     /// <param name="phase">The <see cref="InterceptPhase"/> for which to add the intercept.</param>
     /// <param name="additionalPhases">The additional <see cref="InterceptPhase"/>s for which to add the intercept.</param>
     public AddInterceptCommandParameters(InterceptPhase phase, params InterceptPhase[] additionalPhases)
     {
         this.Phases.Add(phase);
-        foreach (InterceptPhase additionalPhase in additionalPhases)
-        {
-            this.Phases.Add(additionalPhase);
-        }
+        this.Phases.UnionWith(additionalPhases);
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AddInterceptCommandParameters"/> class.
+    /// </summary>
+    /// <param name="phases">The <see cref="InterceptPhase"/>s for which to add the intercept.</param>
+    public AddInterceptCommandParameters(IEnumerable<InterceptPhase> phases)
+    {
+        this.Phases.UnionWith(phases);
     }
 
     /// <summary>

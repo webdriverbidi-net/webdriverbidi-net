@@ -475,7 +475,7 @@ public class EmulationModuleSamples
         SetScreenSettingsOverrideCommandParameters parameters =
             new SetScreenSettingsOverrideCommandParameters
             {
-                ScreenArea = new ScreenArea { Width = 1920, Height = 1080 },
+                ScreenArea = new ScreenArea(1920, 1080),
                 Contexts = { contextId }
             };
 
@@ -713,7 +713,7 @@ public class EmulationModuleSamples
                     new SetViewportCommandParameters
                     {
                         BrowsingContextId = contextId,
-                        Viewport = new Viewport { Width = 390, Height = 844 },
+                        Viewport = new Viewport(390, 844),
                         DevicePixelRatio = 3.0
                     });
 
@@ -730,7 +730,7 @@ public class EmulationModuleSamples
                     new SetViewportCommandParameters
                     {
                         BrowsingContextId = contextId,
-                        Viewport = new Viewport { Width = 412, Height = 915 },
+                        Viewport = new Viewport(412, 915),
                         DevicePixelRatio = 2.625
                     });
 
@@ -747,7 +747,7 @@ public class EmulationModuleSamples
                     new SetViewportCommandParameters
                     {
                         BrowsingContextId = contextId,
-                        Viewport = new Viewport { Width = 1024, Height = 1366 },
+                        Viewport = new Viewport(1024, 1366),
                         DevicePixelRatio = 2.0
                     });
                 break;
@@ -774,11 +774,11 @@ public class EmulationModuleSamples
         // Test at multiple viewport sizes
         Dictionary<string, Viewport> viewports = new()
         {
-            { "Mobile Small", new Viewport { Width = 320, Height = 568 } },
-            { "Mobile Medium", new Viewport { Width = 375, Height = 667 } },
-            { "Mobile Large", new Viewport { Width = 414, Height = 896 } },
-            { "Tablet", new Viewport { Width = 768, Height = 1024 } },
-            { "Desktop", new Viewport { Width = 1920, Height = 1080 } }
+            { "Mobile Small", new Viewport(320, 568) },
+            { "Mobile Medium", new Viewport(375, 667) },
+            { "Mobile Large", new Viewport(414, 896) },
+            { "Tablet", new Viewport(768, 1024) },
+            { "Desktop", new Viewport(1920, 1080) }
         };
 
         foreach (KeyValuePair<string, Viewport> viewport in viewports)

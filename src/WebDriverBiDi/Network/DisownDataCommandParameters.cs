@@ -15,14 +15,14 @@ public class DisownDataCommandParameters : CommandParameters<DisownDataCommandRe
     /// <summary>
     /// Initializes a new instance of the <see cref="DisownDataCommandParameters" /> class.
     /// </summary>
+    /// <param name="dataType">The <see cref="DataType"/> of collected network data to release.</param>
     /// <param name="collectorId">The ID of the collector collecting network data to be released.</param>
     /// <param name="requestId">The ID of the network request for which to release network data from the collector.</param>
-    /// <param name="dataType">The <see cref="DataType"/> of collected network data to release.</param>
-    public DisownDataCommandParameters(string collectorId, string requestId, DataType dataType)
+    public DisownDataCommandParameters(DataType dataType, string collectorId, string requestId)
     {
+        this.DataType = dataType;
         this.CollectorId = collectorId;
         this.RequestId = requestId;
-        this.DataType = dataType;
     }
 
     /// <summary>

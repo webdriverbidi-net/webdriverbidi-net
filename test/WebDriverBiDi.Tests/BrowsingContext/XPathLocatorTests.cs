@@ -32,4 +32,11 @@ public class XPathLocatorTests
         Assert.Equal(JTokenType.String, valueProperty.Type);
         Assert.Equal("//selector", valueProperty.Value<string>());
     }
+
+    [Fact]
+    public void TestCanSetValue()
+    {
+        XPathLocator properties = new("//selector") { Value = "other" };
+        Assert.Equal("""{"type":"xpath","value":"other"}""", JsonSerializer.Serialize(properties));
+    }
 }

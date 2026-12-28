@@ -36,12 +36,8 @@ public class WheelInputSource : InputSource
     /// <returns>The <see cref="InputAction"/> representing the action.</returns>
     public InputAction CreateScroll(long x, long y, long deltaX, long deltaY, Origin? origin = null, TimeSpan? duration = null)
     {
-        WheelScrollAction action = new()
+        WheelScrollAction action = new(x, y, deltaX, deltaY)
         {
-            X = x,
-            Y = y,
-            DeltaX = deltaX,
-            DeltaY = deltaY,
             Duration = duration,
             Origin = origin,
         };

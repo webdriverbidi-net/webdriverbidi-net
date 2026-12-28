@@ -32,9 +32,8 @@ public class SerializationBenchmarks
         // Command parameters example
         this.captureScreenshotCommand = new("test-context-id")
         {
-            Format = new ImageFormat()
+            Format = new ImageFormat("image/png")
             {
-                Type = "image/png",
                 Quality = 1.0
             },
             Origin = ScreenshotOrigin.Document

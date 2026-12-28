@@ -179,7 +179,7 @@ public static class QuickReferenceRowSamples
     /// <returns>A task representing the asynchronous operation.</returns>
     public static async Task CallFunction(BiDiDriver driver, string contextId, string functionDeclaration)
     {
-        EvaluateResult r = await driver.Script.CallFunctionAsync(new CallFunctionCommandParameters(functionDeclaration, new ContextTarget(contextId), true));
+        EvaluateResult r = await driver.Script.CallFunctionAsync(new CallFunctionCommandParameters(functionDeclaration, true, new ContextTarget(contextId)));
     }
 
     /// <summary>
@@ -300,7 +300,7 @@ public static class QuickReferenceRowSamples
     {
         PerformActionsCommandParameters p = new PerformActionsCommandParameters(contextId);
         PointerSourceActions mouse = new PointerSourceActions();
-        mouse.Actions.Add(new PointerMoveAction { X = 100, Y = 100 });
+        mouse.Actions.Add(new PointerMoveAction(100, 100));
         p.Actions.Add(mouse);
         await driver.Input.PerformActionsAsync(p);
     }

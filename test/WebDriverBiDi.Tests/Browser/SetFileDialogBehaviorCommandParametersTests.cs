@@ -255,4 +255,11 @@ public class SetFileDialogBehaviorCommandParametersTests
         SetFileDialogBehaviorCommandParameters secondInstance = SetFileDialogBehaviorCommandParameters.ResetFileDialogBehavior;
         Assert.NotSame(secondInstance, firstInstance);
     }
+
+    [Fact]
+    public void TestCanConstructAcceptBehaviorWithListOfPaths()
+    {
+        FileDialogBehaviorAccept properties = new(["/path/to/file.txt", "/path/to/second.txt"]);
+        Assert.Equal("""{"type":"accept","paths":["/path/to/file.txt","/path/to/second.txt"]}""", JsonSerializer.Serialize(properties));
+    }
 }

@@ -40,7 +40,7 @@ public static class InputModuleSamples
         {
             Parameters = new PointerParameters { PointerType = PointerType.Mouse },
         };
-        mouseSource.Actions.Add(new PointerMoveAction { X = 100, Y = 100 });
+        mouseSource.Actions.Add(new PointerMoveAction(100, 100));
         mouseSource.Actions.Add(new PointerDownAction(0));
         mouseSource.Actions.Add(new PointerUpAction(0));
 
@@ -92,10 +92,8 @@ public static class InputModuleSamples
         {
             Parameters = new PointerParameters { PointerType = PointerType.Mouse },
         };
-        mouseSource.Actions.Add(new PointerMoveAction
+        mouseSource.Actions.Add(new PointerMoveAction(0, 0)
         {
-            X = 0,
-            Y = 0,
             Origin = Origin.Element(element.ToSharedReference()),
         });
         mouseSource.Actions.Add(new PointerDownAction(0));
@@ -130,7 +128,7 @@ public static class InputModuleSamples
         // The pointer pauses for tick 1, then clicks the element in the ticks that follow
         PointerSourceActions mouseSource = new PointerSourceActions();
         mouseSource.Actions.Add(new PauseAction());
-        mouseSource.Actions.Add(new PointerMoveAction { Origin = Origin.Element(element) });
+        mouseSource.Actions.Add(new PointerMoveAction(0, 0) { Origin = Origin.Element(element) });
         mouseSource.Actions.Add(new PointerDownAction(0));
         mouseSource.Actions.Add(new PointerUpAction(0));
 
@@ -212,7 +210,7 @@ public static class InputModuleSamples
         {
             Parameters = new PointerParameters { PointerType = PointerType.Mouse },
         };
-        mouseDown.Actions.Add(new PointerMoveAction { X = 100, Y = 100 });
+        mouseDown.Actions.Add(new PointerMoveAction(100, 100));
         mouseDown.Actions.Add(new PointerDownAction(0));
         pressParameters.Actions.Add(mouseDown);
         await driver.Input.PerformActionsAsync(pressParameters);
@@ -224,7 +222,7 @@ public static class InputModuleSamples
         {
             Parameters = new PointerParameters { PointerType = PointerType.Mouse },
         };
-        mouseDrag.Actions.Add(new PointerMoveAction { X = 300, Y = 200 });
+        mouseDrag.Actions.Add(new PointerMoveAction(300, 200));
         mouseDrag.Actions.Add(new PointerUpAction(0));
         dragParameters.Actions.Add(mouseDrag);
         await driver.Input.PerformActionsAsync(dragParameters);

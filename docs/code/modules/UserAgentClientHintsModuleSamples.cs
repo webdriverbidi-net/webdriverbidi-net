@@ -199,7 +199,7 @@ public static class UserAgentClientHintsModuleSamples
             new SetViewportCommandParameters
             {
                 BrowsingContextId = contextId,
-                Viewport = new Viewport { Width = 412, Height = 915 },
+                Viewport = new Viewport(412, 915),
                 DevicePixelRatio = 2.625
             });
         #endregion

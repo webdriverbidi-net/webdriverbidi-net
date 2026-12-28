@@ -16,9 +16,17 @@ public class BoxClipRectangle : ClipRectangle
     /// <summary>
     /// Initializes a new instance of the <see cref="BoxClipRectangle"/> class.
     /// </summary>
-    public BoxClipRectangle()
+    /// <param name="x">The X coordinate of the clip rectangle.</param>
+    /// <param name="y">The Y coordinate of the clip rectangle.</param>
+    /// <param name="width">The width of the clip rectangle.</param>
+    /// <param name="height">The height of the clip rectangle.</param>
+    public BoxClipRectangle(double x, double y, double width, double height)
         : base()
     {
+        this.X = x;
+        this.Y = y;
+        this.Width = width;
+        this.Height = height;
     }
 
     /// <summary>
@@ -34,7 +42,7 @@ public class BoxClipRectangle : ClipRectangle
     /// </summary>
     [JsonPropertyName("x")]
     [JsonConverter(typeof(FixedDoubleJsonConverter))]
-    public double X { get; set; } = 0.0;
+    public double X { get; set; }
 
     /// <summary>
     /// Gets or sets the Y coordinate of the clip rectangle relative to the top edge of the area the
@@ -43,19 +51,19 @@ public class BoxClipRectangle : ClipRectangle
     /// </summary>
     [JsonPropertyName("y")]
     [JsonConverter(typeof(FixedDoubleJsonConverter))]
-    public double Y { get; set; } = 0.0;
+    public double Y { get; set; }
 
     /// <summary>
     /// Gets or sets the width of the clip rectangle.
     /// </summary>
     [JsonPropertyName("width")]
     [JsonConverter(typeof(FixedDoubleJsonConverter))]
-    public double Width { get; set; } = 0.0;
+    public double Width { get; set; }
 
     /// <summary>
     /// Gets or sets the height of the clip rectangle.
     /// </summary>
     [JsonPropertyName("height")]
     [JsonConverter(typeof(FixedDoubleJsonConverter))]
-    public double Height { get; set; } = 0.0;
+    public double Height { get; set; }
 }

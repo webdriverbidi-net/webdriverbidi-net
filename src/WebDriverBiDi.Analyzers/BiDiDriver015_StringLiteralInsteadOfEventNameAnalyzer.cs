@@ -177,12 +177,15 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer : DiagnosticA
             return;
         }
 
-        if (AnalyzerSymbolHelpers.GetSubscribeEventsArgument(context.SemanticModel, objectCreation, argumentList) is not { } eventsArgument)
+        if (AnalyzerSymbolHelpers.GetSubscribeEventsArguments(context.SemanticModel, objectCreation, argumentList) is not { } eventsArguments)
         {
             return;
         }
 
-        AnalyzeEventsArray(context, eventsArgument.Expression, driverVariable);
+        foreach (ExpressionSyntax eventsArgument in eventsArguments)
+        {
+            AnalyzeEventsArray(context, eventsArgument, driverVariable);
+        }
     }
 
     private static void AnalyzeEventsArray(
@@ -226,7 +229,7 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer : DiagnosticA
         }
         else
         {
-            // Not an array: the single-event constructor, SubscribeCommandParameters(string eventName, ...).
+            // Not an array: one event name, for SubscribeCommandParameters(string eventName, params string[] ...).
             AnalyzeStringLiteral(context, expression, driverVariable);
         }
     }

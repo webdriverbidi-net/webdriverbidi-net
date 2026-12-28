@@ -37,7 +37,7 @@ public class WheelSourceActionsTests
     public void TestCanSerializeParametersWithActions()
     {
         WheelSourceActions properties = new();
-        properties.Actions.Add(new WheelScrollAction());
+        properties.Actions.Add(new WheelScrollAction(0, 0, 0, 0));
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(3, serialized.Count);
@@ -135,7 +135,7 @@ public class WheelSourceActionsTests
         // See the note in KeySourceActionsTests: an unregistered derived type is a serialization
         // failure at send time, not a compile or unit-test failure.
         WheelSourceActions properties = new();
-        properties.Actions.Add(new WheelScrollAction());
+        properties.Actions.Add(new WheelScrollAction(0, 0, 0, 0));
         properties.Actions.Add(new PauseAction());
 
         JObject serialized = JObject.Parse(JsonSerializer.Serialize(properties));
@@ -156,5 +156,12 @@ public class WheelSourceActionsTests
         JObject? action = actionsArray[index].Value<JObject>();
         Assert.NotNull(action);
         Assert.Equal(expectedType, action["type"]?.Value<string>());
+    }
+
+    [Fact]
+    public void TestCanSetSourceId()
+    {
+        WheelSourceActions properties = new("mySource") { Id = "myOtherSource" };
+        Assert.Equal("""{"type":"wheel","actions":[],"id":"myOtherSource"}""", JsonSerializer.Serialize(properties));
     }
 }

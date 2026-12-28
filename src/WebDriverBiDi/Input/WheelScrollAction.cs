@@ -15,9 +15,16 @@ public class WheelScrollAction : IWheelSourceAction
     /// <summary>
     /// Initializes a new instance of the <see cref="WheelScrollAction"/> class.
     /// </summary>
-    public WheelScrollAction()
-        : base()
+    /// <param name="x">The horizontal position of the action.</param>
+    /// <param name="y">The vertical position of the action.</param>
+    /// <param name="deltaX">The horizontal change for the action.</param>
+    /// <param name="deltaY">The vertical change for the action.</param>
+    public WheelScrollAction(long x, long y, long deltaX, long deltaY)
     {
+        this.X = x;
+        this.Y = y;
+        this.DeltaX = deltaX;
+        this.DeltaY = deltaY;
     }
 
     /// <summary>
@@ -30,25 +37,25 @@ public class WheelScrollAction : IWheelSourceAction
     /// Gets or sets the horizontal position of the action.
     /// </summary>
     [JsonPropertyName("x")]
-    public long X { get; set; } = 0;
+    public long X { get; set; }
 
     /// <summary>
     /// Gets or sets the vertical position of the action.
     /// </summary>
     [JsonPropertyName("y")]
-    public long Y { get; set; } = 0;
+    public long Y { get; set; }
 
     /// <summary>
     /// Gets or sets the horizontal change for the action.
     /// </summary>
     [JsonPropertyName("deltaX")]
-    public long DeltaX { get; set; } = 0;
+    public long DeltaX { get; set; }
 
     /// <summary>
     /// Gets or sets the vertical change for the action.
     /// </summary>
     [JsonPropertyName("deltaY")]
-    public long DeltaY { get; set; } = 0;
+    public long DeltaY { get; set; }
 
     /// <summary>
     /// Gets or sets the duration of the scroll.

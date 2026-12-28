@@ -69,7 +69,7 @@ public class PerformActionsCommandParametersTests
         keyActions.Actions.Add(new PauseAction());
         PointerSourceActions pointerActions = new();
         pointerActions.Actions.Add(new PauseAction());
-        pointerActions.Actions.Add(new PointerMoveAction());
+        pointerActions.Actions.Add(new PointerMoveAction(0, 0));
         WheelSourceActions wheelActions = new();
         wheelActions.Actions.Add(new PauseAction());
         properties.Actions.Add(keyActions);

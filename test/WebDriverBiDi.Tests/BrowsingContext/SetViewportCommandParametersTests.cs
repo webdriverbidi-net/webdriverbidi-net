@@ -44,11 +44,7 @@ public class SetViewportCommandParametersTests
     {
         SetViewportCommandParameters properties = new()
         {
-            Viewport = new Viewport()
-            {
-                Height = 1024,
-                Width = 1280,
-            }
+            Viewport = new Viewport(1280, 1024)
         };
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -80,7 +76,7 @@ public class SetViewportCommandParametersTests
     {
         SetViewportCommandParameters properties = new()
         {
-            Viewport = new Viewport()
+            Viewport = new Viewport(0, 0)
         };
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);

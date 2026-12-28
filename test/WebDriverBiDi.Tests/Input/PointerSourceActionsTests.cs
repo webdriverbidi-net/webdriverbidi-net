@@ -302,7 +302,7 @@ public class PointerSourceActionsTests
         PointerSourceActions properties = new();
         properties.Actions.Add(new PointerDownAction(0));
         properties.Actions.Add(new PointerUpAction(0));
-        properties.Actions.Add(new PointerMoveAction());
+        properties.Actions.Add(new PointerMoveAction(0, 0));
         properties.Actions.Add(new PauseAction());
 
         JObject serialized = JObject.Parse(JsonSerializer.Serialize(properties));
@@ -325,5 +325,12 @@ public class PointerSourceActionsTests
         JObject? action = actionsArray[index].Value<JObject>();
         Assert.NotNull(action);
         Assert.Equal(expectedType, action["type"]?.Value<string>());
+    }
+
+    [Fact]
+    public void TestCanSetSourceId()
+    {
+        PointerSourceActions properties = new("mySource") { Id = "myOtherSource" };
+        Assert.Equal("""{"type":"pointer","actions":[],"id":"myOtherSource"}""", JsonSerializer.Serialize(properties));
     }
 }

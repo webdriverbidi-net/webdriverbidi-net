@@ -75,8 +75,8 @@ public class AnalyzerConventionTests
             {
                 void M()
                 {
-                    ImageFormat format = new ImageFormat { Quality = "high" };
-                    ImageFormat other = new ImageFormat { Quality = true };
+                    ImageFormat format = new ImageFormat("image/png") { Quality = "high" };
+                    ImageFormat other = new ImageFormat("image/png") { Quality = true };
                     SerializationOptions options = new SerializationOptions { MaxDomDepth = "deep" };
                 }
             }

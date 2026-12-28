@@ -22,7 +22,7 @@ public class SentinelNullJsonConverterTests
     {
         TestClass instance = new()
         {
-            ViewportProperty = new Viewport()
+            ViewportProperty = new Viewport(0, 0)
         };
         string json = JsonSerializer.Serialize(instance);
         JObject serialized = JObject.Parse(json);

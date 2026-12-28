@@ -100,63 +100,27 @@ public class SubscribeCommandParametersTests
     }
 
     [Fact]
-    public void TestInitializeUsingConstructor()
+    public void TestCanConstructWithAdditionalEventNames()
     {
-        SubscribeCommandParameters properties = new(["someEvent"], ["someContext"], ["someUserContext"]);
-
-        Assert.Single(properties.Events);
-        Assert.Contains("someEvent", properties.Events);
-        Assert.Single(properties.Contexts);
-        Assert.Contains("someContext", properties.Contexts);
-        Assert.Single(properties.UserContexts);
-        Assert.Contains("someUserContext", properties.UserContexts);
+        SubscribeCommandParameters properties = new("some.event", "some.otherEvent", "third.event");
+        Assert.Equal("""{"events":["some.event","some.otherEvent","third.event"]}""", JsonSerializer.Serialize(properties));
     }
 
     [Fact]
-    public void TestInitializeUsingConstructorForBrowsingContexts()
+    public void TestCanConstructFromAnyEnumerable()
     {
-        SubscribeCommandParameters properties = new(["someEvent"], ["someContext"]);
-
-        Assert.Single(properties.Events);
-        Assert.Contains("someEvent", properties.Events);
-        Assert.Single(properties.Contexts);
-        Assert.Contains("someContext", properties.Contexts);
-        Assert.Empty(properties.UserContexts);
+        SubscribeCommandParameters properties = new(new[] { "event", "otherEvent" }.Select(name => $"some.{name}"));
+        Assert.Equal("""{"events":["some.event","some.otherEvent"]}""", JsonSerializer.Serialize(properties));
     }
 
     [Fact]
-    public void TestInitializeUsingConstructorForBrowsingContextsWithEmptyUserContextList()
+    public void TestSendsBothScopesForRemoteEndToReject()
     {
-        SubscribeCommandParameters properties = new(["someEvent"], ["someContext"], []);
-
-        Assert.Single(properties.Events);
-        Assert.Contains("someEvent", properties.Events);
-        Assert.Single(properties.Contexts);
-        Assert.Contains("someContext", properties.Contexts);
-        Assert.Empty(properties.UserContexts);
-    }
-
-    [Fact]
-    public void TestInitializeUsingConstructorForUserContexts()
-    {
-        SubscribeCommandParameters properties = new(["someEvent"], null, ["someUserContext"]);
-
-        Assert.Single(properties.Events);
-        Assert.Contains("someEvent", properties.Events);
-        Assert.Empty(properties.Contexts);
-        Assert.Single(properties.UserContexts);
-        Assert.Contains("someUserContext", properties.UserContexts);
-    }
-
-    [Fact]
-    public void TestInitializeUsingConstructorForUserContextsWithEmptyBrowsingContextList()
-    {
-        SubscribeCommandParameters properties = new(["someEvent"], [], ["someUserContext"]);
-
-        Assert.Single(properties.Events);
-        Assert.Contains("someEvent", properties.Events);
-        Assert.Empty(properties.Contexts);
-        Assert.Single(properties.UserContexts);
-        Assert.Contains("someUserContext", properties.UserContexts);
+        SubscribeCommandParameters properties = new("some.event")
+        {
+            Contexts = { "myContext" },
+            UserContexts = { "myUserContext" },
+        };
+        Assert.Equal("""{"events":["some.event"],"contexts":["myContext"],"userContexts":["myUserContext"]}""", JsonSerializer.Serialize(properties));
     }
 }

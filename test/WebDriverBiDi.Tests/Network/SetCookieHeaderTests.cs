@@ -9,7 +9,7 @@ public class SetCookieHeaderTests
     [Fact]
     public void TestCanSerialize()
     {
-        SetCookieHeader cookieHeader = new();
+        SetCookieHeader cookieHeader = new(string.Empty, BytesValue.FromString(string.Empty));
         string json = JsonSerializer.Serialize(cookieHeader);
         JObject serialized = JObject.Parse(json);
 
@@ -81,7 +81,7 @@ public class SetCookieHeaderTests
     [Fact]
     public void TestCanSerializeWithPropertySetValues()
     {
-        SetCookieHeader cookieHeader = new()
+        SetCookieHeader cookieHeader = new("initialName", "initialValue")
         {
             Name = "cookieName",
             Value = BytesValue.FromString("cookieValue")
@@ -119,15 +119,11 @@ public class SetCookieHeaderTests
     }
 
     [Fact]
-    public void TestCanSerializeWithPropertySetAndBinaryValue()
+    public void TestCanSerializeWithBinaryValue()
     {
         byte[] cookieValue = new byte[] { 0x41, 0x42, 0x43 };
         string base64Value = Convert.ToBase64String(cookieValue);
-        SetCookieHeader cookieHeader = new()
-        {
-            Name = "cookieName",
-            Value = BytesValue.FromByteArray(cookieValue)
-        };
+        SetCookieHeader cookieHeader = new("cookieName", BytesValue.FromByteArray(cookieValue));
         string json = JsonSerializer.Serialize(cookieHeader);
         JObject serialized = JObject.Parse(json);
 
@@ -494,7 +490,7 @@ public class SetCookieHeaderTests
     }
 
     [Fact]
-    public void TestConstructionWithCookie()
+    public void TestConversionFromCookie()
     {
         DateTime now = DateTime.UtcNow.AddSeconds(10);
         DateTime expireTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerSecond));
@@ -520,10 +516,8 @@ public class SetCookieHeaderTests
     public void TestCanSerializeWithNonPositiveMaxAge()
     {
         // maxAge is spec js-int; a non-positive value (used to expire/delete a cookie) must serialize.
-        SetCookieHeader header = new()
+        SetCookieHeader header = new("cookieName", "cookieValue")
         {
-            Name = "cookieName",
-            Value = BytesValue.FromString("cookieValue"),
             MaxAge = -1,
         };
         string json = JsonSerializer.Serialize(header);

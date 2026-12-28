@@ -142,4 +142,11 @@ public class KeySourceActionsTests
         Assert.NotNull(action);
         Assert.Equal(expectedType, action["type"]?.Value<string>());
     }
+
+    [Fact]
+    public void TestCanSetSourceId()
+    {
+        KeySourceActions properties = new("mySource") { Id = "myOtherSource" };
+        Assert.Equal("""{"type":"key","actions":[],"id":"myOtherSource"}""", JsonSerializer.Serialize(properties));
+    }
 }

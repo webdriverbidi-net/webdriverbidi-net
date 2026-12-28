@@ -51,4 +51,11 @@ public class DisownCommandParametersTests
         Assert.Equal(JTokenType.Array, handles.Type);
         Assert.Single(handles);
     }
+
+    [Fact]
+    public void TestCanConstructWithSeveralHandles()
+    {
+        DisownCommandParameters properties = new(new RealmTarget("myRealm"), "myHandle", "myOtherHandle");
+        Assert.Equal(["myHandle", "myOtherHandle"], properties.Handles);
+    }
 }

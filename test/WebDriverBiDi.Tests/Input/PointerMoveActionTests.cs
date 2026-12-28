@@ -10,7 +10,7 @@ public class PointerMoveActionTests
     [Fact]
     public void TestCanSerializeParameters()
     {
-        PointerMoveAction properties = new();
+        PointerMoveAction properties = new(0, 0);
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(3, serialized.Count);
@@ -37,11 +37,7 @@ public class PointerMoveActionTests
     [Fact]
     public void TestCanSerializeParametersWithIntegerPosition()
     {
-        PointerMoveAction properties = new()
-        {
-            X = 2,
-            Y = 3,
-        };
+        PointerMoveAction properties = new(2, 3);
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(3, serialized.Count);
@@ -68,11 +64,7 @@ public class PointerMoveActionTests
     [Fact]
     public void TestCanSerializeParametersWithFractionalPosition()
     {
-        PointerMoveAction properties = new()
-        {
-            X = 2.1,
-            Y = 3.4,
-        };
+        PointerMoveAction properties = new(2.1, 3.4);
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(3, serialized.Count);
@@ -99,7 +91,7 @@ public class PointerMoveActionTests
     [Fact]
     public void TestCanSerializeParametersWithOptionalDuration()
     {
-        PointerMoveAction properties = new()
+        PointerMoveAction properties = new(0, 0)
         {
             Duration = TimeSpan.FromMilliseconds(1),
         };
@@ -135,7 +127,7 @@ public class PointerMoveActionTests
     [Fact]
     public void TestCanSerializeParametersWithOptionalViewportOrigin()
     {
-        PointerMoveAction properties = new()
+        PointerMoveAction properties = new(0, 0)
         {
             Origin = Origin.Viewport
         };
@@ -171,7 +163,7 @@ public class PointerMoveActionTests
     [Fact]
     public void TestCanSerializeParametersWithOptionalPointerOrigin()
     {
-        PointerMoveAction properties = new()
+        PointerMoveAction properties = new(0, 0)
         {
             Origin = Origin.Pointer
         };
@@ -221,7 +213,7 @@ public class PointerMoveActionTests
         Assert.NotNull(remoteValue);
         Assert.IsType<NodeRemoteValue>(remoteValue);
         SharedReference node = ((NodeRemoteValue)remoteValue).ToSharedReference();
-        PointerMoveAction properties = new()
+        PointerMoveAction properties = new(0, 0)
         {
             Origin = Origin.Element(new ElementOrigin(node))
         };
@@ -279,7 +271,7 @@ public class PointerMoveActionTests
     [Fact]
     public void TestCanSerializeParametersWithOptionalWidthAndHeight()
     {
-        PointerMoveAction properties = new()
+        PointerMoveAction properties = new(0, 0)
         {
             Width = 1,
             Height = 1,
@@ -322,7 +314,7 @@ public class PointerMoveActionTests
     [Fact]
     public void TestCanSerializeParametersWithOptionalPressureProperties()
     {
-        PointerMoveAction properties = new()
+        PointerMoveAction properties = new(0, 0)
         {
             Pressure = 1,
             TangentialPressure = 1,
@@ -365,7 +357,7 @@ public class PointerMoveActionTests
     [Fact]
     public void TestCanSerializeParametersWithOptionalTwistProperty()
     {
-        PointerMoveAction properties = new()
+        PointerMoveAction properties = new(0, 0)
         {
             Twist = 1,
         };
@@ -401,7 +393,7 @@ public class PointerMoveActionTests
     [Fact]
     public void TestSettingTwistPropertyToOutOfRangeValueIsAccepted()
     {
-        PointerMoveAction properties = new()
+        PointerMoveAction properties = new(0, 0)
         {
             Twist = 360,
         };
@@ -411,7 +403,7 @@ public class PointerMoveActionTests
     [Fact]
     public void TestCanSerializeParametersWithOptionalAngleProperties()
     {
-        PointerMoveAction properties = new()
+        PointerMoveAction properties = new(0, 0)
         {
             AzimuthAngle = 1,
             AltitudeAngle = 1,
@@ -454,7 +446,7 @@ public class PointerMoveActionTests
     [Fact]
     public void TestSettingAnglePropertiesToOutOfRangeValuesIsAccepted()
     {
-        PointerMoveAction properties = new()
+        PointerMoveAction properties = new(0, 0)
         {
             AltitudeAngle = 1.58,
             AzimuthAngle = 6.29,
@@ -469,7 +461,7 @@ public class PointerMoveActionTests
         // The protocol transmits duration as an unsigned integer, so a negative TimeSpan cannot be
         // represented on the wire. The setter rejects it with a message naming the property rather
         // than letting an OverflowException surface later from inside serialization.
-        PointerMoveAction properties = new();
+        PointerMoveAction properties = new(0, 0);
         Assert.Contains("Duration must not be negative", Assert.ThrowsAny<ArgumentOutOfRangeException>(() => properties.Duration = TimeSpan.FromMilliseconds(-1)).Message);
 
         // A null and a non-negative value are both accepted, exercising the setter's other paths.

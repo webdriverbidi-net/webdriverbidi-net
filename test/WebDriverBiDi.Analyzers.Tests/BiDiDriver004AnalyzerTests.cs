@@ -442,7 +442,7 @@ public class BiDiDriver004AnalyzerTests
                 {
                     public async Task TestMethod(BiDiDriver driver, string contextId)
                     {
-                        CallFunctionCommandParameters callParams = new CallFunctionCommandParameters("() => document.title", new ContextTarget(contextId), false);
+                        CallFunctionCommandParameters callParams = new CallFunctionCommandParameters("() => document.title", false, new ContextTarget(contextId));
                         await {|#0:driver.Script.CallFunctionAsync(callParams)|};
                     }
                 }

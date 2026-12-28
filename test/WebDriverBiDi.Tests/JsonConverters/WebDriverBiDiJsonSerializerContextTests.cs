@@ -939,7 +939,7 @@ public class WebDriverBiDiJsonSerializerContextTests
             {
                 PerformActionsCommandParameters parameters = new("myContext");
                 PointerSourceActions pointerActions = new("pointer");
-                pointerActions.Actions.Add(new PointerMoveAction { X = 1.5, Y = 2, Origin = origin });
+                pointerActions.Actions.Add(new PointerMoveAction(1.5, 2) { Origin = origin });
                 parameters.Actions.Add(pointerActions);
                 return parameters;
             },
@@ -954,7 +954,7 @@ public class WebDriverBiDiJsonSerializerContextTests
             {
                 PerformActionsCommandParameters parameters = new("myContext");
                 WheelSourceActions wheelActions = new("wheel");
-                wheelActions.Actions.Add(new WheelScrollAction { X = 1, Y = 2, DeltaX = 3, DeltaY = 4, Origin = origin });
+                wheelActions.Actions.Add(new WheelScrollAction(1, 2, 3, 4) { Origin = origin });
                 parameters.Actions.Add(wheelActions);
                 return parameters;
             },
@@ -968,7 +968,7 @@ public class WebDriverBiDiJsonSerializerContextTests
 
     private static CallFunctionCommandParameters CreateCallFunctionParameters(LocalValue argument)
     {
-        CallFunctionCommandParameters parameters = new("(arg) => arg", new ContextTarget("myContext"), false);
+        CallFunctionCommandParameters parameters = new("(arg) => arg", false, new ContextTarget("myContext"));
         parameters.Arguments.Add(argument);
         return parameters;
     }

@@ -238,4 +238,12 @@ public class AddDataCollectorCommandParametersTests
         Assert.Equal(JTokenType.String, collectorType.Type);
         Assert.Equal("blob", collectorType.Value<string>());
     }
+
+    [Fact]
+    public void TestCanConstructWithListOfDataTypes()
+    {
+        AddDataCollectorCommandParameters properties = new(1024, [DataType.Response, DataType.Request, DataType.Response]);
+        Assert.Equal(1024UL, properties.MaxEncodedDataSize);
+        Assert.Equal([DataType.Response, DataType.Request], properties.DataTypes);
+    }
 }

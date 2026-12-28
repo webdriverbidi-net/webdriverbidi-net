@@ -124,7 +124,7 @@ public class BluetoothModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
-        SimulateAdvertisementCommandResult result = await module.SimulateAdvertisementAsync(new SimulateAdvertisementCommandParameters("myContextId", new SimulateAdvertisementScanEntry("08:08:08:08:08", -10, new ScanRecord())), cancellationToken: TestContext.Current.CancellationToken);
+        SimulateAdvertisementCommandResult result = await module.SimulateAdvertisementAsync(new SimulateAdvertisementCommandParameters("myContextId", new SimulateAdvertisementScanEntry("08:08:08:08:08", -10)), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
     }

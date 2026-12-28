@@ -8,14 +8,14 @@ public class DisownDataCommandParametersTests
     [Fact]
     public void TestCommandName()
     {
-        DisownDataCommandParameters properties = new("myCollectorId", "myRequestId", DataType.Response);
+        DisownDataCommandParameters properties = new(DataType.Response, "myCollectorId", "myRequestId");
         Assert.Equal("network.disownData", properties.MethodName);
     }
 
     [Fact]
     public void TestCanSerializeParameters()
     {
-        DisownDataCommandParameters properties = new("myCollectorId", "myRequestId", DataType.Response);
+        DisownDataCommandParameters properties = new(DataType.Response, "myCollectorId", "myRequestId");
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
 

@@ -51,7 +51,7 @@ public static class DemoScenarios
         Console.WriteLine($"Performed navigation to {navigation.Url}");
 
         string functionDefinition = @"() => document.querySelector('input[name=""dataToSend""]')";
-        CallFunctionCommandParameters callFunctionParams = new(functionDefinition, new ContextTarget(contextId), true);
+        CallFunctionCommandParameters callFunctionParams = new(functionDefinition, true, new ContextTarget(contextId));
         EvaluateResult scriptResult = await driver.Script.CallFunctionAsync(callFunctionParams);
         if (scriptResult is EvaluateResultSuccess scriptSuccessResult)
         {
@@ -151,7 +151,7 @@ public static class DemoScenarios
             const element = document.querySelector('div#contentMessage');
             return window.getComputedStyle(element).backgroundColor;
         }";
-        CallFunctionCommandParameters callFunctionParams = new(functionDefinition, new ContextTarget(contextId), true);
+        CallFunctionCommandParameters callFunctionParams = new(functionDefinition, true, new ContextTarget(contextId));
         EvaluateResult scriptResult = await driver.Script.CallFunctionAsync(callFunctionParams);
         if (scriptResult is EvaluateResultSuccess scriptSuccessResult)
         {
@@ -296,7 +296,7 @@ public static class DemoScenarios
             LocalValue.Number(5),
         ];
 
-        CallFunctionCommandParameters callFunctionParams = new(functionDefinition, new ContextTarget(contextId), true);
+        CallFunctionCommandParameters callFunctionParams = new(functionDefinition, true, new ContextTarget(contextId));
         callFunctionParams.Arguments.AddRange(arguments);
         EvaluateResult scriptResult = await driver.Script.CallFunctionAsync(callFunctionParams);
         if (scriptResult is EvaluateResultSuccess scriptSuccessResultNumber)
@@ -312,7 +312,7 @@ public static class DemoScenarios
             LocalValue.String("World!"),
         ];
 
-        callFunctionParams = new(functionDefinition, new ContextTarget(contextId), true);
+        callFunctionParams = new(functionDefinition, true, new ContextTarget(contextId));
         callFunctionParams.Arguments.AddRange(arguments);
         scriptResult = await driver.Script.CallFunctionAsync(callFunctionParams);
         if (scriptResult is EvaluateResultSuccess scriptSuccessResultString)
@@ -370,7 +370,7 @@ public static class DemoScenarios
         Console.WriteLine("Executing function without specifying using sandbox");
         string functionDefinition = "(e) => window.bidi.getTagName(e)";
         ContextTarget contextTarget = new(contextId);
-        CallFunctionCommandParameters callFunctionParams = new(functionDefinition, contextTarget, true);
+        CallFunctionCommandParameters callFunctionParams = new(functionDefinition, true, contextTarget);
         callFunctionParams.Arguments.Add(node.ToSharedReference());
 
         EvaluateResult scriptResult = await driver.Script.CallFunctionAsync(callFunctionParams);
@@ -439,7 +439,7 @@ public static class DemoScenarios
         NavigateCommandResult navigation = await driver.BrowsingContext.NavigateAsync(navigateParams, cancellationToken: CancellationToken.None);
 
         string firstFunctionDefinition = @"() => document.querySelector('input[name=""dataToSend""]')";
-        CallFunctionCommandParameters callFunctionParams = new(firstFunctionDefinition, new ContextTarget(contextId), true);
+        CallFunctionCommandParameters callFunctionParams = new(firstFunctionDefinition, true, new ContextTarget(contextId));
         EvaluateResult scriptResult = await driver.Script.CallFunctionAsync(callFunctionParams);
         NodeRemoteValue? elementResultValue = null;
         if (scriptResult is EvaluateResultSuccess firstScriptSuccessResult && firstScriptSuccessResult.Result.TryAs(out elementResultValue))
@@ -459,7 +459,7 @@ public static class DemoScenarios
         if (elementResultValue is not null)
         {
             string secondFunctionDefinition = @"(element) => `The element tag name is ${element.tagName}`";
-            callFunctionParams = new(secondFunctionDefinition, new ContextTarget(contextId), true);
+            callFunctionParams = new(secondFunctionDefinition, true, new ContextTarget(contextId));
             callFunctionParams.Arguments.Add(elementResultValue.ToSharedReference());
             scriptResult = await driver.Script.CallFunctionAsync(callFunctionParams);
             if (scriptResult is EvaluateResultSuccess secondScriptSuccessResult)
@@ -648,7 +648,7 @@ public static class DemoScenarios
                 responseHeaders.AddRange(e.Response.Headers);
 
                 // Be a good citizen and release the collected data when collected.
-                GetDataCommandParameters getDataParameters = new(e.Request.RequestId, DataType.Response)
+                GetDataCommandParameters getDataParameters = new(DataType.Response, e.Request.RequestId)
                 {
                     CollectorId = collectorId,
                     DisownCollectedData = true,
@@ -753,7 +753,7 @@ public static class DemoScenarios
         Console.WriteLine($"Performed navigation to {navigation.Url}");
 
         string functionDefinition = @"() => document.querySelector('input[name=""dataToSend""]')";
-        CallFunctionCommandParameters callFunctionParams = new(functionDefinition, new ContextTarget(contextId), true);
+        CallFunctionCommandParameters callFunctionParams = new(functionDefinition, true, new ContextTarget(contextId));
         EvaluateResult scriptResult = await driver.Script.CallFunctionAsync(callFunctionParams);
         if (scriptResult is EvaluateResultSuccess scriptSuccessResult)
         {
@@ -1116,7 +1116,7 @@ public static class DemoScenarios
         {
             Sandbox = "webdriverbidi",
         };
-        CallFunctionCommandParameters callFunctionParams = new(functionDefinition, contextTarget, true);
+        CallFunctionCommandParameters callFunctionParams = new(functionDefinition, true, contextTarget);
         callFunctionParams.Arguments.Add(node.ToSharedReference());
 
         Console.WriteLine("Executing function with specifying using sandbox");

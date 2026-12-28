@@ -23,14 +23,6 @@ public class UrlPatternString : UrlPattern
     /// <summary>
     /// Initializes a new instance of the <see cref="UrlPatternString"/> class.
     /// </summary>
-    public UrlPatternString()
-        : this(string.Empty)
-    {
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="UrlPatternString"/> class.
-    /// </summary>
     /// <param name="pattern">The pattern to match.</param>
     public UrlPatternString(string pattern)
     {

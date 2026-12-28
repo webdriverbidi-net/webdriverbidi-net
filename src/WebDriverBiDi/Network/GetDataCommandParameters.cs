@@ -15,12 +15,12 @@ public class GetDataCommandParameters : CommandParameters<GetDataCommandResult>
     /// <summary>
     /// Initializes a new instance of the <see cref="GetDataCommandParameters" /> class.
     /// </summary>
-    /// <param name="requestId">The ID of the network request for which to fetch network data from the collector.</param>
     /// <param name="dataType">The <see cref="DataType"/> of the collected network data to get.</param>
-    public GetDataCommandParameters(string requestId, DataType dataType)
+    /// <param name="requestId">The ID of the network request for which to fetch network data from the collector.</param>
+    public GetDataCommandParameters(DataType dataType, string requestId)
     {
-        this.RequestId = requestId;
         this.DataType = dataType;
+        this.RequestId = requestId;
     }
 
     /// <summary>

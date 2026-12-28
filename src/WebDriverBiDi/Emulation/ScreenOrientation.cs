@@ -15,12 +15,12 @@ public class ScreenOrientation
     /// <summary>
     /// Initializes a new instance of the <see cref="ScreenOrientation"/> class.
     /// </summary>
-    /// <param name="naturalOrientation">The natural screen orientation of the emulated display.</param>
-    /// <param name="emulatedOrientationType">The current orientation of the emulated display.</param>
-    public ScreenOrientation(ScreenOrientationNatural naturalOrientation, ScreenOrientationType emulatedOrientationType)
+    /// <param name="naturalScreenOrientation">The natural screen orientation of the emulated display.</param>
+    /// <param name="screenOrientationType">The current orientation of the emulated display.</param>
+    public ScreenOrientation(ScreenOrientationNatural naturalScreenOrientation, ScreenOrientationType screenOrientationType)
     {
-        this.NaturalScreenOrientation = naturalOrientation;
-        this.ScreenOrientationType = emulatedOrientationType;
+        this.NaturalScreenOrientation = naturalScreenOrientation;
+        this.ScreenOrientationType = screenOrientationType;
     }
 
     /// <summary>

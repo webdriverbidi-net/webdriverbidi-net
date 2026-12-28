@@ -423,13 +423,7 @@ public class TestUtilitiesModule : Module
                 new CaptureScreenshotCommandParameters(contextId)
                 {
                     Origin = ScreenshotOrigin.Document,
-                    Clip = new BoxClipRectangle
-                    {
-                        X = 0,
-                        Y = 0,
-                        Width = width,
-                        Height = height
-                    }
+                    Clip = new BoxClipRectangle(0, 0, width, height)
                 };
 
             CaptureScreenshotCommandResult screenshot =

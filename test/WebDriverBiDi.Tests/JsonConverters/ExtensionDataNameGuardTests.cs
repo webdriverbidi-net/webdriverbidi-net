@@ -90,7 +90,7 @@ public class ExtensionDataNameGuardTests
             {
                 SharedReference reference = new("sharedId");
                 reference.AdditionalData["sharedId"] = "otherSharedId";
-                CallFunctionCommandParameters parameters = new("(arg) => arg", new ContextTarget("myContext"), false);
+                CallFunctionCommandParameters parameters = new("(arg) => arg", false, new ContextTarget("myContext"));
                 parameters.Arguments.Add(reference);
                 return parameters;
             },

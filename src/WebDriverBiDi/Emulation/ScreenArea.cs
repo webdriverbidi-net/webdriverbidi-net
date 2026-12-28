@@ -15,19 +15,23 @@ public class ScreenArea
     /// <summary>
     /// Initializes a new instance of the <see cref="ScreenArea"/> class.
     /// </summary>
-    public ScreenArea()
+    /// <param name="width">The width of the screen.</param>
+    /// <param name="height">The height of the screen.</param>
+    public ScreenArea(ulong width, ulong height)
     {
+        this.Width = width;
+        this.Height = height;
     }
-
-    /// <summary>
-    /// Gets or sets the height of the screen.
-    /// </summary>
-    [JsonPropertyName("height")]
-    public ulong Height { get; set; } = 0;
 
     /// <summary>
     /// Gets or sets the width of the screen.
     /// </summary>
     [JsonPropertyName("width")]
-    public ulong Width { get; set; } = 0;
+    public ulong Width { get; set; }
+
+    /// <summary>
+    /// Gets or sets the height of the screen.
+    /// </summary>
+    [JsonPropertyName("height")]
+    public ulong Height { get; set; }
 }

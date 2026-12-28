@@ -15,10 +15,10 @@ public class InstallCommandParameters : CommandParameters<InstallCommandResult>
     /// <summary>
     /// Initializes a new instance of the <see cref="InstallCommandParameters"/> class.
     /// </summary>
-    /// <param name="extension">The <see cref="ExtensionData"/> object describing the extension to install.</param>
-    public InstallCommandParameters(ExtensionData extension)
+    /// <param name="extensionData">The <see cref="ExtensionData"/> object describing the extension to install.</param>
+    public InstallCommandParameters(ExtensionData extensionData)
     {
-        this.ExtensionData = extension;
+        this.ExtensionData = extensionData;
     }
 
     /// <summary>

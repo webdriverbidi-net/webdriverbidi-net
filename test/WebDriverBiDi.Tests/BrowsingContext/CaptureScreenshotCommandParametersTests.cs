@@ -33,7 +33,7 @@ public class CaptureScreenshotCommandParametersTests
     {
         CaptureScreenshotCommandParameters properties = new("myContextId")
         {
-            Clip = new BoxClipRectangle()
+            Clip = new BoxClipRectangle(0, 0, 0, 0)
         };
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -89,13 +89,7 @@ public class CaptureScreenshotCommandParametersTests
     {
         CaptureScreenshotCommandParameters properties = new("myContextId")
         {
-            Clip = new BoxClipRectangle()
-            {
-                X = 10,
-                Y = 20,
-                Width = 200,
-                Height = 100
-            }
+            Clip = new BoxClipRectangle(10, 20, 200, 100)
         };
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -194,7 +188,7 @@ public class CaptureScreenshotCommandParametersTests
     {
         CaptureScreenshotCommandParameters properties = new("myContextId")
         {
-            Format = new ImageFormat()
+            Format = new ImageFormat("image/png")
         };
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -226,10 +220,7 @@ public class CaptureScreenshotCommandParametersTests
     {
         CaptureScreenshotCommandParameters properties = new("myContextId")
         {
-            Format = new ImageFormat()
-            {
-                Type = "image/jpeg"
-            }
+            Format = new ImageFormat("image/jpeg")
         };
         string json = JsonSerializer.Serialize(properties);
         JObject serialized = JObject.Parse(json);
@@ -261,9 +252,8 @@ public class CaptureScreenshotCommandParametersTests
     {
         CaptureScreenshotCommandParameters properties = new("myContextId")
         {
-            Format = new ImageFormat()
+            Format = new ImageFormat("image/jpeg")
             {
-                Type = "image/jpeg",
                 Quality = 0.5
             }
         };
@@ -385,7 +375,7 @@ public class CaptureScreenshotCommandParametersTests
     {
         // The library does not validate spec ranges client-side; a value outside the 0.0 to 1.0
         // range is accepted and sent as-is for a conforming remote end to reject.
-        ImageFormat format = new();
+        ImageFormat format = new("image/png");
 
         format.Quality = null;
         Assert.Null(format.Quality);

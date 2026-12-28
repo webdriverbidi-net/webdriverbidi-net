@@ -28,9 +28,9 @@ public class UrlPatternStringTests
     }
 
     [Fact]
-    public void TestCanSerializeValueWithDefaultConstructor()
+    public void TestCanSerializeValueSetAfterConstruction()
     {
-        UrlPattern value = new UrlPatternString();
+        UrlPattern value = new UrlPatternString("https://example.com/") { Pattern = "https://example.com/other" };
         string json = JsonSerializer.Serialize(value);
         JObject serialized = JObject.Parse(json);
 
@@ -46,6 +46,6 @@ public class UrlPatternStringTests
         JToken? pattern = serialized["pattern"];
         Assert.NotNull(pattern);
         Assert.Equal(JTokenType.String, pattern.Type);
-        Assert.Equal(string.Empty, pattern.Value<string>());
+        Assert.Equal("https://example.com/other", pattern.Value<string>());
     }
 }
