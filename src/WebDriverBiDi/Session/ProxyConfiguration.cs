@@ -6,39 +6,35 @@
 namespace WebDriverBiDi.Session;
 
 using System.Text.Json.Serialization;
-using WebDriverBiDi.JsonConverters;
 
 /// <summary>
-/// Object representing a proxy to be used by the browser.
+/// The base class for a proxy to be used by the browser. Create one of the derived types,
+/// <see cref="DirectProxyConfiguration"/>, <see cref="AutoDetectProxyConfiguration"/>,
+/// <see cref="ManualProxyConfiguration"/>, <see cref="PacProxyConfiguration"/> or
+/// <see cref="SystemProxyConfiguration"/>.
 /// </summary>
-[JsonConverter(typeof(DiscriminatedUnionJsonConverter<ProxyConfiguration>))]
-[DiscriminatedTypeProperty("proxyType")]
-[DiscriminatedDerivedType(typeof(DirectProxyConfiguration), "direct")]
-[DiscriminatedDerivedType(typeof(AutoDetectProxyConfiguration), "autodetect")]
-[DiscriminatedDerivedType(typeof(ManualProxyConfiguration), "manual")]
-[DiscriminatedDerivedType(typeof(PacProxyConfiguration), "pac")]
-[DiscriminatedDerivedType(typeof(SystemProxyConfiguration), "system")]
-public class ProxyConfiguration
+[JsonDerivedType(typeof(DirectProxyConfiguration))]
+[JsonDerivedType(typeof(AutoDetectProxyConfiguration))]
+[JsonDerivedType(typeof(ManualProxyConfiguration))]
+[JsonDerivedType(typeof(PacProxyConfiguration))]
+[JsonDerivedType(typeof(SystemProxyConfiguration))]
+public abstract class ProxyConfiguration
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="ProxyConfiguration"/> class.
     /// </summary>
-    /// <param name="proxyType">The type of proxy configuration.</param>
-    protected ProxyConfiguration(ProxyType proxyType)
+    protected ProxyConfiguration()
     {
-        this.ProxyType = proxyType;
     }
 
     /// <summary>
     /// Gets the type of proxy configuration.
     /// </summary>
-    [JsonRequired]
     [JsonPropertyName("proxyType")]
-    [JsonInclude]
-    public ProxyType ProxyType { get; internal set; }
+    public abstract string ProxyType { get; }
 
     /// <summary>
-    /// Gets the dictionary of additional properties deserialized with this message.
+    /// Gets the dictionary of additional properties to send with this proxy configuration.
     /// </summary>
     /// <remarks>
     /// An entry may not reuse the name of a property this type already serializes; doing so would write that name
@@ -47,6 +43,5 @@ public class ProxyConfiguration
     /// emitting the ambiguous payload. Set the typed property instead.
     /// </remarks>
     [JsonExtensionData]
-    [JsonInclude]
-    public Dictionary<string, object?> AdditionalData { get; internal set; } = [];
+    public Dictionary<string, object?> AdditionalData { get; } = [];
 }

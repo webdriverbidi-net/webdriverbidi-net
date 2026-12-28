@@ -15,9 +15,13 @@ public class DirectProxyConfiguration : ProxyConfiguration
     /// <summary>
     /// Initializes a new instance of the <see cref="DirectProxyConfiguration"/> class.
     /// </summary>
-    [JsonConstructor]
     public DirectProxyConfiguration()
-        : base(ProxyType.Direct)
     {
     }
+
+    /// <summary>
+    /// Gets the type of proxy configuration.
+    /// </summary>
+    [JsonPropertyName("proxyType")]
+    public override string ProxyType => "direct";
 }

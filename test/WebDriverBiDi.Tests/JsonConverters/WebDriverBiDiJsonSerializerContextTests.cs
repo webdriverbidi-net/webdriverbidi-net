@@ -575,17 +575,10 @@ public class WebDriverBiDiJsonSerializerContextTests
         // into whichever derived type its discriminator names, which no static analysis of the context can
         // follow, so the only proof the context can read one is reading it. Requiring a case per union
         // keeps the theory above from falling behind as unions are added.
-        //
-        // One of the library's unions is only ever sent: ProxyConfiguration is a capability the caller asks
-        // for (CapabilityRequest.Proxy, CreateUserContextCommandParameters.Proxy); what comes back is
-        // ProxyConfigurationResult, which is not a union. Its serialization is covered by the sent-shape
-        // cases instead.
-        HashSet<Type> sentOnlyUnions = [typeof(ProxyConfiguration)];
-
         List<Type> receivedUnions = [];
         foreach (Type assemblyType in typeof(BiDiDriver).Assembly.GetTypes())
         {
-            if (!IsLibraryNamespace(assemblyType) || sentOnlyUnions.Contains(assemblyType))
+            if (!IsLibraryNamespace(assemblyType))
             {
                 continue;
             }
@@ -598,9 +591,9 @@ public class WebDriverBiDiJsonSerializerContextTests
         }
 
         // Guard against the sweep reaching nothing, which would make the check below vacuous. There are
-        // five received unions today: RemoteValue, EvaluateResult, EntryAddedEventArgs, RealmInfo and
-        // DownloadEndEventArgs.
-        Assert.True(receivedUnions.Count >= 5, $"The discriminated-union sweep found only {receivedUnions.Count} received unions; the walk is broken.");
+        // six received unions today: RemoteValue, EvaluateResult, EntryAddedEventArgs, RealmInfo,
+        // DownloadEndEventArgs and ProxyConfigurationResult.
+        Assert.True(receivedUnions.Count >= 6, $"The discriminated-union sweep found only {receivedUnions.Count} received unions; the walk is broken.");
 
         JsonSerializerOptions reflectionOptions = new()
         {

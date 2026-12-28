@@ -22,7 +22,6 @@ public record WindowProxyRemoteValue : ObjectReferenceRemoteValue, ITypeSafeRemo
         : base()
     {
         this.Type = RemoteValueType.Window;
-        this.Value = default;
     }
 
     /// <summary>
@@ -31,5 +30,5 @@ public record WindowProxyRemoteValue : ObjectReferenceRemoteValue, ITypeSafeRemo
     [JsonPropertyName("value")]
     [JsonInclude]
     [JsonRequired]
-    public WindowProxyProperties Value { get; internal set; }
+    public WindowProxyProperties Value { get; internal set; } = new();
 }

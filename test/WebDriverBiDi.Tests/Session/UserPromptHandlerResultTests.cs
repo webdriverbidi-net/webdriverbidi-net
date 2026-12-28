@@ -7,9 +7,6 @@ public class UserPromptHandlerResultTests
     [Fact]
     public void TestCanDeserializeUserPromptHandlerResult()
     {
-        // ProxyConfigurationResult constructor is internal, and the only
-        // place it is called is in the deserialization of a CapabilitiesResult,
-        // so we will go through that mechanism to get the ProxyConfigurationResult.
         string json = """
                       {
                         "browserName": "greatBrowser",
@@ -44,9 +41,6 @@ public class UserPromptHandlerResultTests
     [Fact]
     public void TestUserPromptHandlerResultCopySemantics()
     {
-        // ProxyConfigurationResult constructor is internal, and the only
-        // place it is called is in the deserialization of a CapabilitiesResult,
-        // so we will go through that mechanism to get the ProxyConfigurationResult.
         string json = """
                       {
                         "browserName": "greatBrowser",
@@ -71,5 +65,172 @@ public class UserPromptHandlerResultTests
         Assert.NotNull(handlerResult);
         UserPromptHandlerResult copy = handlerResult with { };
         Assert.Equal(handlerResult, copy);
+    }
+
+    [Fact]
+    public void TestCanDeserialize()
+    {
+        string json = """
+                      {
+                      }
+                      """;
+        UserPromptHandlerResult? handler = JsonSerializer.Deserialize<UserPromptHandlerResult>(json);
+        Assert.NotNull(handler);
+
+        Assert.Null(handler.Default);
+        Assert.Null(handler.Alert);
+        Assert.Null(handler.Confirm);
+        Assert.Null(handler.Prompt);
+        Assert.Null(handler.BeforeUnload);
+        Assert.Null(handler.File);
+    }
+
+    [Fact]
+    public void TestCanDeserializeWithAllOptions()
+    {
+        string json = """
+                      {
+                        "default": "accept",
+                        "alert": "accept",
+                        "confirm": "dismiss",
+                        "prompt": "dismiss",
+                        "beforeUnload": "ignore",
+                        "file": "ignore"
+                      }
+                      """;
+        UserPromptHandlerResult? handler = JsonSerializer.Deserialize<UserPromptHandlerResult>(json);
+        Assert.NotNull(handler);
+
+        Assert.Equal(UserPromptHandlerType.Accept, handler.Default);
+        Assert.Equal(UserPromptHandlerType.Accept, handler.Alert);
+        Assert.Equal(UserPromptHandlerType.Dismiss, handler.Confirm);
+        Assert.Equal(UserPromptHandlerType.Dismiss, handler.Prompt);
+        Assert.Equal(UserPromptHandlerType.Ignore, handler.BeforeUnload);
+        Assert.Equal(UserPromptHandlerType.Ignore, handler.File);
+    }
+
+    [Fact]
+    public void TestCanDeserializeWithOnlyDefault()
+    {
+        string json = """
+                      {
+                        "default": "accept"
+                      }
+                      """;
+        UserPromptHandlerResult? handler = JsonSerializer.Deserialize<UserPromptHandlerResult>(json);
+        Assert.NotNull(handler);
+
+        Assert.Equal(UserPromptHandlerType.Accept, handler.Default);
+        Assert.Null(handler.Alert);
+        Assert.Null(handler.Confirm);
+        Assert.Null(handler.Prompt);
+        Assert.Null(handler.BeforeUnload);
+        Assert.Null(handler.File);
+    }
+
+    [Fact]
+    public void TestCanDeserializeWithOnlyAlert()
+    {
+        string json = """
+                      {
+                        "alert": "accept"
+                      }
+                      """;
+        UserPromptHandlerResult? handler = JsonSerializer.Deserialize<UserPromptHandlerResult>(json);
+        Assert.NotNull(handler);
+
+        Assert.Null(handler.Default);
+        Assert.Equal(UserPromptHandlerType.Accept, handler.Alert);
+        Assert.Null(handler.Confirm);
+        Assert.Null(handler.Prompt);
+        Assert.Null(handler.BeforeUnload);
+        Assert.Null(handler.File);
+    }
+
+    [Fact]
+    public void TestCanDeserializeWithOnlyConfirm()
+    {
+        string json = """
+                      {
+                        "confirm": "accept"
+                      }
+                      """;
+        UserPromptHandlerResult? handler = JsonSerializer.Deserialize<UserPromptHandlerResult>(json);
+        Assert.NotNull(handler);
+
+        Assert.Null(handler.Default);
+        Assert.Null(handler.Alert);
+        Assert.Equal(UserPromptHandlerType.Accept, handler.Confirm);
+        Assert.Null(handler.Prompt);
+        Assert.Null(handler.BeforeUnload);
+        Assert.Null(handler.File);
+    }
+
+    [Fact]
+    public void TestCanDeserializeWithOnlyPrompt()
+    {
+        string json = """
+                      {
+                        "prompt": "accept"
+                      }
+                      """;
+        UserPromptHandlerResult? handler = JsonSerializer.Deserialize<UserPromptHandlerResult>(json);
+        Assert.NotNull(handler);
+
+        Assert.Null(handler.Default);
+        Assert.Null(handler.Alert);
+        Assert.Null(handler.Confirm);
+        Assert.Equal(UserPromptHandlerType.Accept, handler.Prompt);
+        Assert.Null(handler.BeforeUnload);
+        Assert.Null(handler.File);
+    }
+
+    [Fact]
+    public void TestCanDeserializeWithOnlyBeforeUnload()
+    {
+        string json = """
+                      {
+                        "beforeUnload": "accept"
+                      }
+                      """;
+        UserPromptHandlerResult? handler = JsonSerializer.Deserialize<UserPromptHandlerResult>(json);
+        Assert.NotNull(handler);
+
+        Assert.Null(handler.Default);
+        Assert.Null(handler.Alert);
+        Assert.Null(handler.Confirm);
+        Assert.Null(handler.Prompt);
+        Assert.Equal(UserPromptHandlerType.Accept, handler.BeforeUnload);
+        Assert.Null(handler.File);
+    }
+
+    [Fact]
+    public void TestCanDeserializeWithOnlyFile()
+    {
+        string json = """
+                      {
+                        "file": "accept"
+                      }
+                      """;
+        UserPromptHandlerResult? handler = JsonSerializer.Deserialize<UserPromptHandlerResult>(json);
+        Assert.NotNull(handler);
+
+        Assert.Null(handler.Default);
+        Assert.Null(handler.Alert);
+        Assert.Null(handler.Confirm);
+        Assert.Null(handler.Prompt);
+        Assert.Null(handler.BeforeUnload);
+        Assert.Equal(UserPromptHandlerType.Accept, handler.File);
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidTypeValueThrows()
+    {
+        string json = """
+                      {
+                        "default": "invalid"
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<UserPromptHandlerResult>(json));
     }
 }

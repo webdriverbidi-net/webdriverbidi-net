@@ -10,13 +10,21 @@ using System.Text.Json.Serialization;
 /// <summary>
 /// Object representing the properties of a window proxy object.
 /// </summary>
-public record struct WindowProxyProperties
+public record WindowProxyProperties
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="WindowProxyProperties"/> class.
+    /// </summary>
+    [JsonConstructor]
+    internal WindowProxyProperties()
+    {
+    }
+
     /// <summary>
     /// Gets the browsing context ID for the window proxy.
     /// </summary>
     [JsonPropertyName("context")]
     [JsonRequired]
     [JsonInclude]
-    public string BrowsingContextId { get; internal set; }
+    public string BrowsingContextId { get; internal set; } = string.Empty;
 }

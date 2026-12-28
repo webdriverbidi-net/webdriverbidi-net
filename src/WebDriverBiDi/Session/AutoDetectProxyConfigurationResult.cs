@@ -5,6 +5,8 @@
 
 namespace WebDriverBiDi.Session;
 
+using System.Text.Json.Serialization;
+
 /// <summary>
 /// Object representing a read only autodetect proxy configuration used by the browser for this session.
 /// </summary>
@@ -13,9 +15,10 @@ public record AutoDetectProxyConfigurationResult : ProxyConfigurationResult
     /// <summary>
     /// Initializes a new instance of the <see cref="AutoDetectProxyConfigurationResult"/> class.
     /// </summary>
-    /// <param name="proxy">The autodetect proxy configuration.</param>
-    internal AutoDetectProxyConfigurationResult(AutoDetectProxyConfiguration proxy)
-        : base(proxy)
+    [JsonConstructor]
+    internal AutoDetectProxyConfigurationResult()
+        : base()
     {
+        this.ProxyType = ProxyType.AutoDetect;
     }
 }

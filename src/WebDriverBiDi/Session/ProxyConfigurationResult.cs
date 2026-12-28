@@ -6,47 +6,62 @@
 namespace WebDriverBiDi.Session;
 
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using WebDriverBiDi.Internal;
+using WebDriverBiDi.JsonConverters;
 
 /// <summary>
 /// Object representing a read-only proxy settings object that is being used by the browser in this session.
 /// </summary>
-public record ProxyConfigurationResult
+[JsonConverter(typeof(DiscriminatedUnionJsonConverter<ProxyConfigurationResult>))]
+[DiscriminatedTypeProperty("proxyType")]
+[DiscriminatedDerivedType(typeof(DirectProxyConfigurationResult), "direct")]
+[DiscriminatedDerivedType(typeof(AutoDetectProxyConfigurationResult), "autodetect")]
+[DiscriminatedDerivedType(typeof(ManualProxyConfigurationResult), "manual")]
+[DiscriminatedDerivedType(typeof(PacProxyConfigurationResult), "pac")]
+[DiscriminatedDerivedType(typeof(SystemProxyConfigurationResult), "system")]
+public abstract record ProxyConfigurationResult
 {
-    private readonly ProxyConfiguration proxy;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="ProxyConfigurationResult"/> class.
     /// </summary>
-    /// <param name="proxy">The <see cref="ProxyConfiguration"/> returned by the new session command.</param>
-    internal ProxyConfigurationResult(ProxyConfiguration proxy)
+    internal ProxyConfigurationResult()
     {
-        this.proxy = proxy;
         this.AdditionalData = ReceivedDataDictionary.EmptyDictionary;
     }
 
     /// <summary>
     /// Gets the type of proxy configuration.
     /// </summary>
-    public ProxyType ProxyType => this.proxy.ProxyType;
+    [JsonPropertyName("proxyType")]
+    [JsonRequired]
+    [JsonInclude]
+    public ProxyType ProxyType { get; internal set; }
 
     /// <summary>
     /// Gets a read-only dictionary of additional properties deserialized with this proxy result.
     /// </summary>
+    [JsonIgnore]
     public ReceivedDataDictionary AdditionalData
     {
         get
         {
-            if (this.proxy.AdditionalData.Count > 0 && field.Count == 0)
+            if (this.SerializableAdditionalData.Count > 0 && field.Count == 0)
             {
-                field = JsonConverterUtilities.ConvertIncomingExtensionData(this.proxy.AdditionalData);
+                field = JsonConverterUtilities.ConvertIncomingExtensionData(this.SerializableAdditionalData);
             }
 
             return field;
         }
-
-        internal set;
     }
+
+    /// <summary>
+    /// Gets or sets additional properties deserialized with this proxy result.
+    /// </summary>
+    [JsonExtensionData]
+    [JsonInclude]
+    internal Dictionary<string, JsonElement> SerializableAdditionalData { get; set; } = [];
 
     /// <summary>
     /// Casts this <see cref="ProxyConfigurationResult"/> to a type-specific proxy configuration result,
@@ -85,16 +100,5 @@ public record ProxyConfigurationResult
 
         result = null;
         return false;
-    }
-
-    /// <summary>
-    /// Gets the underlying proxy configuration as the type-specific proxy configuration type.
-    /// </summary>
-    /// <typeparam name="T">A <see cref="ProxyConfiguration"/> type.</typeparam>
-    /// <returns>The proxy configuration as the type-specific proxy configuration type.</returns>
-    protected T ProxyConfigurationAs<T>()
-        where T : ProxyConfiguration
-    {
-        return (T)this.proxy;
     }
 }

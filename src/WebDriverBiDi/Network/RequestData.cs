@@ -15,8 +15,6 @@ using WebDriverBiDi.JsonConverters;
 /// </summary>
 public record RequestData
 {
-    private List<ReadOnlyHeader>? readOnlyHeaders;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="RequestData"/> class.
     /// </summary>
@@ -70,16 +68,7 @@ public record RequestData
     /// Gets the headers of the request.
     /// </summary>
     [JsonIgnore]
-    public IList<ReadOnlyHeader> Headers
-    {
-        get
-        {
-            // Project once, atomically: the read-only list is built and assigned in a single step so a
-            // concurrent first read (for example from a RunHandlerAsynchronously handler on the thread
-            // pool) can never observe a half-populated list.
-            return (this.readOnlyHeaders ??= this.SerializableHeaders.ConvertAll(header => new ReadOnlyHeader(header))).AsReadOnly();
-        }
-    }
+    public IList<ReadOnlyHeader> Headers => this.SerializableHeaders.AsReadOnly();
 
     /// <summary>
     /// Gets the cookies of the request.
@@ -136,8 +125,8 @@ public record RequestData
     [JsonPropertyName("headers")]
     [JsonRequired]
     [JsonInclude]
-    [JsonConverter(typeof(NonNullElementListJsonConverter<Header>))]
-    internal List<Header> SerializableHeaders { get; set; } = [];
+    [JsonConverter(typeof(NonNullElementListJsonConverter<ReadOnlyHeader>))]
+    internal List<ReadOnlyHeader> SerializableHeaders { get; set; } = [];
 
     /// <summary>
     /// Gets or sets the cookies of the request for serialization purposes.

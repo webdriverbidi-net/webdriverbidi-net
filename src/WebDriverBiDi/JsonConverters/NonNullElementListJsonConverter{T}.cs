@@ -35,13 +35,9 @@ using WebDriverBiDi.Internal;
 /// </para>
 /// <para>
 /// Unlike the library's other inbound-only converters, this one implements serialization rather than
-/// throwing, and must continue to. Of the members it is applied to, exactly one is also serialized:
-/// <c>ManualProxyConfiguration.SerializableNoProxyAddresses</c>, the shim behind
-/// <see cref="Session.ManualProxyConfiguration.NoProxyAddresses"/>, is received as part of a
-/// <see cref="Session.CapabilitiesResult"/> and sent as part of
-/// <see cref="Session.CapabilityRequest.Proxy"/>, so a converter that refused to write would fail every
-/// <c>session.new</c> that configures a manual proxy. Writing is a transparent pass-through, producing
-/// exactly what each element would produce without the converter.
+/// throwing. The library applies it only to members it receives, but a custom module may apply it to a type
+/// that is also sent. Writing is a transparent pass-through, producing exactly what each element would
+/// produce without the converter.
 /// </para>
 /// </remarks>
 public class NonNullElementListJsonConverter<T> : JsonConverter<List<T>>

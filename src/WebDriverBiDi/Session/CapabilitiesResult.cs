@@ -98,58 +98,16 @@ public record CapabilitiesResult
     /// <summary>
     /// Gets the behavior of the session for unhandled user prompts.
     /// </summary>
-    [JsonIgnore]
-    public UserPromptHandlerResult? UnhandledPromptBehavior
-    {
-        get
-        {
-            if (this.SerializableUnhandledPromptBehavior is not null && field is null)
-            {
-                field = new UserPromptHandlerResult(this.SerializableUnhandledPromptBehavior);
-            }
-
-            return field;
-        }
-    }
+    [JsonPropertyName("unhandledPromptBehavior")]
+    [JsonInclude]
+    public UserPromptHandlerResult? UnhandledPromptBehavior { get; internal set; }
 
     /// <summary>
     /// Gets the proxy used by this session.
     /// </summary>
-    [JsonIgnore]
-    public ProxyConfigurationResult? Proxy
-    {
-        get
-        {
-            if (this.SerializableProxy is not null && field is null)
-            {
-                field = this.SerializableProxy.ProxyType switch
-                {
-                    ProxyType.Direct => new DirectProxyConfigurationResult((DirectProxyConfiguration)this.SerializableProxy),
-                    ProxyType.System => new SystemProxyConfigurationResult((SystemProxyConfiguration)this.SerializableProxy),
-                    ProxyType.AutoDetect => new AutoDetectProxyConfigurationResult((AutoDetectProxyConfiguration)this.SerializableProxy),
-                    ProxyType.ProxyAutoConfig => new PacProxyConfigurationResult((PacProxyConfiguration)this.SerializableProxy),
-                    ProxyType.Manual => new ManualProxyConfigurationResult((ManualProxyConfiguration)this.SerializableProxy),
-                    _ => null,
-                };
-            }
-
-            return field;
-        }
-    }
-
-    /// <summary>
-    /// Gets or sets the proxy used for this session.
-    /// </summary>
     [JsonPropertyName("proxy")]
     [JsonInclude]
-    internal ProxyConfiguration? SerializableProxy { get; set; }
-
-    /// <summary>
-    /// Gets or sets the behavior of the session for unhandled user prompts.
-    /// </summary>
-    [JsonPropertyName("unhandledPromptBehavior")]
-    [JsonInclude]
-    internal UserPromptHandler? SerializableUnhandledPromptBehavior { get; set; }
+    public ProxyConfigurationResult? Proxy { get; internal set; }
 
     /// <summary>
     /// Gets or sets the dictionary containing additional, un-enumerated capabilities for deserialization purposes.

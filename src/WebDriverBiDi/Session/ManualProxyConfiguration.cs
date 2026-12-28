@@ -6,7 +6,6 @@
 namespace WebDriverBiDi.Session;
 
 using System.Text.Json.Serialization;
-using WebDriverBiDi.JsonConverters;
 
 /// <summary>
 /// Object representing a manual proxy to be used by the browser.
@@ -16,11 +15,15 @@ public class ManualProxyConfiguration : ProxyConfiguration
     /// <summary>
     /// Initializes a new instance of the <see cref="ManualProxyConfiguration"/> class.
     /// </summary>
-    [JsonConstructor]
     public ManualProxyConfiguration()
-        : base(ProxyType.Manual)
     {
     }
+
+    /// <summary>
+    /// Gets the type of proxy configuration.
+    /// </summary>
+    [JsonPropertyName("proxyType")]
+    public override string ProxyType => "manual";
 
     /// <summary>
     /// Gets or sets the address to be used to proxy HTTP commands.
@@ -70,20 +73,17 @@ public class ManualProxyConfiguration : ProxyConfiguration
     /// This property is optional in the protocol, and omitting it has the same meaning as sending an
     /// empty array: the bypass list is the addresses this member names, and naming none is the same as
     /// naming nothing. An empty list therefore means "not specified": the property is omitted from the
-    /// JSON payload entirely. Add entries to the list to populate it. When this configuration is read
-    /// back from a session's capabilities, a payload that omits the member and one that sends an empty
-    /// array both produce an empty list.
+    /// JSON payload entirely. Add entries to the list to populate it.
     /// </remarks>
     [JsonIgnore]
     public List<string> NoProxyAddresses { get; } = [];
 
     /// <summary>
-    /// Gets or sets the list of addresses to be bypassed by the proxy, for serialization purposes.
+    /// Gets the list of addresses to be bypassed by the proxy, for serialization purposes.
     /// </summary>
     [JsonPropertyName("noProxy")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    [JsonConverter(typeof(NonNullElementListJsonConverter<string>))]
     internal List<string>? SerializableNoProxyAddresses
     {
         get
@@ -94,18 +94,6 @@ public class ManualProxyConfiguration : ProxyConfiguration
             }
 
             return this.NoProxyAddresses;
-        }
-
-        set
-        {
-            // This type is sent as a capability request and received back in a session's capabilities,
-            // so the shim is assignable as well as readable; the public list is the single storage in
-            // both directions.
-            this.NoProxyAddresses.Clear();
-            if (value is not null)
-            {
-                this.NoProxyAddresses.AddRange(value);
-            }
         }
     }
 }

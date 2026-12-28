@@ -50,6 +50,35 @@ public class ProxyConfigurationResultTests
         Assert.Null(proxyConfig);
     }
 
+    [Fact]
+    public void TestDeserializeWithNonObjectJsonThrows()
+    {
+        string json = @"""proxyType""";
+        Assert.Contains("must be an object", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ProxyConfigurationResult>(json)).Message);
+    }
+
+    [Fact]
+    public void TestDeserializeWithInvalidProxyTypeThrows()
+    {
+        string json = """
+                      {
+                        "proxyType": "invalid"
+                      }
+                      """;
+        Assert.Contains("JSON for 'ProxyConfigurationResult' proxyType property contains unknown value 'invalid'", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ProxyConfigurationResult>(json)).Message);
+    }
+
+    [Fact]
+    public void TestDeserializeWithNonStringProxyTypeThrows()
+    {
+        string json = """
+                      {
+                        "proxyType": {}
+                      }
+                      """;
+        Assert.Contains("must be a string", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ProxyConfigurationResult>(json)).Message);
+    }
+
     // The ProxyConfigurationResult constructor is internal, so an instance is obtained the way a consumer
     // gets one: by deserializing the capabilities of a session.
     private static ProxyConfigurationResult DeserializeManualProxy()

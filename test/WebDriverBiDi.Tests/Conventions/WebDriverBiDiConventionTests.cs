@@ -935,6 +935,10 @@ public class WebDriverBiDiConventionTests
         [
             typeof(Network.Cookie),
             typeof(Network.RequestData),
+            typeof(Network.ReadOnlyHeader),
+            typeof(Session.ProxyConfigurationResult),
+            typeof(Session.ManualProxyConfigurationResult),
+            typeof(Session.UserPromptHandlerResult),
             typeof(BrowsingContext.BrowsingContextInfo),
             typeof(Script.NodeProperties),
             typeof(Script.StackTrace),
@@ -949,10 +953,7 @@ public class WebDriverBiDiConventionTests
 
         Type[] sentAndReceived =
         [
-            typeof(Network.Header),
             typeof(Network.BytesValue),
-            typeof(Session.UserPromptHandler),
-            typeof(Session.ProxyConfiguration),
         ];
         foreach (Type type in sentAndReceived)
         {

@@ -15,9 +15,13 @@ public class AutoDetectProxyConfiguration : ProxyConfiguration
     /// <summary>
     /// Initializes a new instance of the <see cref="AutoDetectProxyConfiguration"/> class.
     /// </summary>
-    [JsonConstructor]
     public AutoDetectProxyConfiguration()
-        : base(ProxyType.AutoDetect)
     {
     }
+
+    /// <summary>
+    /// Gets the type of proxy configuration.
+    /// </summary>
+    [JsonPropertyName("proxyType")]
+    public override string ProxyType => "autodetect";
 }
