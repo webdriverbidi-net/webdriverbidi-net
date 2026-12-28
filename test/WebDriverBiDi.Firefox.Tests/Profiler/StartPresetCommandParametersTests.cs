@@ -37,7 +37,7 @@ public class StartPresetCommandParametersTests
     [Fact]
     public void TestCanSerializeParametersWithActiveBrowsingContext()
     {
-        StartPresetCommandParameters properties = new("web-developer") { ActiveBrowsingContextId = "myContext" };
+        StartPresetCommandParameters properties = new("web-developer") { ActiveContextId = "myContext" };
         string json = JsonSerializer.Serialize(properties, this.options);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(2, serialized.Count);

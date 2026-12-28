@@ -16,7 +16,7 @@ public record ResumedEventArgs : WebDriverBiDiEventArgs
     /// Initializes a new instance of the <see cref="ResumedEventArgs"/> class.
     /// </summary>
     [JsonConstructor]
-    internal ResumedEventArgs()
+    public ResumedEventArgs()
     {
     }
 

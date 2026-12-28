@@ -59,7 +59,7 @@ public class ProfilerModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ProfilerModule module = new(driver);
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
-        StartOptionsCommandParameters parameters = new(1000, 5) { ActiveBrowsingContextId = "myContext" };
+        StartOptionsCommandParameters parameters = new(1000, 5) { ActiveContextId = "myContext" };
         parameters.Features.Add("js");
         parameters.Threads.Add("GeckoMain");
 

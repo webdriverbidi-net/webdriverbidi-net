@@ -122,7 +122,7 @@ public static class VendorExtensionsSamples
         await debugging.SetDebuggerEnabledAsync(
             new SetDebuggerEnabledCommandParameters { IsDebuggerEnabled = true, BrowsingContextIds = { contextId } });
         await debugging.SetBreakpointAsync(
-            new SetBreakpointCommandParameters(new BreakpointLocation("https://example.com/app.js", 12)));
+            new SetBreakpointCommandParameters(12, "https://example.com/app.js"));
 
         // The script pauses at the breakpoint, so do not await the evaluation yet
         Task<EvaluateResult> evaluation = driver.Script.EvaluateAsync(

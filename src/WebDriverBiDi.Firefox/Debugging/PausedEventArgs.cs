@@ -17,7 +17,7 @@ public record PausedEventArgs : WebDriverBiDiEventArgs
     /// Initializes a new instance of the <see cref="PausedEventArgs"/> class.
     /// </summary>
     [JsonConstructor]
-    internal PausedEventArgs()
+    public PausedEventArgs()
     {
     }
 

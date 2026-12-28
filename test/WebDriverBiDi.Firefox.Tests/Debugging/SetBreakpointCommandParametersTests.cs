@@ -15,14 +15,14 @@ public class SetBreakpointCommandParametersTests
     [Fact]
     public void TestCommandName()
     {
-        SetBreakpointCommandParameters properties = new(new BreakpointLocation("https://example.com/script.js", 10));
+        SetBreakpointCommandParameters properties = new(10, "https://example.com/script.js");
         Assert.Equal("moz:debugging.setBreakpoint", properties.MethodName);
     }
 
     [Fact]
     public void TestCanSerializeParameters()
     {
-        SetBreakpointCommandParameters properties = new(new BreakpointLocation("https://example.com/script.js", 10));
+        SetBreakpointCommandParameters properties = new(10, "https://example.com/script.js");
         string json = JsonSerializer.Serialize(properties, this.options);
         JObject serialized = JObject.Parse(json);
         Assert.Single(serialized);
@@ -48,7 +48,7 @@ public class SetBreakpointCommandParametersTests
     [Fact]
     public void TestCanSerializeParametersWithColumn()
     {
-        SetBreakpointCommandParameters properties = new(new BreakpointLocation("https://example.com/script.js", 10) { ColumnNumber = 4 });
+        SetBreakpointCommandParameters properties = new(10, "https://example.com/script.js") { ColumnNumber = 4 };
         string json = JsonSerializer.Serialize(properties, this.options);
         JObject serialized = JObject.Parse(json);
         Assert.Single(serialized);
@@ -75,5 +75,21 @@ public class SetBreakpointCommandParametersTests
         Assert.NotNull(column);
         Assert.Equal(JTokenType.Integer, column.Type);
         Assert.Equal(4UL, column.Value<ulong>());
+    }
+
+    [Fact]
+    public void TestCanSerializeParametersWithChangedProperties()
+    {
+        SetBreakpointCommandParameters properties = new(10, "https://example.com/script.js")
+        {
+            LineNumber = 20,
+            Url = "https://example.com/other.js",
+        };
+        JObject serialized = JObject.Parse(JsonSerializer.Serialize(properties, this.options));
+        JObject? location = serialized["location"] as JObject;
+        Assert.NotNull(location);
+        Assert.Equal(2, location.Count);
+        Assert.Equal(20UL, location["line"]?.Value<ulong>());
+        Assert.Equal("https://example.com/other.js", location["url"]?.Value<string>());
     }
 }
