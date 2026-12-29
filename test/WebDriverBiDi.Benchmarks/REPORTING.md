@@ -56,6 +56,10 @@ The comparator opens its report with a warning when it detects that, and
 the deltas below such a warning are not a like-for-like comparison. The
 `Allocated` column is hardware-independent either way.
 
+The comparator also warns when the run and the baseline used different .NET
+versions, ignoring patch releases. A new runtime can change allocations as well
+as times, so no delta below that warning is a like-for-like comparison.
+
 ## Baselines
 
 ### What is the baseline?
@@ -128,6 +132,7 @@ Update the baseline when:
   board.
 - The comparator reports a CPU mismatch, and the baseline's CPU is no longer
   one the pool commonly hands out.
+- The benchmarks move to a new .NET version, which the comparator also reports.
 - The benchmark set itself has changed substantially: benchmarks added,
   removed, or renamed. New benchmarks render as `(new)` until the baseline is
   refreshed; a rename produces both a `(new)` row for the new name and a

@@ -227,65 +227,63 @@ workflow runs it on every PR that touches the main library or the
 benchmarks themselves, posting a per-benchmark delta table as a PR comment
 relative to a committed baseline.
 
-The numbers below are a sample taken on 2026-09-08 on one Apple Silicon
-development machine; the CommandExecutionBenchmarks rows were retaken on
-2026-09-12 on the same machine and toolchain, after a change to how a command
-waits for its response. They are **not representative**: absolute figures move with
-hardware, OS, runtime version and machine load, and the CI runner
-(`ubuntu-latest`, x64) is the reference hardware for the committed baseline. Use
-them to see the shape of the costs, not to predict your own. See
+The numbers below are a sample taken on 2026-12-29 on one Apple Silicon
+development machine, running on battery power. They are **not representative**:
+absolute figures move with hardware, OS, runtime version and machine load, and the
+CI runner (`ubuntu-latest`, x64) is the reference hardware for the committed
+baseline. Use them to see the shape of the costs, not to predict your own. See
 [REPORTING.md](test/WebDriverBiDi.Benchmarks/REPORTING.md) for how to interpret
 results and operate the baseline workflow.
 
 **Runtime environment**
-- BenchmarkDotNet 0.15.8
-- macOS Tahoe 26.6.2 (Darwin 25.6.0)
+- BenchmarkDotNet 0.16.0-preview.2
+- macOS 27.3.1 (Darwin 27.3.0)
 - Apple M5 Max, 18 physical / 18 logical cores
-- .NET SDK 10.0.400, .NET 10.0.11 runtime, Arm64 RyuJIT (armv8.0-a)
+- .NET SDK 11.0.100, .NET 11.0.0 runtime, Arm64 RyuJIT (armv8.0-a)
 
 **CommandProcessingBenchmarks** — command object creation overhead
 
 | Method                          | Mean       | Allocated |
 |-------------------------------- |-----------:|----------:|
-| CreateSimpleCommand             |    7.10 ns |     144 B |
-| CreateComplexCommand            |   13.15 ns |     232 B |
-| CreateNetworkInterceptCommand   |   38.02 ns |     480 B |
-| CreateScriptEvaluateCommand     |    9.82 ns |     176 B |
-| CreateScriptCallFunctionCommand |   36.11 ns |     424 B |
+| CreateSimpleCommand             |    8.78 ns |     144 B |
+| CreateComplexCommand            |   15.19 ns |     232 B |
+| CreateNetworkInterceptCommand   |   40.95 ns |     464 B |
+| CreateScriptEvaluateCommand     |   11.57 ns |     176 B |
+| CreateScriptCallFunctionCommand |   41.18 ns |     424 B |
 
 **SerializationBenchmarks** — JSON serialization/deserialization of protocol messages
 
 | Method                         | Mean         | Allocated |
 |------------------------------- |-------------:|----------:|
-| SerializeCommandParameters     |    170.12 ns |     704 B |
-| DeserializeCommandResult       |     96.04 ns |     320 B |
-| DeserializeNetworkEvent        |  1,998.92 ns |   3,088 B |
-| DeserializeSimpleRemoteValue   |    271.84 ns |     208 B |
-| DeserializeComplexRemoteValue  |  1,949.32 ns |   1,024 B |
+| SerializeCommandParameters     |    164.68 ns |     520 B |
+| DeserializeCommandResult       |     94.32 ns |     320 B |
+| DeserializeNetworkEvent        |  1,836.43 ns |   3,072 B |
+| DeserializeSimpleRemoteValue   |    249.37 ns |     208 B |
+| DeserializeComplexRemoteValue  |    995.77 ns |   1,024 B |
 
 **PendingCommandCollectionBenchmarks** — transport pending-command bookkeeping
 
 | Method                  | Mean      | Allocated |
 |------------------------ |----------:|----------:|
-| AddRemovePendingCommand |  47.25 ns |      48 B |
+| AddRemovePendingCommand |  56.67 ns |      48 B |
 
 **EventDispatchBenchmarks** — `ObservableEventSource<T>.NotifyObserversAsync` dispatch cost
 
 | Method               | ObserverCount | Mean         | Allocated |
 |--------------------- |-------------- |-------------:|----------:|
-| NotifyObservers      | 1             |     19.44 ns |       0 B |
-| NotifyAsyncObservers | 1             |    312.73 ns |     304 B |
-| NotifyObservers      | 4             |     72.87 ns |       0 B |
-| NotifyAsyncObservers | 4             |  1,217.97 ns |   1,216 B |
-| NotifyObservers      | 16            |    241.06 ns |       0 B |
-| NotifyAsyncObservers | 16            |  4,952.73 ns |   4,864 B |
+| NotifyObservers      | 1             |     22.08 ns |       0 B |
+| NotifyAsyncObservers | 1             |    348.49 ns |     296 B |
+| NotifyObservers      | 4             |     60.80 ns |       0 B |
+| NotifyAsyncObservers | 4             |  1,441.49 ns |   1,184 B |
+| NotifyObservers      | 16            |    207.79 ns |       0 B |
+| NotifyAsyncObservers | 16            |  5,775.70 ns |   4,736 B |
 
 **CommandExecutionBenchmarks** — end-to-end `BiDiDriver.ExecuteCommandAsync` round trip via echo connection
 
 | Method                                       | Mean        | Allocated |
 |--------------------------------------------- |------------:|----------:|
-| ExecuteCommandRoundTrip                      | 3,746.84 ns |   2,576 B |
-| ExecuteCommandRoundTripWithCancellationToken | 3,946.66 ns |   2,656 B |
+| ExecuteCommandRoundTrip                      | 3,533.52 ns |   2,491 B |
+| ExecuteCommandRoundTripWithCancellationToken | 3,712.49 ns |   2,498 B |
 
 The second method makes the same call with a `CancellationToken`, which is the
 shape [BIDI004 and BIDI013](docs/articles/advanced/analyzers.md) ask callers to
