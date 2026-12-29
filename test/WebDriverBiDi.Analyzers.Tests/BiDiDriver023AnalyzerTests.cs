@@ -2216,4 +2216,51 @@ public class BiDiDriver023AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a handler registered more than once is reported once, and that a registration judged by another rule
+    /// text still gets its own report.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task HandlerRegisteredTwice_ReportsEachProblemOnce()
+    {
+        string testCode = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private readonly BiDiDriver driver = new BiDiDriver();
+
+                    public void TestMethod(BiDiDriver second)
+                    {
+                        this.driver.Log.OnEntryAdded.AddObserver(HandleEntry);
+                        second.Log.OnEntryAdded.AddObserver(this.HandleEntry);
+                        second.Log.OnEntryAdded.AddObserver(this.HandleEntryAsync);
+                        second.Log.OnEntryAdded.AddObserver(this.HandleEntryAsync, ObservableEventHandlerOptions.RunHandlerAsynchronously);
+                    }
+
+                    private void HandleEntry(EntryAddedEventArgs e)
+                    {
+                        {|#0:BAD|};
+                    }
+
+                    private Task HandleEntryAsync(EntryAddedEventArgs e)
+                    {
+                        {|#1:BAD|};
+                        return Task.CompletedTask;
+                    }
+                }
+            }
+            """.Replace("BAD", "this.driver.BrowsingContext.GetTreeAsync()", StringComparison.Ordinal);
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver023_ModuleCommandInEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithArguments("GetTreeAsync");
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(testCode, expected.WithLocation(0), expected.WithLocation(1), expected.WithLocation(1));
+    }
 }

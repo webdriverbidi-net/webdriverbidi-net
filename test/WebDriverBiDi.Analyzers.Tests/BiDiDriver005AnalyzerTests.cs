@@ -4240,4 +4240,74 @@ public class BiDiDriver005AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a consumer's extension member called on the session module, which may subscribe through it, stops the
+    /// driver from being judged, however the module is reached.
+    /// </summary>
+    /// <param name="subscribe">The statements that call the extension member.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await driver.Session.SubscribeToLogAsync();")]
+    [InlineData("await driver.Session!.SubscribeToLogAsync();")]
+    [InlineData("await (driver?.Session.SubscribeToLogAsync() ?? Task.CompletedTask);")]
+    [InlineData("await (driver.Session?.SubscribeToLogAsync() ?? Task.CompletedTask);")]
+    [InlineData("Func<Task> subscribe = driver.Session.SubscribeToLogAsync; await subscribe();")]
+    [InlineData("SessionModule session = driver.Session; await session.SubscribeToLogAsync();")]
+    [InlineData("SessionModule? session = driver?.Session; await (session?.SubscribeToLogAsync() ?? Task.CompletedTask);")]
+    public async Task ExtensionMemberCalledOnSessionModule_NoDiagnostic(string subscribe)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(
+            CreateExtensionSource($"driver.Log.OnEntryAdded.AddObserver(e => {{ }}); {subscribe}"));
+    }
+
+    /// <summary>
+    /// Tests that an extension method called on another driver's session module, on another module, or on no variable
+    /// says nothing about the driver, and that the library's own commands do not either.
+    /// </summary>
+    /// <param name="statements">The statements after the observer.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("BiDiDriver other = new BiDiDriver(); await other.Session.SubscribeToLogAsync();")]
+    [InlineData("await Create().Session.SubscribeToLogAsync();")]
+    [InlineData("driver.Log.Describe();")]
+    [InlineData("await driver.Session.StatusAsync(); SessionModule session = driver.Session; await session.StatusAsync();")]
+    public async Task ExtensionMemberCalledElsewhere_ReportsWarning(string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(
+            CreateExtensionSource($"{{|#0:driver.Log.OnEntryAdded.AddObserver(e => {{ }})|}}; {statements}"),
+            new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("log.entryAdded"));
+    }
+
+    private static string CreateExtensionSource(string statements)
+    {
+        return $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public static class ModuleExtensions
+                {
+                    public static Task SubscribeToLogAsync(this SessionModule session) => session.SubscribeAsync(new SubscribeCommandParameters("log.entryAdded"));
+
+                    public static string Describe(this LogModule log) => log.ModuleName;
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        {{statements}}
+                    }
+
+                    private static BiDiDriver Create() => new BiDiDriver();
+                }
+            }
+            """;
+    }
 }

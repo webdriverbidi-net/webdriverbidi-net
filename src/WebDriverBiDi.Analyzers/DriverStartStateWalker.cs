@@ -234,7 +234,7 @@ internal sealed class DriverStartStateWalker
     /// </summary>
     /// <param name="symbol">The symbol a member access binds to, if any.</param>
     /// <returns><see langword="true"/> if the symbol extends the type it is used on; otherwise <see langword="false"/>.</returns>
-    private static bool IsExtensionMember(ISymbol? symbol)
+    internal static bool IsExtensionMember(ISymbol? symbol)
     {
         // The compiler places the members of an extension block in a type of its own kind, and does not call its
         // methods extension methods.
