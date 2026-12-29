@@ -595,4 +595,69 @@ public class BiDiDriver042AnalyzerTests
         testState.TestState.AnalyzerConfigFiles.Add(("/.globalconfig", globalConfig));
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>
+    /// Tests that a type <c>[JsonDerivedType]</c> names on a registered type needs no attribute of its own, and that one
+    /// it names on a type no context reaches does.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AotEnabled_DerivedTypesOfRegisteredType_ReportsOnlyTheUnreached()
+    {
+        string testCode = """
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record CustomResult : CommandResult;
+
+                [JsonDerivedType(typeof(NamedParameters))]
+                [JsonDerivedType(typeof(TaggedParameters), "tagged")]
+                [JsonDerivedType(null!)]
+                public abstract class RegisteredBase : CommandParameters<CustomResult>
+                {
+                    public override string MethodName => "custom.registered";
+                }
+
+                public class NamedParameters : RegisteredBase
+                {
+                }
+
+                public class TaggedParameters : RegisteredBase
+                {
+                }
+
+                public class {|#0:UnnamedParameters|} : RegisteredBase
+                {
+                }
+
+                [JsonDerivedType(typeof(UnreachedParameters))]
+                public abstract class UnregisteredBase : CommandParameters<CustomResult>
+                {
+                    public override string MethodName => "custom.unregistered";
+                }
+
+                public class {|#1:UnreachedParameters|} : UnregisteredBase
+                {
+                }
+
+                [JsonSerializable(typeof(RegisteredBase))]
+                [JsonSerializable(typeof(CustomResult))]
+                public abstract partial class CustomContext : JsonSerializerContext
+                {
+                    protected CustomContext()
+                        : base(null)
+                    {
+                    }
+                }
+            }
+            """;
+
+        await VerifyAsync(
+            testCode,
+            "is_global = true\nbuild_property.EnableAotAnalyzer = true\n",
+            Expect("UnnamedParameters", "a command parameters type"),
+            Expect("UnreachedParameters", "a command parameters type", 1));
+    }
 }

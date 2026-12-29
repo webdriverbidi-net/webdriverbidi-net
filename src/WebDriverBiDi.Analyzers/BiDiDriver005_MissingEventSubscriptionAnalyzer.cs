@@ -169,9 +169,18 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     private static System.Collections.Generic.HashSet<string> FindDriversThatMayBeSubscribedElsewhere(SyntaxNode body, SemanticModel semanticModel)
     {
         System.Collections.Generic.HashSet<string> escapedNames = DriverStartStateWalker.FindDriversWithUnknownStartedState(body, semanticModel);
-        System.Collections.Generic.HashSet<string>? escapedLocals = null;
         foreach (SyntaxNode node in AnalyzerSymbolHelpers.GetBodyDescendantNodes(body))
         {
+            // A consumer's extension member may subscribe through the module: driver.Session.SubscribeToLogAsync().
+            if (node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax
+                && DriverStartStateWalker.IsExtensionMember(semanticModel.GetSymbolInfo(node).Symbol)
+                && AnalyzerSymbolHelpers.IsLibraryTypeNamed(semanticModel.GetTypeInfo(EventSubscriptionReader.GetReceiver((ExpressionSyntax)node)!).Type, "SessionModule")
+                && AnalyzerSymbolHelpers.GetMemberChainRoot((ExpressionSyntax)node, out _) is { } root)
+            {
+                escapedNames.Add(root.Identifier.ValueText);
+                continue;
+            }
+
             // The read of the module (`driver.Session`, or `.Session` in `driver?.Session`) and the expression whose
             // value is the module: the member access itself, or the whole conditional access when the binding is its
             // entire non-null branch. A binding with more after it (`driver?.Session.StatusAsync()`) yields some other
@@ -203,17 +212,10 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            bool sessionEscapes;
-            if (AnalyzerSymbolHelpers.PeelExpressionWrappers(sessionRead).Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax alias })
-            {
-                escapedLocals ??= AnalyzerSymbolHelpers.FindVariablesHandedToOtherCode(body);
-                sessionEscapes = escapedLocals.Contains(alias.Identifier.ValueText);
-            }
-            else
-            {
-                sessionEscapes = AnalyzerSymbolHelpers.IsHandedToOtherCode(sessionRead);
-            }
-
+            // The names collected for drivers hold every other local handed on too, or given an extension method's call.
+            bool sessionEscapes = AnalyzerSymbolHelpers.PeelExpressionWrappers(sessionRead).Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax alias }
+                ? escapedNames.Contains(alias.Identifier.ValueText)
+                : AnalyzerSymbolHelpers.IsHandedToOtherCode(sessionRead);
             if (sessionEscapes)
             {
                 escapedNames.Add(driverIdentifier.Identifier.ValueText);

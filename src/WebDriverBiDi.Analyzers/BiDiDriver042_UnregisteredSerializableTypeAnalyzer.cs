@@ -82,7 +82,8 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
                 commandParametersType,
                 compilation.GetTypeByMetadataName("WebDriverBiDi.CommandParameters`1")!,
                 compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonSerializerContext")!,
-                compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonSerializableAttribute")!);
+                compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonSerializableAttribute")!,
+                compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonDerivedTypeAttribute")!);
 
             // Each type the project must register, with the kind of type it is, and each type a context names.
             ConcurrentDictionary<INamedTypeSymbol, string> requiredTypes = new(SymbolEqualityComparer.Default);
@@ -96,7 +97,7 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
                 OperationKind.Invocation);
             compilationStart.RegisterCompilationEndAction(endContext =>
             {
-                HashSet<ITypeSymbol> reachableTypes = GetReachableTypes(registeredTypes.Keys, compilation);
+                HashSet<ITypeSymbol> reachableTypes = GetReachableTypes(registeredTypes.Keys, compilation, types);
                 foreach (KeyValuePair<INamedTypeSymbol, string> required in requiredTypes.Where(required => !reachableTypes.Contains(required.Key)))
                 {
                     endContext.ReportDiagnostic(Diagnostic.Create(Rule, required.Key.Locations[0], required.Key.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat), required.Value));
@@ -107,17 +108,19 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
 
     /// <summary>
     /// Gets every type a context's registered roots give metadata for: the roots, the element types of arrays, the type
-    /// arguments of generic types, and the types of the properties of the project's own types, base types included.
+    /// arguments of generic types, the types <c>[JsonDerivedType]</c> names, and the types of the properties of the
+    /// project's own types, base types included.
     /// </summary>
     /// <param name="registeredTypes">The types the project's contexts name.</param>
     /// <param name="compilation">The compilation.</param>
+    /// <param name="types">The library and serializer types.</param>
     /// <returns>The reachable types.</returns>
     /// <remarks>
     /// The source generator produces metadata for everything reachable from its roots, so a type a registered type
     /// holds needs no attribute of its own. Every property is followed, whether or not the serializer writes it, so the
     /// set may hold more than the generator does; that can only miss a report, never make one.
     /// </remarks>
-    private static HashSet<ITypeSymbol> GetReachableTypes(IEnumerable<ITypeSymbol> registeredTypes, Compilation compilation)
+    private static HashSet<ITypeSymbol> GetReachableTypes(IEnumerable<ITypeSymbol> registeredTypes, Compilation compilation, LibraryTypes types)
     {
         HashSet<ITypeSymbol> reachable = new(SymbolEqualityComparer.Default);
         Stack<ITypeSymbol> pending = new(registeredTypes);
@@ -143,6 +146,11 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
             foreach (ITypeSymbol typeArgument in named.TypeArguments)
             {
                 pending.Push(typeArgument);
+            }
+
+            foreach (ITypeSymbol derivedType in GetTypesNamedByAttribute(named, types.DerivedTypeAttribute))
+            {
+                pending.Push(derivedType);
             }
 
             for (INamedTypeSymbol? current = named; current is not null && IsDeclaredIn(current, compilation); current = current.BaseType)
@@ -171,16 +179,9 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
     {
         if (DerivesFrom(type, types.SerializerContext))
         {
-            // The attribute's only constructor takes the type, which code under edit may leave null, or leave out
-            // altogether while the argument is still being typed.
-            foreach (AttributeData attribute in type.GetAttributes())
+            foreach (ITypeSymbol registeredType in GetTypesNamedByAttribute(type, types.SerializableAttribute))
             {
-                if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, types.SerializableAttribute)
-                    && attribute.ConstructorArguments.Length > 0
-                    && attribute.ConstructorArguments[0].Value is ITypeSymbol registeredType)
-                {
-                    registeredTypes.TryAdd(registeredType, 0);
-                }
+                registeredTypes.TryAdd(registeredType, 0);
             }
 
             return;
@@ -204,6 +205,19 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
                 requiredTypes.TryAdd(resultType, "a command result type");
             }
         }
+    }
+
+    /// <summary>
+    /// Gets the types a type's attributes of one class name in their first argument.
+    /// </summary>
+    private static IEnumerable<ITypeSymbol> GetTypesNamedByAttribute(INamedTypeSymbol type, INamedTypeSymbol attributeClass)
+    {
+        // Every constructor of the attributes read here takes the type first, which code under edit may leave null, or
+        // leave out altogether while the argument is still being typed.
+        return type.GetAttributes()
+            .Where(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, attributeClass) && attribute.ConstructorArguments.Length > 0)
+            .Select(attribute => attribute.ConstructorArguments[0].Value)
+            .OfType<ITypeSymbol>();
     }
 
     private static void CollectEventPayloadType(IInvocationOperation invocation, Compilation compilation, ConcurrentDictionary<INamedTypeSymbol, string> requiredTypes)
@@ -243,12 +257,13 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
 
     private sealed class LibraryTypes
     {
-        public LibraryTypes(INamedTypeSymbol commandParameters, INamedTypeSymbol commandParametersOfResult, INamedTypeSymbol serializerContext, INamedTypeSymbol serializableAttribute)
+        public LibraryTypes(INamedTypeSymbol commandParameters, INamedTypeSymbol commandParametersOfResult, INamedTypeSymbol serializerContext, INamedTypeSymbol serializableAttribute, INamedTypeSymbol derivedTypeAttribute)
         {
             this.CommandParameters = commandParameters;
             this.CommandParametersOfResult = commandParametersOfResult;
             this.SerializerContext = serializerContext;
             this.SerializableAttribute = serializableAttribute;
+            this.DerivedTypeAttribute = derivedTypeAttribute;
         }
 
         public INamedTypeSymbol CommandParameters { get; }
@@ -258,5 +273,7 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
         public INamedTypeSymbol SerializerContext { get; }
 
         public INamedTypeSymbol SerializableAttribute { get; }
+
+        public INamedTypeSymbol DerivedTypeAttribute { get; }
     }
 }

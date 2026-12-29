@@ -98,13 +98,23 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
 
-        context.RegisterSyntaxNodeAction(AnalyzeInvocation, SyntaxKind.InvocationExpression);
+        context.RegisterSyntaxNodeAction(AnalyzeFile, SyntaxKind.CompilationUnit);
     }
 
-    private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
+    private static void AnalyzeFile(SyntaxNodeAnalysisContext context)
     {
-        InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
+        // The file is read as a whole because one handler may be registered more than once, and what it does is
+        // reported once. A diagnostic is told apart by its text, which gives its place and its message.
+        HashSet<string> reported = new(StringComparer.Ordinal);
+        foreach (InvocationExpressionSyntax invocation in context.Node.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
+            AnalyzeInvocation(context, invocation, reported);
+        }
+    }
 
+    private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax invocation, HashSet<string> reported)
+    {
         // The receiver may be reached through a conditional access: observable?.AddObserver(handler).
         if (AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText is not ("AddObserver" or "AddDataCollector"))
         {
@@ -160,7 +170,6 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
         Func<SyntaxNode, bool> runsBeforeFirstYield = asyncHandler ? AnalyzerSymbolHelpers.GetRunsBeforeFirstYield(handlerBody) : static _ => true;
         DiagnosticDescriptor rule = collectorFilter ? CollectorFilterRule : !optionPresent ? Rule : asyncHandler ? BeforeFirstAwaitRule : SynchronousBodyRule;
         IEnumerable<HandlerOperation> moduleCommands = FindModuleCommandInvocations(semanticModel, handlerBody);
-        HashSet<string> namesReportedAtHandlerArgument = new(StringComparer.Ordinal);
         foreach (HandlerOperation command in moduleCommands)
         {
             SyntaxNode node = command.Node;
@@ -170,16 +179,13 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
                 continue;
             }
 
-            // Reports at the handler argument share a location, so a second of the same name would be a duplicate.
-            if (reportAtHandlerArgument && !namesReportedAtHandlerArgument.Add(command.Name))
-            {
-                continue;
-            }
-
             Location location = reportAtHandlerArgument ? handlerArgument.GetLocation() : node.GetLocation();
             ImmutableDictionary<string, string?>? properties = asyncHandler && beforeFirstYield ? AnalyzerSymbolHelpers.RunsBeforeFirstAwaitProperties : null;
             Diagnostic diagnostic = Diagnostic.Create(rule, location, properties, command.Name);
-            context.ReportDiagnostic(diagnostic);
+            if (reported.Add(diagnostic.ToString()))
+            {
+                context.ReportDiagnostic(diagnostic);
+            }
         }
     }
 
