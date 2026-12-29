@@ -660,21 +660,34 @@ internal static class DisposalStateWalker
         // against the state as it stands and the disposal is applied afterwards. A using *declaration*
         // needs none of this: it disposes at the end of the enclosing block, after every statement the
         // walk can reach, and it arrives here as an ordinary variable declaration.
-        if (usingStatement.Declaration is not null)
+        foreach (SyntaxNode resource in GetUsingResources(usingStatement))
         {
-            TrackDeclarations(usingStatement.Declaration, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+            ProcessNode(resource, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
         }
 
         ProcessNode(usingStatement.Statement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
 
-        // `await using (driver) { ... }` over an already-declared driver leaves it disposed for the
-        // statements that follow. The variable a using statement declares itself goes out of scope here,
-        // so marking it disposed can never report anything.
-        if (usingStatement.Expression is IdentifierNameSyntax resourceIdentifier &&
-            disposedStatus.ContainsKey(resourceIdentifier.Identifier.ValueText))
+        // `await using (driver) { ... }` over an already-declared driver, or `await using (driver = ...)`, leaves
+        // it disposed for the statements that follow, unless the body gave the variable another driver. The
+        // variable a using statement declares itself goes out of scope here, so marking it disposed can never
+        // report anything.
+        ExpressionSyntax? resourceVariable = usingStatement.Expression is AssignmentExpressionSyntax assignment ? assignment.Left : usingStatement.Expression;
+        if (resourceVariable is IdentifierNameSyntax resourceIdentifier &&
+            disposedStatus.ContainsKey(resourceIdentifier.Identifier.ValueText) &&
+            !AnalyzerSymbolHelpers.ContainsRebinding(usingStatement.Statement, resourceIdentifier.Identifier.ValueText))
         {
             disposedStatus[resourceIdentifier.Identifier.ValueText] = true;
         }
+    }
+
+    /// <summary>
+    /// Gets the header of a using statement, its declaration or its expression, which runs before the body.
+    /// </summary>
+    /// <param name="usingStatement">The using statement.</param>
+    /// <returns>Every child except the body.</returns>
+    private static IEnumerable<SyntaxNode> GetUsingResources(UsingStatementSyntax usingStatement)
+    {
+        return usingStatement.ChildNodes().Where(child => child != usingStatement.Statement);
     }
 
     private static void CheckAssignment(AssignmentExpressionSyntax assignment, Dictionary<string, bool> disposedStatus)

@@ -271,6 +271,13 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
         foreach (SwitchSectionSyntax section in switchStatement.Sections)
         {
             Dictionary<string, bool> sectionState = new(capturingState);
+
+            // A label's pattern may declare a variable, and its when clause runs code.
+            foreach (SwitchLabelSyntax label in section.Labels)
+            {
+                ProcessNode(label, context, reportDiagnostics, sectionState, untrackableNames, tracker);
+            }
+
             foreach (StatementSyntax sectionStatement in section.Statements)
             {
                 ProcessNode(sectionStatement, context, reportDiagnostics, sectionState, untrackableNames, tracker);
@@ -306,14 +313,16 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
 
         // A catch clause may begin after any prefix of the try block has run, so inside one an observer
         // counts as capturing when any partial execution of the try could leave it capturing: it was
-        // capturing at entry, or the try contains a StartCapturingTasks that may already have run. The
-        // state after the whole block would miss a try that starts and then stops a session. This is the polarity of BIDI009's walk, for the same reason: this rule reports a wait
-        // only when no path can have opened a session.
+        // capturing at entry, or the try contains a StartCapturingTasks that may already have run, or an
+        // assignment that may already have replaced it. The state after the whole block would miss a try that
+        // starts and then stops a session. This is the polarity of BIDI009's walk, for the same reason: this
+        // rule reports a wait only when no path can have opened a session.
         Dictionary<string, bool> partialTryState = [];
         foreach (string observerName in capturingState.Keys)
         {
             partialTryState[observerName] = capturingState[observerName]
-                || AnalyzerSymbolHelpers.ContainsCallOnVariable(tryStatement.Block, observerName, "StartCapturingTasks");
+                || AnalyzerSymbolHelpers.ContainsCallOnVariable(tryStatement.Block, observerName, "StartCapturingTasks")
+                || AnalyzerSymbolHelpers.ContainsRebinding(tryStatement.Block, observerName);
         }
 
         // The try block and each catch clause are the ways the statement can complete normally, and after it
@@ -469,18 +478,19 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
 
     private static void TrackObserverReassignment(AssignmentExpressionSyntax assignment, Dictionary<string, bool> capturingState)
     {
-        if (assignment.Left is not IdentifierNameSyntax target || !capturingState.ContainsKey(target.Identifier.ValueText))
-        {
-            return;
-        }
-
         // Rebinding the variable makes it name a different observer, so the session the old one had no
         // longer belongs to the name. A plain assignment from AddObserver binds it to a freshly created
         // observer, which certainly has no session, so a wait on it before a start is reported. Any other
-        // rebinding — from a method that may have opened a session, or a ??= that may not rebind at all —
-        // leaves the session unknown, and this rule reports only certain misuse, so the observer counts as
-        // capturing from then on.
-        capturingState[target.Identifier.ValueText] = !IsFreshObserver(assignment);
+        // rebinding — from a method that may have opened a session, by a deconstruction, or by a ??= that may
+        // not rebind at all — leaves the session unknown, and this rule reports only certain misuse, so the
+        // observer counts as capturing from then on.
+        foreach (IdentifierNameSyntax target in AnalyzerSymbolHelpers.GetAssignedIdentifiers(assignment))
+        {
+            if (capturingState.ContainsKey(target.Identifier.ValueText))
+            {
+                capturingState[target.Identifier.ValueText] = !IsFreshObserver(assignment);
+            }
+        }
     }
 
     private static bool IsFreshObserver(AssignmentExpressionSyntax assignment)
