@@ -58,21 +58,22 @@ public class BiDiDriver020_CaptureSessionNotStartedCodeFixProvider : CodeFixProv
 
         StatementSyntax targetStatement = invocation.FirstAncestorOrSelf<StatementSyntax>()!;
 
-        // The analyzer only fires when the receiver is an IdentifierNameSyntax, so these casts are safe.
-        MemberAccessExpressionSyntax memberAccess = (MemberAccessExpressionSyntax)invocation.Expression;
-        string receiverName = ((IdentifierNameSyntax)memberAccess.Expression).Identifier.Text;
+        // Build: observer.StartCapturingTasks(); with the receiver as the wait writes it, (observer) or observer!, or
+        // observer?.StartCapturingTasks(); for a wait made through a conditional access.
+        IdentifierNameSyntax methodName = SyntaxFactory.IdentifierName("StartCapturingTasks");
+        ExpressionSyntax startCapturing = invocation.Expression is MemberAccessExpressionSyntax memberAccess
+            ? SyntaxFactory.InvocationExpression(
+                SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, memberAccess.Expression.WithoutTrivia(), methodName))
+            : SyntaxFactory.ConditionalAccessExpression(
+                invocation.FirstAncestorOrSelf<ConditionalAccessExpressionSyntax>()!.Expression.WithoutTrivia(),
+                SyntaxFactory.InvocationExpression(SyntaxFactory.MemberBindingExpression(methodName)));
 
-        // Build: observer.StartCapturingTasks();
         // The new statement's leading trivia is left elastic, so the formatter indents it. Copying the wait
         // statement's leading trivia would also copy any comment above the wait, leaving it duplicated.
         ExpressionStatementSyntax startCapturingStatement =
-            SyntaxFactory.ExpressionStatement(
-                SyntaxFactory.InvocationExpression(
-                    SyntaxFactory.MemberAccessExpression(
-                        SyntaxKind.SimpleMemberAccessExpression,
-                        SyntaxFactory.IdentifierName(receiverName),
-                        SyntaxFactory.IdentifierName("StartCapturingTasks"))))
-            .WithTrailingTrivia(SyntaxFactory.ElasticLineFeed);
+            SyntaxFactory.ExpressionStatement(startCapturing)
+                .WithLeadingTrivia(SyntaxFactory.ElasticMarker)
+                .WithTrailingTrivia(SyntaxFactory.ElasticLineFeed);
 
         SyntaxNode newRoot = CodeFixHelpers.InsertStatementBefore(root, targetStatement, startCapturingStatement);
         return document.WithSyntaxRoot(newRoot);

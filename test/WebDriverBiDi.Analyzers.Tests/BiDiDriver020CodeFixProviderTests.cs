@@ -357,4 +357,70 @@ public class BiDiDriver020CodeFixProviderTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>
+    /// Tests that the inserted start names the observer as the wait does: under a wrapper, or through a conditional
+    /// access.
+    /// </summary>
+    /// <param name="wait">The wait, with the reported part marked.</param>
+    /// <param name="start">The start the fix inserts.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await {|#0:observer!.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10))|};", "observer!.StartCapturingTasks();")]
+    [InlineData("await {|#0:(observer).WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10))|};", "(observer).StartCapturingTasks();")]
+    [InlineData("await {|#0:((EventObserver<NavigationEventArgs>)observer).WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10))|};", "((EventObserver<NavigationEventArgs>)observer).StartCapturingTasks();")]
+    [InlineData("await (observer?{|#0:.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10))|} ?? Task.FromResult(new Task[0]));", "observer?.StartCapturingTasks();")]
+    public async Task WaitThroughWrappedOrConditionalReceiver_InsertsStartOnTheSameReceiver(string wait, string start)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        EventObserver<NavigationEventArgs> observer = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        {{wait}}
+                    }
+                }
+            }
+            """;
+
+        string unmarkedWait = wait.Replace("{|#0:", string.Empty, StringComparison.Ordinal).Replace("|}", string.Empty, StringComparison.Ordinal);
+        string fixedCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        EventObserver<NavigationEventArgs> observer = driver.BrowsingContext.OnLoad.AddObserver(args => { });
+                        {{start}}
+                        {{unmarkedWait}}
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver020_CaptureSessionNotStartedAnalyzer, BiDiDriver020_CaptureSessionNotStartedCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("WaitForCapturedTasksAsync", "observer"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
 }
