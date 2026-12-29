@@ -19,7 +19,8 @@
 #   missing-from-baseline benchmarks render as (new)
 #
 # The report opens with a warning when the run and the baseline record different
-# ProcessorName values, because mean times are not comparable across CPUs.
+# ProcessorName values, because mean times are not comparable across CPUs, and
+# with another when they record different .NET versions.
 #
 # Exit codes:
 #   0 — comparison ran; the report is advisory, so a benchmark regression does
@@ -222,7 +223,41 @@ render_hardware_banner() {
   echo ""
 }
 
+# Collect the distinct .NET versions, without the patch number, recorded in a set of
+# BenchmarkDotNet JSON files.
+collect_runtime_versions() {
+  local file
+  for file in "$@"; do
+    [ -f "$file" ] || continue
+    jq -r '.HostEnvironmentInfo.RuntimeVersion // empty | capture("(?<version>^\\.NET [0-9]+\\.[0-9]+)").version' "$file" 2>/dev/null || true
+  done | sort -u | paste -sd ', ' -
+}
+
+# Warn when the run and the baseline used different .NET versions. Unlike a change of
+# CPU, a change of runtime can move allocations as well as times. Patch releases are
+# ignored: runners pick them up as they appear.
+render_runtime_banner() {
+  local current_runtimes baseline_runtimes
+  current_runtimes=$(collect_runtime_versions "$results_dir"/*-report-full-compressed.json)
+  baseline_runtimes=$(collect_runtime_versions "$baselines_dir"/ci-baseline-*.json)
+  if [ -z "$current_runtimes" ] || [ -z "$baseline_runtimes" ] || [ "$current_runtimes" = "$baseline_runtimes" ]; then
+    return
+  fi
+
+  echo "> [!WARNING]"
+  echo "> **This run and the baseline used different .NET versions, so neither the mean-time nor the allocation deltas below are a like-for-like comparison.**"
+  echo ">"
+  echo "> | | Runtime |"
+  echo "> |---|---|"
+  echo "> | Baseline | \`$baseline_runtimes\` |"
+  echo "> | This run | \`$current_runtimes\` |"
+  echo ">"
+  echo "> Re-seed the baseline (see REPORTING.md) to restore a like-for-like comparison."
+  echo ""
+}
+
 render_hardware_banner
+render_runtime_banner
 
 # Main loop: one section per benchmark class file under results_dir.
 # Assumes filenames of the form
