@@ -4,10 +4,17 @@ using System.Diagnostics;
 using System.Diagnostics.Tracing;
 
 /// <summary>
-/// Test EventListener that captures WebDriverBiDi events.
+/// Test EventListener that captures the WebDriverBiDi events caused by the test that created it.
 /// </summary>
+/// <remarks>
+/// The event source is process-wide, so work an earlier test left running can raise events while a later
+/// test listens. An event is raised on the execution context of the code that caused it, so only events
+/// whose context descends from this listener's creation are captured. Create the listener before starting
+/// the activity it is to observe.
+/// </remarks>
 public class TestEventListener : EventListener
 {
+    private static readonly AsyncLocal<TestEventListener?> CurrentListener = new();
     private readonly object eventListObject = new();
     private readonly List<EventWrittenEventArgs> events = new();
     private readonly EventLevel minimumLevel;
@@ -19,6 +26,7 @@ public class TestEventListener : EventListener
     public TestEventListener(EventLevel minimumLevel = EventLevel.Verbose)
     {
         this.minimumLevel = minimumLevel;
+        CurrentListener.Value = this;
         this.EnableEvents(WebDriverBiDiEventSource.RaiseEvent, minimumLevel);
     }
 
@@ -54,7 +62,7 @@ public class TestEventListener : EventListener
 
     protected override void OnEventWritten(EventWrittenEventArgs eventData)
     {
-        if (eventData.EventSource.Name == "WebDriverBiDi")
+        if (eventData.EventSource.Name == "WebDriverBiDi" && CurrentListener.Value == this)
         {
             lock (this.eventListObject)
             {
@@ -137,7 +145,7 @@ public class TestEventListener : EventListener
     /// <summary>
     /// Blocks until an event matching the predicate has been written, or the safety bound elapses.
     /// </summary>
-    /// <param name="predicate">Selects the event. Events of tests running in parallel are captured too, so match on something unique to the caller.</param>
+    /// <param name="predicate">Selects the event.</param>
     /// <param name="timeout">A safety bound. The wait ends when the event arrives, not when this elapses.</param>
     /// <returns><see langword="true"/> if a matching event was written; otherwise, <see langword="false"/>.</returns>
     public bool WaitForEvent(Predicate<EventWrittenEventArgs> predicate, TimeSpan timeout)
