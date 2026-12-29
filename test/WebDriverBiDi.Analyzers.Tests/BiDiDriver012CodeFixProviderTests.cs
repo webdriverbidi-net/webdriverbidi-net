@@ -1620,4 +1620,124 @@ public class BiDiDriver012CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a comment above an unbraced disposal is kept when braces are added around it.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CommentAboveUnbracedDisposal_IsKeptInsideTheBlock()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(bool shouldDispose)
+                    {
+                        BiDiDriver driver = new();
+                        await driver.StartAsync("ws://localhost:9222");
+                        if (shouldDispose)
+                            // Clean up.
+                            await {|#0:driver.DisposeAsync()|};
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(bool shouldDispose)
+                    {
+                        BiDiDriver driver = new();
+                        await driver.StartAsync("ws://localhost:9222");
+                        if (shouldDispose)
+                        {
+                            // Clean up.
+                            await driver.StopAsync();
+                            await driver.DisposeAsync();
+                        }
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Info)
+            .WithLocation(0)
+            .WithArguments("driver"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered when a conditional directive precedes the place where the stop would go.
+    /// </summary>
+    /// <param name="body">The body of the method.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("""
+        BiDiDriver driver = new();
+        #if true
+        await driver.StartAsync("ws://localhost:9222");
+        #endif
+        await driver.DisposeAsync();
+        """)]
+    [InlineData("""
+        BiDiDriver driver = new();
+        #if false
+        await Task.Yield();
+        #else
+        await driver.DisposeAsync();
+        #endif
+        """)]
+    [InlineData("""
+        await using BiDiDriver driver = new();
+        #if true
+        await driver.StartAsync("ws://localhost:9222");
+        #endif
+        """)]
+    [InlineData("""
+        await using BiDiDriver driver = new();
+        await driver.StartAsync("ws://localhost:9222");
+        #if true
+        return;
+        #endif
+        """)]
+    public async Task ConditionalDirectiveBeforeInsertionPoint_OffersNoCodeFix(string body)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+            {{body}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode);
+    }
 }

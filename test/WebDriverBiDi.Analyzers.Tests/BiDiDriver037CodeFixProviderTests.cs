@@ -177,6 +177,76 @@ public class BiDiDriver037CodeFixProviderTests
     }
 
     /// <summary>
+    /// Tests that whatever is written between the last attribute and the declaration appears once in the fixed code.
+    /// </summary>
+    /// <param name="separator">The line between the attribute and the declaration.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("        // The raw value.")]
+    [InlineData("#pragma warning disable CS0649")]
+    public async Task TriviaBetweenAttributeAndDeclaration_IsNotRepeated(string separator)
+    {
+        string testCode = $$"""
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record MyResult : CommandResult
+                {
+                    [JsonPropertyName("value")]
+            {{separator}}
+                    public string {|#0:Value|} { get; internal set; } = string.Empty;
+                }
+            }
+            """;
+
+        string fixedCode = $$"""
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record MyResult : CommandResult
+                {
+                    [JsonPropertyName("value")]
+            {{separator}}
+                    [JsonInclude]
+                    public string Value { get; internal set; } = string.Empty;
+                }
+            }
+            """;
+
+        await VerifyFixAsync(testCode, fixedCode, "Value", "value", "its setter is not public", "MyResult");
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered when a conditional directive separates the attribute from the declaration.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task ConditionalDirectiveBetweenAttributeAndDeclaration_OffersNoCodeFix()
+    {
+        string testCode = """
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record MyResult : CommandResult
+                {
+                    [JsonPropertyName("value")]
+            #if true
+                    public string Value { get; internal set; } = string.Empty;
+            #endif
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver037_UnsettableDeserializedPropertyAnalyzer, BiDiDriver037_UnsettableDeserializedPropertyCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
     /// Tests FixableDiagnosticIds contains BIDI037.
     /// </summary>
     [Fact]
