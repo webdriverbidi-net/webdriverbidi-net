@@ -359,3 +359,4 @@ MigrationBackup/
 .cursor/
 .claude/
 .chromium-bidi
+.local/

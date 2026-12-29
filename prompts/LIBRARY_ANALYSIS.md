@@ -684,8 +684,8 @@ For each action item in the action plan, include:
 - **Evidence:** [file path and line range, or grep output, showing current state]
 - **Verification:** [one-sentence confirmation that you read the declaration before recommending]
 
-Once your analysis is complete, write it to `ANALYSIS.md` in the root of the
-project so that it can be referred to in future sessions. If the `ANALYSIS.md`
+Once your analysis is complete, write it to `.local/ANALYSIS.md` in the root of the
+project so that it can be referred to in future sessions. If the `.local/ANALYSIS.md`
 file already exists, overwrite it with your current findings. Before writing
 ANALYSIS.md, for each planned recommendation, confirm:
 
