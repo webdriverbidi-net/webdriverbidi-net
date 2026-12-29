@@ -94,6 +94,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private const string LogMessageEventName = "transport.logMessage";
     private const string ConnectionLostEventName = "transport.connectionLost";
 
+    // Shared by the log events of the connection, the transport and the driver.
+    private const string LogMessageEventNameSuffix = ".logMessage";
+
     private const string NormalShutdownReason = "Normal shutdown";
 
     private readonly ObservableEventSource<EventReceivedEventArgs> eventReceivedEventSource;
@@ -1167,7 +1170,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             await this.eventHandlerErrorOccurredEventSource.NotifyObserversAsync(new EventHandlerErrorOccurredEventArgs(errorInfo)).ConfigureAwait(false);
         }
 
-        await this.CaptureSessionErrorAsync(UnhandledErrorKind.EventHandlerException, errorInfo.Exception, this.GetEventHandlerTerminalReason(errorInfo.ObservableEventName)).ConfigureAwait(false);
+        // Logging that a log observer's failure was discarded would invoke the failing observer again.
+        bool logIfDiscarded = !errorInfo.ObservableEventName.EndsWith(LogMessageEventNameSuffix, StringComparison.Ordinal);
+        await this.CaptureSessionErrorAsync(UnhandledErrorKind.EventHandlerException, errorInfo.Exception, this.GetEventHandlerTerminalReason(errorInfo.ObservableEventName), logIfDiscarded).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -2345,6 +2350,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <param name="errorType">The <see cref="UnhandledErrorKind"/> describing the type of error.</param>
     /// <param name="ex">The exception thrown for the error.</param>
     /// <param name="terminalReason">The reason for terminating the session, if the error is a terminal error.</param>
+    /// <param name="logIfDiscarded"><see langword="false"/> to discard the error without the warning, for the failure of a log observer.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
     /// <remarks>
     /// An error that arises while a session's reader processes a message, or in a handler the reader ran
@@ -2354,7 +2360,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// belong to, so they are logged instead. An error arising in no reader's flow, such as the failure
     /// of an observer of the connection's own events, is attributed to the current session.
     /// </remarks>
-    private async Task CaptureSessionErrorAsync(UnhandledErrorKind errorType, Exception ex, string terminalReason)
+    private async Task CaptureSessionErrorAsync(UnhandledErrorKind errorType, Exception ex, string terminalReason, bool logIfDiscarded = true)
     {
         string? originSessionId = this.sessionId.Value;
         bool isCaptured;
@@ -2367,7 +2373,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             }
         }
 
-        if (!isCaptured)
+        if (!isCaptured && logIfDiscarded)
         {
             await this.LogAsync($"Discarded {errorType} error from session {originSessionId}, which has ended; it is not collected by the current session: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
         }
@@ -2397,8 +2403,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     {
         // A failing log observer is reported by the observer itself, through the event's reporter, so it
         // does not propagate into whatever operation happened to emit the log message, and is governed by
-        // EventHandlerExceptionBehavior like any other observer. ReportEventObserverErrorAsync emits no log
-        // messages, so reporting such a failure cannot recurse.
+        // EventHandlerExceptionBehavior like any other observer. ReportEventObserverErrorAsync logs nothing
+        // for the failure of a log observer, so reporting such a failure cannot recurse.
         return this.logMessageEventSource.NotifyObserversAsync(e);
     }
 
