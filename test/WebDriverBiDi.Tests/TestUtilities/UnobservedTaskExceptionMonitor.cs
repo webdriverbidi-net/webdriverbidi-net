@@ -1,5 +1,7 @@
 namespace WebDriverBiDi.TestUtilities;
 
+using System.Diagnostics;
+
 /// <summary>
 /// Watches <see cref="TaskScheduler.UnobservedTaskException"/> for a single, identifiable
 /// exception while the monitor is alive.
@@ -20,8 +22,6 @@ namespace WebDriverBiDi.TestUtilities;
 /// </remarks>
 public sealed class UnobservedTaskExceptionMonitor : IDisposable
 {
-    private const int MaxCollectionAttempts = 10;
-
     private readonly string markerMessage;
     private readonly object matchLockObject = new();
     private readonly List<Exception> matchedExceptions = new();
@@ -72,7 +72,7 @@ public sealed class UnobservedTaskExceptionMonitor : IDisposable
 
     /// <summary>
     /// Asynchronously forces full, blocking garbage collections, running pending finalizers after each one,
-    /// until the given task has been collected or the attempts are exhausted.
+    /// until the given task has been collected or the safety bound elapses.
     /// </summary>
     /// <param name="task">A weak reference to the task whose fault the test is checking.</param>
     /// <returns>
@@ -89,16 +89,15 @@ public sealed class UnobservedTaskExceptionMonitor : IDisposable
     /// </para>
     /// <para>
     /// A task completes on whatever thread ran its last continuation, and that thread can still be unwinding
-    /// out of the task's own frames when the test resumes on another thread. Each attempt therefore begins by
-    /// yielding, so such a thread can finish, and the method gives up after a fixed number of attempts rather
-    /// than waiting on a clock.
+    /// out of the task's own frames, or running its remaining continuations, when the test resumes on another
+    /// thread. How long that takes depends on the machine, so attempts continue until the task is collected.
     /// </para>
     /// </remarks>
     public static async Task<bool> CollectAsync(WeakReference<Task> task)
     {
-        for (int attempt = 0; attempt < MaxCollectionAttempts; attempt++)
+        Stopwatch elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TestTimeouts.SafetyBound)
         {
-            await Task.Yield();
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
@@ -114,6 +113,9 @@ public sealed class UnobservedTaskExceptionMonitor : IDisposable
                 GC.WaitForPendingFinalizers();
                 return true;
             }
+
+            // Leave the processor to the thread that still holds the task.
+            await Task.Delay(TimeSpan.FromMilliseconds(10));
         }
 
         return false;
