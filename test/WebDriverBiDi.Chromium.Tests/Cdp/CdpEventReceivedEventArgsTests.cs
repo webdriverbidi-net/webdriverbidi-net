@@ -212,4 +212,19 @@ public class CdpEventReceivedEventArgsTests
         Assert.Empty(eventArgs.CdpParameters);
         Assert.Equal("{}", Encoding.UTF8.GetString(eventArgs.CdpParametersJson.ToArray()));
     }
+
+    [Theory]
+    [InlineData("""{ "text": "value" }""")]
+    [InlineData("""{ "text": "\ud800" }""")]
+    public void TestToStringDoesNotDecodeParameters(string payload)
+    {
+        // Decoding the second payload throws, and printing a received event, as logging it does, must not.
+        string json = $$"""{ "event": "Domain.event", "params": {{payload}}, "session": "mySession" }""";
+        CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        string printed = eventArgs.ToString();
+        Assert.StartsWith("CdpEventReceivedEventArgs { AdditionalData = ", printed, StringComparison.Ordinal);
+        Assert.EndsWith($", CdpEventName = Domain.event, CdpParametersJson = System.ReadOnlyMemory<Byte>[{payload.Length}], SessionId = mySession }}", printed, StringComparison.Ordinal);
+        Assert.DoesNotContain("CdpParameters =", printed, StringComparison.Ordinal);
+    }
 }

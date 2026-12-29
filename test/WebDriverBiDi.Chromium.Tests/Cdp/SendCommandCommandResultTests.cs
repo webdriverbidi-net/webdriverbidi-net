@@ -157,4 +157,19 @@ public class SendCommandCommandResultTests
         Assert.NotNull(result);
         Assert.Throws<NotSupportedException>(() => JsonSerializer.Serialize(result, this.options));
     }
+
+    [Theory]
+    [InlineData("""{ "text": "value" }""")]
+    [InlineData("""{ "text": "\ud800" }""")]
+    public void TestToStringDoesNotDecodeResult(string payload)
+    {
+        // Decoding the second payload throws, and printing a result, as logging it does, must not.
+        string json = $$"""{ "result": {{payload}}, "session": "mySession" }""";
+        SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        string printed = result.ToString();
+        Assert.StartsWith("SendCommandCommandResult { IsError = False, ", printed, StringComparison.Ordinal);
+        Assert.EndsWith($", ResultJson = System.ReadOnlyMemory<Byte>[{payload.Length}], SessionId = mySession }}", printed, StringComparison.Ordinal);
+        Assert.DoesNotContain(" Result =", printed, StringComparison.Ordinal);
+    }
 }

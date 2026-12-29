@@ -5,6 +5,7 @@
 
 namespace WebDriverBiDi.Chromium.Cdp;
 
+using System.Text;
 using System.Text.Json.Serialization;
 
 /// <summary>
@@ -62,4 +63,24 @@ public record SendCommandCommandResult : CommandResult
     [JsonInclude]
     [JsonConverter(typeof(JsonObjectPayloadJsonConverter))]
     internal JsonPayload<ReceivedDataDictionary> SerializableResult { get; set; } = JsonObjectPayloadJsonConverter.EmptyPayload;
+
+    /// <summary>
+    /// Prints the members of this result for <see cref="object.ToString"/>: those of the base record, the type and
+    /// length of <see cref="ResultJson"/>, and <see cref="SessionId"/>.
+    /// </summary>
+    /// <param name="builder">The builder to print the members to.</param>
+    /// <returns><see langword="true"/>, because members were printed.</returns>
+    /// <remarks>
+    /// <see cref="Result"/> is deliberately not printed. Reading it decodes the whole payload, only to print the name of
+    /// the dictionary type, and throws when the payload contains a string that is not valid Unicode, which would make
+    /// <see cref="object.ToString"/> throw.
+    /// </remarks>
+    protected override bool PrintMembers(StringBuilder builder)
+    {
+        // The base record always prints its members, so these follow a separator.
+        base.PrintMembers(builder);
+        builder.Append(", ResultJson = ").Append(this.ResultJson)
+            .Append(", SessionId = ").Append(this.SessionId);
+        return true;
+    }
 }
