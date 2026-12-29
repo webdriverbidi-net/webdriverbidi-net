@@ -465,9 +465,10 @@ public abstract class Connection : IAsyncDisposable
         // two loops' reads arbitrarily, corrupting message framing and routing stale data into the new
         // session. Give a loop that is still unwinding a bounded chance to finish, and refuse to start
         // while it runs.
-        await this.WaitForReceiveTaskCompletionAsync($"Timed out waiting for the receive loop of the previous {this.ConnectionKind} connection session to complete before starting a new one").ConfigureAwait(false);
+        await this.WaitForReceiveTaskCompletionAsync($"Timed out waiting for the receive loop of the previous {this.ConnectionKind} connection session to complete before starting a new one", cancellationToken).ConfigureAwait(false);
         if (!this.receiveLoopCompletion.IsCompleted)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             throw new WebDriverBiDiConnectionException($"Cannot start the {this.ConnectionKind} connection: the receive loop from a previous session has not yet completed, most likely because it is blocked in a read that did not honor cancellation; the connection cannot be restarted until that read completes");
         }
 
@@ -505,6 +506,10 @@ public abstract class Connection : IAsyncDisposable
     /// does not finish within it, a warning is logged and this method returns anyway; the receive task
     /// continues running in the background until its read unblocks on its own, and
     /// <see cref="StartAsync"/> refuses to begin a new session while it does.
+    /// </para>
+    /// <para>
+    /// Canceling <paramref name="cancellationToken"/> cuts the close handshake and that wait short. The connection is
+    /// stopped all the same, so this method returns rather than throwing.
     /// </para>
     /// <para>
     /// A disposed connection has already been stopped by <see cref="DisposeAsync"/> and can never be started
@@ -654,11 +659,11 @@ public abstract class Connection : IAsyncDisposable
                     // DisposeAsyncCore does not release the pipes or the socket underneath a loop
                     // that is still reading from them.
                     this.CancelConnection();
-                    await this.WaitForReceiveTaskCompletionAsync($"Timed out waiting for {this.ConnectionKind} connection receive loop to complete during disposal").ConfigureAwait(false);
+                    await this.WaitForReceiveTaskCompletionAsync($"Timed out waiting for {this.ConnectionKind} connection receive loop to complete during disposal", CancellationToken.None).ConfigureAwait(false);
                 }
 
                 // A start that was in progress has now been canceled. Wait for it to close whatever it opened.
-                await this.WaitForCompletionAsync(this.GetStartCompletion(), $"Timed out waiting for the {this.ConnectionKind} connection to stop connecting during disposal").ConfigureAwait(false);
+                await this.WaitForCompletionAsync(this.GetStartCompletion(), $"Timed out waiting for the {this.ConnectionKind} connection to stop connecting during disposal", CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -1277,7 +1282,7 @@ public abstract class Connection : IAsyncDisposable
             // leaves the connection canceled and able to be started again, rather than leaving a
             // receive loop running against a connection its owner believes is finished with.
             this.CancelConnection();
-            await this.WaitForReceiveTaskCompletionAsync($"Timed out waiting for {this.ConnectionKind} connection receive loop to complete during shutdown").ConfigureAwait(false);
+            await this.WaitForReceiveTaskCompletionAsync($"Timed out waiting for {this.ConnectionKind} connection receive loop to complete during shutdown", cancellationToken).ConfigureAwait(false);
             this.ConnectionString = string.Empty;
         }
 
@@ -1322,6 +1327,7 @@ public abstract class Connection : IAsyncDisposable
     /// <param name="timeoutLogMessage">
     /// The warning to log when the wait is not satisfied, describing what the connection was waiting to do.
     /// </param>
+    /// <param name="cancellationToken">A token that ends the wait early, without a warning and without throwing.</param>
     /// <returns>A <see cref="Task"/> representing the state of the asynchronous operation.</returns>
     /// <remarks>
     /// A receive loop is waited for at both ends of a session: on the way out, after the connection has been
@@ -1329,24 +1335,25 @@ public abstract class Connection : IAsyncDisposable
     /// new one. The wait itself is the same in both cases; only what is reported when it is not satisfied
     /// differs, which is why the message is supplied by the caller.
     /// </remarks>
-    private Task WaitForReceiveTaskCompletionAsync(string timeoutLogMessage)
+    private Task WaitForReceiveTaskCompletionAsync(string timeoutLogMessage, CancellationToken cancellationToken)
     {
-        return this.WaitForCompletionAsync(this.receiveLoopCompletion, timeoutLogMessage);
+        return this.WaitForCompletionAsync(this.receiveLoopCompletion, timeoutLogMessage, cancellationToken);
     }
 
-    private async Task WaitForCompletionAsync(Task task, string timeoutLogMessage)
+    private async Task WaitForCompletionAsync(Task task, string timeoutLogMessage, CancellationToken cancellationToken)
     {
         if (!task.IsCompleted)
         {
-            using CancellationTokenSource shutdownDelayCancelTokenSource = new();
-            Task completedTask = await Task.WhenAny(task, TimeoutUtilities.DelayAsync(this.TimeProvider, this.ShutdownTimeout, shutdownDelayCancelTokenSource.Token)).ConfigureAwait(false);
-            if (completedTask != task)
-            {
-                await this.LogAsync(timeoutLogMessage, WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
-            }
-            else
+            using CancellationTokenSource shutdownDelayCancelTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task shutdownDelayTask = TimeoutUtilities.DelayAsync(this.TimeProvider, this.ShutdownTimeout, shutdownDelayCancelTokenSource.Token);
+            Task completedTask = await Task.WhenAny(task, shutdownDelayTask).ConfigureAwait(false);
+            if (completedTask == task)
             {
                 shutdownDelayCancelTokenSource.Cancel();
+            }
+            else if (!shutdownDelayTask.IsCanceled)
+            {
+                await this.LogAsync(timeoutLogMessage, WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
             }
         }
     }

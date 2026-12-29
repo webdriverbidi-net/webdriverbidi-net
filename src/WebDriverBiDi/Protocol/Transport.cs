@@ -728,7 +728,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // connection may not be complete, even if the queue is closed during
             // disconnect. Wait for that processing to complete before recreating the
             // message processing task.
-            await this.WaitForMessageProcessingCompletionAsync(this.ShutdownTimeout, "Timed out waiting for message processing of the previous connection to complete before reconnecting").ConfigureAwait(false);
+            await this.WaitForMessageProcessingCompletionAsync(this.ShutdownTimeout, "Timed out waiting for message processing of the previous connection to complete before reconnecting", cancellationToken).ConfigureAwait(false);
+
+            // Checked before the session is replaced, so a canceled attempt discards nothing of the previous one.
+            cancellationToken.ThrowIfCancellationRequested();
             this.ApplyRegisteredTypeInfoResolvers();
 
             // An adopted connection can deliver before the first connect. Those messages belong to no
@@ -892,6 +895,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <remarks>
     /// A command that is being sent is interrupted by stopping the connection, and fails with a
     /// <see cref="WebDriverBiDiConnectionException"/>; a command waiting to be sent is refused.
+    /// <para>
+    /// Canceling <paramref name="cancellationToken"/> while this method waits for access to the connection leaves the
+    /// transport connected. Canceling it once the session has begun to end cuts short the waits that remain: the
+    /// session still ends, messages already received go on being processed in the background, and this method then
+    /// throws <see cref="OperationCanceledException"/>. Collected errors are not lost; a further call throws them.
+    /// </para>
     /// </remarks>
     /// <exception cref="AggregateException">
     /// Thrown when <see cref="TransportErrorBehavior.Collect"/> is configured for any error category and one
@@ -1452,7 +1461,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // not wait for message processing. A disconnect that never finished has not
             // closed it, and its reader would otherwise wait for messages forever.
             this.session.CloseMessageQueue();
-            await this.WaitForMessageProcessingCompletionAsync(TimeoutUtilities.GetRemainingTimeout(this.ShutdownTimeout, this.TimeProvider.GetElapsedTime(disposalTimestamp)), "Timed out waiting for message processing to complete during disposal").ConfigureAwait(false);
+            await this.WaitForMessageProcessingCompletionAsync(TimeoutUtilities.GetRemainingTimeout(this.ShutdownTimeout, this.TimeProvider.GetElapsedTime(disposalTimestamp)), "Timed out waiting for message processing to complete during disposal", CancellationToken.None).ConfigureAwait(false);
         }
 
         // Whichever way the session ended, nothing can answer a command still pending, so end its wait here.
@@ -1745,10 +1754,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
     /// <summary>
     /// Waits, bounded by <see cref="ShutdownTimeout"/>, for the current session's message-processing task to
-    /// finish, logging a warning and returning if it does not.
+    /// finish, logging a warning and returning if it does not. Canceling the token ends the wait without a warning.
     /// </summary>
     /// <param name="timeout">How long to wait before giving up, or <see cref="Timeout.InfiniteTimeSpan"/> to wait indefinitely.</param>
     /// <param name="timeoutLogMessage">The warning to log if the task does not finish within the timeout.</param>
+    /// <param name="cancellationToken">A token that ends the wait early.</param>
     /// <returns>A task representing the asynchronous wait.</returns>
     /// <remarks>
     /// The task completes once the incoming message queue has been closed for writing and its remaining
@@ -1758,7 +1768,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <see cref="TransportSession.MessageQueueProcessingTask"/>), so a reader that outlived an earlier wait
     /// is waited for again rather than forgotten after a failed connect.
     /// </remarks>
-    private async Task WaitForMessageProcessingCompletionAsync(TimeSpan timeout, string timeoutLogMessage)
+    private async Task WaitForMessageProcessingCompletionAsync(TimeSpan timeout, string timeoutLogMessage, CancellationToken cancellationToken)
     {
         Task messageQueueProcessingTask = this.session.MessageQueueProcessingTask;
         if (messageQueueProcessingTask.IsCompleted)
@@ -1773,14 +1783,14 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             await this.LogAsync($"Waiting for message processing of the previous session to complete (timeout: {timeout})", WebDriverBiDiLogLevel.Debug).ConfigureAwait(false);
         }
 
-        using CancellationTokenSource processingWaitCancelTokenSource = new();
+        using CancellationTokenSource processingWaitCancelTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task processingWaitTask = TimeoutUtilities.DelayAsync(this.TimeProvider, timeout, processingWaitCancelTokenSource.Token);
         Task completedTask = await Task.WhenAny(messageQueueProcessingTask, processingWaitTask).ConfigureAwait(false);
         if (completedTask == messageQueueProcessingTask)
         {
             processingWaitCancelTokenSource.Cancel();
         }
-        else
+        else if (!processingWaitTask.IsCanceled)
         {
             await this.LogAsync(timeoutLogMessage, WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
         }
@@ -1941,9 +1951,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             await this.Connection.StopAsync(cancellationToken).ConfigureAwait(false);
 
-            using CancellationTokenSource timeoutCancelTokenSource = new();
+            // Canceling completes this task as the timeout does, so it ends both waits below.
+            using CancellationTokenSource timeoutCancelTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             Task timeoutTask = TimeoutUtilities.DelayAsync(this.TimeProvider, this.ShutdownTimeout, timeoutCancelTokenSource.Token);
-            bool shutdownTimedOut = false;
+            bool isWaitAbandoned = false;
 
             // Mark the incoming message queue as closed for writing, indicating
             // no further messages will be written to the queue. Existing messages
@@ -1957,8 +1968,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             Task messageQueueReaderCompleteTask = await Task.WhenAny(this.session.QueueReadCompletionTask, timeoutTask).ConfigureAwait(false);
             if (messageQueueReaderCompleteTask != this.session.QueueReadCompletionTask)
             {
-                shutdownTimedOut = true;
-                await this.LogAsync("Timed out waiting for the message queue to empty during shutdown", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+                isWaitAbandoned = true;
+                await this.LogAbandonedWaitAsync(timeoutTask, "Timed out waiting for the message queue to empty during shutdown").ConfigureAwait(false);
             }
 
             // Clear the pending command collection. This will also cancel any tasks
@@ -1971,11 +1982,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             Task messageProcessingShutdownCompletedTask = await Task.WhenAny(messageQueueProcessingTask, timeoutTask).ConfigureAwait(false);
             if (messageProcessingShutdownCompletedTask != messageQueueProcessingTask)
             {
-                shutdownTimedOut = true;
-                await this.LogAsync("Timed out waiting for message processing to complete during shutdown", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+                isWaitAbandoned = true;
+                await this.LogAbandonedWaitAsync(timeoutTask, "Timed out waiting for message processing to complete during shutdown").ConfigureAwait(false);
             }
 
-            if (!shutdownTimedOut)
+            if (!isWaitAbandoned)
             {
                 timeoutCancelTokenSource.Cancel();
             }
@@ -1983,6 +1994,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             this.session.RaiseMessageStatisticsEvent(this.ConnectionId);
             await this.LogAsync("Transport disconnected", WebDriverBiDiLogLevel.Info).ConfigureAwait(false);
 
+            // The collected errors are left unclaimed, so a later disconnect can still throw them.
+            cancellationToken.ThrowIfCancellationRequested();
             this.ThrowIfCollectedExceptionsClaimed(throwCollectedExceptions);
         }
         finally
@@ -2000,6 +2013,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             WebDriverBiDiEventSource.RaiseEvent.ConnectionClosed(this.ConnectionId, this.ActiveSessionId);
             WebDriverBiDiEventSource.RaiseEvent.TransportStopped(this.ConnectionId, this.ActiveSessionId, this.TerminationReason);
         }
+    }
+
+    // A wait the caller canceled did not time out, so it is not reported as if it had.
+    private Task LogAbandonedWaitAsync(Task timeoutTask, string timeoutLogMessage)
+    {
+        return timeoutTask.IsCanceled ? Task.CompletedTask : this.LogAsync(timeoutLogMessage, WebDriverBiDiLogLevel.Warn);
     }
 
     // Called with the connection lock held.
