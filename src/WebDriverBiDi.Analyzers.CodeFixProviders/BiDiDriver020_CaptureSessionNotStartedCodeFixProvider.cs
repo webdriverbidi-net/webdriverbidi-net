@@ -44,19 +44,23 @@ public class BiDiDriver020_CaptureSessionNotStartedCodeFixProvider : CodeFixProv
             .OfType<InvocationExpressionSyntax>()
             .First();
 
+        StatementSyntax targetStatement = invocation.FirstAncestorOrSelf<StatementSyntax>()!;
+        if (CodeFixHelpers.FollowsConditionalDirective(targetStatement.GetFirstToken()))
+        {
+            return;
+        }
+
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: "Add StartCapturingTasks() before this call",
-                createChangedDocument: c => AddStartCapturingAsync(context.Document, invocation, c),
+                createChangedDocument: c => AddStartCapturingAsync(context.Document, invocation, targetStatement, c),
                 equivalenceKey: "AddStartCapturingTasks"),
             diagnostic);
     }
 
-    private static async Task<Document> AddStartCapturingAsync(Document document, InvocationExpressionSyntax invocation, CancellationToken cancellationToken)
+    private static async Task<Document> AddStartCapturingAsync(Document document, InvocationExpressionSyntax invocation, StatementSyntax targetStatement, CancellationToken cancellationToken)
     {
         SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
-
-        StatementSyntax targetStatement = invocation.FirstAncestorOrSelf<StatementSyntax>()!;
 
         // Build: observer.StartCapturingTasks(); with the receiver as the wait writes it, (observer) or observer!, or
         // observer?.StartCapturingTasks(); for a wait made through a conditional access.

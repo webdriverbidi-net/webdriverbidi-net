@@ -79,7 +79,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
 
         // An expression-bodied member, local function or lambda has no statement to insert before; the nearest
         // enclosing statement, if there is one, belongs to the code that declares the function.
-        if (GetDisposeStatement(invocation) is not { } disposeStatement)
+        if (GetDisposeStatement(invocation) is not { } disposeStatement || CodeFixHelpers.FollowsConditionalDirective(disposeStatement.GetFirstToken()))
         {
             return;
         }
@@ -249,6 +249,15 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
         // is unreachable (CS0162) and never runs, while the analyzer's textual ContainsStopAsync check
         // would see it and stop reporting. That trades a diagnostic for nothing, so offer no fix.
         if (exitingStatement is null && !ScopeEndPointIsReachable(semanticModel, reportedNode))
+        {
+            return false;
+        }
+
+        // The stop goes in front of the exit, or in front of whatever follows the scope's last statement.
+        SyntaxToken followingToken = exitingStatement?.GetFirstToken()
+            ?? FindLastScopeStatement(reportedNode)?.GetLastToken().GetNextToken(includeZeroWidth: true)
+            ?? default;
+        if (CodeFixHelpers.FollowsConditionalDirective(followingToken))
         {
             return false;
         }

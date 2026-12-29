@@ -488,6 +488,17 @@ internal static class CodeFixHelpers
     }
 
     /// <summary>
+    /// Determines whether a conditional directive (<c>#if</c>, <c>#elif</c>, <c>#else</c>, <c>#endif</c>) is written
+    /// directly before a token, so that code inserted there could land in the wrong configuration.
+    /// </summary>
+    /// <param name="token">The token.</param>
+    /// <returns><see langword="true"/> if such a directive precedes the token; otherwise <see langword="false"/>.</returns>
+    internal static bool FollowsConditionalDirective(SyntaxToken token)
+    {
+        return token.LeadingTrivia.Any(trivia => trivia.GetStructure() is ConditionalDirectiveTriviaSyntax or ElseDirectiveTriviaSyntax or EndIfDirectiveTriviaSyntax);
+    }
+
+    /// <summary>
     /// Produces a root in which <paramref name="statementToInsert"/> runs immediately before
     /// <paramref name="targetStatement"/>.
     /// </summary>
@@ -500,7 +511,8 @@ internal static class CodeFixHelpers
     /// block or a switch section. The embedded statement of an <c>if</c>, an <c>else</c> or a loop
     /// (<c>if (x) await driver.DisposeAsync();</c>) belongs to no list, and asking the list editor to
     /// insert before it throws. Such a statement is replaced by a block holding both statements, which
-    /// keeps the inserted one inside the branch it belongs to rather than hoisting it out.
+    /// keeps the inserted one inside the branch it belongs to rather than hoisting it out. A comment above
+    /// it moves into the block, ahead of both.
     /// </remarks>
     internal static SyntaxNode InsertStatementBefore(SyntaxNode root, StatementSyntax targetStatement, StatementSyntax statementToInsert)
     {
@@ -522,7 +534,7 @@ internal static class CodeFixHelpers
 
         return root.ReplaceNode(
             targetStatement,
-            SyntaxFactory.Block(statementToInsert.WithoutLeadingTrivia(), targetStatement.WithoutLeadingTrivia())
+            SyntaxFactory.Block(statementToInsert.WithLeadingTrivia(targetStatement.GetLeadingTrivia()), targetStatement.WithoutLeadingTrivia())
                 .WithAdditionalAnnotations(Formatter.Annotation));
     }
 

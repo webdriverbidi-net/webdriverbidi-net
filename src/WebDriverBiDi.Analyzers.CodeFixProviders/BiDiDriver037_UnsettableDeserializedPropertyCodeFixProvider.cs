@@ -47,6 +47,13 @@ public class BiDiDriver037_UnsettableDeserializedPropertyCodeFixProvider : CodeF
             .OfType<PropertyDeclarationSyntax>()
             .First();
 
+        // The attribute goes between the last one and the declaration.
+        SyntaxToken declarationStart = GetDeclarationStart(property);
+        if (CodeFixHelpers.FollowsConditionalDirective(declarationStart))
+        {
+            return;
+        }
+
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: "Mark the property with [JsonInclude]",
@@ -71,14 +78,22 @@ public class BiDiDriver037_UnsettableDeserializedPropertyCodeFixProvider : CodeF
                 SyntaxFactory.Attribute(SyntaxFactory.ParseName(namespaceInScope ? JsonIncludeAttributeName : QualifiedJsonIncludeAttributeName))));
 
         // Whatever separates the last attribute from the declaration -- a newline and the property's
-        // indentation, or a single space -- separates the new attribute from it in the same way. The
+        // indentation, or a single space -- separates the new attribute from it in the same way, and a
+        // comment written between the two moves with it. The declaration keeps only its indentation. The
         // last attribute's own leading trivia cannot be reused: for the first one it holds the
         // documentation comment.
-        AttributeListSyntax lastList = property.AttributeLists[property.AttributeLists.Count - 1];
-        SyntaxTriviaList separator = lastList.GetLastToken().GetNextToken().LeadingTrivia;
-        PropertyDeclarationSyntax fixedProperty = property.WithAttributeLists(
-            property.AttributeLists.Add(includeList.WithLeadingTrivia(separator)));
+        SyntaxToken declarationStart = GetDeclarationStart(property);
+        SyntaxTriviaList separator = declarationStart.LeadingTrivia;
+        PropertyDeclarationSyntax fixedProperty = property.ReplaceToken(
+            declarationStart,
+            declarationStart.WithLeadingTrivia(separator.Where(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia)).Take(1)));
+        fixedProperty = fixedProperty.WithAttributeLists(fixedProperty.AttributeLists.Add(includeList.WithLeadingTrivia(separator)));
 
         return document.WithSyntaxRoot(root.ReplaceNode(property, fixedProperty));
+    }
+
+    private static SyntaxToken GetDeclarationStart(PropertyDeclarationSyntax property)
+    {
+        return property.AttributeLists.Last().GetLastToken().GetNextToken();
     }
 }
