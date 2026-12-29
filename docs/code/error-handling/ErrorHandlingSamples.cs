@@ -580,13 +580,12 @@ public class ErrorHandlingSamples
     /// ResilientDriver - retry with reconnect on connection errors.
     /// </summary>
     public static async Task ResilientDriverExecuteWithRetry(
-        BiDiDriver driver,
         string webSocketUrl,
         NavigateCommandParameters navParams)
     {
         #region ResilientDriverUsage
         // Usage
-        ResilientDriver resilientDriver = new ResilientDriver();
+        await using ResilientDriver resilientDriver = new ResilientDriver(webSocketUrl);
 
         NavigateCommandResult result = await resilientDriver.ExecuteWithRetryAsync(
             async (d) => await d.BrowsingContext.NavigateAsync(navParams));
@@ -1288,45 +1287,62 @@ public interface ILogger
 /// ResilientDriver - retry with reconnect on connection errors.
 /// </summary>
 #region ResilientDriverClass
-public class ResilientDriver
+public class ResilientDriver : IAsyncDisposable
 {
-    private BiDiDriver driver;
     private readonly string webSocketUrl;
     private readonly int maxRetries = 3;
+    private BiDiDriver? driver;
+
+    public ResilientDriver(string webSocketUrl)
+    {
+        this.webSocketUrl = webSocketUrl;
+    }
 
     public async Task<T> ExecuteWithRetryAsync<T>(
         Func<BiDiDriver, Task<T>> operation)
     {
-        int attempt = 0;
-        Exception? lastException = null;
-
-        while (attempt < maxRetries)
+        for (int attempt = 1; ; attempt++)
         {
             try
             {
-                return await operation(driver);
+                BiDiDriver connectedDriver = await GetConnectedDriverAsync();
+                return await operation(connectedDriver);
             }
             catch (WebDriverBiDiConnectionException ex)
             {
-                lastException = ex;
-                attempt++;
-
-                if (attempt < maxRetries)
+                if (attempt == maxRetries)
                 {
-                    Console.WriteLine($"Connection lost. Reconnecting... (attempt {attempt})");
-                    await Task.Delay(TimeSpan.FromSeconds(2));
-
-                    // Reconnect
-                    await driver.StopAsync();
-                    driver = new BiDiDriver(TimeSpan.FromSeconds(30));
-                    await driver.StartAsync(webSocketUrl);
+                    throw new Exception($"Operation failed after {maxRetries} attempts", ex);
                 }
+
+                Console.WriteLine($"Connection lost. Reconnecting... (attempt {attempt})");
+                await Task.Delay(TimeSpan.FromSeconds(2));
             }
         }
+    }
 
-        throw new Exception(
-            $"Operation failed after {maxRetries} attempts",
-            lastException);
+    public async ValueTask DisposeAsync()
+    {
+        if (driver is not null)
+        {
+            await driver.StopAsync();
+            await driver.DisposeAsync();
+            driver = null;
+        }
+    }
+
+    // Connects on first use, and again after the connection is lost. A new driver has none of the
+    // observers added to the one it replaces.
+    private async Task<BiDiDriver> GetConnectedDriverAsync()
+    {
+        if (driver is null || !driver.IsStarted)
+        {
+            await DisposeAsync();
+            driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+            await driver.StartAsync(webSocketUrl);
+        }
+
+        return driver;
     }
 }
 #endregion

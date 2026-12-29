@@ -284,13 +284,13 @@ public static class ObservabilitySamples
         #region ApplicationInsights
         var services = new ServiceCollection();
 
-        // Add Application Insights
-        services.AddApplicationInsightsTelemetry();
+        // Add Application Insights, which also registers itself as a logging provider
+        services.AddApplicationInsightsTelemetry(options =>
+            options.ConnectionString = "InstrumentationKey=00000000-0000-0000-0000-000000000000");
 
         // Configure logging with WebDriverBiDi events
         services.AddLogging(builder =>
         {
-            builder.AddApplicationInsights();
             builder.AddWebDriverBiDi(EventLevel.Informational);
         });
 

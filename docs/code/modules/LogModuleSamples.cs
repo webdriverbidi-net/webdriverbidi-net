@@ -230,10 +230,21 @@ public static class LogModuleSamples
         #region LogtoFile
         string logFilePath = "browser-console.log";
 
+        // The handler's calls can overlap; without the lock, two of them could open the file at once and lose a line.
+        SemaphoreSlim fileLock = new SemaphoreSlim(1, 1);
+
         driver.Log.OnEntryAdded.AddObserver(async (EntryAddedEventArgs e) =>
         {
             string logLine = $"{e.Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{e.Level}] {e.Text}\n";
-            await File.AppendAllTextAsync(logFilePath, logLine);
+            await fileLock.WaitAsync();
+            try
+            {
+                await File.AppendAllTextAsync(logFilePath, logLine);
+            }
+            finally
+            {
+                fileLock.Release();
+            }
         },
         ObservableEventHandlerOptions.RunHandlerAsynchronously);
         #endregion

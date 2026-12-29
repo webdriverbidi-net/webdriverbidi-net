@@ -85,11 +85,21 @@ public static class SkillSamples
     {
         #region Events
         // 1. Add the observer. A handler that awaits anything runs asynchronously, or it blocks every message.
+        //    Its calls can overlap, so a lock keeps them from writing to the file at the same time.
+        SemaphoreSlim fileLock = new(1, 1);
         using EventObserver<BeforeRequestSentEventArgs> observer = driver.Network.OnBeforeRequestSent.AddObserver(
             async e =>
             {
                 await Task.Yield();
-                await File.AppendAllTextAsync("requests.log", e.Request.Url + Environment.NewLine);
+                await fileLock.WaitAsync();
+                try
+                {
+                    await File.AppendAllTextAsync("requests.log", e.Request.Url + Environment.NewLine);
+                }
+                finally
+                {
+                    fileLock.Release();
+                }
             },
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
 
@@ -107,11 +117,20 @@ public static class SkillSamples
     public static async Task CapturedTasks(BiDiDriver driver, NavigateCommandParameters navigate)
     {
         #region CapturedTasks
+        SemaphoreSlim fileLock = new(1, 1);
         using EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(
             async e =>
             {
                 await Task.Yield();
-                await File.AppendAllTextAsync("console.log", e.Text + Environment.NewLine);
+                await fileLock.WaitAsync();
+                try
+                {
+                    await File.AppendAllTextAsync("console.log", e.Text + Environment.NewLine);
+                }
+                finally
+                {
+                    fileLock.Release();
+                }
             },
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
         await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));

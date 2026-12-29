@@ -8,6 +8,7 @@ namespace WebDriverBiDi.Docs.Code.Examples;
 
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Channels;
 using WebDriverBiDi;
 using WebDriverBiDi.BrowsingContext;
 using WebDriverBiDi.Log;
@@ -240,14 +241,26 @@ public static class ConsoleMonitoringSamples
     }
 
     /// <summary>
-    /// Logging to file with async handler.
+    /// Logging to file through a single writer.
     /// </summary>
-    public static void LoggingToFile(BiDiDriver driver)
+    public static async Task LoggingToFile(BiDiDriver driver)
     {
         #region LoggingtoFile
         string logFilePath = $"browser-console-{DateTime.Now:yyyyMMdd-HHmmss}.log";
 
-        driver.Log.OnEntryAdded.AddObserver(async (EntryAddedEventArgs e) =>
+        // The handler only queues each entry (System.Threading.Channels), and one task does all the writing,
+        // so that no entry is lost and they keep their order.
+        Channel<string> entries = Channel.CreateUnbounded<string>();
+        Task writer = Task.Run(async () =>
+        {
+            await using StreamWriter file = new StreamWriter(logFilePath);
+            await foreach (string entry in entries.Reader.ReadAllAsync())
+            {
+                await file.WriteAsync(entry);
+            }
+        });
+
+        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver((EntryAddedEventArgs e) =>
         {
             string logLine = $"{e.Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{e.Level,-5}] [{e.Type}] {e.Text}";
 
@@ -264,13 +277,17 @@ public static class ConsoleMonitoringSamples
                 }
             }
 
-            await File.AppendAllTextAsync(logFilePath, logLine);
-        },
-        ObservableEventHandlerOptions.RunHandlerAsynchronously);
+            entries.Writer.TryWrite(logLine);
+        });
 
         Console.WriteLine($"Logging to file: {logFilePath}");
 
         // ... perform test ...
+
+        // Stop observing, then wait until everything queued has been written
+        observer.Unobserve();
+        entries.Writer.Complete();
+        await writer;
 
         Console.WriteLine($"\n✓ Complete log saved to {logFilePath}");
         #endregion

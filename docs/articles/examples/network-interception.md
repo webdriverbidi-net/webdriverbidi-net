@@ -19,6 +19,8 @@ This example shows:
 
 [!code-csharp[Blocking Ad Domains](../../code/examples/NetworkInterceptionSamples.cs#BlockingAdDomains)]
 
+A `HostName` pattern matches that host name only: `google-analytics.com` does not match `www.google-analytics.com`.
+
 ## Example 3: Mocking API Responses
 
 [!code-csharp[Mocking API Responses](../../code/examples/NetworkInterceptionSamples.cs#MockingAPIResponses)]

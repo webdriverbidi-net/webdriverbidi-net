@@ -6,6 +6,7 @@
 
 namespace WebDriverBiDi.Docs.Code.Modules;
 
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using WebDriverBiDi;
 using WebDriverBiDi.Bluetooth;
@@ -59,7 +60,8 @@ public static class BluetoothModuleSamples
                 contextId,
                 "AA:BB:CC:DD:EE:FF",
                 "Heart Rate Monitor");
-        @params.KnownServiceUUIDs.Add("heart_rate");
+        // The Heart Rate service, 0x180D, as a full UUID
+        @params.KnownServiceUUIDs.Add("0000180d-0000-1000-8000-00805f9b34fb");
 
         await driver.Bluetooth.SimulatePreconnectedPeripheralAsync(@params);
         Console.WriteLine("Bluetooth heart rate monitor simulated");
@@ -121,20 +123,26 @@ public static class BluetoothModuleSamples
                 contextId,
                 "AA:BB:CC:DD:EE:FF",
                 "Heart Rate Monitor");
-        deviceParams.KnownServiceUUIDs.Add("heart_rate");
+        deviceParams.KnownServiceUUIDs.Add("0000180d-0000-1000-8000-00805f9b34fb");
         await driver.Bluetooth.SimulatePreconnectedPeripheralAsync(deviceParams);
 
-        // requestDevice opens a device chooser; answer it by picking the first device offered
+        // requestDevice opens a device chooser; answer it by picking the first device offered. The event
+        // repeats as the chooser finds devices, so answer each prompt only once.
+        ConcurrentDictionary<string, bool> answeredPrompts = new ConcurrentDictionary<string, bool>();
         using EventObserver<RequestDevicePromptUpdatedEventArgs> promptObserver =
             driver.Bluetooth.OnRequestDevicePromptUpdated.AddObserver(async e =>
             {
                 await Task.Yield();
-                await driver.Bluetooth.HandleRequestDevicePromptAsync(
-                    new HandleRequestDevicePromptAcceptCommandParameters(e.BrowsingContextId, e.PromptId, e.Devices[0].DeviceId));
+                if (e.Devices.Count > 0 && answeredPrompts.TryAdd(e.PromptId, true))
+                {
+                    await driver.Bluetooth.HandleRequestDevicePromptAsync(
+                        new HandleRequestDevicePromptAcceptCommandParameters(e.BrowsingContextId, e.PromptId, e.Devices[0].DeviceId));
+                }
             }, ObservableEventHandlerOptions.RunHandlerAsynchronously);
         await driver.Session.SubscribeAsync(
             new SubscribeCommandParameters(driver.Bluetooth.OnRequestDevicePromptUpdated.EventName));
 
+        // Web Bluetooth exists only in a secure context, such as an https page
         await driver.BrowsingContext.NavigateAsync(
             new NavigateCommandParameters(contextId, "https://example.com")
             { Wait = ReadinessState.Complete });
@@ -183,22 +191,31 @@ public static class BluetoothModuleSamples
                     contextId,
                     address,
                     $"Device {address[^2..]}");
-            @params.KnownServiceUUIDs.Add("battery_service");
+            @params.KnownServiceUUIDs.Add("0000180f-0000-1000-8000-00805f9b34fb");
 
             await driver.Bluetooth.SimulatePreconnectedPeripheralAsync(@params);
         }
 
-        // The chooser offers every matching device; report them and pick the last
+        // The chooser offers every matching device, and the event repeats as it finds them. Once all are
+        // listed, report them and pick the last, answering each prompt only once.
+        ConcurrentDictionary<string, bool> answeredPrompts = new ConcurrentDictionary<string, bool>();
         using EventObserver<RequestDevicePromptUpdatedEventArgs> promptObserver =
             driver.Bluetooth.OnRequestDevicePromptUpdated.AddObserver(async e =>
             {
                 await Task.Yield();
-                Console.WriteLine($"Chooser offers {e.Devices.Count} device(s)");
-                await driver.Bluetooth.HandleRequestDevicePromptAsync(
-                    new HandleRequestDevicePromptAcceptCommandParameters(e.BrowsingContextId, e.PromptId, e.Devices[^1].DeviceId));
+                if (e.Devices.Count == deviceAddresses.Count && answeredPrompts.TryAdd(e.PromptId, true))
+                {
+                    Console.WriteLine($"Chooser offers {e.Devices.Count} device(s)");
+                    await driver.Bluetooth.HandleRequestDevicePromptAsync(
+                        new HandleRequestDevicePromptAcceptCommandParameters(e.BrowsingContextId, e.PromptId, e.Devices[^1].DeviceId));
+                }
             }, ObservableEventHandlerOptions.RunHandlerAsynchronously);
         await driver.Session.SubscribeAsync(
             new SubscribeCommandParameters(driver.Bluetooth.OnRequestDevicePromptUpdated.EventName));
+
+        await driver.BrowsingContext.NavigateAsync(
+            new NavigateCommandParameters(contextId, "https://example.com")
+            { Wait = ReadinessState.Complete });
 
         EvaluateResult result = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(
@@ -228,16 +245,20 @@ public static class BluetoothModuleSamples
                 contextId,
                 "11:22:33:44:55:66",
                 "Temperature Sensor");
-        deviceParams.KnownServiceUUIDs.Add("environmental_sensing");
+        deviceParams.KnownServiceUUIDs.Add("0000181a-0000-1000-8000-00805f9b34fb");
         await driver.Bluetooth.SimulatePreconnectedPeripheralAsync(deviceParams);
 
-        // Answer the device chooser, then the page's GATT connection attempt (0 is success)
+        // Answer the device chooser, once for each prompt, then the page's GATT connection attempt (0 is success)
+        ConcurrentDictionary<string, bool> answeredPrompts = new ConcurrentDictionary<string, bool>();
         using EventObserver<RequestDevicePromptUpdatedEventArgs> promptObserver =
             driver.Bluetooth.OnRequestDevicePromptUpdated.AddObserver(async e =>
             {
                 await Task.Yield();
-                await driver.Bluetooth.HandleRequestDevicePromptAsync(
-                    new HandleRequestDevicePromptAcceptCommandParameters(e.BrowsingContextId, e.PromptId, e.Devices[0].DeviceId));
+                if (e.Devices.Count > 0 && answeredPrompts.TryAdd(e.PromptId, true))
+                {
+                    await driver.Bluetooth.HandleRequestDevicePromptAsync(
+                        new HandleRequestDevicePromptAcceptCommandParameters(e.BrowsingContextId, e.PromptId, e.Devices[0].DeviceId));
+                }
             }, ObservableEventHandlerOptions.RunHandlerAsynchronously);
         using EventObserver<GattConnectionAttemptedEventArgs> connectionObserver =
             driver.Bluetooth.OnGattConnectionAttempted.AddObserver(async e =>
@@ -252,6 +273,10 @@ public static class BluetoothModuleSamples
                     driver.Bluetooth.OnRequestDevicePromptUpdated.EventName,
                     driver.Bluetooth.OnGattConnectionAttempted.EventName,
                 ]));
+
+        await driver.BrowsingContext.NavigateAsync(
+            new NavigateCommandParameters(contextId, "https://example.com")
+            { Wait = ReadinessState.Complete });
 
         EvaluateResult result = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(
@@ -336,7 +361,7 @@ public static class BluetoothModuleSamples
             new SimulateServiceCommandParameters(
                 contextId,
                 "AA:BB:CC:DD:EE:FF",
-                "heart_rate",
+                "0000180d-0000-1000-8000-00805f9b34fb",
                 SimulateServiceType.Add);
         await driver.Bluetooth.SimulateServiceAsync(addParams);
 
@@ -345,7 +370,7 @@ public static class BluetoothModuleSamples
             new SimulateServiceCommandParameters(
                 contextId,
                 "AA:BB:CC:DD:EE:FF",
-                "heart_rate",
+                "0000180d-0000-1000-8000-00805f9b34fb",
                 SimulateServiceType.Remove);
         await driver.Bluetooth.SimulateServiceAsync(removeParams);
         #endregion
@@ -367,8 +392,8 @@ public static class BluetoothModuleSamples
             new SimulateCharacteristicCommandParameters(
                 contextId,
                 "AA:BB:CC:DD:EE:FF",
-                "heart_rate",
-                "heart_rate_measurement",
+                "0000180d-0000-1000-8000-00805f9b34fb",
+                "00002a37-0000-1000-8000-00805f9b34fb",
                 SimulateCharacteristicType.Add)
             {
                 CharacteristicProperties = properties,
@@ -388,8 +413,8 @@ public static class BluetoothModuleSamples
             new SimulateCharacteristicResponseCommandParameters(
                 contextId,
                 "AA:BB:CC:DD:EE:FF",
-                "heart_rate",
-                "heart_rate_measurement",
+                "0000180d-0000-1000-8000-00805f9b34fb",
+                "00002a37-0000-1000-8000-00805f9b34fb",
                 SimulateCharacteristicResponseType.Read,
                 0)
             {
@@ -409,9 +434,9 @@ public static class BluetoothModuleSamples
             new SimulateDescriptorCommandParameters(
                 contextId,
                 "AA:BB:CC:DD:EE:FF",
-                "heart_rate",
-                "heart_rate_measurement",
-                "gatt.characteristic_user_description",
+                "0000180d-0000-1000-8000-00805f9b34fb",
+                "00002a37-0000-1000-8000-00805f9b34fb",
+                "00002901-0000-1000-8000-00805f9b34fb",
                 SimulateDescriptorType.Add);
         await driver.Bluetooth.SimulateDescriptorAsync(parameters);
         #endregion
@@ -427,9 +452,9 @@ public static class BluetoothModuleSamples
             new SimulateDescriptorResponseCommandParameters(
                 contextId,
                 "AA:BB:CC:DD:EE:FF",
-                "heart_rate",
-                "heart_rate_measurement",
-                "gatt.characteristic_user_description",
+                "0000180d-0000-1000-8000-00805f9b34fb",
+                "00002a37-0000-1000-8000-00805f9b34fb",
+                "00002901-0000-1000-8000-00805f9b34fb",
                 SimulateDescriptorResponseType.Read,
                 0)
             {

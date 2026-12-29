@@ -311,23 +311,33 @@ public static class EventObserverSamples
     /// <summary>
     /// I/O operations - use async.
     /// </summary>
-    public static void IoOperations(BiDiDriver driver, DbContext dbContext)
+    public static void IoOperations(BiDiDriver driver, IDbContextFactory<LogDbContext> dbContextFactory)
     {
         #region IOOperations
-        // File I/O - use async
+        // File I/O - use async, and a lock: the handler's calls can overlap
+        SemaphoreSlim fileLock = new SemaphoreSlim(1, 1);
         driver.Log.OnEntryAdded.AddObserver(
             async (e) =>
             {
-                await File.AppendAllTextAsync("log.txt", $"{e.Text}\n");
+                await fileLock.WaitAsync();
+                try
+                {
+                    await File.AppendAllTextAsync("log.txt", $"{e.Text}\n");
+                }
+                finally
+                {
+                    fileLock.Release();
+                }
             },
             ObservableEventHandlerOptions.RunHandlerAsynchronously
         );
 
-        // Database operations - use async
+        // Database operations - use async, and a context for each call: a DbContext is not thread-safe
         driver.Log.OnEntryAdded.AddObserver(
             async (e) =>
             {
-                await dbContext.Logs.AddAsync(new DbLogEntry
+                await using LogDbContext dbContext = await dbContextFactory.CreateDbContextAsync();
+                dbContext.Logs.Add(new DbLogEntry
                 {
                     Level = e.Level,
                     Message = e.Text,
@@ -587,11 +597,20 @@ public static class EventObserverSamples
             Console.WriteLine($"Console: {e.Text}");
         });
 
-        // Observer 2: Write to file
+        // Observer 2: Write to file, one call at a time
+        SemaphoreSlim fileLock = new SemaphoreSlim(1, 1);
         EventObserver<EntryAddedEventArgs> fileLogger =
             driver.Log.OnEntryAdded.AddObserver(async (e) =>
             {
-                await File.AppendAllTextAsync("log.txt", e.Text + "\n");
+                await fileLock.WaitAsync();
+                try
+                {
+                    await File.AppendAllTextAsync("log.txt", e.Text + "\n");
+                }
+                finally
+                {
+                    fileLock.Release();
+                }
             },
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
 
@@ -649,14 +668,15 @@ public static class EventObserverSamples
     {
         #region Pattern3-WaitforSpecificCondition
         TaskCompletionSource<RemoteValue> elementFound =
-            new TaskCompletionSource<RemoteValue>();
+            new TaskCompletionSource<RemoteValue>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        // Add the observer first, so that no message can arrive before it is listening.
+        // Add the observer first, so that no message can arrive before it is listening. Every page and
+        // frame that loads runs the script and can send a message, so only the first sets the result.
         driver.Script.OnMessage.AddObserver((e) =>
         {
             if (e.ChannelId == "elementWatcher")
             {
-                elementFound.SetResult(e.Data);
+                elementFound.TrySetResult(e.Data);
             }
         });
 
@@ -890,19 +910,18 @@ public static class EventObserverSamples
         _ = ObservableEventHandlerOptions.RunHandlerAsynchronously;
     }
 
-    public class DbContext
+    public interface IDbContextFactory<TContext>
     {
-        public DbContext()
-        {
-            Logs = new LogEntrySet();
-        }
-        public LogEntrySet Logs { get; set; }
-        public Task SaveChangesAsync() => Task.CompletedTask;
+        Task<TContext> CreateDbContextAsync();
     }
 
-    public class LogEntrySet
+    public class LogDbContext : IAsyncDisposable
     {
-        public Task AddAsync(DbLogEntry entry) => Task.CompletedTask;
+        public List<DbLogEntry> Logs { get; } = [];
+
+        public Task SaveChangesAsync() => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     public class DbLogEntry

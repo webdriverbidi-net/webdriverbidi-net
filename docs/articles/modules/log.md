@@ -69,11 +69,13 @@ Uncaught JavaScript exceptions:
 
 [!code-csharp[Log to File](../../code/modules/LogModuleSamples.cs#LogtoFile)]
 
+> **Warning:** Calls to a handler added with `RunHandlerAsynchronously` can overlap. If two of them append to the same file at once, one fails and its entry is lost, so let only one write at a time. The lock does not preserve the order of the entries; to keep it, queue the entries for a single writer, as in [Logging to File](../examples/console-monitoring.md#example-4-logging-to-file).
+
 ## Best Practices
 
 1. **Subscribe early**: Subscribe to log events before navigating
 2. **Filter appropriately**: Don't process every log if you only need errors
-3. **Handle async logging**: Use async handlers if writing to files or databases
+3. **Handle async logging**: Use async handlers if writing to files or databases, and guard whatever their calls share
 4. **Store important logs**: Keep error logs for debugging
 5. **Test for errors**: Fail tests if unexpected JavaScript errors occur
 

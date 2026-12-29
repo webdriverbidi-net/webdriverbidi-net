@@ -114,7 +114,8 @@ public static class PreloadScriptSamples
     {
         #region PreloadScriptwithChannel
         // Set up message handler
-        TaskCompletionSource<string> pageLoadedSignal = new TaskCompletionSource<string>();
+        TaskCompletionSource<string> pageLoadedSignal =
+            new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         driver.Script.OnMessage.AddObserver((MessageEventArgs e) =>
         {
@@ -129,7 +130,8 @@ public static class PreloadScriptSamples
                     Console.WriteLine($"Page ready: {data["ready"].As<BooleanRemoteValue>().Value}");
                     Console.WriteLine($"Load time: {data["loadTime"].As<NumberRemoteValue>().Value}ms");
 
-                    pageLoadedSignal.SetResult("complete");
+                    // Every page and frame that loads sends a message; only the first sets the result
+                    pageLoadedSignal.TrySetResult("complete");
                 }
             }
         });
@@ -210,7 +212,7 @@ public static class PreloadScriptSamples
             """;
 
         TaskCompletionSource<RemoteValueDictionary> elementFoundSignal =
-            new TaskCompletionSource<RemoteValueDictionary>();
+            new TaskCompletionSource<RemoteValueDictionary>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         driver.Script.OnMessage.AddObserver((MessageEventArgs e) =>
         {
@@ -218,7 +220,7 @@ public static class PreloadScriptSamples
                 e.Data is KeyValuePairCollectionRemoteValue dataRemoteValue &&
                 dataRemoteValue.Value is RemoteValueDictionary data)
             {
-                elementFoundSignal.SetResult(data);
+                elementFoundSignal.TrySetResult(data);
             }
         });
 
@@ -288,7 +290,7 @@ public static class PreloadScriptSamples
             """;
 
         TaskCompletionSource<RemoteValueDictionary> elementFoundSignal =
-            new TaskCompletionSource<RemoteValueDictionary>();
+            new TaskCompletionSource<RemoteValueDictionary>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         driver.Script.OnMessage.AddObserver((MessageEventArgs e) =>
         {
@@ -296,7 +298,7 @@ public static class PreloadScriptSamples
                 e.Data is KeyValuePairCollectionRemoteValue dataRemoteValue &&
                 dataRemoteValue.Value is RemoteValueDictionary data)
             {
-                elementFoundSignal.SetResult(data);
+                elementFoundSignal.TrySetResult(data);
             }
         });
 

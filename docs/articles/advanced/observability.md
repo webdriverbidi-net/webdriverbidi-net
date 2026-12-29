@@ -182,6 +182,8 @@ Serilog receives each event's message template, so it renders the message from t
 
 [!code-csharp[Application Insights](../../code/advanced/ObservabilitySamples.cs#ApplicationInsights)]
 
+The sample uses the `Microsoft.ApplicationInsights.AspNetCore` package, version 3 or later; use the connection string of your own resource. Do not add the older `Microsoft.Extensions.Logging.ApplicationInsights` 2.x package or its `AddApplicationInsights()` call: it does not work with version 3, and the logger factory fails with a `TypeLoadException`.
+
 WebDriverBiDi events will be sent to Application Insights with structured properties for querying and analysis.
 
 #### Filtering by Event Level

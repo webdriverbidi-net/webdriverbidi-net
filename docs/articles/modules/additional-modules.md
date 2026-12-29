@@ -43,7 +43,7 @@ The [WebExtension module](webextension.md) allows you to manage browser extensio
 
 [!code-csharp[Install Extension](../../code/modules/AdditionalModulesSamples.cs#InstallExtension)]
 
-**Note**: Extension installation support varies by browser. The protocol takes a zip archive or an unpacked directory, not a browser-specific package such as a `.crx` or `.xpi`.
+**Note**: Extension installation support varies by browser. Firefox takes an unpacked directory or a zip archive, which an `.xpi` is; Chrome and Edge take only an unpacked directory.
 
 **[View full WebExtension module documentation →](webextension.md)**
 
@@ -89,7 +89,7 @@ The [Digital Credentials module](digital-credentials.md) allows you to simulate 
 |--------|-------------|---------|--------|
 | Permissions | ✅ | ✅ | ⚠️ Limited |
 | Bluetooth | ⚠️ Experimental | ❌ | ❌ |
-| WebExtension | ⚠️ Unpacked only | ⚠️ Different API | ⚠️ Limited |
+| WebExtension | ⚠️ Unpacked only | ✅ | ⚠️ Limited |
 | Speculation | ⚠️ Experimental | ❌ | ❌ |
 | User Agent Client Hints | ⚠️ Experimental | ❌ | ❌ |
 | Digital Credentials | ⚠️ Experimental | ❌ | ❌ |
