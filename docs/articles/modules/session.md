@@ -65,6 +65,8 @@ Prefer the `EventName` property from observable events to avoid typos:
 
 [!code-csharp[Unsubscribe by Event Names](../../code/events-observables/SubscribeSamples.cs#UnsubscribebyEventNames)]
 
+Unsubscribing by event name cancels only global subscriptions. Cancel a subscription limited to browsing contexts or user contexts by its ID; the browser rejects an event name that has no global subscription with an `invalid argument` error.
+
 ## Ending a Session
 
 `EndAsync` ends the current session. The remote end removes the session, replies, and then cleans up

@@ -13,18 +13,19 @@ This directory contains C# code snippets that are included in the documentation 
 - `remote-values/` - Snippets for `docs/articles/remote-values.md`
 - `examples/` - Snippets for `docs/articles/examples/*.md` (common-scenarios, console-monitoring, form-submission, network-interception) and for `getting-started.md`, `first-application.md` and `browser-setup.md`
 - `modules/` - Snippets for every guide in `docs/articles/modules/*.md`
-- `advanced/` - Snippets for the remaining `docs/articles/advanced/*.md` guides (AOT compatibility, connection management, custom modules, observability, logging, performance)
+- `advanced/` - Snippets for the remaining `docs/articles/advanced/*.md` guides (AOT compatibility, connection management, custom modules, observability, logging, performance, and the Extensions package)
 - `api/` - Snippets for `docs/api/index.md`
 - `architecture/` - Snippets for `docs/articles/architecture.md`
+- `skill/` - The compiled counterpart of the code blocks in `skills/webdriverbidi-net/SKILL.md`, which is read as a plain file
 - `IndexSamples.cs` - Snippets for `docs/index.md`
 - `DocsReadmeSamples.cs` - Snippets for `docs/README.md`
 - `QuickReferenceSamples.cs` - Snippets for `docs/articles/quick-reference.md`
 - `QuickReferenceRowSamples.cs` - The compiled counterpart of every table row in `docs/articles/quick-reference.md`, which states its code in cells that cannot hold a region reference
-- `PackageReadmeSamples.cs` - The compiled counterpart of the code blocks in the packed READMEs, `README.md`, `src/WebDriverBiDi/README.md` and `src/WebDriverBiDi.Logging/README.md`, which nuget.org renders without DocFX
+- `PackageReadmeSamples.cs` - The compiled counterpart of the code blocks in the packed READMEs (`src/*/README.md`), which nuget.org renders without DocFX
 
 ## Validation
 
-The `WebDriverBiDi.DocSnippets` project references the main WebDriverBiDi library. Building this project validates that all snippet code compiles against the current API. If the API changes and the snippets are not updated, the build will fail.
+The `WebDriverBiDi.DocSnippets` project references the WebDriverBiDi library and its companion packages. Building this project validates that all snippet code compiles against the current API. If the API changes and the snippets are not updated, the build will fail.
 
 Build the snippets project:
 

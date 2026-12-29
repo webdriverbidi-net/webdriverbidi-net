@@ -25,7 +25,7 @@
 # time, and the NuGet badge and package links in the READMEs are version-independent.
 #
 # Verification runs the local subset of the release gates: a Release build with -warnaserror, the
-# four unit test projects, and the documentation region validation. The coverage thresholds, the
+# six unit test projects, and the documentation region validation. The coverage thresholds, the
 # analyzer package layout check, and the compatibility, integration, and Windows matrices remain
 # CI's job and run again on the tag push.
 #
@@ -47,7 +47,7 @@ while [ $# -gt 0 ]; do
     --allow-dirty)        ALLOW_DIRTY=1; shift ;;
     --skip-verification)  SKIP_VERIFICATION=1; shift ;;
     -h|--help)
-      sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     --*)

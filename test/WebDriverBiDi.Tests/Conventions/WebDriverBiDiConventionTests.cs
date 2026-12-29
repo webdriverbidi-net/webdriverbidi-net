@@ -396,7 +396,7 @@ public class WebDriverBiDiConventionTests
         Assert.True(offenders.Count == 0, $"A module command must accept an optional parameters object exactly when its parameters type is constructible with new() and offers no public static reset member. Offenders: {string.Join(", ", offenders)}");
 
         // Guard against the sweep silently reaching nothing and passing vacuously.
-        Assert.True(commandCount >= 60, $"Expected the sweep to reach every module command in the library, but it found only {commandCount}.");
+        Assert.True(commandCount >= 95, $"Expected the sweep to reach every module command in the library, but it found only {commandCount}.");
 
         // The commands that take optional parameters are enumerated in the documentation (the tables in
         // docs/articles/advanced/api-design.md and docs/articles/core-concepts.md). Nothing else keeps those
@@ -439,8 +439,8 @@ public class WebDriverBiDiConventionTests
 
         // A floor rather than an inventory, so adding a command does not break it. It fails if the
         // reflection walk stops finding commands, which would otherwise let the check above pass by
-        // sweeping nothing at all. There are 83 today.
-        Assert.True(commandCount >= 80, $"The command sweep found only {commandCount} module commands; the walk is broken.");
+        // sweeping nothing at all.
+        Assert.True(commandCount >= 95, $"The command sweep found only {commandCount} module commands; the walk is broken.");
         Assert.True(offenders.Count == 0, $"Every module command must end with 'TimeSpan? timeoutOverride = null, CancellationToken cancellationToken = default'. Offenders:{Environment.NewLine}{string.Join(Environment.NewLine, offenders)}");
     }
 
@@ -505,7 +505,7 @@ public class WebDriverBiDiConventionTests
             }
         }
 
-        Assert.True(commandCount >= 80, $"The command sweep found only {commandCount} module commands; the walk is broken.");
+        Assert.True(commandCount >= 95, $"The command sweep found only {commandCount} module commands; the walk is broken.");
         Assert.True(offenders.Count == 0, $"Every module command must include the exceptions in ModuleCommandExceptions.xml. Offenders:{Environment.NewLine}{string.Join(Environment.NewLine, offenders)}");
     }
 
@@ -558,8 +558,8 @@ public class WebDriverBiDiConventionTests
             }
         }
 
-        // A floor, for the same reason as the command sweep above. There are 89 today.
-        Assert.True(parametersTypeCount >= 85, $"The parameters-type sweep found only {parametersTypeCount} types; the walk is broken.");
+        // A floor, for the same reason as the command sweep above.
+        Assert.True(parametersTypeCount >= 105, $"The parameters-type sweep found only {parametersTypeCount} types; the walk is broken.");
         Assert.True(offenders.Count == 0, $"Every command's MethodName must be '<module>.<command>' with the module segment naming the module that owns it. Offenders:{Environment.NewLine}{string.Join(Environment.NewLine, offenders)}");
     }
 
@@ -596,9 +596,8 @@ public class WebDriverBiDiConventionTests
             }
         }
 
-        // A floor, for the same reason as the sweeps above: 29 module events plus the transport-level
-        // ones today.
-        Assert.True(eventPropertyCount >= 30, $"The observable-event sweep found only {eventPropertyCount} properties; the walk is broken.");
+        // A floor, for the same reason as the sweeps above, over module events and transport-level ones.
+        Assert.True(eventPropertyCount >= 45, $"The observable-event sweep found only {eventPropertyCount} properties; the walk is broken.");
         Assert.True(offenders.Count == 0, $"Every ObservableEvent<T> property must be named On<Event>. Offenders: {string.Join(", ", offenders)}");
     }
 
@@ -992,8 +991,7 @@ public class WebDriverBiDiConventionTests
 
         // A floor rather than an inventory, so adding a type does not break it. It fails if the walk stops
         // reaching nested types, which would otherwise let both received-type rules pass by sweeping only the roots.
-        // There are 202 today, against 115 command results and event arguments at the roots.
-        Assert.True(receivedTypes.Count >= 190, $"The received-type sweep found only {receivedTypes.Count} types; the walk is broken.");
+        Assert.True(receivedTypes.Count >= 215, $"The received-type sweep found only {receivedTypes.Count} types; the walk is broken.");
     }
 
     /// <summary>
@@ -1182,7 +1180,7 @@ public class WebDriverBiDiConventionTests
             Assert.Contains(member, found);
         }
 
-        // A floor rather than an inventory, so adding a property does not break it. There are 27 today.
+        // A floor rather than an inventory, so adding a property does not break it.
         Assert.True(found.Count >= 25, $"The double-property sweep found only {found.Count} properties; the walk is broken.");
         Assert.True(offenders.Count == 0, $"Every double property written into a command payload must declare [JsonConverter(typeof(FixedDoubleJsonConverter))], or SentinelNullJsonConverter<double, TSentinelChecker, FixedDoubleJsonConverter> where it also needs a sentinel. Offenders:{Environment.NewLine}{string.Join(Environment.NewLine, offenders)}");
     }
@@ -1194,7 +1192,7 @@ public class WebDriverBiDiConventionTests
 
         // Guard against the sweep silently finding nothing (for example if the attribute were renamed
         // or every application removed): the library has many spec-ranged command-parameter properties.
-        Assert.True(rangedProperties.Count >= 15, $"Expected the library to contain multiple [SpecRange]-decorated properties, but found {rangedProperties.Count}.");
+        Assert.True(rangedProperties.Count >= 30, $"Expected the library to contain multiple [SpecRange]-decorated properties, but found {rangedProperties.Count}.");
 
         List<string> offenders = [];
         foreach (PropertyInfo property in rangedProperties)

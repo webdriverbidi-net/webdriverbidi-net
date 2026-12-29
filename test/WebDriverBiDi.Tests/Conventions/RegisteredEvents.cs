@@ -29,8 +29,8 @@ internal static class RegisteredEvents
 
         // A floor rather than an inventory, so registering another event does not break it. It fails if
         // the registry walk reaches nothing — a renamed field, or a driver that registers no events —
-        // which would otherwise let a convention pass vacuously. The modules register 29 today.
-        Assert.True(registry.Count >= 25, $"The event payload sweep found only {registry.Count} registered events; the walk is broken.");
+        // which would otherwise let a convention pass vacuously.
+        Assert.True(registry.Count >= 30, $"The event payload sweep found only {registry.Count} registered events; the walk is broken.");
 
         object? prefixMap = GetField(transport, "eventMessagePrefixTypes");
         IEnumerable<object>? prefixRegistrations = prefixMap?.GetType().GetProperty("Values")?.GetValue(prefixMap) as IEnumerable<object>;

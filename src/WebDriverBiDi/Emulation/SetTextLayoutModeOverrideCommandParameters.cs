@@ -22,7 +22,8 @@ public class SetTextLayoutModeOverrideCommandParameters : CommandParameters<SetT
     /// <summary>
     /// Gets a pre-initialized instance of <see cref="SetTextLayoutModeOverrideCommandParameters"/>
     /// with the <see cref="TextLayoutMode"/> property set to <see langword="null"/> to clear
-    /// any existing text layout mode override. Returns a new instance on each access to allow for
+    /// the text layout mode override at whichever scope the instance targets; the remote end keeps the
+    /// setting of each scope separately, so one set at another scope stays in effect. Returns a new instance on each access to allow for
     /// modification of the properties without affecting other uses. Functionally equivalent to
     /// using the parameterless constructor, but provided as a named property to make the intent
     /// of clearing the override more explicit in code that uses this property.

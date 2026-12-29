@@ -28,7 +28,7 @@ while [ $# -gt 0 ]; do
     --min-branch) MIN_BRANCH="$2"; shift 2 ;;
     --min-method) MIN_METHOD="$2"; shift 2 ;;
     -h|--help)
-      sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     --*)

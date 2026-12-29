@@ -398,7 +398,7 @@ internal sealed partial class Generator(string docsDirectory, string siteUrl)
 
         string file = StripFragment(target);
         string fragment = target[file.Length..];
-        if (file.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        if (file.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
         {
             file = Path.ChangeExtension(file, ".html");
         }

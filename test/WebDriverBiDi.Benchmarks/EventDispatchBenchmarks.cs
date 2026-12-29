@@ -12,8 +12,8 @@ namespace WebDriverBiDi.Benchmarks;
 /// is on the hot path for every protocol event the browser emits: the
 /// transport reads the message, locates the registered event type, and calls
 /// <see cref="ObservableEvent{T}.NotifyObserversAsync"/>. This suite varies
-/// the observer count and measures dispatch cost, which includes the
-/// observer-snapshot lock and the per-observer handler invocation loop.
+/// the observer count and measures dispatch cost, which includes the lock-free
+/// read of the observer snapshot and the per-observer handler invocation loop.
 /// </summary>
 [MemoryDiagnoser]
 public class EventDispatchBenchmarks

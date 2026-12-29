@@ -24,6 +24,11 @@ public record Initiator
     /// <summary>
     /// Gets the type of entity initiating the request.
     /// </summary>
+    /// <remarks>
+    /// The specification keeps this field only for backwards compatibility: remote ends that follow it no longer set
+    /// the field, and it will be removed. Use <see cref="RequestData.InitiatorType"/> and
+    /// <see cref="RequestData.Destination"/> instead.
+    /// </remarks>
     [JsonPropertyName("type")]
     [JsonInclude]
     public InitiatorType? Type { get; internal set; }
@@ -52,6 +57,10 @@ public record Initiator
     /// <summary>
     /// Gets the ID of the request.
     /// </summary>
+    /// <remarks>
+    /// The specification keeps this field only for backwards compatibility: remote ends that follow it no longer set
+    /// the field, and it will be removed. The event's <see cref="RequestData.RequestId"/> holds the same ID.
+    /// </remarks>
     [JsonPropertyName("request")]
     [JsonInclude]
     public string? RequestId { get; internal set; }

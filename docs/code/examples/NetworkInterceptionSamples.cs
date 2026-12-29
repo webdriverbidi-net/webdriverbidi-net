@@ -252,7 +252,7 @@ public static class NetworkInterceptionSamples
 
                 // Copy existing headers
                 continueParams.Headers = e.Request.Headers
-                    .Select(h => new Header(h.Name, h.Value.Value))
+                    .Select(h => new Header(h.Name, h.Value))
                     .ToList();
 
                 // Add custom headers

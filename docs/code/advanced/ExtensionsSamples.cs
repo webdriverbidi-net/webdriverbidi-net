@@ -9,7 +9,6 @@ namespace WebDriverBiDi.Docs.Code.Advanced;
 using WebDriverBiDi;
 using WebDriverBiDi.BrowsingContext;
 using WebDriverBiDi.Input;
-using WebDriverBiDi.Network;
 using WebDriverBiDi.Script;
 
 /// <summary>

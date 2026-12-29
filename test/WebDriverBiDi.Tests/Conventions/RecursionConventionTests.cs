@@ -14,8 +14,8 @@ using WebDriverBiDi.JsonConverters;
 /// A protocol value such as a <c>script.RemoteValue</c> can nest inside itself as deeply as the transport's
 /// maximum JSON depth allows, and reading it recurses once per level. The library tests the remaining stack
 /// at each level, in <c>JsonConverterUtilities.ReadNestedValue</c>, so that a value too deep for the current
-/// thread fails with a catchable exception, which the transport answers by reading the message again on a
-/// thread with a larger stack. A recursive path the serializer follows by itself, through plain members,
+/// thread fails with a catchable exception, which the transport reports as a failure to deserialize the
+/// message. A recursive path the serializer follows by itself, through plain members,
 /// performs no such test, and a value nested deeply enough along it overflows the stack and terminates the
 /// process.
 /// </para>

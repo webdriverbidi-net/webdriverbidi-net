@@ -11,6 +11,8 @@ This example shows:
 - Modifying request headers
 - Capturing response bodies
 
+An intercept blocks requests only for a session that is subscribed to the matching event, such as `network.beforeRequestSent`. Examples 1 and 5 show the subscription; the others leave it out, so subscribe as Example 1 does before you navigate.
+
 ## Example 1: Basic Network Interception
 
 [!code-csharp[Basic Network Interception](../../code/examples/NetworkInterceptionSamples.cs#BasicNetworkInterception)]
@@ -74,7 +76,7 @@ URL patterns match whole URL parts for equality and accept no wildcards, so they
 
 **Problem**: Intercept not capturing requests.
 
-**Solution**: Set up intercept before navigating to the page.
+**Solution**: Before navigating to the page, set up the intercept and subscribe to the event for its phase. Without the subscription, requests are not blocked and the handler does not run.
 
 ## Next Steps
 

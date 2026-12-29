@@ -323,7 +323,7 @@ This is a `Warning` by design so it never blocks a build; downgrade or suppress 
 
 ### BIDI029
 
-**Error.** A driver is used after it has been disposed. `BiDiDriver.DisposeAsync` marks the driver disposed before it releases anything, and `StartAsync`, `ExecuteCommandAsync`, `RegisterEvent`, `RegisterModule`, `GetModule` and `RegisterTypeInfoResolver` all throw `ObjectDisposedException` from that point on — as does every module command, which reaches the same guard through `ExecuteCommandAsync`. Disposal is terminal: unlike `StopAsync()`, it cannot be undone by starting again, so the only remedy is a new driver.
+**Error.** A driver is used after it has been disposed. `BiDiDriver.DisposeAsync` marks the driver disposed before it releases anything, and `StartAsync`, `ExecuteCommandAsync`, `RegisterEvent`, `RegisterEventPrefix`, `RegisterModule`, `GetModule` and `RegisterTypeInfoResolver` all throw `ObjectDisposedException` from that point on — as does every module command, which reaches the same guard through `ExecuteCommandAsync`. Disposal is terminal: unlike `StopAsync()`, it cannot be undone by starting again, so the only remedy is a new driver.
 
 <!-- inline-csharp: written to trip the analyzer under discussion, so it cannot compile in the snippets project -->
 ```csharp

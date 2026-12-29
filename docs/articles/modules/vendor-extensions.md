@@ -113,6 +113,8 @@ Browsers also add fields to standard commands, results and events. The packages 
 
 `CapabilitiesResult` comes from `Session.NewSessionAsync`. When geckodriver creates the session, the same values are in its HTTP response instead.
 
+Firefox sends `Scope` and `Name` only when [system access](#listing-installed-extensions) is allowed. It rejects a `GetTreeCommandParameters` that sets both `Scope` and `RootBrowsingContextId`.
+
 This example asks Firefox for its own windows rather than its pages, which also requires system access:
 
 [!code-csharp[Vendor Fields](../../code/modules/VendorExtensionsSamples.cs#VendorFields)]

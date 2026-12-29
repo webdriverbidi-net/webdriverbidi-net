@@ -37,10 +37,16 @@ public class SetCacheBehaviorCommandParameters : CommandParameters<SetCacheBehav
     /// Gets the contexts, if any, for which to set the cache behavior.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The protocol requires this property, when present, to contain at least one entry.
     /// An empty list therefore means "not specified": the property is omitted from the JSON
     /// payload entirely, and an empty array is never sent. Add entries to the list to scope
     /// the command.
+    /// </para>
+    /// <para>
+    /// Each ID must be that of a top-level browsing context. The remote end rejects any other with an
+    /// <c>invalid argument</c> error.
+    /// </para>
     /// </remarks>
     [JsonIgnore]
     public List<string> BrowsingContextIds { get; } = [];

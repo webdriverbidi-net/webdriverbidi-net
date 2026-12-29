@@ -239,6 +239,7 @@ The events, intercepts, and data collectors above are the building blocks for re
 ### Intercepts Not Working
 
 - Verify intercept was added before navigation
+- Subscribe to the event for the intercept's phase, such as `network.beforeRequestSent`; without the subscription, requests are not blocked
 - Check URL patterns match the requests
 - Ensure `IsBlocked` is true in event handler
 

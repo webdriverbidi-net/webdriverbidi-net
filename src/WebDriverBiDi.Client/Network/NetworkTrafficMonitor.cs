@@ -394,7 +394,7 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
 
         if (modification.AdditionalHeaders.Count > 0)
         {
-            continueParams.Headers = [.. originalRequest.Headers.Select(h => new Header(h.Name, h.Value.Value))];
+            continueParams.Headers = [.. originalRequest.Headers.Select(h => new Header(h.Name, h.Value))];
             foreach (KeyValuePair<string, string> additionalHeader in modification.AdditionalHeaders)
             {
                 continueParams.Headers.RemoveAll(h => string.Equals(h.Name, additionalHeader.Key, StringComparison.OrdinalIgnoreCase));

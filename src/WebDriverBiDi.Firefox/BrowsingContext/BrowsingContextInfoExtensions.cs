@@ -12,7 +12,8 @@ using WebDriverBiDi.BrowsingContext;
 /// </summary>
 /// <remarks>
 /// A property is <see langword="null"/> if the browser did not send the value, or sent one that this package does not
-/// know. The additional data holds whatever was sent.
+/// know. The additional data holds whatever was sent. Firefox sends these values only when system access is allowed, by
+/// setting the environment variable <c>MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1</c> for its process.
 /// </remarks>
 public static class BrowsingContextInfoExtensions
 {

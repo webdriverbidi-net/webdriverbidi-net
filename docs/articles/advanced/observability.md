@@ -218,6 +218,8 @@ For scenarios requiring custom processing beyond standard logging:
 
 [!code-csharp[Custom EventListener with ILogger](../../code/advanced/ObservabilitySamples.cs#CustomEventListenerwithILogger)]
 
+The container creates a singleton only when something asks for it, so resolve the listener once at startup:
+
 [!code-csharp[Register Custom EventListener](../../code/advanced/ObservabilitySamples.cs#RegisterCustomEventListener)]
 
 See the [WebDriverBiDi.Logging package](webdriverbidi-logging.md) for details.

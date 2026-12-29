@@ -56,8 +56,7 @@ public sealed class BenchmarkEchoConnection : Connection
     /// inside the measurement: the two <see cref="Connection.IsActive"/> checks, the trace-guarded
     /// <c>LogMessageContentAsync</c> call, the send semaphore and its release, and the linked
     /// <see cref="CancellationTokenSource"/> built for a caller-supplied token. Overriding
-    /// <c>SendDataAsync</c> skipped all of it, so a benchmark documented as end-to-end library
-    /// overhead measured less than the library actually does on a send.
+    /// <c>SendDataAsync</c> would skip all of it, and measure less than the library does on a send.
     /// </para>
     /// <para>
     /// The response is delivered through <see cref="Connection.NotifyDataReceivedObserverAsync(IMemoryOwner{byte}, int)"/>,

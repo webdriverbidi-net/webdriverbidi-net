@@ -77,7 +77,7 @@ public class ReceivedCollectionConventionTests
             Assert.Contains(member, found);
         }
 
-        Assert.True(found.Count >= 15, $"Expected the sweep to reach every received collection in the library, but it found only {found.Count}.");
+        Assert.True(found.Count >= 25, $"Expected the sweep to reach every received collection in the library, but it found only {found.Count}.");
     }
 
     private static string Describe(Type? converterType)

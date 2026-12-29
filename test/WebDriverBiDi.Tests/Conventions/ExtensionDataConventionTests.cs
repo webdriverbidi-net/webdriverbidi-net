@@ -33,8 +33,8 @@ public class ExtensionDataConventionTests
 
         // A floor rather than an inventory, so adding a command does not break it. It fails if the walk
         // stops finding result types, which would otherwise let the check above pass by sweeping nothing
-        // at all. There are 87 today.
-        Assert.True(resultCount >= 70, $"The command result sweep found only {resultCount} result types; the walk is broken.");
+        // at all.
+        Assert.True(resultCount >= 100, $"The command result sweep found only {resultCount} result types; the walk is broken.");
         Assert.True(offenders.Count == 0, $"Command result types are payload roots; the transport captures their extension data. Remove [JsonExtensionData] from: {string.Join(", ", offenders)}");
     }
 

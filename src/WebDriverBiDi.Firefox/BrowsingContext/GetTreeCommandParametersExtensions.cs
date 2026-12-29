@@ -20,6 +20,7 @@ public static class GetTreeCommandParametersExtensions
         /// <summary>
         /// Gets or sets the kind of browsing contexts to get. When <see langword="null"/>, Firefox returns those that show
         /// pages. <see cref="BrowsingContextScope.Chrome"/> requires system access.
+        /// Firefox rejects a command that sets both this property and <c>RootBrowsingContextId</c>.
         /// </summary>
         public BrowsingContextScope? Scope
         {
