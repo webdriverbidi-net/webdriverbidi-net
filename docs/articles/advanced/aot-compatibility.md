@@ -8,6 +8,8 @@ This guide explains how to use WebDriverBiDi.NET in Native AOT compilation scena
 
 WebDriverBiDi.NET supports AOT out of the box for all built-in modules. If you're using custom modules, you'll need to take one additional step to register serialization metadata for your custom types.
 
+The .NET 10 and later builds are the ones marked and analyzed as AOT-compatible. An application that targets .NET 8 or 9 uses the .NET Standard 2.0 build instead. That build is written to work under Native AOT too, but the library is not regularly tested in that configuration: those runtimes are out of support, and the build's `System.Text.Json` dependency does not support them either.
+
 ## How AOT Serialization Works
 
 `System.Text.Json` supports AOT through **source-generated serializer contexts**. Instead of using reflection at runtime to inspect types, a source generator produces serialization code at compile time.
@@ -94,8 +96,8 @@ This typically means reflection-based serialization was handling your types in d
 ### Enums with a custom converter
 
 Enums that use `EnumValueJsonConverter<T>` need nothing extra under AOT. The converter reads the
-enum's members through `Enum.GetValues<T>()`, whose specialization roots the `T[]` array type, so the
-compiler generates it without being asked. Earlier versions of this guide recommended rooting that
+enum's public fields, which its trimming annotation on `T` preserves, and does not need the `T[]` array
+type. Earlier versions of this guide recommended rooting that
 array type from a static constructor on your context; that is no longer necessary, and the library no
 longer does it either.
 

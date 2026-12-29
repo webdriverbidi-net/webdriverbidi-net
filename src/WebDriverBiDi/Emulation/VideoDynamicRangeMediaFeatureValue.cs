@@ -12,7 +12,6 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "video-dynamic-range" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<VideoDynamicRangeMediaFeatureValue>))]
-[StringEnumNullSentinelValue(Reset)]
 public enum VideoDynamicRangeMediaFeatureValue
 {
     /// <summary>
@@ -28,5 +27,6 @@ public enum VideoDynamicRangeMediaFeatureValue
     /// <summary>
     /// A value to reset the emulation of the "video-dynamic-range" CSS media feature.
     /// </summary>
+    [StringEnumNullSentinelValue]
     Reset,
 }

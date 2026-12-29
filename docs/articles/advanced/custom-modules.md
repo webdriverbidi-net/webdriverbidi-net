@@ -163,10 +163,10 @@ exposes the module as a property, but not for a module reached through `GetModul
 Enums used in command parameters, results, and event args serialize as JSON strings through `EnumValueJsonConverter<T>` (applied with a `JsonConverter` attribute on the enum). By default the wire value is the member name lowercased (`Enabled` becomes `"enabled"`), and deserialization is strict: an incoming string that matches no member throws a `JsonException` rather than mapping silently. Three attributes adjust this for a custom module's enums:
 
 - `StringEnumValueAttribute` (on a member) sets the exact wire string when lowercasing the name is not enough, such as hyphenated protocol values.
-- `StringEnumUnmatchedValueAttribute` (on the enum) names the member to which any unmatched incoming string deserializes, opting that enum out of strict deserialization.
-- `StringEnumNullSentinelValueAttribute` (on the enum) names a member that serializes as JSON `null`, for protocol members where sending null means "reset to default".
+- `StringEnumUnmatchedValueAttribute` (on a member) marks the member to which any unmatched incoming string deserializes, opting that enum out of strict deserialization.
+- `StringEnumNullSentinelValueAttribute` (on a member) marks the member that serializes as JSON `null`, for protocol members where sending null means "reset to default".
 
-The last two take the member as `object`, because .NET Framework cannot read a generic attribute, and the converter throws `InvalidCastException` if it is not a member of the enum they are applied to.
+Each of the last two may mark at most one member of an enum; the converter throws `InvalidOperationException` otherwise.
 
 [!code-csharp[Custom Enum Wire Values](../../code/advanced/CustomModulesSamples.cs#CustomEnumWireValues)]
 

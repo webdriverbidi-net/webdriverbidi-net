@@ -12,7 +12,6 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "overflow-inline" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<OverflowInlineMediaFeatureValue>))]
-[StringEnumNullSentinelValue(Reset)]
 public enum OverflowInlineMediaFeatureValue
 {
     /// <summary>
@@ -28,5 +27,6 @@ public enum OverflowInlineMediaFeatureValue
     /// <summary>
     /// A value to reset the emulation of the "overflow-inline" CSS media feature.
     /// </summary>
+    [StringEnumNullSentinelValue]
     Reset,
 }

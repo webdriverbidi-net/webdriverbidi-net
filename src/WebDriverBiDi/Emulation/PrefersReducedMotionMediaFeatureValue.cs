@@ -12,7 +12,6 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "prefers-reduced-motion" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<PrefersReducedMotionMediaFeatureValue>))]
-[StringEnumNullSentinelValue(Reset)]
 public enum PrefersReducedMotionMediaFeatureValue
 {
     /// <summary>
@@ -29,5 +28,6 @@ public enum PrefersReducedMotionMediaFeatureValue
     /// <summary>
     /// A value to reset the emulation of the "prefers-reduced-motion" CSS media feature.
     /// </summary>
+    [StringEnumNullSentinelValue]
     Reset,
 }

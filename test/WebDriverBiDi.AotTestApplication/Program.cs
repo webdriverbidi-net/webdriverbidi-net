@@ -143,8 +143,8 @@ try
 
     // log.entryAdded is subscribed alongside the load event so that the run below can deserialize a
     // log.LogLevel. That is the one enum in the library reached only through EnumValueJsonConverter<T>
-    // and its StringEnumValueConverter<T>, whose constructor enumerates the enum's members with
-    // Enum.GetValues<T>() and reads their attributes. Native AOT is the only configuration in which
+    // and its StringEnumValueConverter<T>, whose constructor enumerates the enum's fields
+    // by reflection and reads their attributes. Native AOT is the only configuration in which
     // that could fail, and this application is the only place the suite runs natively compiled code.
     EntryAddedEventArgs? capturedLogEntry = null;
     EventObserver<EntryAddedEventArgs> logObserver = driver.Log.OnEntryAdded.AddObserver((e) => capturedLogEntry = e);

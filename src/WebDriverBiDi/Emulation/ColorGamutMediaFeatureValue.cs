@@ -12,7 +12,6 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "color-gamut" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<ColorGamutMediaFeatureValue>))]
-[StringEnumNullSentinelValue(Reset)]
 public enum ColorGamutMediaFeatureValue
 {
     /// <summary>
@@ -33,5 +32,6 @@ public enum ColorGamutMediaFeatureValue
     /// <summary>
     /// A value to reset the emulation of the "color-gamut" CSS media feature.
     /// </summary>
+    [StringEnumNullSentinelValue]
     Reset,
 }
