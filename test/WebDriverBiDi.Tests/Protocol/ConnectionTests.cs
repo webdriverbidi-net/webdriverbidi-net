@@ -305,9 +305,8 @@ public class ConnectionTests
     [Fact]
     public async Task TestStopAfterDisposeDoesNothing()
     {
-        // The base class disposes its cancellation source with the connection, and the stop sequence cancels
-        // that source unconditionally; the public StopAsync must therefore refuse to run the sequence on a
-        // disposed connection rather than let the cancel throw ObjectDisposedException.
+        // Disposal has already stopped the connection and released its resources, so the public StopAsync must
+        // refuse to run the stop sequence again.
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
         TestReportingConnection connection = new();
         List<string> logMessages = [];
@@ -324,6 +323,31 @@ public class ConnectionTests
         Assert.Equal(1, connection.StopConnectionCallCount);
         Assert.Empty(logMessages);
         Assert.False(connection.IsActive);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestStopInProgressCompletesWhenConnectionIsDisposed(bool isOpenDuringStop)
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource releaseStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestReportingConnection connection = new()
+        {
+            KeepOpenWhenStopped = isOpenDuringStop,
+            FirstStopBarrier = releaseStop.Task,
+        };
+        await connection.StartAsync(ConnectionString, testCancellationToken);
+        Task stopTask = connection.StopAsync(testCancellationToken);
+        Assert.False(stopTask.IsCompleted);
+
+        await connection.DisposeAsync().AsTask().WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        Assert.True(connection.ReceiveLoopTask!.IsCompleted);
+
+        // The stop resumes over a disposed connection, and must still finish its sequence.
+        releaseStop.SetResult();
+        await stopTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        Assert.Equal(1, connection.DisposeCoreCallCount);
     }
 
     [Fact]

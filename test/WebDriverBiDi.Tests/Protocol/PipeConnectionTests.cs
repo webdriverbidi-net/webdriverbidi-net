@@ -938,8 +938,8 @@ public class PipeConnectionTests
         testPipeServer.Stop();
         logMessages.Clear();
 
-        // Disposal has already stopped the connection and disposed its cancellation source, so a stop
-        // after it neither throws (the source's Cancel would) nor raises the "Closing" log message.
+        // Disposal has already stopped the connection, so a stop after it neither throws nor raises the
+        // "Closing" log message.
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(logMessages);

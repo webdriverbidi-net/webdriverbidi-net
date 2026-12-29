@@ -4895,9 +4895,8 @@ public class TransportTests
             releaseStop.TrySetResult();
         }
 
-        // Only that the disconnect ends matters here: it resumes over a connection already disposed.
-        await Task.WhenAny(disconnectTask).WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
-        _ = disconnectTask.Exception;
+        // The disconnect resumes over a connection already disposed, and must still finish without a fault.
+        await disconnectTask.WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
     }
 
     [Fact]

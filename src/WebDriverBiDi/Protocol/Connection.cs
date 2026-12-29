@@ -118,11 +118,9 @@ public abstract class Connection : IAsyncDisposable
     // reported on its behalf; see StartDataReceiveTask.
     private Task receiveLoopCompletion = Task.CompletedTask;
 
-    // Deliberately not exposed to derived classes. Reading the Token property of a disposed
-    // CancellationTokenSource throws ObjectDisposedException, and the receive loop and any
-    // in-flight send can outlive disposal, so subclasses are given the cached
-    // ConnectionCancellationToken instead. It is cancelled and replaced only by StartAsync and
-    // StopAsync, which are the whole of this class's lifecycle.
+    // Deliberately not exposed to derived classes, which are given ConnectionCancellationToken instead,
+    // so that only this class's lifecycle methods cancel and replace it. It is never disposed; see
+    // DisposeAsync.
     private CancellationTokenSource connectionCancellationTokenSource = new();
 
     /// <summary>
@@ -390,12 +388,9 @@ public abstract class Connection : IAsyncDisposable
     /// Gets the <see cref="CancellationToken"/> used to cancel the operations of this connection.
     /// </summary>
     /// <remarks>
-    /// This is a cached copy of the token of the connection's <see cref="CancellationTokenSource"/>,
-    /// taken while that source is known to be alive. A <see cref="CancellationToken"/> obtained
-    /// beforehand remains safe to use after its source is disposed, whereas reading the source's
-    /// Token property after disposal throws <see cref="ObjectDisposedException"/>. Both the
-    /// background receive loop and an in-flight send can still be running when the connection is
-    /// disposed, so they must use this property rather than the source directly.
+    /// The token is canceled when the connection is stopped, and replaced when it is next started. It remains
+    /// safe to use after the connection is disposed, when the background receive loop or an in-flight send can
+    /// still be running.
     /// </remarks>
     protected CancellationToken ConnectionCancellationToken { get; private set; }
 
@@ -529,9 +524,9 @@ public abstract class Connection : IAsyncDisposable
     /// </remarks>
     public Task StopAsync(CancellationToken cancellationToken = default)
     {
-        // The cancellation source is disposed with the connection, so the cancel below would throw
-        // ObjectDisposedException on a disposed connection. DisposeAsync records the disposal before it
-        // stops the connection, so it calls the core directly rather than through this guard.
+        // Disposal has already stopped the connection, and has released what a stop would use. DisposeAsync
+        // records the disposal before it stops the connection, so it calls the core directly rather than
+        // through this guard.
         if (this.IsDisposed)
         {
             return Task.CompletedTask;
@@ -639,48 +634,41 @@ public abstract class Connection : IAsyncDisposable
     /// </remarks>
     public async ValueTask DisposeAsync()
     {
-        try
+        // The send semaphore and the cancellation source are deliberately not disposed. A send or a stop still
+        // in progress must be able to release the one and cancel the other on its way out, and either would
+        // throw ObjectDisposedException if disposed. Neither holds unmanaged resources: the semaphore would
+        // only through its AvailableWaitHandle, and the source only through a timer or its token's
+        // WaitHandle, none of which this class uses.
+        if (this.SetDisposed())
         {
-            if (this.SetDisposed())
+            try
             {
-                try
+                // Keyed on the channel rather than on IsActive: a connection whose receive loop has ended is
+                // inactive, but its channel is still open until it is stopped, and releasing its resources
+                // without stopping it would skip the shutdown the transport defines.
+                if (this.IsConnectionOpen)
                 {
-                    // Keyed on the channel rather than on IsActive: a connection whose receive loop has ended is
-                    // inactive, but its channel is still open until it is stopped, and releasing its resources
-                    // without stopping it would skip the shutdown the transport defines.
-                    if (this.IsConnectionOpen)
-                    {
-                        // The disposal has already been recorded above, so the public StopAsync, which
-                        // does nothing on a disposed connection, cannot be used here.
-                        await this.CloseConnectionAsync(CancellationToken.None).ConfigureAwait(false);
-                    }
-                    else if (this.DataReceiveTask is { IsCompleted: false })
-                    {
-                        // The connection is no longer open, so there is no shutdown to perform, but its
-                        // receive loop has not ended: a pipe whose server process has exited reports
-                        // exactly this state. Cancel the session and wait for the loop, so that
-                        // DisposeAsyncCore does not release the pipes or the socket underneath a loop
-                        // that is still reading from them.
-                        this.CancelConnection();
-                        await this.WaitForReceiveTaskCompletionAsync($"Timed out waiting for {this.ConnectionKind} connection receive loop to complete during disposal").ConfigureAwait(false);
-                    }
+                    // The disposal has already been recorded above, so the public StopAsync, which
+                    // does nothing on a disposed connection, cannot be used here.
+                    await this.CloseConnectionAsync(CancellationToken.None).ConfigureAwait(false);
                 }
-                catch (Exception ex)
+                else if (this.DataReceiveTask is { IsCompleted: false })
                 {
-                    await this.LogAsync($"Unexpected exception during disposal: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+                    // The connection is no longer open, so there is no shutdown to perform, but its
+                    // receive loop has not ended: a pipe whose server process has exited reports
+                    // exactly this state. Cancel the session and wait for the loop, so that
+                    // DisposeAsyncCore does not release the pipes or the socket underneath a loop
+                    // that is still reading from them.
+                    this.CancelConnection();
+                    await this.WaitForReceiveTaskCompletionAsync($"Timed out waiting for {this.ConnectionKind} connection receive loop to complete during disposal").ConfigureAwait(false);
                 }
-
-                await this.DisposeAsyncCore().ConfigureAwait(false);
             }
-        }
-        finally
-        {
-            // The send semaphore is deliberately not disposed. Stopping the connection above cancels a
-            // send in progress, but that send may still be unwinding, and it must be able to release the
-            // semaphore on its way out; a disposed SemaphoreSlim would throw ObjectDisposedException
-            // from that release instead. SemaphoreSlim holds no unmanaged resources unless its
-            // AvailableWaitHandle is used, which this class never does.
-            this.connectionCancellationTokenSource.Dispose();
+            catch (Exception ex)
+            {
+                await this.LogAsync($"Unexpected exception during disposal: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+            }
+
+            await this.DisposeAsyncCore().ConfigureAwait(false);
         }
 
         GC.SuppressFinalize(this);
@@ -1156,9 +1144,9 @@ public abstract class Connection : IAsyncDisposable
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <remarks>
-    /// <see cref="DisposeAsync"/> marks the connection disposed before it stops an open connection, and the
-    /// cancellation source is still alive at that point, so it stops through this method rather than through
-    /// <see cref="StopAsync"/>, whose guard would otherwise turn the disposal's own stop into a no-op.
+    /// <see cref="DisposeAsync"/> marks the connection disposed before it stops an open connection, so it stops
+    /// through this method rather than through <see cref="StopAsync"/>, whose guard would otherwise turn the
+    /// disposal's own stop into a no-op.
     /// </remarks>
     private async Task CloseConnectionAsync(CancellationToken cancellationToken)
     {
@@ -1183,8 +1171,8 @@ public abstract class Connection : IAsyncDisposable
     }
 
     /// <summary>
-    /// Disposes and recreates the connection's <see cref="CancellationTokenSource"/>, readying
-    /// this connection for a new session.
+    /// Replaces the connection's <see cref="CancellationTokenSource"/>, readying this connection for a new
+    /// session.
     /// </summary>
     /// <remarks>
     /// This is called from <see cref="StartAsync(string, CancellationToken)"/> before any operation
@@ -1195,7 +1183,6 @@ public abstract class Connection : IAsyncDisposable
     /// </remarks>
     private void ResetConnectionCancellation()
     {
-        this.connectionCancellationTokenSource.Dispose();
         this.connectionCancellationTokenSource = new();
 
         // Refresh the cached token in the same step that replaces the source, so the two can
