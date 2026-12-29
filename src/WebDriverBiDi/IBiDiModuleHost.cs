@@ -27,7 +27,7 @@ public interface IBiDiModuleHost
     /// </summary>
     /// <typeparam name="T">The expected type of the result of the command.</typeparam>
     /// <param name="commandParameters">The object containing settings for the command, including parameters.</param>
-    /// <param name="commandTimeout">The timeout to wait for the command to complete.</param>
+    /// <param name="commandTimeout">The timeout to wait for the command to be sent and to complete.</param>
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled. Defaults to <see cref="CancellationToken.None"/>, if unspecified.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="commandParameters"/> is <see langword="null"/>.</exception>
@@ -48,7 +48,7 @@ public interface IBiDiModuleHost
     /// </summary>
     /// <typeparam name="T">The expected type of the result of the command.</typeparam>
     /// <param name="commandParameters">The object containing settings for the command, including parameters.</param>
-    /// <param name="commandTimeout">The timeout to wait for the command to complete.</param>
+    /// <param name="commandTimeout">The timeout to wait for the command to be sent and to complete.</param>
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled. Defaults to <see cref="CancellationToken.None"/>, if unspecified.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="commandParameters"/> is <see langword="null"/>.</exception>

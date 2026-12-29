@@ -539,7 +539,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <typeparam name="T">The expected type of the result of the command.</typeparam>
     /// <param name="commandParameters">The object containing settings for the command, including parameters.</param>
     /// <param name="commandTimeout">
-    /// The timeout to wait for the command to complete, or <see langword="null"/> to use <see cref="DefaultCommandTimeout"/>.
+    /// The timeout to wait for the command to be sent and to complete, or <see langword="null"/> to use <see cref="DefaultCommandTimeout"/>.
     /// Must be non-negative and no greater than the maximum timer duration supported by the runtime, or
     /// <see cref="Timeout.InfiniteTimeSpan"/> to wait indefinitely.
     /// </param>
@@ -567,7 +567,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <typeparam name="T">The expected type of the result of the command.</typeparam>
     /// <param name="commandParameters">The object containing settings for the command, including parameters.</param>
     /// <param name="commandTimeout">
-    /// The timeout to wait for the command to complete, or <see langword="null"/> to use <see cref="DefaultCommandTimeout"/>.
+    /// The timeout to wait for the command to be sent and to complete, or <see langword="null"/> to use <see cref="DefaultCommandTimeout"/>.
     /// Must be non-negative and no greater than the maximum timer duration supported by the runtime, or
     /// <see cref="Timeout.InfiniteTimeSpan"/> to wait indefinitely.
     /// </param>
@@ -598,10 +598,13 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
             throw new ArgumentOutOfRangeException(nameof(commandTimeout), TimeoutUtilities.GetInvalidTimeoutMessage("Command timeout"));
         }
 
-        Command command = await this.transport.SendCommandAsync(commandParameters, cancellationToken).ConfigureAwait(false);
+        // The timeout covers sending the command as well as waiting for its response.
+        long startTimestamp = this.transport.TimeProvider.GetTimestamp();
+        Command command = await this.SendCommandAsync(commandParameters, commandTimeout.Value, cancellationToken).ConfigureAwait(false);
         try
         {
-            bool commandCompleted = await command.WaitForCompletionAsync(commandTimeout.Value, cancellationToken).ConfigureAwait(false);
+            TimeSpan remainingTimeout = TimeoutUtilities.GetRemainingTimeout(commandTimeout.Value, this.transport.TimeProvider.GetElapsedTime(startTimestamp));
+            bool commandCompleted = await command.WaitForCompletionAsync(remainingTimeout, cancellationToken).ConfigureAwait(false);
             if (!commandCompleted)
             {
                 // The wait expired, but a response can land in the instant before the command is
@@ -918,6 +921,64 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         if (this.IsDisposed)
         {
             throw new ObjectDisposedException(this.GetType().FullName);
+        }
+    }
+
+    /// <summary>
+    /// Sends a command, giving up when the timeout elapses or the caller cancels. A command whose message has not
+    /// begun to be written is then never sent. One being written is left to finish in the background, because
+    /// abandoning a message part-way would end the session for every other command.
+    /// </summary>
+    private async Task<Command> SendCommandAsync(CommandParameters commandParameters, TimeSpan commandTimeout, CancellationToken cancellationToken)
+    {
+        CancellationTokenSource sendCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task<Command> sendTask = this.transport.SendCommandAsync(commandParameters, sendCancellationTokenSource.Token);
+        if (!sendTask.IsCompleted)
+        {
+            try
+            {
+                await TimeoutUtilities.WaitAsync(sendTask, this.transport.TimeProvider, commandTimeout, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception) when (sendTask.IsCompleted)
+            {
+                // The send's own outcome is observed below.
+            }
+            catch (TimeoutException)
+            {
+                _ = this.AbandonSendAsync(sendTask, sendCancellationTokenSource, commandParameters, commandTimeout, CommandCancellationReason.TimedOut);
+                throw new WebDriverBiDiTimeoutException($"Timed out executing command {commandParameters.MethodName} after {commandTimeout.TotalMilliseconds} milliseconds, before it was sent. Either the remote end has stopped reading from the connection, or the command was issued from an observer invoked by an operation that must finish first; run such an observer asynchronously with ObservableEventHandlerOptions.RunHandlerAsynchronously.");
+            }
+            catch (OperationCanceledException)
+            {
+                _ = this.AbandonSendAsync(sendTask, sendCancellationTokenSource, commandParameters, commandTimeout, CommandCancellationReason.Canceled);
+                throw;
+            }
+        }
+
+        using (sendCancellationTokenSource)
+        {
+            return await sendTask.ConfigureAwait(false);
+        }
+    }
+
+    private async Task AbandonSendAsync(Task<Command> sendTask, CancellationTokenSource sendCancellationTokenSource, CommandParameters commandParameters, TimeSpan commandTimeout, CommandCancellationReason reason)
+    {
+        using (sendCancellationTokenSource)
+        {
+            sendCancellationTokenSource.Cancel();
+            try
+            {
+                // Cancel the command once it is sent, so that its response is recognized and discarded.
+                Command command = await sendTask.ConfigureAwait(false);
+                if (this.transport.CancelCommand(command, reason) && reason == CommandCancellationReason.TimedOut)
+                {
+                    WebDriverBiDiEventSource.RaiseEvent.CommandTimeout(this.transport.ConnectionId, this.transport.ActiveSessionId, command.CommandId, commandParameters.MethodName, Convert.ToInt64(commandTimeout.TotalMilliseconds));
+                }
+            }
+            catch (Exception)
+            {
+                // The command was not sent, and the caller has already been told that it did not complete.
+            }
         }
     }
 

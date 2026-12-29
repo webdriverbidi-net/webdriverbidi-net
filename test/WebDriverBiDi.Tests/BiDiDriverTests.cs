@@ -552,6 +552,166 @@ public class BiDiDriverTests
         Assert.Contains("Timed out executing command test.command", (await Assert.ThrowsAnyAsync<WebDriverBiDiTimeoutException>(async () => await driver.ExecuteCommandAsync(new TestCommandParameters("test.command"), cancellationToken: TestContext.Current.CancellationToken))).Message);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestCommandTimeoutEndsWaitForSendInProgress(bool respondBeforeSendCompletes)
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan commandTimeout = TimeSpan.FromSeconds(10);
+        TestTimeProvider timeProvider = new();
+        TestWebSocketConnection connection = new() { SendBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        CancellationReportingTransport transport = new(connection, timeProvider);
+        await using BiDiDriver driver = new(commandTimeout, transport);
+        await driver.StartAsync("ws://localhost:5555", cancellationToken);
+        try
+        {
+            using TestEventListener listener = new();
+
+            Task commandTask = driver.ExecuteCommandAsync(new TestCommandParameters("test.command"), cancellationToken: cancellationToken);
+            await timeProvider.AdvanceUntilCompletedAsync(commandTask, commandTimeout + TimeSpan.FromMilliseconds(1), cancellationToken);
+            WebDriverBiDiTimeoutException exception = await Assert.ThrowsAsync<WebDriverBiDiTimeoutException>(async () => await commandTask);
+            Assert.Contains("before it was sent", exception.Message);
+
+            if (respondBeforeSendCompletes)
+            {
+                await connection.RaiseDataReceivedEventAsync("""{"type":"success","id":1,"result":{"parameterName":"parameterValue"}}""");
+                await transport.MessageProcessed.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            }
+
+            connection.SendBarrier.SetResult();
+            CancellationReport report = await transport.CommandCanceled.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            Assert.Equal(CommandCancellationReason.TimedOut, report.Reason);
+            Assert.Equal(!respondBeforeSendCompletes, report.TookEffect);
+            if (!respondBeforeSendCompletes)
+            {
+                Assert.True(listener.WaitForEvent(e => e.EventName == "CommandTimeout" && (string?)e.Payload?[0] == connection.Id, TestTimeouts.SafetyBound));
+            }
+
+            Assert.Equal(TransportState.Connected, transport.State);
+        }
+        finally
+        {
+            // A send left blocked would hang the driver's disposal, whose waits are on a clock nothing advances.
+            connection.SendBarrier.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task TestCancelingCommandEndsWaitForSendInProgress()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TestWebSocketConnection connection = new() { SendBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        CancellationReportingTransport transport = new(connection, new TestTimeProvider());
+        await using BiDiDriver driver = new(TimeSpan.FromSeconds(10), transport);
+        await driver.StartAsync("ws://localhost:5555", cancellationToken);
+        try
+        {
+            using CancellationTokenSource callerTokenSource = new();
+            Task commandTask = driver.ExecuteCommandAsync(new TestCommandParameters("test.command"), cancellationToken: callerTokenSource.Token);
+            callerTokenSource.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await commandTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
+
+            connection.SendBarrier.SetResult();
+            CancellationReport report = await transport.CommandCanceled.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            Assert.Equal(CommandCancellationReason.Canceled, report.Reason);
+            Assert.True(report.TookEffect);
+            Assert.Equal(TransportState.Connected, transport.State);
+        }
+        finally
+        {
+            // A send left blocked would hang the driver's disposal, whose waits are on a clock nothing advances.
+            connection.SendBarrier.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task TestStopInterruptsSendAbandonedByCommandTimeout()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan commandTimeout = TimeSpan.FromSeconds(10);
+        TestTimeProvider timeProvider = new();
+        TaskCompletionSource writeCanceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestReceiveLoopWebSocketConnection connection = new()
+        {
+            WriteHandler = async writeToken =>
+            {
+                try
+                {
+                    await releaseWrite.Task.WaitAsync(writeToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    writeCanceled.TrySetResult();
+                    throw;
+                }
+            },
+        };
+        TestTransport transport = new(connection, timeProvider);
+        await using BiDiDriver driver = new(commandTimeout, transport);
+        await driver.StartAsync("ws://localhost:5555", cancellationToken);
+        try
+        {
+            Task commandTask = driver.ExecuteCommandAsync(new TestCommandParameters("test.command"), cancellationToken: cancellationToken);
+            await timeProvider.AdvanceUntilCompletedAsync(commandTask, commandTimeout + TimeSpan.FromMilliseconds(1), cancellationToken);
+            await Assert.ThrowsAsync<WebDriverBiDiTimeoutException>(async () => await commandTask);
+            Assert.False(writeCanceled.Task.IsCompleted, "The command timeout canceled the write in progress.");
+
+            await driver.StopAsync(cancellationToken).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            await writeCanceled.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            Assert.False(driver.IsStarted);
+        }
+        finally
+        {
+            // A send left blocked would hang the driver's disposal, whose waits are on a clock nothing advances.
+            releaseWrite.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task TestStopFailsCommandBeingSent()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TestReceiveLoopWebSocketConnection connection = new()
+        {
+            WriteHandler = writeToken => Task.Delay(Timeout.InfiniteTimeSpan, writeToken),
+        };
+        await using BiDiDriver driver = new(Timeout.InfiniteTimeSpan, new Transport(connection));
+        await driver.StartAsync("ws://localhost:5555", cancellationToken);
+
+        Task commandTask = driver.ExecuteCommandAsync(new TestCommandParameters("test.command"), cancellationToken: cancellationToken);
+        await driver.StopAsync(cancellationToken).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await commandTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
+    }
+
+    [Fact]
+    public async Task TestTimeSpentSendingCountsTowardCommandTimeout()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TestTimeProvider timeProvider = new();
+        TestWebSocketConnection connection = new() { SendBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        await using BiDiDriver driver = new(TimeSpan.FromSeconds(10), new TestTransport(connection, timeProvider));
+        await driver.StartAsync("ws://localhost:5555", cancellationToken);
+        try
+        {
+            Task commandTask = driver.ExecuteCommandAsync(new TestCommandParameters("test.command"), cancellationToken: cancellationToken);
+            timeProvider.Advance(TimeSpan.FromSeconds(6));
+            int timerCount = timeProvider.TimerCount;
+            connection.SendBarrier.SetResult();
+            await timeProvider.WaitForTimerCreatedAsync(timerCount).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            Assert.False(commandTask.IsCompleted);
+
+            timeProvider.Advance(TimeSpan.FromSeconds(4));
+            await Assert.ThrowsAsync<WebDriverBiDiTimeoutException>(async () => await commandTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
+        }
+        finally
+        {
+            // A send left blocked would hang the driver's disposal, whose waits are on a clock nothing advances.
+            connection.SendBarrier.TrySetResult();
+        }
+    }
+
     [Fact]
     public async Task TestTimedOutCommandIgnoresLateResponse()
     {
@@ -2628,5 +2788,31 @@ public class BiDiDriverTests
         public string? Skipped { get; set; }
 
         public string Computed => "computed";
+    }
+
+    private sealed record CancellationReport(CommandCancellationReason Reason, bool TookEffect);
+
+    /// <summary>
+    /// A transport that reports the first message it processes, and the first cancellation of a command, once
+    /// each has been applied.
+    /// </summary>
+    private sealed class CancellationReportingTransport(WebSocketConnection connection, TimeProvider timeProvider) : TestTransport(connection, timeProvider)
+    {
+        public TaskCompletionSource<CancellationReport> CommandCanceled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource MessageProcessed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override bool CancelCommand(Command command, CommandCancellationReason reason = CommandCancellationReason.Canceled)
+        {
+            bool tookEffect = base.CancelCommand(command, reason);
+            this.CommandCanceled.TrySetResult(new CancellationReport(reason, tookEffect));
+            return tookEffect;
+        }
+
+        protected override async Task ProcessMessageAsync(IncomingMessage packet, PendingCommandCollection pendingCommands)
+        {
+            await base.ProcessMessageAsync(packet, pendingCommands);
+            this.MessageProcessed.TrySetResult();
+        }
     }
 }

@@ -134,6 +134,32 @@ public class TestEventListener : EventListener
         }
     }
 
+    /// <summary>
+    /// Blocks until an event matching the predicate has been written, or the safety bound elapses.
+    /// </summary>
+    /// <param name="predicate">Selects the event. Events of tests running in parallel are captured too, so match on something unique to the caller.</param>
+    /// <param name="timeout">A safety bound. The wait ends when the event arrives, not when this elapses.</param>
+    /// <returns><see langword="true"/> if a matching event was written; otherwise, <see langword="false"/>.</returns>
+    public bool WaitForEvent(Predicate<EventWrittenEventArgs> predicate, TimeSpan timeout)
+    {
+        Stopwatch elapsed = Stopwatch.StartNew();
+        lock (this.eventListObject)
+        {
+            while (!this.events.Exists(predicate))
+            {
+                TimeSpan remaining = timeout - elapsed.Elapsed;
+                if (remaining <= TimeSpan.Zero)
+                {
+                    return false;
+                }
+
+                Monitor.Wait(this.eventListObject, remaining);
+            }
+
+            return true;
+        }
+    }
+
     public void ClearEvents()
     {
         lock (this.eventListObject)

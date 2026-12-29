@@ -4758,6 +4758,99 @@ public class TransportTests
         Assert.False(command.IsCanceled);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestDisconnectInterruptsSendInProgressAndRefusesWaitingSend(bool throwOnFirstStop)
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        int writeCount = 0;
+        BlockedWriteConnection connection = new() { ThrowOnFirstStop = throwOnFirstStop };
+        connection.WriteHandler = async cancellationToken =>
+        {
+            Interlocked.Increment(ref writeCount);
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        };
+        await using TestTransport transport = new(connection);
+        List<string> warnings = [];
+        transport.OnLogMessage.AddObserver(e =>
+        {
+            if (e.Level == WebDriverBiDiLogLevel.Warn)
+            {
+                lock (warnings)
+                {
+                    warnings.Add(e.Message);
+                }
+            }
+        });
+        await transport.ConnectAsync("ws://localhost", testCancellationToken);
+
+        // Both sends run synchronously as far as they can: one into the write, the other into the wait behind it.
+        Task<Command> blockedSend = transport.SendCommandAsync(new TestCommandParameters("module.blocked"), testCancellationToken);
+        Task<Command> waitingSend = transport.SendCommandAsync(new TestCommandParameters("module.waiting"), testCancellationToken);
+        Assert.Equal(1, writeCount);
+
+        await transport.DisconnectAsync(testCancellationToken).WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+
+        Assert.Equal(TransportState.Disconnected, transport.State);
+        await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await blockedSend);
+        await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await waitingSend);
+        Assert.Equal(1, writeCount);
+        lock (warnings)
+        {
+            Assert.Equal(throwOnFirstStop ? 1 : 0, warnings.Count(message => message.Contains("to interrupt a send")));
+        }
+
+        // The refusal of sends ends with the disconnect, so the next session can send.
+        connection.WriteHandler = null;
+        await transport.ConnectAsync("ws://localhost", testCancellationToken);
+        await transport.SendCommandAsync(new TestCommandParameters("module.command"), testCancellationToken);
+        Assert.Equal(1, transport.TestPendingCommandCount);
+    }
+
+    [Fact]
+    public async Task TestDisposeInterruptsSendInProgress()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TestReceiveLoopWebSocketConnection connection = new()
+        {
+            WriteHandler = cancellationToken => Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken),
+        };
+
+        // The clock never advances, so no timeout can be what ends the send.
+        TestTransport transport = new(connection, new TestTimeProvider());
+        await transport.ConnectAsync("ws://localhost", testCancellationToken);
+        Task<Command> blockedSend = transport.SendCommandAsync(new TestCommandParameters("module.command"), testCancellationToken);
+
+        await transport.DisposeAsync().AsTask().WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+
+        Assert.Equal(TransportState.Disconnected, transport.State);
+        await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await blockedSend);
+    }
+
+    [Fact]
+    public async Task TestDisconnectWithCanceledTokenLeavesSendInProgress()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource releaseWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestReceiveLoopWebSocketConnection connection = new() { WriteHandler = _ => releaseWrite.Task };
+        await using TestTransport transport = new(connection);
+        await transport.ConnectAsync("ws://localhost", testCancellationToken);
+        Task<Command> sendTask = transport.SendCommandAsync(new TestCommandParameters("module.command"), testCancellationToken);
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await transport.DisconnectAsync(new CancellationToken(true)));
+            Assert.Equal(0, connection.StopCallCount);
+        }
+        finally
+        {
+            releaseWrite.TrySetResult();
+        }
+
+        await sendTask;
+        Assert.Equal(TransportState.Connected, transport.State);
+    }
+
     /// <summary>
     /// A connection loss whose wait for the connection lock is abandoned must leave the session
     /// standing rather than tear it down without the lock, and must not release a lock it never
@@ -7004,6 +7097,23 @@ public class TransportTests
             await this.LogAsync(ReceiveLoopMessage, WebDriverBiDiLogLevel.Warn);
             this.ReceiveLoopLogged.TrySetResult();
             await base.ReceiveDataAsync();
+        }
+    }
+
+    /// <summary>
+    /// A connection whose first stop can be made to fail.
+    /// </summary>
+    private sealed class BlockedWriteConnection : TestReceiveLoopWebSocketConnection
+    {
+        public bool ThrowOnFirstStop { get; set; }
+
+        protected override async Task StopConnectionAsync(CancellationToken cancellationToken)
+        {
+            await base.StopConnectionAsync(cancellationToken);
+            if (this.ThrowOnFirstStop && this.StopCallCount == 1)
+            {
+                throw new InvalidOperationException("Simulated stop failure");
+            }
         }
     }
 }

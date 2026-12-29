@@ -99,7 +99,7 @@ sessions. `AsyncHandlerTaskCount` carries neither: it is a process-wide counter 
 |-------|---:|-------|-------------|---------|
 | `CommandSending` | 6 | Verbose | Command being sent to remote end | `connectionId`, `sessionId`, `commandId`, `method` |
 | `CommandCompleted` | 7 | Info | Command completed successfully | `connectionId`, `sessionId`, `commandId`, `method`, `elapsedMilliseconds` |
-| `CommandTimeout` | 8 | Warning | Command timed out | `connectionId`, `sessionId`, `commandId`, `method`, `timeoutMilliseconds` |
+| `CommandTimeout` | 8 | Warning | Command timed out waiting for its response. A command that times out while still being sent raises this once the send finishes, or `CommandSendFailed` if it never does | `connectionId`, `sessionId`, `commandId`, `method`, `timeoutMilliseconds` |
 | `CommandError` | 9 | Error | Command failed with error response | `connectionId`, `sessionId`, `commandId`, `method`, `errorCode`, `errorType`, `errorMessage` |
 | `CommandSendFailed` | 22 | Warning | Command could not be transmitted to the remote end | `connectionId`, `sessionId`, `commandId`, `method`, `failureType`, `failureMessage`, `elapsedMilliseconds` |
 | `CanceledCommandResponseDiscarded` | 24 | Info | A response arrived for a command the local end had already stopped waiting for (timed out, canceled, or pending at connection close) and was discarded | `connectionId`, `sessionId`, `commandId`, `method`, `reason`, `millisecondsSinceCancellation` |
