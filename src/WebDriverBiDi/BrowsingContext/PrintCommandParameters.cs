@@ -100,22 +100,5 @@ public class PrintCommandParameters : CommandParameters<PrintCommandResult>
     [JsonPropertyName("pageRanges")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
-    internal List<object>? SerializablePageRanges
-    {
-        get
-        {
-            if (this.PageRanges.Count == 0)
-            {
-                return null;
-            }
-
-            List<object> serializable = new(this.PageRanges.Count);
-            foreach (PageRange range in this.PageRanges)
-            {
-                serializable.Add(range.IsString ? range.StringValue : range.NumericValue);
-            }
-
-            return serializable;
-        }
-    }
+    internal List<PageRange>? SerializablePageRanges => this.PageRanges.Count == 0 ? null : this.PageRanges;
 }

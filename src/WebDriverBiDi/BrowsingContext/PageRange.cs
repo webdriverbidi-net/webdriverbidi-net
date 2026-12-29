@@ -5,9 +5,14 @@
 
 namespace WebDriverBiDi.BrowsingContext;
 
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using WebDriverBiDi.JsonConverters;
+
 /// <summary>
 /// Represents a page range for printing pages.
 /// </summary>
+[JsonConverter(typeof(PageRangeJsonConverter))]
 public readonly struct PageRange
 {
     private readonly string? stringValue;
@@ -27,21 +32,6 @@ public readonly struct PageRange
     }
 
     /// <summary>
-    /// Gets a value indicating whether the range is a string.
-    /// </summary>
-    internal bool IsString => this.isString;
-
-    /// <summary>
-    /// Gets the value as a string.
-    /// </summary>
-    internal string StringValue => this.stringValue!;
-
-    /// <summary>
-    /// Gets the value as a numeric integer.
-    /// </summary>
-    internal ulong NumericValue => this.numericValue;
-
-    /// <summary>
     /// Operator converting a string to a PageRange.
     /// </summary>
     /// <param name="value">The string value of the page range.</param>
@@ -52,4 +42,20 @@ public readonly struct PageRange
     /// </summary>
     /// <param name="value">The unsigned long value of the page range.</param>
     public static implicit operator PageRange(ulong value) => new(value);
+
+    /// <summary>
+    /// Writes the range as a JSON string or number, according to the type of value it was created from.
+    /// </summary>
+    /// <param name="writer">The writer to which to write the range.</param>
+    internal void WriteTo(Utf8JsonWriter writer)
+    {
+        if (this.isString)
+        {
+            writer.WriteStringValue(this.stringValue);
+        }
+        else
+        {
+            writer.WriteNumberValue(this.numericValue);
+        }
+    }
 }
