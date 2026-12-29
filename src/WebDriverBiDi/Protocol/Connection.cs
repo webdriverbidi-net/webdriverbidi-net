@@ -546,7 +546,7 @@ public abstract class Connection : IAsyncDisposable
     /// <param name="data">The data to be sent to the remote end of this connection.</param>
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
-    /// <exception cref="WebDriverBiDiConnectionException">Thrown when the connection is not active.</exception>
+    /// <exception cref="WebDriverBiDiConnectionException">Thrown when the connection is not active, or is stopped before the data is sent.</exception>
     /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the connection for sending times out.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled before the data begins to be sent.</exception>
     /// <remarks>
@@ -607,6 +607,11 @@ public abstract class Connection : IAsyncDisposable
             catch (ObjectDisposedException ex)
             {
                 throw new WebDriverBiDiConnectionException($"An error occurred while sending data: {ex.Message}", ex);
+            }
+            catch (OperationCanceledException ex)
+            {
+                // Only stopping the connection cancels the write, so this is not a cancellation the caller asked for.
+                throw new WebDriverBiDiConnectionException($"The {this.ConnectionKind} connection was closed before the send could be completed", ex);
             }
         }
         finally

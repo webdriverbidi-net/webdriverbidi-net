@@ -129,6 +129,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     // collected by a session it does not belong to. See CaptureSessionErrorAsync.
     private readonly object sessionErrorLock = new();
 
+    // Guards isSendInProgress and disconnectRequestCount, which let a disconnect interrupt a send. A send
+    // holds the connection lock while the connection writes the message, which has no bound of its own, so
+    // a disconnect that only waited for the lock could not end a send the remote end has stopped reading.
+    private readonly object sendInterruptionLock = new();
+
     // The ID of the session whose reader is running in the current asynchronous flow. The reader
     // sets it, and it flows to everything the reader runs or starts, including handlers run
     // asynchronously and the reporting of their faults, however late. It is null in a flow no
@@ -154,6 +159,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     };
 
     private TransportSession session;
+
+    // Both guarded by sendInterruptionLock.
+    private bool isSendInProgress = false;
+    private int disconnectRequestCount = 0;
 
     private long nextCommandId = 0;
     private string terminationReason = NormalShutdownReason;
@@ -581,6 +590,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     internal string ActiveSessionId => this.session.Id;
 
     /// <summary>
+    /// Gets or sets the <see cref="TimeProvider"/> whose clock measures this transport's
+    /// timeouts, and the command timeouts of a <see cref="BiDiDriver"/> that uses it. Defaults to
+    /// <see cref="TimeProvider.System"/>. A derived type may substitute another, for example to drive the
+    /// waits with virtual time in a test. The <see cref="Connection"/> measures its own timeouts with its
+    /// own provider.
+    /// </summary>
+    protected internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
+    /// <summary>
     /// Gets the collection of pending commands of the current session: commands that have been sent and
     /// have not yet received a response. This collection is thread-safe.
     /// </summary>
@@ -611,14 +629,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// captured errors if desired.
     /// </summary>
     protected UnhandledErrorCollection UnhandledErrors { get; } = new();
-
-    /// <summary>
-    /// Gets or sets the <see cref="TimeProvider"/> whose clock measures this transport's
-    /// <see cref="ShutdownTimeout"/> waits. Defaults to <see cref="TimeProvider.System"/>. A derived type
-    /// may substitute another, for example to drive the waits with virtual time in a test. The
-    /// <see cref="Connection"/> measures its own timeouts with its own provider.
-    /// </summary>
-    protected TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 
     private string TerminationReason
     {
@@ -879,6 +889,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// </summary>
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <remarks>
+    /// A command that is being sent is interrupted by stopping the connection, and fails with a
+    /// <see cref="WebDriverBiDiConnectionException"/>; a command waiting to be sent is refused.
+    /// </remarks>
     /// <exception cref="AggregateException">
     /// Thrown when <see cref="TransportErrorBehavior.Collect"/> is configured for any error category and one
     /// or more errors were collected during the session. The aggregated exceptions describe the collected
@@ -900,10 +914,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <exception cref="WebDriverBiDiException">Thrown if the command ID is already in use.</exception>
     /// <exception cref="AggregateException">Thrown when <see cref="WebDriverBiDi.Protocol.TransportErrorBehavior.Terminate"/> is in effect and two or more errors have been recorded since the last command; a single recorded error is thrown as a <see cref="WebDriverBiDiException"/> whose <see cref="Exception.InnerException"/> is that error.</exception>
     /// <exception cref="WebDriverBiDiSerializationException">Thrown if the command parameters cannot be serialized to JSON: when an extension-data entry on the command or on any object inside its parameters uses a property name that object already serializes; when an object-typed member holds a value JSON cannot express, such as a non-finite <see langword="double"/>; or when a value's type has no serialization metadata. The failure that caused it is the <see cref="Exception.InnerException"/>.</exception>
-    /// <exception cref="WebDriverBiDiConnectionException">Thrown when the transport is not connected to a remote end.</exception>
+    /// <exception cref="WebDriverBiDiConnectionException">Thrown when the transport is not connected to a remote end, or is disconnected before the command is sent.</exception>
     /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the connection is not obtained within <see cref="ConnectionLockTimeout"/>.</exception>
     /// <exception cref="ArgumentNullException">Thrown when the command parameters are null.</exception>
-    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
+    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled before the command begins to be written to the connection.</exception>
+    /// <remarks>
+    /// The returned task completes once the command has been written to the connection. Writing has no timeout, and
+    /// once it has begun only <see cref="DisconnectAsync(CancellationToken)"/> or disposal interrupts it. The
+    /// command timeout and cancellation of <see cref="BiDiDriver"/> end the caller's wait without interrupting it.
+    /// </remarks>
     public virtual async Task<Command> SendCommandAsync(CommandParameters commandData, CancellationToken cancellationToken = default)
     {
         this.ThrowIfDisposed();
@@ -985,6 +1004,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                 throw new WebDriverBiDiConnectionException("Transport must be connected to a remote end to execute commands.");
             }
 
+            this.BeginSend();
+
             if (currentSession != this.session)
             {
                 throw new WebDriverBiDiConnectionException("The connection was replaced while the command was being prepared; the command was not sent. Retry the command on the current connection.");
@@ -1028,6 +1049,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         }
         finally
         {
+            this.EndSend();
             this.ReleaseConnectionLock();
         }
     }
@@ -1328,7 +1350,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             return;
         }
 
-        await this.AcquireConnectionLockAsync(cancellationToken).ConfigureAwait(false);
+        await this.AcquireConnectionLockForDisconnectAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             // Double-check the connection state after acquiring the semaphore to prevent
@@ -1452,6 +1474,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // Account for the two potential waits, one for a concurrent attempt to connect,
         // and one for message processing to complete. Use one shutdown budget for both.
         long disposalTimestamp = this.TimeProvider.GetTimestamp();
+
+        // The request is never withdrawn, as nothing may be sent from here on.
+        await this.RequestDisconnectAsync(CancellationToken.None).ConfigureAwait(false);
 
         // An operation that holds the connection lock -- a connect attempt, a disconnect, or the
         // teardown after a connection loss -- is actively using the connection, and each publishes
@@ -1946,6 +1971,89 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         }
 
         return Task.CompletedTask;
+    }
+
+    // Called with the connection lock held.
+    private void BeginSend()
+    {
+        lock (this.sendInterruptionLock)
+        {
+            // A disconnect is waiting for the lock. Refusing the send is what lets that disconnect interrupt at
+            // most the one send it found in progress, rather than every send queued ahead of it.
+            if (this.disconnectRequestCount > 0)
+            {
+                throw new WebDriverBiDiConnectionException("The transport is disconnecting; the command was not sent.");
+            }
+
+            this.isSendInProgress = true;
+        }
+    }
+
+    private void EndSend()
+    {
+        lock (this.sendInterruptionLock)
+        {
+            this.isSendInProgress = false;
+        }
+    }
+
+    /// <summary>
+    /// Refuses any further send, and stops the connection if a send is already in progress, which is the only
+    /// thing that interrupts one whose message has begun to be written.
+    /// </summary>
+    /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
+    /// <returns><see langword="true"/> if the connection was stopped; otherwise, <see langword="false"/>.</returns>
+    private async Task<bool> RequestDisconnectAsync(CancellationToken cancellationToken)
+    {
+        lock (this.sendInterruptionLock)
+        {
+            this.disconnectRequestCount++;
+            if (!this.isSendInProgress)
+            {
+                return false;
+            }
+        }
+
+        try
+        {
+            await this.Connection.StopAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // The teardown stops the connection again once it has the lock, and reports that outcome.
+            await this.LogAsync($"Unexpected exception stopping the connection to interrupt a send: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    private void WithdrawDisconnectRequest()
+    {
+        lock (this.sendInterruptionLock)
+        {
+            this.disconnectRequestCount--;
+        }
+    }
+
+    /// <summary>
+    /// Acquires the connection lock for a disconnect, interrupting the send that holds it, if one does.
+    /// </summary>
+    /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
+    /// <returns>A task that represents the asynchronous acquire operation.</returns>
+    private async Task AcquireConnectionLockForDisconnectAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            // Once the connection is stopped, the session must be torn down even if the caller has since canceled.
+            bool isConnectionStopped = await this.RequestDisconnectAsync(cancellationToken).ConfigureAwait(false);
+            await this.AcquireConnectionLockAsync(isConnectionStopped ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Once this disconnect has the lock, the state it publishes is what refuses further sends.
+            this.WithdrawDisconnectRequest();
+        }
     }
 
     private async Task OnConnectionRemotelyDisconnectedAsync(ConnectionDisconnectedEventArgs e)
