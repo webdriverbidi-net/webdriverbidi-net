@@ -106,14 +106,20 @@ public class ConnectionTests
         Assert.True(connection.IsActive);
     }
 
-    [Fact]
-    public async Task TestReceiveLoopFaultIsReportedAsConnectionErrorOnTheLoopsBehalf()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestReceiveLoopFaultIsReportedAsConnectionErrorOnTheLoopsBehalf(bool isCancellation)
     {
         // A loop that lets an exception escape has ended without reporting it. The base class reports it, so the
         // connection is inactive and its owner hears of the failure instead of waiting on a connection nothing reads.
+        // A cancellation that no stop requested is such a failure too, although it leaves the loop's task canceled
+        // rather than faulted.
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
         await using TestReportingConnection connection = new();
-        InvalidOperationException fault = new("Simulated unhandled receive failure");
+        Exception fault = isCancellation
+            ? new OperationCanceledException("Simulated unrequested cancellation")
+            : new InvalidOperationException("Simulated unhandled receive failure");
         bool? isActiveWhenNotified = null;
         TaskCompletionSource<Exception> notified = new(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.OnConnectionError.AddObserver(e =>
@@ -123,23 +129,29 @@ public class ConnectionTests
         });
 
         await connection.StartAsync(ConnectionString, testCancellationToken);
+        Task receiveLoopTask = connection.ReceiveLoopTask!;
         connection.EndReceiveLoopWithUnreportedFault(fault);
 
         Assert.Same(fault, await notified.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken));
+        Assert.Equal(isCancellation, receiveLoopTask.IsCanceled);
         Assert.False(isActiveWhenNotified);
         Assert.False(connection.IsActive);
         Assert.True(connection.IsOpen);
     }
 
-    [Fact]
-    public async Task TestReceiveLoopFaultDuringStopIsNotReportedAsConnectionError()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestReceiveLoopFaultDuringStopIsNotReportedAsConnectionError(bool isCancellation)
     {
         // A loop that throws as it is canceled ends as part of the stop that canceled it; that is not the connection
         // failing, and reporting it would tear down an owner that is already shutting down.
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
         await using TestReportingConnection connection = new()
         {
-            FaultWhenStopped = new ObjectDisposedException("Simulated read on a closed channel"),
+            FaultWhenStopped = isCancellation
+                ? new OperationCanceledException("Simulated canceled read")
+                : new ObjectDisposedException("Simulated read on a closed channel"),
         };
         int connectionErrorCount = 0;
         connection.OnConnectionError.AddObserver(e =>
@@ -152,7 +164,8 @@ public class ConnectionTests
         await connection.StopAsync(testCancellationToken);
 
         // The stop waits for the loop and for its report, so the count is settled.
-        Assert.True(receiveLoopTask.IsFaulted);
+        Assert.Equal(isCancellation, receiveLoopTask.IsCanceled);
+        Assert.Equal(!isCancellation, receiveLoopTask.IsFaulted);
         Assert.Equal(0, connectionErrorCount);
         Assert.False(connection.IsActive);
     }

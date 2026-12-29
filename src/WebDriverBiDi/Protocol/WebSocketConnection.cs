@@ -396,9 +396,10 @@ public class WebSocketConnection : Connection
                 await this.NotifyRemoteDisconnectedObserversAsync().ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (connectionCancellationToken.IsCancellationRequested || this.IsLocalCloseInitiated)
         {
-            // An OperationCanceledException is normal upon task/token cancellation, so disregard it
+            // The connection is being stopped, so this is a normal end. Any other cancellation, such as the socket
+            // aborting itself when a keep-alive goes unanswered, is a lost connection and is reported below.
         }
         catch (WebSocketException e)
         {
