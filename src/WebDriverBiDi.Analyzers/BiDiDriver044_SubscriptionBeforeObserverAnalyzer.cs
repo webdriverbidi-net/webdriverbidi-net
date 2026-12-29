@@ -172,9 +172,10 @@ public class BiDiDriver044_SubscriptionBeforeObserverAnalyzer : DiagnosticAnalyz
         SyntaxNode child = earlier;
         while (!child.Parent!.Span.Contains(later.Span))
         {
-            // A block that returns or throws after the earlier call never reaches code outside it.
-            if (child.Parent is BlockSyntax block
-                && block.Statements.Any(statement => statement.SpanStart > earlier.SpanStart && statement is ReturnStatementSyntax or ThrowStatementSyntax))
+            // A return or a throw that makes the earlier call, or follows it in its block or switch section, never
+            // reaches code outside.
+            if (child is ReturnStatementSyntax or ThrowStatementSyntax
+                || AnalyzerSymbolHelpers.GetStatements(child.Parent).Any(statement => statement.SpanStart > earlier.SpanStart && statement is ReturnStatementSyntax or ThrowStatementSyntax))
             {
                 return false;
             }
