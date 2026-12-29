@@ -1,5 +1,7 @@
 namespace WebDriverBiDi;
 
+using WebDriverBiDi.TestUtilities;
+
 public class ReceivedDataListTests
 {
     [Fact]
@@ -89,5 +91,11 @@ public class ReceivedDataListTests
     public void TestEmptyDictionary()
     {
         Assert.Empty(ReceivedDataList.EmptyList);
+    }
+
+    [Fact]
+    public void TestToWritableCopyWithoutSufficientStackThrows()
+    {
+        Assert.IsType<InsufficientExecutionStackException>(StackLimit.RecordException(() => ReceivedDataList.EmptyList.ToWritableCopy()));
     }
 }

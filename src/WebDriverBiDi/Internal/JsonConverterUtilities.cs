@@ -64,6 +64,7 @@ internal static class JsonConverterUtilities
     /// </summary>
     /// <param name="overflowData">A dictionary containing JsonElements to be converted.</param>
     /// <returns>A read-only, immutable data structure of .NET objects.</returns>
+    /// <exception cref="InsufficientExecutionStackException">Thrown when the current thread's stack cannot accommodate converting the data.</exception>
     public static ReceivedDataDictionary ConvertIncomingExtensionData(Dictionary<string, JsonElement> overflowData)
     {
         Dictionary<string, object?> receivedData = [];
@@ -80,6 +81,7 @@ internal static class JsonConverterUtilities
     /// </summary>
     /// <param name="objectElement">The JSON object to convert.</param>
     /// <returns>A read-only, immutable data structure of .NET objects.</returns>
+    /// <exception cref="InsufficientExecutionStackException">Thrown when the current thread's stack cannot accommodate converting the object.</exception>
     public static ReceivedDataDictionary ConvertIncomingObject(JsonElement objectElement)
     {
         return ProcessObject(objectElement);
@@ -103,6 +105,7 @@ internal static class JsonConverterUtilities
 
     private static ReceivedDataDictionary ProcessObject(JsonElement objectElement)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         Dictionary<string, object?> processedObject = [];
         foreach (JsonProperty objectProperty in objectElement.EnumerateObject())
         {
@@ -114,6 +117,7 @@ internal static class JsonConverterUtilities
 
     private static ReceivedDataList ProcessList(JsonElement listElement)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         List<object?> processedList = [];
         foreach (JsonElement listItem in listElement.EnumerateArray())
         {

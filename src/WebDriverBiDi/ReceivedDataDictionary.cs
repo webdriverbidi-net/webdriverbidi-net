@@ -6,6 +6,7 @@
 namespace WebDriverBiDi;
 
 using System.Collections.ObjectModel;
+using System.Runtime.CompilerServices;
 
 /// <summary>
 /// A read-only dictionary containing a dictionary of additional data from a command result.
@@ -35,8 +36,10 @@ public sealed class ReceivedDataDictionary : ReadOnlyDictionary<string, object?>
     /// Gets a writable copy of this dictionary.
     /// </summary>
     /// <returns>A writable dictionary containing a copy of the data in this ReceivedDataDictionary.</returns>
+    /// <exception cref="InsufficientExecutionStackException">Thrown when the data is nested too deeply for the current thread's stack.</exception>
     public Dictionary<string, object?> ToWritableCopy()
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         Dictionary<string, object?> result = [];
         foreach (KeyValuePair<string, object?> pair in this.Dictionary)
         {

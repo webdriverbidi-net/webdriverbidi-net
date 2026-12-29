@@ -26,7 +26,9 @@ internal sealed class JsonPayload<T>
     {
         this.Json = json;
         this.valueConverter = valueConverter;
-        this.value = new Lazy<object?>(this.DecodeValue);
+
+        // This mode does not cache an exception, so a value too deep for one thread's stack can still be read on another.
+        this.value = new Lazy<object?>(this.DecodeValue, LazyThreadSafetyMode.PublicationOnly);
     }
 
     /// <summary>
