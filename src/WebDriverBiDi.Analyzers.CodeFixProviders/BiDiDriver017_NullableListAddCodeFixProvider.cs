@@ -40,10 +40,11 @@ public class BiDiDriver017_NullableListAddCodeFixProvider : CodeFixProvider
         Microsoft.CodeAnalysis.Text.TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
 
         // The diagnostic covers the receiver exactly; the first call above its first token may be one inside it
-        // (GetParameters().Headers.Add(header)). A receiver reached through a conditional access, p?.Headers, cannot
-        // be assigned.
+        // (GetParameters().Headers.Add(header)). A receiver reached through a conditional access, p?.Headers or
+        // holder?.Parameters.Headers, cannot be assigned; it begins with the binding to that access.
+        // Every token of a tree has a parent.
         ExpressionSyntax receiver = (ExpressionSyntax)root!.FindNode(diagnosticSpan, getInnermostNodeForTie: true);
-        if (receiver is MemberBindingExpressionSyntax)
+        if (receiver.GetFirstToken().Parent!.FirstAncestorOrSelf<ExpressionSyntax>() is MemberBindingExpressionSyntax or ElementBindingExpressionSyntax)
         {
             return;
         }
@@ -72,8 +73,15 @@ public class BiDiDriver017_NullableListAddCodeFixProvider : CodeFixProvider
         SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
 
         // Create: (receiver ??= new List<ElementType>()).Add(...). The receiver's leading trivia, a comment or a
-        // preprocessor directive above the statement among it, stays ahead of the opening parenthesis.
-        ExpressionSyntax receiver = memberAccess.Expression.WithoutLeadingTrivia();
+        // preprocessor directive above the statement among it, stays ahead of the opening parenthesis. A null-forgiving
+        // operator is dropped, since it may not be assigned through (CS8598), with the parentheses around it.
+        ExpressionSyntax receiver = memberAccess.Expression;
+        while (receiver is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax)
+        {
+            receiver = receiver is ParenthesizedExpressionSyntax wrapped ? wrapped.Expression : ((PostfixUnaryExpressionSyntax)receiver).Operand;
+        }
+
+        receiver = receiver.WithoutLeadingTrivia();
 
         // Create new List<ElementType>(). The element type arrives fully qualified
         // (global::WebDriverBiDi.Network.Header), which resolves whether or not the file imports the

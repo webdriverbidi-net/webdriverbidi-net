@@ -266,10 +266,18 @@ public class BiDiDriver017CodeFixProviderTests
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
 
-    [Fact]
-    public async Task CodeFix_ReceiverThroughConditionalAccess_NotOffered()
+    /// <summary>
+    /// Tests that no fix is offered for a receiver reached through a conditional access, which cannot be assigned.
+    /// </summary>
+    /// <param name="call">The call that adds to the list.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("parameters?.Headers.Add(header);")]
+    [InlineData("holder?.Parameters.Headers.Add(header);")]
+    [InlineData("holders?[0].Parameters.Headers.Add(header);")]
+    public async Task CodeFix_ReceiverThroughConditionalAccess_NotOffered(string call)
     {
-        string testCode = """
+        string testCode = $$"""
             #nullable enable
             using WebDriverBiDi.Network;
 
@@ -277,14 +285,58 @@ public class BiDiDriver017CodeFixProviderTests
             {
                 public class TestClass
                 {
-                    public void TestMethod(ContinueRequestCommandParameters? parameters, Header header)
+                    public void TestMethod(ContinueRequestCommandParameters? parameters, Holder? holder, Holder[]? holders, Header header)
                     {
-                        parameters?.Headers.Add(header);
+                        {{call}}
                     }
+                }
+
+                public class Holder
+                {
+                    public ContinueRequestCommandParameters Parameters { get; } = new ContinueRequestCommandParameters("requestId");
                 }
             }
             """;
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver017_NullableListAddAnalyzer, BiDiDriver017_NullableListAddCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a null-forgiving operator on the receiver, which may not be assigned through, is dropped along with
+    /// the parentheses around it.
+    /// </summary>
+    /// <param name="receiver">The receiver of the call.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("parameters.Headers!")]
+    [InlineData("(parameters.Headers!)")]
+    [InlineData("(parameters.Headers)")]
+    public async Task CodeFix_WrappedReceiver_AssignsTheProperty(string receiver)
+    {
+        string testCode = $$"""
+            #nullable disable
+            using WebDriverBiDi.Network;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(ContinueRequestCommandParameters parameters, Header header)
+                    {
+                        // Adds one header.
+                        {|#0:{{receiver}}|}.Add(header);
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver017_NullableListAddAnalyzer, BiDiDriver017_NullableListAddCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = testCode.Replace($"{{|#0:{receiver}|}}.Add", "(parameters.Headers ??= new System.Collections.Generic.List<Header>()).Add", StringComparison.Ordinal),
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Header", "Headers"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
     }
 }
