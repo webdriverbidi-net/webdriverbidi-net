@@ -5,8 +5,6 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using WebDriverBiDi.JsonConverters;
-using WebDriverBiDi.Protocol;
-using WebDriverBiDi.TestUtilities;
 
 /// <summary>
 /// Enforces that every collection the transport can populate from a remote-end payload rejects a JSON
@@ -194,7 +192,7 @@ public class ReceivedCollectionConventionTests
 
     /// <summary>
     /// Gets the payload types the transport deserializes: every command result, and the data type of
-    /// every event registered by the driver's modules.
+    /// every event the modules register, by name or by prefix.
     /// </summary>
     /// <returns>The set of payload types.</returns>
     private static IEnumerable<Type> GetReceivedPayloadTypes()
@@ -208,22 +206,7 @@ public class ReceivedCollectionConventionTests
             }
         }
 
-        // Reading the registry rather than listing event args types by hand means an event added later
-        // is swept automatically, exactly as ExtensionDataConventionTests does.
-        TestWebSocketConnection connection = new();
-        Transport transport = new(connection);
-        LibraryAssemblies.CreateBrowserSpecificModules(new BiDiDriver(TimeSpan.FromSeconds(1), transport));
-        FieldInfo? field = transport.GetType().GetField("eventMessageTypes", BindingFlags.NonPublic | BindingFlags.Instance);
-        Assert.NotNull(field);
-        IDictionary? registry = field.GetValue(transport) as IDictionary;
-        Assert.NotNull(registry);
-        foreach (object? registration in registry.Values)
-        {
-            Type? messageType = registration?.GetType().GetProperty("EventMessageType")?.GetValue(registration) as Type;
-            Assert.NotNull(messageType);
-            payloadTypes.Add(messageType.GetGenericArguments()[0]);
-        }
-
+        payloadTypes.UnionWith(RegisteredEvents.GetPayloadTypes());
         return payloadTypes;
     }
 }

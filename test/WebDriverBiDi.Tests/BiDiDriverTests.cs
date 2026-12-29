@@ -2143,94 +2143,75 @@ public class BiDiDriverTests
     [Fact]
     public async Task TestRacedCapturedTaskFaultIsReportedViaEventHandlerError()
     {
-        // A handler task that races into the capture buffer after WaitForAsync collected
-        // its Nth task (but before TryComplete closes the writer) has
-        // ShouldReportAsyncFault = false on its original continuation. The drain in
-        // WaitForAsync must attach a new reporting continuation so the fault surfaces
-        // via OnEventHandlerErrorOccurred instead of being silently swallowed.
-        EventObserverErrorInfo? errorInfo = null;
-        TaskCompletionSource handlerStartedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        // A handler task that is still in the capture buffer when a wait has collected all the tasks it asked for
+        // is returned to no caller, and its fault was not to be reported while it was captured. The wait closes the
+        // session, and must then arrange for the fault to surface through OnEventHandlerErrorOccurred.
         TaskCompletionSource allowFaultTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource errorReportedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource bothEventsCapturedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<EventObserverErrorInfo> errorReportedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         TestWebSocketConnection connection = new();
         Transport transport = new(connection);
         await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(500), transport);
 
-        driver.BrowsingContext.OnContextCreated.AddObserver(
+        EventObserver<ContextCreatedEventArgs> observer = driver.BrowsingContext.OnContextCreated.AddObserver(
             async (ContextCreatedEventArgs e) =>
             {
                 if (e.BrowsingContextId == "racedContextId")
                 {
-                    handlerStartedTaskCompletionSource.TrySetResult();
                     await allowFaultTaskCompletionSource.Task;
                     throw new InvalidOperationException("raced task fault");
                 }
             },
             ObservableEventHandlerOptions.RunHandlerAsynchronously);
 
+        // Events are delivered in order, so by the time this one arrives the tasks of both the others are captured.
+        driver.BrowsingContext.OnContextDestroyed.AddObserver(e =>
+        {
+            bothEventsCapturedTaskCompletionSource.TrySetResult();
+        });
         driver.OnEventHandlerErrorOccurred.AddObserver(e =>
         {
-            errorInfo = e.ErrorInfo with { };
-            errorReportedTaskCompletionSource.TrySetResult();
+            errorReportedTaskCompletionSource.TrySetResult(e.ErrorInfo);
         });
 
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
-
-        string collectedEventJson = """
-            {
-              "type": "event",
-              "method": "browsingContext.contextCreated",
-              "params": {
-                "context": "collectedContextId",
-                "clientWindow": "myClientWindowId",
-                "url": "http://example.com",
-                "originalOpener": null,
-                "userContext": "default",
-                "children": []
-              }
-            }
-            """;
-
-        string racedEventJson = """
-            {
-              "type": "event",
-              "method": "browsingContext.contextCreated",
-              "params": {
-                "context": "racedContextId",
-                "clientWindow": "myClientWindowId",
-                "url": "http://example.com",
-                "originalOpener": null,
-                "userContext": "default",
-                "hasPlannedNavigation": false,
-                "children": []
-              }
-            }
-            """;
-
-        EventObserver<ContextCreatedEventArgs> observer = driver.BrowsingContext.OnContextCreated.AddObserver(
-            _ => { },
-            ObservableEventHandlerOptions.RunHandlerAsynchronously);
-
         observer.StartCapturingTasks();
+        await connection.RaiseDataReceivedEventAsync(CreateEventJson("browsingContext.contextCreated", "collectedContextId"));
+        await connection.RaiseDataReceivedEventAsync(CreateEventJson("browsingContext.contextCreated", "racedContextId"));
+        await connection.RaiseDataReceivedEventAsync(CreateEventJson("browsingContext.contextDestroyed", "destroyedContextId"));
+        await bothEventsCapturedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
-        // Deliver the event that WaitForAsync(1) will collect.
-        await connection.RaiseDataReceivedEventAsync(collectedEventJson);
-        // Deliver the raced event — its handler starts and blocks.
-        await connection.RaiseDataReceivedEventAsync(racedEventJson);
-        await handlerStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-
-        // WaitForAsync collects 1 task, auto-closes, drains the raced task.
+        // The wait takes the first task and closes the session, which leaves the second with no one to return it to.
         Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         _ = Assert.Single(tasks);
+        Assert.False(observer.IsCapturing);
+        Assert.False(errorReportedTaskCompletionSource.Task.IsCompleted);
 
-        // Let the raced handler fault.
         allowFaultTaskCompletionSource.TrySetResult();
-        await errorReportedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-        Assert.NotNull(errorInfo);
+        EventObserverErrorInfo errorInfo = await errorReportedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         InvalidOperationException ex = Assert.IsType<InvalidOperationException>(errorInfo.Exception);
         Assert.Equal("raced task fault", ex.Message);
         Assert.Equal("browsingContext.contextCreated", errorInfo.ObservableEventName);
+        Assert.Equal(observer.Id, errorInfo.ObserverId);
+
+        static string CreateEventJson(string eventName, string browsingContextId)
+        {
+            return $$"""
+                {
+                  "type": "event",
+                  "method": "{{eventName}}",
+                  "params": {
+                    "context": "{{browsingContextId}}",
+                    "clientWindow": "myClientWindowId",
+                    "url": "http://example.com",
+                    "originalOpener": null,
+                    "userContext": "default",
+                    "children": []
+                  }
+                }
+                """;
+        }
     }
 
     [Fact]

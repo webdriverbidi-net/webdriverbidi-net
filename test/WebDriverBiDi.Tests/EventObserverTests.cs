@@ -173,7 +173,7 @@ public class EventObserverTests
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue1");
-        Task waitTask = observer.WaitForCapturedTasksAsync(2, TimeSpan.FromSeconds(1), cancellationTokenSource.Token);
+        Task waitTask = observer.WaitForCapturedTasksAsync(2, Timeout.InfiniteTimeSpan, cancellationTokenSource.Token);
         cancellationTokenSource.Cancel();
         Assert.Contains("Wait cancelled waiting for captured event handler tasks", (await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await waitTask)).Message);
         Assert.True(observer.IsCapturing);
@@ -545,7 +545,7 @@ public class EventObserverTests
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue1");
-        Task waitTask = observer.WaitForCapturedTasksCompleteAsync(2, TimeSpan.FromSeconds(1), cancellationTokenSource.Token);
+        Task waitTask = observer.WaitForCapturedTasksCompleteAsync(2, Timeout.InfiniteTimeSpan, cancellationTokenSource.Token);
         cancellationTokenSource.Cancel();
         Assert.Contains("Wait cancelled waiting for captured event handler tasks", (await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await waitTask)).Message);
         Assert.True(observer.IsCapturing);
@@ -599,7 +599,7 @@ public class EventObserverTests
         // Ensure both handlers have started before cancelling.
         await bothStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
-        Task waitTask = observer.WaitForCapturedTasksCompleteAsync(2, TimeSpan.FromSeconds(1), cancellationTokenSource.Token);
+        Task waitTask = observer.WaitForCapturedTasksCompleteAsync(2, Timeout.InfiniteTimeSpan, cancellationTokenSource.Token);
         cancellationTokenSource.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await waitTask);
 
