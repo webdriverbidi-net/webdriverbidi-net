@@ -115,9 +115,10 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
             capturingState.Remove(variable.Identifier.ValueText);
 
             // The type test comes first so that the escape walks are forced only by a declaration that
-            // is actually an observer, rather than by any local the member happens to declare.
-            ILocalSymbol localSymbol = (ILocalSymbol)semanticModel.GetDeclaredSymbol(variable)!;
-            if (!AnalyzerSymbolHelpers.IsLibraryTypeNamed(localSymbol.Type, "EventObserver"))
+            // is actually an observer, rather than by any local the member happens to declare. A declaration
+            // still being typed may have no symbol.
+            if (semanticModel.GetDeclaredSymbol(variable) is not ILocalSymbol localSymbol
+                || !AnalyzerSymbolHelpers.IsLibraryTypeNamed(localSymbol.Type, "EventObserver"))
             {
                 continue;
             }
