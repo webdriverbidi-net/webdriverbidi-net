@@ -688,6 +688,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             this.waitingReaderCount++;
         }
 
+        bool isCountedAsWaiting = true;
         try
         {
             // Taking thesemaphore without waiting, and draining the buffer before waiting on it,
@@ -724,33 +725,32 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
                         break;
                     }
                 }
-
-                // If we collected the requested number of tasks and are the sole active reader,
-                // auto-close the channel so that subsequent handler invocations are not queued
-                // into it. When another waiter is active (readerCount > 1), leave the channel
-                // open so that waiter can continue receiving tasks.
-                if (currentCaptureCount == count)
-                {
-                    // Closing the channel takes the tasks that raced into the buffer after the last read; they
-                    // are not returned to the caller, so they are given back to the observer-error pipeline.
-                    CapturedTask[] racedTasks = [];
-                    lock (this.captureLock)
-                    {
-                        // Only close if we are the sole active reader and the channel is still
-                        // the one we started with (StopCapturingTasks might have already closed it).
-                        // A waiter queued behind the semaphore is entitled to what remains.
-                        if (this.waitingReaderCount == 1 && ReferenceEquals(this.capturedTaskQueue, channel))
-                        {
-                            racedTasks = this.CloseCaptureChannel();
-                        }
-                    }
-
-                    this.ReportUnreturnedTasks(racedTasks, racedTasks.Length);
-                }
             }
             finally
             {
+                // This wait stops counting as active before it lets the next one read. Otherwise the last wait
+                // could still see this one counted, and leave the session open with no wait left to close it.
+                CapturedTask[] racedTasks = [];
+                lock (this.captureLock)
+                {
+                    this.waitingReaderCount--;
+                    isCountedAsWaiting = false;
+
+                    // Close the session if this wait was fulfilled, so that subsequent handler invocations are
+                    // not queued into it, but only if no other wait is active, as a waiter queued behind the
+                    // semaphore is entitled to what remains, and the channel is still the one this wait
+                    // started with (StopCapturingTasks might have already closed it).
+                    if (currentCaptureCount == count && this.waitingReaderCount == 0 && ReferenceEquals(this.capturedTaskQueue, channel))
+                    {
+                        racedTasks = this.CloseCaptureChannel();
+                    }
+                }
+
                 this.captureReadSemaphore.Release();
+
+                // Closing the channel takes the tasks that raced into the buffer after the last read; they
+                // are not returned to the caller, so they are given back to the observer-error pipeline.
+                this.ReportUnreturnedTasks(racedTasks, racedTasks.Length);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -764,9 +764,13 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         }
         finally
         {
-            lock (this.captureLock)
+            // A wait that ended before it could read has not been uncounted above.
+            if (isCountedAsWaiting)
             {
-                this.waitingReaderCount--;
+                lock (this.captureLock)
+                {
+                    this.waitingReaderCount--;
+                }
             }
         }
 
