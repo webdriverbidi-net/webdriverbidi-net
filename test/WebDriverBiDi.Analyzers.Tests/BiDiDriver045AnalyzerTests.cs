@@ -36,6 +36,13 @@ public class BiDiDriver045AnalyzerTests
     [InlineData("driver.Log.OnEntryAdded.AddObserver(handlerOptions: ObservableEventHandlerOptions.RunHandlerAsynchronously, handler: e => {|#0:list.Add(\"x\")|});", "list", "List<string>", "Add()")]
     [InlineData("driver.Log?.OnEntryAdded.AddObserver(e => {|#0:list.Add(\"x\")|}, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "list", "List<string>", "Add()")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { make()(); lock (gate) { list.Add(\"y\"); } {|#0:list.Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "list", "List<string>", "Add()")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:(list).Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "list", "List<string>", "Add()")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:list!.Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "list", "List<string>", "Add()")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { list?{|#0:.Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "list", "List<string>", "Add()")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:((ICollection<string>)list).Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "list", "List<string>", "Add()")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:linked.AddAfter(linked.First!, \"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "linked", "LinkedList<string>", "AddAfter()")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:linked.AddBefore(linked.First!, \"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "linked", "LinkedList<string>", "AddBefore()")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:counts![\"k\"]|} = 1; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "counts", "Dictionary<string, int>", "the indexer")]
     public async Task CapturedCollectionMutatedInDetachedHandler_ReportsWarning(string statements, string collectionName, string collectionType, string operation)
     {
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
@@ -107,6 +114,7 @@ public class BiDiDriver045AnalyzerTests
                         List<string> list = new();
                         Dictionary<string, int> counts = new();
                         HashSet<string> seen = new();
+                        LinkedList<string> linked = new();
                         ConcurrentBag<string> bag = new();
                         IList<string> abstraction = new List<string>();
                         Custom.List<string> custom = new();

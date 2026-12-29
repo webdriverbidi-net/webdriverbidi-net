@@ -1653,4 +1653,69 @@ public class BiDiDriver014AnalyzerTests
             new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride"),
             new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(1).WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride"));
     }
+
+    /// <summary>
+    /// Tests that a parameters object handed on under any wrapper an expression can be written under is not reported,
+    /// because the code that receives it may configure it.
+    /// </summary>
+    /// <param name="returnType">The method's return type.</param>
+    /// <param name="handOff">The statements that hand the object on.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("void", "Configure(parameters!);")]
+    [InlineData("void", "Configure((parameters));")]
+    [InlineData("void", "Configure((SetTimeZoneOverrideCommandParameters)parameters);")]
+    [InlineData("void", "ConfigureFirst((parameters, 1));")]
+    [InlineData("void", "Func<SetTimeZoneOverrideCommandParameters> get = () => parameters; get().TimeZone = \"UTC\";")]
+    [InlineData("void", "SetTimeZoneOverrideCommandParameters Get() => parameters; Get().TimeZone = \"UTC\";")]
+    [InlineData("void", "var holder = new { parameters }; holder.parameters.TimeZone = \"UTC\";")]
+    [InlineData("object?", "return flag switch { true => parameters, _ => null };")]
+    [InlineData("object", "return other ?? parameters;")]
+    [InlineData("object?", "return parameters as object;")]
+    public async Task ParameterlessConstructor_HandedOnThroughWrapper_NoDiagnostic(string returnType, string handOff)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(CreateWrapperSource(
+            returnType,
+            $"SetTimeZoneOverrideCommandParameters parameters = new(); {handOff}"));
+    }
+
+    /// <summary>
+    /// Tests that an unconfigured object is reported when it is created or sent under a wrapper.
+    /// </summary>
+    /// <param name="statements">The statements, with the creation marked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("_ = driver.Emulation.SetTimeZoneOverrideAsync(({|#0:new SetTimeZoneOverrideCommandParameters()|}));")]
+    [InlineData("SetTimeZoneOverrideCommandParameters parameters = ({|#0:new SetTimeZoneOverrideCommandParameters()|}); _ = driver.Emulation.SetTimeZoneOverrideAsync(parameters);")]
+    [InlineData("SetTimeZoneOverrideCommandParameters parameters = {|#0:new SetTimeZoneOverrideCommandParameters()|}; _ = driver.Emulation.SetTimeZoneOverrideAsync((parameters!));")]
+    public async Task ParameterlessConstructor_CreatedOrSentUnderWrapper_ReportsWarning(string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(
+            CreateWrapperSource("void", statements),
+            new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride"));
+    }
+
+    private static string CreateWrapperSource(string returnType, string statements)
+    {
+        return $$"""
+            using System;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Emulation;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public {{returnType}} TestMethod(BiDiDriver driver, bool flag, object? other)
+                    {
+                        {{statements}}
+                    }
+
+                    private static void Configure(SetTimeZoneOverrideCommandParameters target) => target.TimeZone = "UTC";
+
+                    private static void ConfigureFirst((SetTimeZoneOverrideCommandParameters, int) pair) => pair.Item1.TimeZone = "UTC";
+                }
+            }
+            """;
+    }
 }

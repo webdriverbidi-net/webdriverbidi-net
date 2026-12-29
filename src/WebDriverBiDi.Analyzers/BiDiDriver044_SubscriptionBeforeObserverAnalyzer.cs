@@ -149,12 +149,7 @@ public class BiDiDriver044_SubscriptionBeforeObserverAnalyzer : DiagnosticAnalyz
     /// <returns>The symbol, or <see langword="null"/> when two such expressions could not be told to name one driver.</returns>
     private static ISymbol? GetDriverSymbol(SyntaxNodeAnalysisContext context, ExpressionSyntax driverExpression)
     {
-        ExpressionSyntax expression = AnalyzerSymbolHelpers.PeelParenthesesAndCasts(driverExpression);
-        if (expression is PostfixUnaryExpressionSyntax nullForgiving)
-        {
-            expression = nullForgiving.Operand;
-        }
-
+        ExpressionSyntax expression = AnalyzerSymbolHelpers.Unwrap(driverExpression);
         return expression is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax }
             && context.SemanticModel.GetSymbolInfo(expression).Symbol is (ILocalSymbol or IParameterSymbol or IFieldSymbol or IPropertySymbol) and { } symbol
             ? symbol

@@ -68,7 +68,8 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
             // A declarator always belongs to a variable declaration; only one made by a local declaration statement is a
             // handle this rule tracks, as opposed to the resource of a using, for or fixed statement.
             if (variable.Parent!.Parent is LocalDeclarationStatementSyntax
-                && variable.Initializer?.Value is InvocationExpressionSyntax invocation
+                && variable.Initializer is not null
+                && AnalyzerSymbolHelpers.Unwrap(variable.Initializer.Value) is InvocationExpressionSyntax invocation
                 && AnalyzerSymbolHelpers.GetEventSubscriptionHandle(context.SemanticModel, invocation) is { } handle)
             {
                 observerVariables[variable] = handle.HandleTypeName;
@@ -88,8 +89,8 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
             // event.AddObserver(...))` -- is disposed by that statement, and the bare declaration it
             // writes to carries no using keyword for IsInUsingStatement to find.
             if (assignment.Left is not IdentifierNameSyntax assignedName
-                || assignment.Parent is UsingStatementSyntax
-                || assignment.Right is not InvocationExpressionSyntax assignedInvocation
+                || LocalOwnership.IsUsingResource(assignment)
+                || AnalyzerSymbolHelpers.Unwrap(assignment.Right) is not InvocationExpressionSyntax assignedInvocation
                 || AnalyzerSymbolHelpers.GetEventSubscriptionHandle(context.SemanticModel, assignedInvocation) is not { } assignedHandle
                 || context.SemanticModel.GetSymbolInfo(assignedName).Symbol is not ILocalSymbol assignedLocal
                 || assignedLocal.DeclaringSyntaxReferences[0].GetSyntax() is not VariableDeclaratorSyntax { Parent.Parent: LocalDeclarationStatementSyntax } assignedDeclarator)

@@ -136,7 +136,7 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
         {
             // BaseObjectCreationExpressionSyntax, not ObjectCreationExpressionSyntax, so that the
             // target-typed form (`new()`) is recognized; it is the library's own reset idiom.
-            if (argument.Expression is not BaseObjectCreationExpressionSyntax objectCreation)
+            if (AnalyzerSymbolHelpers.Unwrap(argument.Expression) is not BaseObjectCreationExpressionSyntax objectCreation)
             {
                 continue;
             }
@@ -190,13 +190,13 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
         SemanticModel semanticModel,
         Dictionary<string, VariableState> trackedVariables)
     {
-        foreach (ArgumentSyntax argument in AnalyzerSymbolHelpers.GetBodyDescendantNodes(node).OfType<ArgumentSyntax>())
+        foreach (IdentifierNameSyntax identifier in AnalyzerSymbolHelpers.GetBodyDescendantNodes(node).OfType<IdentifierNameSyntax>())
         {
-            // An indexer argument (dictionary[parameters]) has a bracketed argument list and hands
-            // the object to nothing that could configure it.
-            if (argument.Expression is not IdentifierNameSyntax identifier
-                || !trackedVariables.TryGetValue(identifier.Identifier.ValueText, out VariableState? state)
-                || argument.Parent is not ArgumentListSyntax argumentList)
+            // The object may be passed under a wrapper: Configure(parameters!), Configure((parameters, 1)). An
+            // indexer argument (dictionary[parameters]) has a bracketed argument list and hands the object to
+            // nothing that could configure it.
+            if (!trackedVariables.TryGetValue(identifier.Identifier.ValueText, out VariableState? state)
+                || AnalyzerSymbolHelpers.PeelValueWrappers(identifier, out _).Parent is not ArgumentSyntax { Parent: ArgumentListSyntax argumentList })
             {
                 continue;
             }
@@ -229,7 +229,7 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
         foreach (VariableDeclaratorSyntax variable in localDecl.Declaration.Variables)
         {
             // BaseObjectCreationExpressionSyntax so the target-typed form (`new()`) is recognized.
-            if (variable.Initializer?.Value is not BaseObjectCreationExpressionSyntax objectCreation)
+            if (variable.Initializer is null || AnalyzerSymbolHelpers.Unwrap(variable.Initializer.Value) is not BaseObjectCreationExpressionSyntax objectCreation)
             {
                 continue;
             }

@@ -1685,4 +1685,55 @@ public class BiDiDriver012AnalyzerTests
             new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(1).WithArguments("driver"),
             new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(2).WithArguments("driver"));
     }
+
+    /// <summary>
+    /// Tests that a stop is matched to its disposal when either names the driver in parentheses or under a cast.
+    /// </summary>
+    /// <param name="stop">The statement that stops the driver.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await (this.driver).StopAsync();")]
+    [InlineData("await (this).driver.StopAsync();")]
+    [InlineData("await ((IBiDiDriverLifecycleManager)this.driver).StopAsync();")]
+    public async Task DisposeAsync_WithStopAsyncThroughWrappedReceiver_NoDiagnostic(string stop)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
+            CreateWrappedReceiverSource($"{stop} await this.driver.DisposeAsync();"));
+    }
+
+    /// <summary>
+    /// Tests that a disposal without a stop is reported when it names the driver in parentheses.
+    /// </summary>
+    /// <param name="disposal">The statement that disposes the driver, with the reported part marked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await {|#0:(this.driver).DisposeAsync()|};")]
+    [InlineData("await using ({|#0:(this.driver)|}) { }")]
+    public async Task DisposeAsync_ThroughWrappedReceiverWithoutStopAsync_ReportsInfo(string disposal)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
+            CreateWrappedReceiverSource(disposal),
+            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(0).WithArguments("driver"));
+    }
+
+    private static string CreateWrappedReceiverSource(string statements)
+    {
+        return $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private readonly BiDiDriver driver = new BiDiDriver();
+
+                    public async Task TestMethod()
+                    {
+                        {{statements}}
+                    }
+                }
+            }
+            """;
+    }
 }

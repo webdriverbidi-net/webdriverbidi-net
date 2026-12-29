@@ -78,7 +78,8 @@ public class BiDiDriver025_AsyncVoidEventHandlerAnalyzer : DiagnosticAnalyzer
         // An 'async void' handler resolves to an IMethodSymbol that is async and returns void: it bound
         // to the Action<T> overload. An 'async Task' lambda or method group binds to Func<T, Task>
         // (ReturnsVoid is false) and is correct, so it is not reported.
-        if (context.SemanticModel.GetSymbolInfo(handlerArgument.Expression).Symbol is IMethodSymbol { IsAsync: true, ReturnsVoid: true } handlerMethod)
+        ExpressionSyntax handler = AnalyzerSymbolHelpers.Unwrap(handlerArgument.Expression);
+        if (context.SemanticModel.GetSymbolInfo(handler).Symbol is IMethodSymbol { IsAsync: true, ReturnsVoid: true } handlerMethod)
         {
             // A lambda with an explicit void return type has no name of its own.
             Diagnostic diagnostic = Diagnostic.Create(Rule, handlerArgument.Expression.GetLocation(), handlerMethod.Name.Length > 0 ? handlerMethod.Name : "lambda");
@@ -89,11 +90,11 @@ public class BiDiDriver025_AsyncVoidEventHandlerAnalyzer : DiagnosticAnalyzer
         // A handler held in a local declared with a lambda is that lambda: `Action<T> handler = async e => ...;` binds
         // to the Action<T> overload exactly as the inline lambda would. It is reported under the local's name, which is
         // how it is spelled at the call. A lambda always binds to the method symbol of the delegate it converts to.
-        if (AnalyzerSymbolHelpers.GetLambdaHeldInLocal(context.SemanticModel, handlerArgument.Expression) is { } heldLambda
+        if (AnalyzerSymbolHelpers.GetLambdaHeldInLocal(context.SemanticModel, handler) is { } heldLambda
             && heldLambda.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword)
             && ((IMethodSymbol)context.SemanticModel.GetSymbolInfo(heldLambda).Symbol!).ReturnsVoid)
         {
-            Diagnostic diagnostic = Diagnostic.Create(Rule, handlerArgument.Expression.GetLocation(), ((IdentifierNameSyntax)handlerArgument.Expression).Identifier.ValueText);
+            Diagnostic diagnostic = Diagnostic.Create(Rule, handlerArgument.Expression.GetLocation(), ((IdentifierNameSyntax)handler).Identifier.ValueText);
             context.ReportDiagnostic(diagnostic);
         }
     }

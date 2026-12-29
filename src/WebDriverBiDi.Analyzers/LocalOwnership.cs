@@ -19,8 +19,9 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 internal static class LocalOwnership
 {
     /// <summary>
-    /// Determines whether a local is disposed in its scope: by a disposal method called on it, or passed as a method
-    /// group to code that takes over calling it, or by a classic <c>using (local)</c> statement.
+    /// Determines whether a local is disposed in its scope: by a disposal method called on it, or handed as a method
+    /// group to code that takes over calling it (passed, returned, stored in a field, subscribed to an event), or by a
+    /// classic <c>using (local)</c> statement.
     /// </summary>
     /// <param name="scopeNodes">The nodes of the local's scope.</param>
     /// <param name="variableName">The local's name.</param>
@@ -34,10 +35,10 @@ internal static class LocalOwnership
     {
         return scopeNodes.Any(node => node switch
         {
-            MemberAccessExpressionSyntax memberAccess => memberAccess.Parent is InvocationExpressionSyntax or ArgumentSyntax
-                && IsDisposalOf(memberAccess, memberAccess.Name, variableName, disposalMethodNames),
+            MemberAccessExpressionSyntax memberAccess => IsDisposalOf(memberAccess, memberAccess.Name, variableName, disposalMethodNames)
+                && (memberAccess.Parent is InvocationExpressionSyntax || IsMethodGroupHandedOn(memberAccess, scopeNodes)),
             MemberBindingExpressionSyntax memberBinding => IsDisposalOf(memberBinding, memberBinding.Name, variableName, disposalMethodNames),
-            UsingStatementSyntax usingStatement => usingStatement.Expression is IdentifierNameSyntax identifier && identifier.Identifier.ValueText == variableName,
+            UsingStatementSyntax usingStatement => usingStatement.Expression is { } resource && AnalyzerSymbolHelpers.Unwrap(resource) is IdentifierNameSyntax identifier && identifier.Identifier.ValueText == variableName,
             _ => false,
         });
     }
@@ -51,15 +52,15 @@ internal static class LocalOwnership
     /// <param name="isOwnershipTransfer">Determines whether passing the local as an argument hands it over.</param>
     /// <returns><see langword="true"/> if the local is returned, stored, passed, or placed in a collection; otherwise <see langword="false"/>.</returns>
     /// <remarks>
-    /// The mention may be wrapped (<c>return (local);</c>, <c>return local!;</c>, a cast, one arm of a conditional, or
-    /// an operand of <c>as</c> or <c>??</c>) before it reaches the construct that hands it over, so the wrappers are
+    /// The mention may be wrapped (<c>return (local);</c>, <c>return local!;</c>, a cast, one arm of a conditional or a
+    /// <c>switch</c> expression, a tuple, or an operand of <c>as</c> or <c>??</c>) before it reaches the construct that hands it over, so the wrappers are
     /// peeled first. A local given another name is handed on: whatever happens to it happens under that name. A
     /// mention that merely uses the local has a parent outside the list below.
     /// </remarks>
     internal static bool IsHandedOff(IEnumerable<SyntaxNode> scopeNodes, string variableName, Func<ArgumentSyntax, bool> isOwnershipTransfer)
     {
         return scopeNodes.OfType<IdentifierNameSyntax>().Any(identifier =>
-            identifier.Identifier.ValueText == variableName && IsHandOffPosition(identifier, isOwnershipTransfer));
+            identifier.Identifier.ValueText == variableName && AnalyzerSymbolHelpers.IsHandedToOtherCode(identifier, isOwnershipTransfer));
     }
 
     /// <summary>
@@ -76,13 +77,7 @@ internal static class LocalOwnership
             AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText == "ConfigureAwait"
             && AnalyzerSymbolHelpers.GetMemberChainRoot(invocation.Expression, out int memberDepth)?.Identifier.ValueText == variableName
             && memberDepth == 1
-            && AnalyzerSymbolHelpers.PeelExpressionWrappers(invocation).Parent switch
-            {
-                UsingStatementSyntax => true,
-                EqualsValueClauseSyntax { Parent.Parent.Parent: LocalDeclarationStatementSyntax resourceDeclaration } => resourceDeclaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword),
-                EqualsValueClauseSyntax { Parent.Parent.Parent: UsingStatementSyntax } => true,
-                _ => false,
-            });
+            && IsUsingHeader(AnalyzerSymbolHelpers.PeelExpressionWrappers(invocation).Parent));
     }
 
     /// <summary>
@@ -103,35 +98,42 @@ internal static class LocalOwnership
             && !IsInSystemNamespace(method.ContainingType));
     }
 
-    private static bool IsHandOffPosition(IdentifierNameSyntax identifier, Func<ArgumentSyntax, bool> isOwnershipTransfer)
+    /// <summary>
+    /// Determines whether a value assigned to a local is disposed by the <c>using</c> it is written in:
+    /// <c>using (local = Create())</c>, <c>await using ((local = Create()).ConfigureAwait(false))</c>.
+    /// </summary>
+    /// <param name="assignment">The assignment.</param>
+    /// <returns><see langword="true"/> if the assigned value is the resource of a <c>using</c>; otherwise <see langword="false"/>.</returns>
+    internal static bool IsUsingResource(AssignmentExpressionSyntax assignment)
     {
-        // local as IDisposable and other ?? local are the same object under another type or name.
-        SyntaxNode mention = AnalyzerSymbolHelpers.PeelExpressionWrappers(identifier);
-        bool isRetyped = false;
-        while (mention.Parent is BinaryExpressionSyntax binary && (binary.IsKind(SyntaxKind.AsExpression) || binary.IsKind(SyntaxKind.CoalesceExpression)))
+        SyntaxNode resource = AnalyzerSymbolHelpers.PeelExpressionWrappers(assignment);
+        return IsUsingHeader(resource.Parent)
+            || (resource.Parent is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ConfigureAwait", Parent: InvocationExpressionSyntax configured }
+                && IsUsingHeader(AnalyzerSymbolHelpers.PeelExpressionWrappers(configured).Parent));
+    }
+
+    private static bool IsUsingHeader(SyntaxNode? node)
+    {
+        return node switch
         {
-            mention = AnalyzerSymbolHelpers.PeelExpressionWrappers(binary);
-            isRetyped = true;
-        }
-
-        return mention.Parent switch
-        {
-            // What is called through the other type is not followed: (local as IDisposable)?.Dispose().
-            MemberAccessExpressionSyntax or ConditionalAccessExpressionSyntax => isRetyped,
-
-            // Given another name by a pattern: local is IDisposable disposable.
-            IsPatternExpressionSyntax patternMatch => patternMatch.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any(),
-            ReturnStatementSyntax or YieldStatementSyntax => true,
-            AssignmentExpressionSyntax assignment => assignment.Right == mention,
-            ArgumentSyntax argument => isOwnershipTransfer(argument),
-            ExpressionElementSyntax or InitializerExpressionSyntax or EqualsValueClauseSyntax => true,
-
-            // Returned by a lambda: () => local.
-            AnonymousFunctionExpressionSyntax function => function.ExpressionBody == mention,
-
-            // Returned by an expression-bodied local function, or placed in an anonymous object: new { local }.
-            ArrowExpressionClauseSyntax or AnonymousObjectMemberDeclaratorSyntax => true,
+            UsingStatementSyntax => true,
+            EqualsValueClauseSyntax { Parent.Parent.Parent: LocalDeclarationStatementSyntax resourceDeclaration } => resourceDeclaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword),
+            EqualsValueClauseSyntax { Parent.Parent.Parent: UsingStatementSyntax } => true,
             _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Determines whether a disposal method taken as a method group reaches code that may call it. One merely kept in
+    /// a local does not.
+    /// </summary>
+    private static bool IsMethodGroupHandedOn(MemberAccessExpressionSyntax methodGroup, IEnumerable<SyntaxNode> scopeNodes)
+    {
+        return AnalyzerSymbolHelpers.PeelValueWrappers(methodGroup, out _).Parent switch
+        {
+            EqualsValueClauseSyntax => false,
+            AssignmentExpressionSyntax { Left: IdentifierNameSyntax target } => !scopeNodes.OfType<VariableDeclaratorSyntax>().Any(local => local.Identifier.ValueText == target.Identifier.ValueText),
+            _ => AnalyzerSymbolHelpers.IsHandedToOtherCode(methodGroup),
         };
     }
 
