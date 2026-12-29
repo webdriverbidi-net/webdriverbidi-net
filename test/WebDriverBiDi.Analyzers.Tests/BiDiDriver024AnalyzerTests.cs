@@ -2597,4 +2597,56 @@ public class BiDiDriver024AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a driver is no longer tracked once an extension-block member receives it, because the member may stop it.
+    /// </summary>
+    /// <param name="statement">The statement that uses the extension member.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await driver.StopQuietlyAsync();")]
+    [InlineData("await driver.Stopped;")]
+    [InlineData("await RunAsync(driver.StopQuietlyAsync);")]
+    public async Task StartAsync_AfterExtensionMemberStop_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public static class DriverExtensions
+                {
+                    extension(BiDiDriver driver)
+                    {
+                        public Task Started => driver.StartAsync("ws://localhost:9222");
+
+                        public Task StartWithRetryAsync(string url) => driver.StartAsync(url);
+
+                        public Task Stopped => driver.StopAsync();
+
+                        public Task StopQuietlyAsync() => driver.StopAsync();
+                    }
+
+                    public static Task ConnectAsync(this BiDiDriver driver) => driver.StartAsync("ws://localhost:9222");
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new();
+                        await driver.StartAsync("ws://localhost:9222");
+                        {{statement}}
+                        await driver.StartAsync("ws://localhost:9222");
+                    }
+
+                    private static Task RunAsync(Func<Task> action) => action();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(testCode);
+    }
 }

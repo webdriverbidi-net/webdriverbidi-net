@@ -43,7 +43,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 /// <para>
 /// A driver whose started state the body cannot know is never tracked, and so never reported on: one the body
 /// hands to other code that could start or stop it (passed as an argument, returned, stored, aliased, placed in a
-/// collection, used as the receiver of an extension method or of a method a derived driver type declares or
+/// collection, used as the receiver of an extension method or property or of a method a derived driver type declares or
 /// overrides, or with its <c>StartAsync</c> or <c>StopAsync</c> taken as a method group), and one a nested function
 /// starts, stops, or rebinds. Passing the driver to a module's constructor is
 /// not such a hand-off, because a module holds the driver to issue commands and cannot start or stop it. The names are
@@ -181,14 +181,18 @@ internal sealed class DriverStartStateWalker
                 && memberAccess.Parent is InvocationExpressionSyntax invocation => InvokesMethodUnknownToLibrary(invocation, semanticModel),
 
             // StartAsync or StopAsync taken as a method group runs wherever the delegate is invoked:
-            // `await RetryAsync(driver.StartAsync, url);`.
-            MemberAccessExpressionSyntax methodGroup when methodGroup.Expression == mention
-                && methodGroup.Parent is not InvocationExpressionSyntax => IsStartOrStop(methodGroup.Name),
+            // `await RetryAsync(driver.StartAsync, url);`. So does an extension method, and an extension
+            // property runs where it is read: `await driver.Started;`.
+            MemberAccessExpressionSyntax member when member.Expression == mention
+                => IsStartOrStop(member.Name) || IsExtensionMember(semanticModel.GetSymbolInfo(member).Symbol),
 
-            // The same method called through a null-conditional receiver:
+            // The same members reached through a null-conditional receiver:
             // `await (driver?.StartWithRetryAsync(url) ?? Task.CompletedTask);`.
             ConditionalAccessExpressionSyntax conditionalAccess when conditionalAccess.Expression == mention
-                && AnalyzerSymbolHelpers.GetReceiverMemberBinding(conditionalAccess)?.Parent is InvocationExpressionSyntax conditionalInvocation => InvokesMethodUnknownToLibrary(conditionalInvocation, semanticModel),
+                && AnalyzerSymbolHelpers.GetReceiverMemberBinding(conditionalAccess) is { } binding
+                => binding.Parent is InvocationExpressionSyntax conditionalInvocation
+                    ? InvokesMethodUnknownToLibrary(conditionalInvocation, semanticModel)
+                    : IsExtensionMember(semanticModel.GetSymbolInfo(binding).Symbol),
 
             _ => AnalyzerSymbolHelpers.IsHandedOffOrAliased(mention),
         };
@@ -221,8 +225,20 @@ internal sealed class DriverStartStateWalker
             return false;
         }
 
-        return method.IsExtensionMethod
+        return IsExtensionMember(method)
             || (AnalyzerSymbolHelpers.IsCommandExecutorType(method.ContainingType) && !IsDeclaredOrOverriddenFromLibrary(method));
+    }
+
+    /// <summary>
+    /// Determines whether a symbol is an extension method, in either of its forms, or an extension property.
+    /// </summary>
+    /// <param name="symbol">The symbol a member access binds to, if any.</param>
+    /// <returns><see langword="true"/> if the symbol extends the type it is used on; otherwise <see langword="false"/>.</returns>
+    private static bool IsExtensionMember(ISymbol? symbol)
+    {
+        // The compiler places the members of an extension block in a type of its own kind, and does not call its
+        // methods extension methods.
+        return symbol is IMethodSymbol { IsExtensionMethod: true } or { ContainingType.TypeKind: TypeKind.Extension };
     }
 
     /// <summary>
