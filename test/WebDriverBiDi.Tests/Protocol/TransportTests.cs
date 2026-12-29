@@ -5962,6 +5962,61 @@ public class TransportTests
         await transport.DisconnectAsync(cancellationToken);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestLogObserverFaultFromPreviousSessionIsNotLogged(bool isDriverObserver)
+    {
+        // Logging that the fault was discarded would invoke the failing observer again, without end.
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource handlerStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource handlerFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        TestWebSocketConnection connection = new();
+        await using Transport transport = new(connection)
+        {
+            EventHandlerExceptionBehavior = TransportErrorBehavior.Collect,
+        };
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
+        transport.RegisterEventMessage<TestEventArgs>("protocol.event");
+        transport.OnEventReceived.AddObserver(
+            async e =>
+            {
+                handlerStarted.TrySetResult();
+                await releaseHandler.Task;
+                await connection.RaiseLogMessageEventAsync("from the previous session", WebDriverBiDiLogLevel.Warn);
+                handlerFinished.TrySetResult();
+            },
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+        await transport.ConnectAsync("ws://localhost", cancellationToken);
+        await connection.RaiseDataReceivedEventAsync("""{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""");
+        await handlerStarted.Task.WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+        await transport.DisconnectAsync(cancellationToken);
+        await transport.ConnectAsync("ws://localhost", cancellationToken);
+
+        // The observer stops throwing after a few calls, so that a regression fails this test rather than
+        // overflowing the stack of the process running it.
+        List<string> observedMessages = [];
+        List<string> reportedErrors = [];
+        ObservableEvent<LogMessageEventArgs> logEvent = isDriverObserver ? driver.OnLogMessage : transport.OnLogMessage;
+        logEvent.AddObserver(e =>
+        {
+            observedMessages.Add(e.Message);
+            if (observedMessages.Count < 5)
+            {
+                throw new WebDriverBiDiException("log observer failure");
+            }
+        });
+        transport.OnEventHandlerErrorOccurred.AddObserver(e => reportedErrors.Add(e.ErrorInfo.Exception.Message));
+        releaseHandler.SetResult();
+        await handlerFinished.Task.WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+
+        Assert.Equal("from the previous session", Assert.Single(observedMessages));
+        Assert.Equal("log observer failure", Assert.Single(reportedErrors));
+    }
+
     [Fact]
     public async Task TestErrorRaisedForTransportFromAnotherTransportsReaderIsCollected()
     {
