@@ -403,7 +403,7 @@ overrides:
 | Member | What it supplies |
 | --- | --- |
 | `ResolveConnectionString` | Interprets the connection string, rejecting a value this transport could never connect to. Optional; the default accepts every value. |
-| `StartConnectionAsync` | Establishes the connection. Returns only once it is established, throws if it cannot be. |
+| `StartConnectionAsync` | Establishes the connection. Returns only once it is established, throws if it cannot be. Observe `ConnectionCancellationToken` as well as the token passed in: it is canceled if the connection is stopped or disposed while connecting. |
 | `StopConnectionAsync` | Whatever this transport must exchange with the remote end to close by agreement. Called on every stop, including when the connection is not active. |
 | `SendConnectionDataAsync` | Writes one message to the transport. Its cancellation token is canceled only when the connection stops; the caller's own token is honored only before the write begins, so an implementation never has to recover from a message abandoned part-way. |
 | `ReceiveDataAsync` | The receive loop, started for you once the connection is established. The connection is active only until the task it returns completes, as described below. |

@@ -2470,8 +2470,10 @@ public class TransportTests
         List<LogMessageEventArgs> logs = [];
         TaskCompletionSource startBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestTimeProvider timeProvider = new();
-        TestWebSocketConnection connection = new()
+        TestWebSocketConnection connection = new(timeProvider)
         {
+            // The connection waits for the attempt too, so its own bound must elapse on the same clock.
+            ShutdownTimeout = TimeSpan.FromMilliseconds(1),
             StartBarrier = startBarrier,
         };
         TestTransport transport = new(connection, timeProvider)
@@ -2518,8 +2520,10 @@ public class TransportTests
         List<LogMessageEventArgs> logs = [];
         TaskCompletionSource startBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestTimeProvider timeProvider = new();
-        TestWebSocketConnection connection = new()
+        TestWebSocketConnection connection = new(timeProvider)
         {
+            // The connection waits for the attempt too, so its own bound must elapse on the same clock.
+            ShutdownTimeout = TimeSpan.FromMilliseconds(1),
             StartBarrier = startBarrier,
         };
         TestTransport transport = new(connection, timeProvider)
@@ -2567,8 +2571,10 @@ public class TransportTests
         List<LogMessageEventArgs> logs = [];
         TaskCompletionSource startBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestTimeProvider timeProvider = new();
-        TestWebSocketConnection connection = new()
+        TestWebSocketConnection connection = new(timeProvider)
         {
+            // The connection waits for the attempt too, so its own bound must elapse on the same clock.
+            ShutdownTimeout = TimeSpan.FromMilliseconds(1),
             StartBarrier = startBarrier,
         };
         TestTransport transport = new(connection, timeProvider)
@@ -3182,6 +3188,8 @@ public class TransportTests
         TestTimeProvider timeProvider = new();
         TestWebSocketConnection connection = new(timeProvider)
         {
+            // The connection waits for the attempt too, so its own bound must elapse on the same clock.
+            ShutdownTimeout = TimeSpan.FromMilliseconds(1),
             StartBarrier = startBarrier,
             StartBarrierReached = startReached,
         };

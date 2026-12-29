@@ -20,6 +20,14 @@ public sealed class TestReportingConnection : Connection
     private int stopConnectionCallCount;
     private int disposeCoreCallCount;
 
+    public TestReportingConnection(TimeProvider? timeProvider = null)
+    {
+        if (timeProvider is not null)
+        {
+            this.TimeProvider = timeProvider;
+        }
+    }
+
     public override ConnectionKind ConnectionKind => ConnectionKind.WebSocket;
 
     /// <summary>
@@ -49,6 +57,12 @@ public sealed class TestReportingConnection : Connection
     /// Gets or sets the exception the receive loop throws when the connection is stopped, rather than returning.
     /// </summary>
     public Exception? FaultWhenStopped { get; set; }
+
+    /// <summary>
+    /// Gets or sets a task that a start waits for before it opens the channel. The start ignores cancellation, as
+    /// a custom connection's can.
+    /// </summary>
+    public Task? StartBarrier { get; set; }
 
     /// <summary>
     /// Gets or sets a task that the first stop waits for before it returns, as a stop waits for a close handshake.
@@ -114,12 +128,16 @@ public sealed class TestReportingConnection : Connection
         return this.NotifyDataReceivedObserverAsync(messageBuffer);
     }
 
-    protected override Task StartConnectionAsync(CancellationToken cancellationToken)
+    protected override async Task StartConnectionAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref this.startConnectionCallCount);
+        if (this.StartBarrier is not null)
+        {
+            await this.StartBarrier.ConfigureAwait(false);
+        }
+
         Interlocked.Exchange(ref this.loopExitSignal, new TaskCompletionSource<ReceiveLoopExit>(TaskCreationOptions.RunContinuationsAsynchronously));
         Interlocked.Exchange(ref this.isOpenFlag, 1);
-        return Task.CompletedTask;
     }
 
     protected override async Task StopConnectionAsync(CancellationToken cancellationToken)

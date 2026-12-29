@@ -102,9 +102,19 @@ public abstract class Connection : IAsyncDisposable
     private readonly ObservableEventSource<ConnectionDisconnectedEventArgs> remoteDisconnectedEventSource = new(RemoteDisconnectedEventName);
     private readonly ObservableEventSource<LogMessageEventArgs> logMessageEventSource = new(LogMessageEventName);
 
+    // Orders a start against a disposal: either the start is refused, or the disposal sees it in progress and
+    // cancels the source that start uses.
+    private readonly object startLock = new();
+
     private TimeSpan startupTimeout = DefaultTimeout;
     private TimeSpan shutdownTimeout = DefaultTimeout;
     private TimeSpan dataTimeout = DefaultTimeout;
+
+    // Both guarded by startLock. The first completes when the start now in progress ends, and is null when there
+    // is none. The second is set by a disposal that gave up waiting for that start, leaving it to release the
+    // connection's resources.
+    private TaskCompletionSource<int>? startInProgress;
+    private bool isReleaseDeferred;
 
     // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required
     private int isDisposedFlag;
@@ -411,7 +421,7 @@ public abstract class Connection : IAsyncDisposable
     /// Thrown when this connection is already active, or when the receive loop of a previous session
     /// is still running after a bounded wait.
     /// </exception>
-    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
+    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled, or the connection is stopped while it is connecting.</exception>
     /// <remarks>
     /// <para>
     /// This method is the whole of the startup sequence every connection performs, and it is not
@@ -432,10 +442,7 @@ public abstract class Connection : IAsyncDisposable
     /// </remarks>
     public async Task StartAsync(string connectionString, CancellationToken cancellationToken = default)
     {
-        if (this.IsDisposed)
-        {
-            throw new ObjectDisposedException(this.GetType().Name, $"This {this.ConnectionKind} connection has been disposed; the connection cannot be restarted after disposal.");
-        }
+        this.ThrowIfDisposed();
 
         // Interpret the connection string before anything that can take time. Rejecting a value this
         // connection could never connect to costs nothing, and a caller who passes one gets that answer
@@ -464,30 +471,15 @@ public abstract class Connection : IAsyncDisposable
             throw new WebDriverBiDiConnectionException($"Cannot start the {this.ConnectionKind} connection: the receive loop from a previous session has not yet completed, most likely because it is blocked in a read that did not honor cancellation; the connection cannot be restarted until that read completes");
         }
 
-        this.ResetConnectionCancellation();
-
-        await this.LogAsync($"Opening {this.ConnectionKind} connection to {connectionString}").ConfigureAwait(false);
-
-        // Publish the connection string before the connect rather than after it, so that an
-        // implementation of StartConnectionAsync, and anything it logs, can name the remote end it is
-        // connecting to without being handed the string a second time. An attempt that fails leaves
-        // nothing behind.
-        this.ConnectionString = connectionString;
+        TaskCompletionSource<int> startCompletion = this.BeginStart();
         try
         {
-            await this.StartConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await this.OpenConnectionAsync(connectionString, cancellationToken).ConfigureAwait(false);
         }
-        catch
+        finally
         {
-            this.ConnectionString = string.Empty;
-            throw;
+            await this.EndStartAsync(startCompletion).ConfigureAwait(false);
         }
-
-        // A loop that reported its end belongs to a previous session, and that loop is known to have finished,
-        // so nothing can report an end after this point except the loop about to start.
-        this.IsReceiveLoopEnded = false;
-        this.StartDataReceiveTask();
-        await this.LogAsync($"{this.ConnectionKind} connection opened").ConfigureAwait(false);
     }
 
     /// <summary>
@@ -626,8 +618,10 @@ public abstract class Connection : IAsyncDisposable
     /// no longer open has no shutdown to perform, but if its receive loop is still running -- the state a pipe
     /// reports once its server process has exited -- the session is canceled and the loop waited for, so that
     /// <see cref="DisposeAsyncCore"/> does not release the underlying pipes or socket while the loop is still
-    /// reading from them. A failure to
-    /// stop is logged and does not prevent disposal, because disposal must release the connection's
+    /// reading from them. A connection that is still connecting has that attempt canceled, and its
+    /// <see cref="StartAsync"/> fails with an <see cref="ObjectDisposedException"/>. If the attempt does not end
+    /// within <see cref="ShutdownTimeout"/>, disposal returns, and the resources are released when it does. A
+    /// failure to stop is logged and does not prevent disposal, because disposal must release the connection's
     /// resources whatever state it is in. A derived class releases its own resources by implementing
     /// <see cref="DisposeAsyncCore"/>; it neither performs the stop nor records the disposal
     /// itself, both of which happen here.
@@ -652,23 +646,29 @@ public abstract class Connection : IAsyncDisposable
                     // does nothing on a disposed connection, cannot be used here.
                     await this.CloseConnectionAsync(CancellationToken.None).ConfigureAwait(false);
                 }
-                else if (this.DataReceiveTask is { IsCompleted: false })
+                else
                 {
-                    // The connection is no longer open, so there is no shutdown to perform, but its
-                    // receive loop has not ended: a pipe whose server process has exited reports
-                    // exactly this state. Cancel the session and wait for the loop, so that
+                    // The connection is not open, so there is no shutdown to perform, but it may still be
+                    // connecting, or its receive loop may not have ended: a pipe whose server process has
+                    // exited reports exactly that state. Cancel the session and wait for the loop, so that
                     // DisposeAsyncCore does not release the pipes or the socket underneath a loop
                     // that is still reading from them.
                     this.CancelConnection();
                     await this.WaitForReceiveTaskCompletionAsync($"Timed out waiting for {this.ConnectionKind} connection receive loop to complete during disposal").ConfigureAwait(false);
                 }
+
+                // A start that was in progress has now been canceled. Wait for it to close whatever it opened.
+                await this.WaitForCompletionAsync(this.GetStartCompletion(), $"Timed out waiting for the {this.ConnectionKind} connection to stop connecting during disposal").ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 await this.LogAsync($"Unexpected exception during disposal: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
             }
 
-            await this.DisposeAsyncCore().ConfigureAwait(false);
+            if (!this.TryDeferRelease())
+            {
+                await this.DisposeAsyncCore().ConfigureAwait(false);
+            }
         }
 
         GC.SuppressFinalize(this);
@@ -759,6 +759,11 @@ public abstract class Connection : IAsyncDisposable
     /// receive loop immediately afterwards. It reports a failure to connect by throwing, which clears
     /// <see cref="ConnectionString"/>, leaves the connection stopped, and lets the caller of
     /// <see cref="StartAsync"/> see why.
+    /// </para>
+    /// <para>
+    /// An implementation that can take time should also observe <see cref="ConnectionCancellationToken"/>, which
+    /// is canceled if the connection is stopped or disposed while it is connecting. If it returns with that token
+    /// canceled, <see cref="StopConnectionAsync"/> is called to close what it opened, and the start fails.
     /// </para>
     /// </remarks>
     protected abstract Task StartConnectionAsync(CancellationToken cancellationToken);
@@ -1138,6 +1143,115 @@ public abstract class Connection : IAsyncDisposable
             TaskScheduler.Default).Unwrap();
     }
 
+    private void ThrowIfDisposed()
+    {
+        if (this.IsDisposed)
+        {
+            throw new ObjectDisposedException(this.GetType().Name, $"This {this.ConnectionKind} connection has been disposed; the connection cannot be restarted after disposal.");
+        }
+    }
+
+    /// <summary>
+    /// Records that a start is in progress, and readies this connection's cancellation for the new session.
+    /// </summary>
+    /// <returns>The source to pass to <see cref="EndStartAsync"/> when the start ends.</returns>
+    /// <exception cref="ObjectDisposedException">Thrown when the connection has been disposed.</exception>
+    private TaskCompletionSource<int> BeginStart()
+    {
+        lock (this.startLock)
+        {
+            // Checked again, as the connection may have been disposed during the wait for the previous session.
+            this.ThrowIfDisposed();
+            this.ResetConnectionCancellation();
+            this.startInProgress = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            return this.startInProgress;
+        }
+    }
+
+    /// <summary>
+    /// Records that a start has ended, and releases this connection's resources if a disposal left that to it.
+    /// </summary>
+    /// <param name="startCompletion">The source <see cref="BeginStart"/> returned for the start.</param>
+    /// <returns>A task that represents the asynchronous operation.</returns>
+    private async Task EndStartAsync(TaskCompletionSource<int> startCompletion)
+    {
+        bool isReleaseDeferred;
+        lock (this.startLock)
+        {
+            this.startInProgress = null;
+            isReleaseDeferred = this.isReleaseDeferred;
+        }
+
+        startCompletion.TrySetResult(0);
+        if (isReleaseDeferred)
+        {
+            await this.DisposeAsyncCore().ConfigureAwait(false);
+        }
+    }
+
+    private Task GetStartCompletion()
+    {
+        lock (this.startLock)
+        {
+            return this.startInProgress?.Task ?? Task.CompletedTask;
+        }
+    }
+
+    // Leaves releasing the connection's resources to the start in progress, if there is one.
+    private bool TryDeferRelease()
+    {
+        lock (this.startLock)
+        {
+            this.isReleaseDeferred = this.startInProgress is not null;
+            return this.isReleaseDeferred;
+        }
+    }
+
+    /// <summary>
+    /// Opens the connection and starts its receive loop.
+    /// </summary>
+    /// <param name="connectionString">The connection string of the session being started.</param>
+    /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
+    /// <returns>The task object representing the asynchronous operation.</returns>
+    private async Task OpenConnectionAsync(string connectionString, CancellationToken cancellationToken)
+    {
+        await this.LogAsync($"Opening {this.ConnectionKind} connection to {connectionString}").ConfigureAwait(false);
+
+        // Publish the connection string before the connect rather than after it, so that an
+        // implementation of StartConnectionAsync, and anything it logs, can name the remote end it is
+        // connecting to without being handed the string a second time. An attempt that fails leaves
+        // nothing behind.
+        this.ConnectionString = connectionString;
+        try
+        {
+            await this.StartConnectionAsync(cancellationToken).ConfigureAwait(false);
+            if (this.ConnectionCancellationToken.IsCancellationRequested)
+            {
+                // The connection was stopped or disposed while it was connecting, and that stop found nothing open
+                // to close. No receive loop will run for this session, so close what has just been opened.
+                this.IsReceiveLoopEnded = true;
+                await this.StopConnectionAsync(CancellationToken.None).ConfigureAwait(false);
+                throw new OperationCanceledException($"The {this.ConnectionKind} connection was stopped while it was connecting; the connection was not established.", this.ConnectionCancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            this.ConnectionString = string.Empty;
+            if (this.IsDisposed)
+            {
+                throw new ObjectDisposedException($"This {this.ConnectionKind} connection was disposed while it was connecting; the connection was not established.", ex);
+            }
+
+            throw;
+        }
+
+        // A loop that reported its end belongs to a previous session, and that loop is known to have finished,
+        // so nothing can report an end after this point except the loop about to start.
+        this.IsReceiveLoopEnded = false;
+        this.StartDataReceiveTask();
+        await this.LogAsync($"{this.ConnectionKind} connection opened").ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Performs the shutdown sequence that <see cref="StopAsync"/> describes, without the disposal guard.
     /// </summary>
@@ -1215,14 +1329,18 @@ public abstract class Connection : IAsyncDisposable
     /// new one. The wait itself is the same in both cases; only what is reported when it is not satisfied
     /// differs, which is why the message is supplied by the caller.
     /// </remarks>
-    private async Task WaitForReceiveTaskCompletionAsync(string timeoutLogMessage)
+    private Task WaitForReceiveTaskCompletionAsync(string timeoutLogMessage)
     {
-        Task loopCompletion = this.receiveLoopCompletion;
-        if (!loopCompletion.IsCompleted)
+        return this.WaitForCompletionAsync(this.receiveLoopCompletion, timeoutLogMessage);
+    }
+
+    private async Task WaitForCompletionAsync(Task task, string timeoutLogMessage)
+    {
+        if (!task.IsCompleted)
         {
             using CancellationTokenSource shutdownDelayCancelTokenSource = new();
-            Task completedTask = await Task.WhenAny(loopCompletion, TimeoutUtilities.DelayAsync(this.TimeProvider, this.ShutdownTimeout, shutdownDelayCancelTokenSource.Token)).ConfigureAwait(false);
-            if (completedTask != loopCompletion)
+            Task completedTask = await Task.WhenAny(task, TimeoutUtilities.DelayAsync(this.TimeProvider, this.ShutdownTimeout, shutdownDelayCancelTokenSource.Token)).ConfigureAwait(false);
+            if (completedTask != task)
             {
                 await this.LogAsync(timeoutLogMessage, WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
             }

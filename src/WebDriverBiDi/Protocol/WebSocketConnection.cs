@@ -179,9 +179,13 @@ public class WebSocketConnection : Connection
         bool startupTimedOut = false;
         WebSocketException? lastConnectionFailure = null;
         long startupTimestamp = this.TimeProvider.GetTimestamp();
+
+        // Canceled by the caller, or by the connection being stopped or disposed while it is connecting.
+        using CancellationTokenSource startCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, this.ConnectionCancellationToken);
+        CancellationToken startCancellationToken = startCancellationTokenSource.Token;
         while (!connected && !startupTimedOut)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            startCancellationToken.ThrowIfCancellationRequested();
 
             // Calculate the time remaining in the budget for startup. This is the only place the
             // elapsed time is sampled, so the value that bounds an attempt cannot disagree with the
@@ -197,7 +201,7 @@ public class WebSocketConnection : Connection
             }
 
             using CancellationTokenSource attemptTimeoutTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.TimeProvider, remainingStartupTime);
-            using CancellationTokenSource linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, this.ConnectionCancellationToken, attemptTimeoutTokenSource.Token);
+            using CancellationTokenSource linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(startCancellationToken, attemptTimeoutTokenSource.Token);
             try
             {
                 await this.ConnectWebSocketAsync(websocketUri, linkedTokenSource.Token).ConfigureAwait(false);
@@ -207,7 +211,7 @@ public class WebSocketConnection : Connection
             {
                 // Cancellation requested by the caller or by StopAsync/Dispose propagates
                 // unchanged. Any other cancellation came from the startup deadline above.
-                if (cancellationToken.IsCancellationRequested || this.ConnectionCancellationToken.IsCancellationRequested)
+                if (startCancellationToken.IsCancellationRequested)
                 {
                     throw;
                 }
@@ -241,7 +245,7 @@ public class WebSocketConnection : Connection
                 }
 
                 TimeSpan retryDelay = remainingRetryTime < ConnectionRetryInterval ? remainingRetryTime : ConnectionRetryInterval;
-                await TimeoutUtilities.DelayAsync(this.TimeProvider, retryDelay, cancellationToken).ConfigureAwait(false);
+                await TimeoutUtilities.DelayAsync(this.TimeProvider, retryDelay, startCancellationToken).ConfigureAwait(false);
             }
         }
 

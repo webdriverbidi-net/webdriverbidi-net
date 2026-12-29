@@ -351,6 +351,76 @@ public class ConnectionTests
     }
 
     [Fact]
+    public async Task TestDisposeDuringStartClosesWhatTheStartOpened()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource releaseStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestReportingConnection connection = new() { StartBarrier = releaseStart.Task };
+        Task startTask = connection.StartAsync(ConnectionString, testCancellationToken);
+
+        // The disposal waits for the start, so that it releases the resources after the start has used them.
+        Task disposeTask = connection.DisposeAsync().AsTask();
+        Assert.False(disposeTask.IsCompleted);
+        Assert.Equal(0, connection.DisposeCoreCallCount);
+
+        releaseStart.SetResult();
+        ObjectDisposedException exception = await Assert.ThrowsAsync<ObjectDisposedException>(async () => await startTask);
+        Assert.Contains("disposed while it was connecting", exception.Message);
+        await disposeTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        Assert.False(connection.IsOpen);
+        Assert.Null(connection.ReceiveLoopTask);
+        Assert.Equal(1, connection.DisposeCoreCallCount);
+    }
+
+    [Fact]
+    public async Task TestStartThatOutlivesDisposalReleasesResources()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource releaseStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestTimeProvider timeProvider = new();
+        TestReportingConnection connection = new(timeProvider) { StartBarrier = releaseStart.Task };
+        List<string> warnings = [];
+        connection.OnLogMessage.AddObserver(e =>
+        {
+            if (e.Level == WebDriverBiDiLogLevel.Warn)
+            {
+                warnings.Add(e.Message);
+            }
+        });
+        Task startTask = connection.StartAsync(ConnectionString, testCancellationToken);
+
+        Task disposeTask = connection.DisposeAsync().AsTask();
+        await timeProvider.AdvanceUntilCompletedAsync(disposeTask, connection.ShutdownTimeout + TimeSpan.FromMilliseconds(1), testCancellationToken);
+        await disposeTask;
+        Assert.Contains("stop connecting during disposal", Assert.Single(warnings));
+        Assert.Equal(0, connection.DisposeCoreCallCount);
+
+        releaseStart.SetResult();
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await startTask);
+        Assert.False(connection.IsOpen);
+        Assert.Equal(1, connection.DisposeCoreCallCount);
+    }
+
+    [Fact]
+    public async Task TestStopDuringStartClosesWhatTheStartOpened()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource releaseStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using TestReportingConnection connection = new() { StartBarrier = releaseStart.Task };
+        Task startTask = connection.StartAsync(ConnectionString, testCancellationToken);
+        await connection.StopAsync(testCancellationToken);
+
+        releaseStart.SetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await startTask);
+        Assert.False(connection.IsOpen);
+        Assert.Null(connection.ReceiveLoopTask);
+
+        // Only that start was stopped, so the connection can be started again.
+        await connection.StartAsync(ConnectionString, testCancellationToken);
+        Assert.True(connection.IsActive);
+    }
+
+    [Fact]
     public async Task TestStopOfNeverStartedDisposedConnectionDoesNothing()
     {
         // A connection disposed without ever being started was never stopped by the disposal either, so the

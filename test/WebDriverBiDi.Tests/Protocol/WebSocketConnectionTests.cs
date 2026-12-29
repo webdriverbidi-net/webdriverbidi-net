@@ -2385,6 +2385,45 @@ public class WebSocketConnectionTests : IAsyncDisposable
         Assert.IsType<WebSocketException>(exception.InnerException);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task TestStopOrDisposeEndsStartInProgress(bool isDisposing, bool isPausedBeforeRetry)
+    {
+        // The clock is never advanced, so neither the startup timeout nor the end of the pause can end the start.
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TestTimeProvider timeProvider = new();
+        TestWebSocketConnection connection = new(timeProvider)
+        {
+            BypassStart = false,
+            BypassStop = false,
+            ConnectWebSocketOverride = (uri, token) => isPausedBeforeRetry ? Task.FromException(new WebSocketException("Simulated refused connection")) : Task.Delay(Timeout.InfiniteTimeSpan, token),
+        };
+        Task startTask = connection.StartAsync("ws://127.0.0.1:1", testCancellationToken);
+
+        // The first timer is the attempt's deadline and the second is the pause.
+        await timeProvider.WaitForTimerCreatedAsync(isPausedBeforeRetry ? 1 : 0).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        Assert.False(startTask.IsCompleted);
+
+        Task endTask = isDisposing ? connection.DisposeAsync().AsTask() : connection.StopAsync(testCancellationToken);
+        await endTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+
+        Exception? exception = await Record.ExceptionAsync(async () => await startTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken));
+        if (isDisposing)
+        {
+            Assert.IsType<ObjectDisposedException>(exception);
+        }
+        else
+        {
+            Assert.IsAssignableFrom<OperationCanceledException>(exception);
+        }
+
+        Assert.False(connection.IsActive);
+        await connection.DisposeAsync();
+    }
+
     [Fact]
     public async Task TestStartAsyncThrowsWhenCancellationTokenIsCanceledDuringConnectionRetry()
     {
