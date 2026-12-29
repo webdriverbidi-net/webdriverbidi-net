@@ -46,16 +46,22 @@ public class InputBuilderTests
     public async Task ClearRemovesDefaultSourcesToo()
     {
         InputBuilder builder = new();
-        string firstPointer = builder.DefaultPointerInputSource.SourceId;
+        string[] firstIds = [.. GetDefaultSources(builder).Select(source => source.SourceId)];
         builder.AddAction(builder.DefaultKeyInputSource.CreateKeyDown("a"));
 
         builder.Clear();
-        builder.AddAction(builder.DefaultPointerInputSource.CreatePointerDown());
+        Assert.Empty(builder.Build());
+        InputSource[] secondSources = GetDefaultSources(builder);
+        builder.AddActions([.. secondSources.Select(source => source.CreatePause())]);
 
         JsonArray sources = await SendAsync(builder);
-        JsonNode pointer = Assert.Single(sources)!;
-        Assert.NotEqual(firstPointer, (string?)pointer["id"]);
-        Assert.Equal(["pointerDown"], pointer["actions"]!.AsArray().Select(action => (string)action!["type"]!));
+        Assert.Equal(["key", "pointer", "wheel", "none"], sources.Select(source => (string?)source!["type"]));
+        Assert.Equal(secondSources.Select(source => source.SourceId), sources.Select(source => (string?)source!["id"]));
+        Assert.All(sources, source => Assert.Equal(["pause"], Types(source!)));
+        Assert.Empty(firstIds.Intersect(secondSources.Select(source => source.SourceId)));
+
+        static InputSource[] GetDefaultSources(InputBuilder builder) =>
+            [builder.DefaultKeyInputSource, builder.DefaultPointerInputSource, builder.DefaultWheelInputSource, builder.DefaultNoneInputSource];
     }
 
     [Fact]

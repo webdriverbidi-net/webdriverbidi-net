@@ -98,6 +98,7 @@ public class InputBuilder
         this.defaultKeyInputSource = null;
         this.defaultPointerInputSource = null;
         this.defaultWheelInputSource = null;
+        this.defaultNoneInputSource = null;
     }
 
     /// <summary>
