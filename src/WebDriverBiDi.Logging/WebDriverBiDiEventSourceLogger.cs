@@ -9,7 +9,6 @@ using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Diagnostics.Tracing;
 using System.Globalization;
-using System.Text;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
@@ -41,9 +40,6 @@ using Microsoft.Extensions.Logging;
 /// </remarks>
 public sealed class WebDriverBiDiEventSourceLogger : EventListener
 {
-    // The state key under which the logging abstractions carry a log entry's message template.
-    private const string OriginalFormatKey = "{OriginalFormat}";
-
     // The named form of each event's message template, keyed by event ID, so a template is rewritten once
     // rather than on every event. Assigned by its initializer, which runs before the base constructor, so it
     // is never null.
@@ -184,12 +180,10 @@ public sealed class WebDriverBiDiEventSourceLogger : EventListener
         }
 
         // Build structured log state with event properties
-        Dictionary<string, object?> state = new()
-        {
-            ["EventId"] = eventData.EventId,
-            ["EventName"] = eventData.EventName,
-            ["EventSource"] = eventData.EventSource.Name,
-        };
+        EventLogState state = new();
+        state.Set("EventId", eventData.EventId);
+        state.Set(EventLogState.EventNameKey, eventData.EventName);
+        state.Set("EventSource", eventData.EventSource.Name);
 
         // Add payload properties with their names. This construct
         // accesses payload names and payloads separately. If either
@@ -199,7 +193,7 @@ public sealed class WebDriverBiDiEventSourceLogger : EventListener
         int payloadCount = Math.Min(payloadNames?.Count ?? 0, payload?.Count ?? 0);
         for (int i = 0; i < payloadCount; i++)
         {
-            state[payloadNames![i]] = payload![i];
+            state.Set(payloadNames![i], payload![i]);
         }
 
         // The EventSource declares each event's message as a template with positional holes ({0}).
@@ -208,14 +202,14 @@ public sealed class WebDriverBiDiEventSourceLogger : EventListener
         string? messageTemplate = this.GetNamedMessageTemplate(eventData, payloadNames, payloadCount);
         if (messageTemplate is not null)
         {
-            state[OriginalFormatKey] = messageTemplate;
+            state.Set(EventLogState.OriginalFormatKey, messageTemplate);
         }
 
         // Create EventId for the log entry
         EventId eventId = new(eventData.EventId, eventData.EventName);
 
         // Log with structured state
-        target.Log(logLevel, eventId, state, null, FormatMessage);
+        target.Log(logLevel, eventId, state, null, static (logState, _) => logState.ToString());
     }
 
     /// <summary>
@@ -244,41 +238,6 @@ public sealed class WebDriverBiDiEventSourceLogger : EventListener
         };
     }
 
-    private static string FormatMessage(Dictionary<string, object?> state, Exception? exception)
-    {
-        // Render the event's message template when the event declares one.
-        if (state.TryGetValue(OriginalFormatKey, out object? templateObj) && templateObj is string template)
-        {
-            return RenderMessageTemplate(template, state);
-        }
-
-        // An event without a template, such as a self-describing event written with EventSource.Write, is
-        // described by its name and payload instead.
-        if (state.TryGetValue("EventName", out object? eventNameObj) && eventNameObj is string eventName)
-        {
-            // Build a simple message from the event name and key payload properties
-            List<string> parts = new() { eventName };
-
-            // Add key properties (skip metadata properties)
-            foreach (KeyValuePair<string, object?> kvp in state)
-            {
-                if (kvp.Key is "EventId" or "EventName" or "EventSource")
-                {
-                    continue;
-                }
-
-                if (kvp.Value != null)
-                {
-                    parts.Add($"{kvp.Key}={kvp.Value}");
-                }
-            }
-
-            return string.Join(", ", parts);
-        }
-
-        return "WebDriverBiDi event";
-    }
-
     /// <summary>
     /// Rewrites an EventSource message template's positional holes as named holes.
     /// </summary>
@@ -300,62 +259,6 @@ public sealed class WebDriverBiDiEventSourceLogger : EventListener
         }
 
         return namedTemplate;
-    }
-
-    /// <summary>
-    /// Renders a message template with named holes from the values in the log state.
-    /// </summary>
-    /// <param name="template">The message template, whose holes name entries in <paramref name="state"/>.</param>
-    /// <param name="state">The log state holding the values.</param>
-    /// <returns>The rendered message.</returns>
-    /// <remarks>
-    /// The template is scanned once, so a value that itself contains braces is copied as it is rather than
-    /// being read as a hole. A hole that names no state entry, and an unterminated brace, are copied literally.
-    /// </remarks>
-    private static string RenderMessageTemplate(string template, Dictionary<string, object?> state)
-    {
-        StringBuilder message = new(template.Length);
-        int position = 0;
-        while (position < template.Length)
-        {
-            int holeStart = template.IndexOf('{', position);
-            int holeEnd = holeStart < 0 ? -1 : template.IndexOf('}', holeStart + 1);
-            if (holeEnd < 0)
-            {
-                break;
-            }
-
-            message.Append(template, position, holeStart - position);
-            string holeName = template.Substring(holeStart + 1, holeEnd - holeStart - 1);
-            if (state.TryGetValue(holeName, out object? value))
-            {
-                message.Append(FormatTemplateValue(value));
-            }
-            else
-            {
-                message.Append(template, holeStart, holeEnd - holeStart + 1);
-            }
-
-            position = holeEnd + 1;
-        }
-
-        message.Append(template, position, template.Length - position);
-        return message.ToString();
-    }
-
-    /// <summary>
-    /// Formats a value substituted into a rendered message, independently of the current culture.
-    /// </summary>
-    /// <param name="value">The value to format.</param>
-    /// <returns>The formatted value.</returns>
-    private static string? FormatTemplateValue(object? value)
-    {
-        return value switch
-        {
-            null => "(null)",
-            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
-            _ => value.ToString(),
-        };
     }
 
     /// <summary>
