@@ -1,5 +1,6 @@
 namespace WebDriverBiDi.Chromium.Cdp;
 
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -113,5 +114,47 @@ public class SendCommandCommandResultTests
         SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
         Assert.NotNull(result);
         Assert.Null(result.SessionId);
+    }
+
+    [Fact]
+    public void TestResultJsonIsExactTextReceived()
+    {
+        string json = """{ "result": { "big": 18446744073709551616, "text": "\u00e9", "list": [1.0] } }""";
+        SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        Assert.Equal("""{ "big": 18446744073709551616, "text": "\u00e9", "list": [1.0] }""", Encoding.UTF8.GetString(result.ResultJson.ToArray()));
+    }
+
+    [Fact]
+    public void TestCopyIsEqualWhenOnlyOneHasCreatedItsDictionary()
+    {
+        string json = """{ "result": { "name": "value" } }""";
+        SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        SendCommandCommandResult copy = result with { };
+        Assert.Equal("value", copy.Result["name"]);
+        Assert.Equal(result, copy);
+        Assert.Same(copy.Result, result.Result);
+    }
+
+    [Theory]
+    [InlineData("""{ "text": "\ud800" }""")]
+    [InlineData("""{ "\ud800": "text" }""")]
+    public void TestInvalidUnicodeCanBeReadOnlyAsJson(string payload)
+    {
+        string json = $$"""{ "result": {{payload}} }""";
+        SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        Assert.Throws<WebDriverBiDiSerializationException>(() => result.Result);
+        Assert.Equal(payload, Encoding.UTF8.GetString(result.ResultJson.ToArray()));
+    }
+
+    [Fact]
+    public void TestSerializingThrows()
+    {
+        string json = """{ "result": {} }""";
+        SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        Assert.Throws<NotSupportedException>(() => JsonSerializer.Serialize(result, this.options));
     }
 }

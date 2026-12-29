@@ -8,6 +8,7 @@
 
 namespace WebDriverBiDi.Docs.Code.Modules;
 
+using System.Text.Json;
 using WebDriverBiDi;
 using WebDriverBiDi.BrowsingContext;
 using WebDriverBiDi.Chromium.BrowsingContext;
@@ -61,6 +62,29 @@ public static class VendorExtensionsSamples
             double value = Convert.ToDouble(remoteObject["value"]);
             Console.WriteLine($"Result: {value}");
         }
+        #endregion
+    }
+
+    /// <summary>
+    /// Reading the result of a CDP command as JSON.
+    /// </summary>
+    public static async Task ReadCdpResultAsJson(CdpModule cdp, string? sessionId)
+    {
+        #region ReadCdpResultAsJson
+        SendCommandCommandParameters parameters = new SendCommandCommandParameters("DOM.getDocument")
+        {
+            SessionId = sessionId,
+        };
+        parameters.CdpParameters["depth"] = -1;
+
+        SendCommandCommandResult response = await cdp.SendCommandAsync(parameters);
+
+        // JsonDocument allows 64 levels by default, and a page can nest more deeply than that
+        using JsonDocument document = JsonDocument.Parse(
+            response.ResultJson,
+            new JsonDocumentOptions { MaxDepth = 512 });
+        JsonElement root = document.RootElement.GetProperty("root");
+        Console.WriteLine(root.GetProperty("nodeName").GetString());
         #endregion
     }
 

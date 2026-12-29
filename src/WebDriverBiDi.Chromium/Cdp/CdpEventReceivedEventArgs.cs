@@ -6,7 +6,6 @@
 namespace WebDriverBiDi.Chromium.Cdp;
 
 using System.Text.Json.Serialization;
-using WebDriverBiDi.JsonConverters;
 
 /// <summary>
 /// Object containing event data for the event raised when a CDP event is received.
@@ -33,15 +32,28 @@ public record CdpEventReceivedEventArgs : WebDriverBiDiEventArgs
     /// Gets the parameters of the CDP event.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// The dictionary is created from <see cref="CdpParametersJson"/> on first access.
+    /// </para>
+    /// <para>
     /// A number is a <see cref="long"/> or a <see cref="double"/> depending on its value, not on its type in CDP: a
     /// CDP <c>number</c> of 5 is a <see cref="long"/>. Read one with <see cref="Convert.ToDouble(object)"/> rather
     /// than a cast.
+    /// </para>
     /// </remarks>
-    [JsonPropertyName("params")]
-    [JsonRequired]
-    [JsonInclude]
-    [JsonConverter(typeof(ReceivedDataDictionaryJsonConverter))]
-    public ReceivedDataDictionary CdpParameters { get; internal set; } = ReceivedDataDictionary.EmptyDictionary;
+    /// <exception cref="WebDriverBiDiSerializationException">Thrown when the data contains a string that is not valid Unicode, which can only be read from <see cref="CdpParametersJson"/>.</exception>
+    [JsonIgnore]
+    public ReceivedDataDictionary CdpParameters => this.SerializableCdpParameters.Value;
+
+    /// <summary>
+    /// Gets the parameters of the CDP event as the UTF-8 text of a JSON object, exactly as the browser sent it.
+    /// </summary>
+    /// <remarks>
+    /// Use this to read the data with a JSON library, which avoids creating the dictionary and keeps the full
+    /// precision of numbers. The memory remains valid for as long as it is referenced.
+    /// </remarks>
+    [JsonIgnore]
+    public ReadOnlyMemory<byte> CdpParametersJson => this.SerializableCdpParameters.Json;
 
     /// <summary>
     /// Gets the ID of the CDP session that raised the event, or <see langword="null"/> if the browser reported none.
@@ -49,4 +61,13 @@ public record CdpEventReceivedEventArgs : WebDriverBiDiEventArgs
     [JsonPropertyName("session")]
     [JsonInclude]
     public string? SessionId { get; internal set; }
+
+    /// <summary>
+    /// Gets or sets the parameters of the CDP event for serialization purposes.
+    /// </summary>
+    [JsonPropertyName("params")]
+    [JsonRequired]
+    [JsonInclude]
+    [JsonConverter(typeof(JsonObjectPayloadJsonConverter))]
+    internal JsonPayload<ReceivedDataDictionary> SerializableCdpParameters { get; set; } = JsonObjectPayloadJsonConverter.EmptyPayload;
 }

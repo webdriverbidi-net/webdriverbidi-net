@@ -1,5 +1,6 @@
 namespace WebDriverBiDi.Chromium.Cdp;
 
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -160,5 +161,55 @@ public class CdpEventReceivedEventArgsTests
         CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
         Assert.NotNull(eventArgs);
         Assert.Null(eventArgs.SessionId);
+    }
+
+    [Fact]
+    public void TestCdpParametersJsonIsExactTextReceived()
+    {
+        string json = """{ "event": "Domain.event", "params": { "big": 18446744073709551616, "text": "\u00e9", "list": [1.0] } }""";
+        CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        Assert.Equal("""{ "big": 18446744073709551616, "text": "\u00e9", "list": [1.0] }""", Encoding.UTF8.GetString(eventArgs.CdpParametersJson.ToArray()));
+    }
+
+    [Fact]
+    public void TestCopyIsEqualWhenOnlyOneHasCreatedItsDictionary()
+    {
+        string json = """{ "event": "Domain.event", "params": { "name": "value" } }""";
+        CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        CdpEventReceivedEventArgs copy = eventArgs with { };
+        Assert.Equal("value", copy.CdpParameters["name"]);
+        Assert.Equal(eventArgs, copy);
+        Assert.Same(copy.CdpParameters, eventArgs.CdpParameters);
+    }
+
+    [Theory]
+    [InlineData("""{ "text": "\ud800" }""")]
+    [InlineData("""{ "\ud800": "text" }""")]
+    public void TestInvalidUnicodeCanBeReadOnlyAsJson(string payload)
+    {
+        string json = $$"""{ "event": "Domain.event", "params": {{payload}} }""";
+        CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        Assert.Throws<WebDriverBiDiSerializationException>(() => eventArgs.CdpParameters);
+        Assert.Equal(payload, Encoding.UTF8.GetString(eventArgs.CdpParametersJson.ToArray()));
+    }
+
+    [Fact]
+    public void TestSerializingThrows()
+    {
+        string json = """{ "event": "Domain.event", "params": {} }""";
+        CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        Assert.Throws<NotSupportedException>(() => JsonSerializer.Serialize(eventArgs, this.options));
+    }
+
+    [Fact]
+    public void TestNewInstanceHasEmptyParameters()
+    {
+        CdpEventReceivedEventArgs eventArgs = new();
+        Assert.Empty(eventArgs.CdpParameters);
+        Assert.Equal("{}", Encoding.UTF8.GetString(eventArgs.CdpParametersJson.ToArray()));
     }
 }

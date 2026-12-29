@@ -41,6 +41,10 @@ The modules work with native AOT and need no further setup.
 
 CDP parameters and results are dictionaries, because the library does not model CDP itself. The [CDP reference](https://chromedevtools.github.io/devtools-protocol/) documents each method's.
 
+To read a result with a JSON library instead, use `ResultJson`, which holds the UTF-8 text the browser sent. It suits large results, because the dictionary is created only when you read `Result`, and it keeps integers too large for a `long`, which become `double` values in the dictionary. An event has the same choice, in `CdpParameters` and `CdpParametersJson`.
+
+[!code-csharp[Read CDP Result as JSON](../../code/modules/VendorExtensionsSamples.cs#ReadCdpResultAsJson)]
+
 `ResolveRealmAsync` converts a WebDriver BiDi realm ID to the CDP execution context ID that methods such as `Runtime.evaluate` take as `contextId`.
 
 ### Receiving Events
