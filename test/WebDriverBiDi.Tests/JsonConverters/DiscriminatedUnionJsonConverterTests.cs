@@ -156,8 +156,7 @@ public class DiscriminatedUnionJsonConverterTests
             PropertyB = 42
         };
         string json = JsonSerializer.Serialize(derivedB);
-        Assert.NotNull(json);
-        Assert.NotEmpty(json);
+        Assert.Equal("""{"propertyB":42,"type":"typeB"}""", json);
     }
 
     [Fact]

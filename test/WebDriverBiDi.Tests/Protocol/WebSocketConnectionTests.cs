@@ -1,7 +1,5 @@
 namespace WebDriverBiDi.Protocol;
 
-using System.Net;
-using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -52,30 +50,16 @@ public class WebSocketConnectionTests : IAsyncDisposable
     [Fact]
     public async Task TestConnectionFailure()
     {
-        // Find an available port by briefly binding to port 0, then release it
-        // before creating the Server so the port number is known in advance.
-        // This is a slight race condition in theory, but in the context of
-        // running tests in a controlled environment, it's unlikely to cause
-        // issues and allows deterministic testing of starting a Server on a
-        // specific port.
-        int port;
-        using (TcpListener portFinder = new(IPAddress.Loopback, 0))
-        {
-            portFinder.Start();
-            port = ((IPEndPoint)portFinder.LocalEndpoint).Port;
-            portFinder.Stop();
-        }
-
         TestTimeProvider timeProvider = new();
         TestWebSocketConnection connection = new(timeProvider)
         {
             BypassStart = false,
             StartupTimeout = TimeSpan.FromMilliseconds(50),
+            ConnectWebSocketOverride = (uri, token) => Task.FromException(new WebSocketException("Simulated refusal")),
         };
 
-        // The startup budget is elapsed on the virtual clock as soon as the attempt arms it, whether
-        // the refused socket fails the attempt first or the deadline cancels it.
-        Task startTask = connection.StartAsync($"ws://127.0.0.1:{port}", TestContext.Current.CancellationToken);
+        // The refusal is simulated, and the pause after it elapses the startup budget on the virtual clock.
+        Task startTask = connection.StartAsync("ws://127.0.0.1:1", TestContext.Current.CancellationToken);
         await timeProvider.AdvanceUntilCompletedAsync(startTask, connection.StartupTimeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
         Assert.Contains($"{0.05} seconds", (await Assert.ThrowsAnyAsync<WebDriverBiDiTimeoutException>(async () => await startTask)).Message);
     }
@@ -1222,7 +1206,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
         TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using WebSocketConnection connection = new()
         {
-            ShutdownTimeout = TimeSpan.FromSeconds(1),
+            ShutdownTimeout = TestTimeouts.SafetyBound,
         };
         connection.OnConnectionError.AddObserver(e =>
         {
@@ -1365,17 +1349,6 @@ public class WebSocketConnectionTests : IAsyncDisposable
         // StartAsync resets the source on every start, the retry below would fail immediately with
         // a TaskCanceledException and the connection could never be used again.
         //
-        // Find an available port and release it before use, so that the first connection
-        // attempt is made against a port on which nothing is listening. See the comment in
-        // TestConnectionFailure regarding the theoretical race in this approach.
-        int deadPort;
-        using (TcpListener portFinder = new(IPAddress.Loopback, 0))
-        {
-            portFinder.Start();
-            deadPort = ((IPEndPoint)portFinder.LocalEndpoint).Port;
-            portFinder.Stop();
-        }
-
         // The failed attempt runs on a virtual clock. Time is advanced only once the connection has armed
         // its pause before retrying, which it does only after the refused connect has failed, so the attempt
         // always takes the retry path instead of racing its own deadline, and no real time is spent waiting.
@@ -1387,10 +1360,11 @@ public class WebSocketConnectionTests : IAsyncDisposable
             BypassStart = false,
             BypassStop = false,
             BypassDataSend = false,
+            ConnectWebSocketOverride = (uri, token) => Task.FromException(new WebSocketException("Simulated refusal")),
         };
         connection.OnDataReceived.AddObserver(this.OnConnectionDataReceivedAsync);
 
-        Task failedStart = connection.StartAsync($"ws://127.0.0.1:{deadPort}", TestContext.Current.CancellationToken);
+        Task failedStart = connection.StartAsync("ws://127.0.0.1:1", TestContext.Current.CancellationToken);
 
         // The first timer is the attempt's deadline and the second is the pause before the next attempt.
         await timeProvider.WaitForTimerCreatedAsync(1).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
@@ -1400,8 +1374,9 @@ public class WebSocketConnectionTests : IAsyncDisposable
         _ = await Assert.ThrowsAnyAsync<WebDriverBiDiTimeoutException>(async () => await failedStart);
         Assert.Equal(2, timeProvider.TimerCount);
 
-        // The caller cleans up after the failed attempt before retrying.
+        // The caller cleans up after the failed attempt before retrying, this time with a real connect.
         await connection.StopAsync(TestContext.Current.CancellationToken);
+        connection.ConnectWebSocketOverride = null;
 
         await using Server server = this.CreateServer();
         await server.StartAsync();

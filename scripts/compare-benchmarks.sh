@@ -158,7 +158,7 @@ render_class_table() {
   jq -r --slurpfile current "$current_file" '
     (($current[0].Benchmarks // []) | map(.FullName)) as $current_names
     | .Benchmarks[]
-    | select([.FullName] | inside($current_names) | not)
+    | select(.FullName as $name | any($current_names[]; . == $name) | not)
     | [
         (.DisplayInfo // .Method // .MethodTitle),
         (.Statistics.Mean | tostring),

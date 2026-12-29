@@ -2,8 +2,6 @@ namespace WebDriverBiDi.Conventions;
 
 using System.Reflection;
 using System.Text.Json.Serialization;
-using WebDriverBiDi.Protocol;
-using WebDriverBiDi.TestUtilities;
 
 /// <summary>
 /// Enforces where extension data is captured: the transport captures it generically at the root of every
@@ -43,26 +41,9 @@ public class ExtensionDataConventionTests
     [Fact]
     public void TestRegisteredEventPayloadTypesDoNotDeclareExtensionData()
     {
-        TestWebSocketConnection connection = new();
-        Transport transport = new(connection);
-        LibraryAssemblies.CreateBrowserSpecificModules(new BiDiDriver(TimeSpan.FromSeconds(1), transport));
-
-        FieldInfo? field = transport.GetType().GetField("eventMessageTypes", BindingFlags.NonPublic | BindingFlags.Instance);
-        Assert.NotNull(field);
-        System.Collections.IDictionary? registry = field.GetValue(transport) as System.Collections.IDictionary;
-        Assert.NotNull(registry);
-
-        // A floor rather than an inventory, so registering another event does not break it. It fails if
-        // the registry walk reaches nothing — a renamed field, or a driver that registers no events —
-        // which would otherwise let the check below pass vacuously. The modules register 29 today.
-        Assert.True(registry.Count >= 25, $"The event payload sweep found only {registry.Count} registered events; the walk is broken.");
-
         List<string> offenders = [];
-        foreach (object? registration in registry.Values.Cast<object?>().Concat(GetPrefixRegistrations(transport)))
+        foreach (Type payloadType in RegisteredEvents.GetPayloadTypes())
         {
-            Type? messageType = registration?.GetType().GetProperty("EventMessageType")?.GetValue(registration) as Type;
-            Assert.NotNull(messageType);
-            Type payloadType = messageType.GetGenericArguments()[0];
             bool isReadByTransport = payloadType.GetInterface("WebDriverBiDi.Protocol.IExtensibleEventPayload") is not null;
             if (DeclaresExtensionData(payloadType) != isReadByTransport)
             {
@@ -71,15 +52,6 @@ public class ExtensionDataConventionTests
         }
 
         Assert.True(offenders.Count == 0, $"Event payload types are payload roots; the transport captures their extension data. A type must declare [JsonExtensionData] exactly when it implements IExtensibleEventPayload. Offenders: {string.Join(", ", offenders)}");
-    }
-
-    private static IEnumerable<object> GetPrefixRegistrations(Transport transport)
-    {
-        object? prefixMap = transport.GetType().GetField("eventMessagePrefixTypes", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(transport);
-        IEnumerable<object>? registrations = prefixMap?.GetType().GetProperty("Values")?.GetValue(prefixMap) as IEnumerable<object>;
-        Assert.NotNull(registrations);
-        Assert.NotEmpty(registrations);
-        return registrations;
     }
 
     private static bool DeclaresExtensionData(Type type)
