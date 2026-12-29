@@ -222,7 +222,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
         }
 
         return DeclaredLocalsRemainUsable(method, commandStatement, startAsyncStatement, destinationBlock)
-            && !AssignsLocalReadBeforeStart(commandStatement, startAsyncStatement)
+            && !SharesVariableWrittenBeforeStart(commandStatement, startAsyncStatement)
             ? startAsyncStatement
             : null;
     }
@@ -258,25 +258,27 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
     }
 
     /// <summary>
-    /// Gets a value indicating whether the command statement assigns a variable that code it would move past reads:
-    /// <c>status = await driver.Session.StatusAsync(); Use(status);</c> ahead of the start would read it unassigned.
+    /// Gets a value indicating whether the command statement and the code it would move past share a variable that
+    /// either of them writes: <c>status = await driver.Session.StatusAsync(); Use(status);</c> ahead of the start would
+    /// read it unassigned, and <c>await driver.Session.StatusAsync(parameters); parameters = other;</c> would send
+    /// something else.
     /// </summary>
     /// <param name="commandStatement">The statement that would be moved.</param>
     /// <param name="startAsyncStatement">The statement the command would be moved after.</param>
-    /// <returns><see langword="true"/> if moving the statement leaves a read ahead of its assignment; otherwise, <see langword="false"/>.</returns>
-    private static bool AssignsLocalReadBeforeStart(StatementSyntax commandStatement, StatementSyntax startAsyncStatement)
+    /// <returns><see langword="true"/> if moving the statement changes what a read finds; otherwise, <see langword="false"/>.</returns>
+    private static bool SharesVariableWrittenBeforeStart(StatementSyntax commandStatement, StatementSyntax startAsyncStatement)
     {
-        HashSet<string> assignedNames = new(commandStatement.DescendantNodes()
-            .OfType<AssignmentExpressionSyntax>()
-            .Select(assignment => assignment.Left)
-            .OfType<IdentifierNameSyntax>()
-            .Select(target => target.Identifier.ValueText));
+        // The command is a statement of the block that holds the start, or of one around that block.
+        SyntaxNode commandBlock = commandStatement.Parent!;
+        HashSet<string> writtenNames = new(CodeFixHelpers.GetWrittenNames(commandStatement).Select(name => name.ValueText));
+        HashSet<string> referencedNames = new(CodeFixHelpers.GetReferencedNames(commandStatement).Select(name => name.ValueText));
+        return CodeFixHelpers.GetReferencedNames(commandBlock).Any(name => IsPassedOver(name) && writtenNames.Contains(name.ValueText))
+            || CodeFixHelpers.GetWrittenNames(commandBlock).Any(name => IsPassedOver(name) && referencedNames.Contains(name.ValueText));
 
-        return assignedNames.Count > 0
-            && commandStatement.Parent!.DescendantNodes().OfType<IdentifierNameSyntax>().Any(reference =>
-                reference.SpanStart >= commandStatement.Span.End
-                && reference.SpanStart < startAsyncStatement.Span.End
-                && assignedNames.Contains(reference.Identifier.ValueText));
+        bool IsPassedOver(SyntaxToken name)
+        {
+            return name.SpanStart >= commandStatement.Span.End && name.SpanStart < startAsyncStatement.Span.End;
+        }
     }
 
     /// <summary>
@@ -297,28 +299,18 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
         // Moving a statement that declares locals moves the declarations, and with them the scope of
         // the names they introduce. A use that would end up ahead of the new declaration, or outside
         // the block the declaration lands in, no longer compiles, so no fix is offered for it.
-        if (commandStatement is not LocalDeclarationStatementSyntax declaration)
+        // An out variable, a pattern variable and a deconstruction declare locals as a declaration statement does.
+        HashSet<string> declaredNames = new(commandStatement.DescendantNodes()
+            .OfType<SingleVariableDesignationSyntax>()
+            .Select(designation => designation.Identifier.ValueText));
+        if (commandStatement is LocalDeclarationStatementSyntax declaration)
         {
-            return true;
+            declaredNames.UnionWith(declaration.Declaration.Variables.Select(declarator => declarator.Identifier.ValueText));
         }
 
-        foreach (VariableDeclaratorSyntax declarator in declaration.Declaration.Variables)
-        {
-            string declaredName = declarator.Identifier.ValueText;
-            foreach (IdentifierNameSyntax reference in method.Body!.DescendantNodes().OfType<IdentifierNameSyntax>())
-            {
-                if (reference.Identifier.ValueText != declaredName)
-                {
-                    continue;
-                }
-
-                if (reference.SpanStart < startAsyncStatement.Span.End || !destinationBlock.Span.Contains(reference.Span))
-                {
-                    return false;
-                }
-            }
-        }
-
-        return true;
+        return method.Body!.DescendantNodes()
+            .OfType<IdentifierNameSyntax>()
+            .Where(reference => declaredNames.Contains(reference.Identifier.ValueText) && !commandStatement.Span.Contains(reference.Span))
+            .All(reference => reference.SpanStart >= startAsyncStatement.Span.End && destinationBlock.Span.Contains(reference.Span));
     }
 }

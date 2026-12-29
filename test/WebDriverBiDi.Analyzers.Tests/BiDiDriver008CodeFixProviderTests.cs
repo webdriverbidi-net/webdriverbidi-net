@@ -2186,4 +2186,108 @@ public class BiDiDriver008CodeFixProviderTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>
+    /// Tests that the inserted <c>if</c> is wrapped in braces when an <c>else</c> further out would otherwise attach to
+    /// it, and only then.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CodeFix_InUnbracedBodiesBeforeAnElse_KeepsTheElseOnItsIf()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result, List<EvaluateResult> results, bool flag, bool other)
+                    {
+                        if (flag)
+                            foreach (EvaluateResult each in results)
+                                Console.WriteLine({|#0:(EvaluateResultSuccess)each|});
+                        else
+                            Console.WriteLine("skipped");
+
+                        if (flag)
+                            if (other)
+                                Console.WriteLine("other");
+                            else
+                                Console.WriteLine({|#1:(EvaluateResultSuccess)result|});
+                        else
+                            Console.WriteLine("skipped");
+
+                        if (flag)
+                            Console.WriteLine("flag");
+                        else
+                            Console.WriteLine({|#2:(EvaluateResultSuccess)result|});
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System;
+            using System.Collections.Generic;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(EvaluateResult result, List<EvaluateResult> results, bool flag, bool other)
+                    {
+                        if (flag)
+                            foreach (EvaluateResult each in results)
+                            {
+                                if (each is EvaluateResultSuccess success)
+                                {
+                                    Console.WriteLine(success);
+                                }
+                            }
+                        else
+                            Console.WriteLine("skipped");
+
+                        if (flag)
+                            if (other)
+                                Console.WriteLine("other");
+                            else
+                            {
+                                if (result is EvaluateResultSuccess success1)
+                                {
+                                    Console.WriteLine(success1);
+                                }
+                            }
+                        else
+                            Console.WriteLine("skipped");
+
+                        if (flag)
+                            Console.WriteLine("flag");
+                        else
+                            if (result is EvaluateResultSuccess success2)
+                            {
+                                Console.WriteLine(success2);
+                            }
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        for (int location = 0; location < 3; location++)
+        {
+            testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+                .WithLocation(location)
+                .WithArguments("EvaluateResultSuccess", "success"));
+        }
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
 }
