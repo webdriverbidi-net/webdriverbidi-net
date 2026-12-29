@@ -3,7 +3,11 @@ namespace WebDriverBiDi.Logging;
 using System.Diagnostics.Tracing;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Console;
 using WebDriverBiDi;
 using WebDriverBiDi.Logging.TestUtilities;
 
@@ -13,6 +17,12 @@ public class WebDriverBiDiEventSourceLoggerTests
     private static TestLogger.LogEntry GetLastEntryForEvent(TestLogger logger, string eventName)
     {
         return logger.Entries.Last(e => e.EventId.Name == eventName);
+    }
+
+    // Providers read the state as a list of pairs, and the conversion throws if a name appears twice.
+    private static Dictionary<string, object?> GetState(TestLogger.LogEntry entry)
+    {
+        return Assert.IsAssignableFrom<IReadOnlyList<KeyValuePair<string, object?>>>(entry.State).ToDictionary(property => property.Key, property => property.Value);
     }
 
     [Fact]
@@ -109,9 +119,7 @@ public class WebDriverBiDiEventSourceLoggerTests
         }
 
         TestLogger.LogEntry entry = GetLastEntryForEvent(fakeLogger, "ConnectionOpening");
-        Assert.IsType<Dictionary<string, object?>>(entry.State);
-
-        Dictionary<string, object?> state = (Dictionary<string, object?>)entry.State!;
+        Dictionary<string, object?> state = GetState(entry);
         Assert.Equal(1, state["EventId"]);
         Assert.Equal("ConnectionOpening", state["EventName"]);
         Assert.Equal("WebDriverBiDi", state["EventSource"]);
@@ -145,9 +153,81 @@ public class WebDriverBiDiEventSourceLoggerTests
         // The EventSource template "[{0}/{1}] Opening connection to {2}" is carried with its holes named after
         // the payload properties, so a template-aware provider can bind each hole to a state property.
         TestLogger.LogEntry entry = GetLastEntryForEvent(fakeLogger, "ConnectionOpening");
-        Dictionary<string, object?> state = (Dictionary<string, object?>)entry.State!;
+        Dictionary<string, object?> state = GetState(entry);
         Assert.Equal("[{connectionId}/{sessionId}] Opening connection to {url}", state["{OriginalFormat}"]);
-        Assert.Equal("{OriginalFormat}", state.Keys.Last());
+    }
+
+    [Fact]
+    public void OnEventWritten_StateIsListOfPropertiesEndingWithMessageTemplate()
+    {
+        // This is the form of the logging abstractions' own state, which providers look for: a list, with the
+        // template last, that converts to the message.
+        TestLogger fakeLogger = new();
+        using (WebDriverBiDiEventSourceLogger eventSourceLogger = new(fakeLogger, EventLevel.Verbose))
+        {
+            WebDriverBiDiEventSource.RaiseEvent.ConnectionClosed("conn-1", "session-1");
+        }
+
+        TestLogger.LogEntry entry = GetLastEntryForEvent(fakeLogger, "ConnectionClosed");
+        IReadOnlyList<KeyValuePair<string, object?>> state = Assert.IsAssignableFrom<IReadOnlyList<KeyValuePair<string, object?>>>(entry.State);
+        KeyValuePair<string, object?>[] expected =
+        [
+            new("EventId", 4),
+            new("EventName", "ConnectionClosed"),
+            new("EventSource", "WebDriverBiDi"),
+            new("connectionId", "conn-1"),
+            new("sessionId", "session-1"),
+            new("{OriginalFormat}", "[{connectionId}/{sessionId}] Connection closed"),
+        ];
+        Assert.Equal(expected, state.ToArray());
+        Assert.Equal(expected.Length, state.Count);
+        Assert.Equal(expected[^1], state[^1]);
+        List<object?> enumerated = [];
+        foreach (object? property in (System.Collections.IEnumerable)state)
+        {
+            enumerated.Add(property);
+        }
+
+        Assert.Equal(expected.Cast<object?>(), enumerated);
+        Assert.Equal("[conn-1/session-1] Connection closed", state.ToString());
+        Assert.Equal(entry.Message, state.ToString());
+    }
+
+    [Fact]
+    public void OnEventWritten_JsonConsoleFormatterWritesProperties()
+    {
+        TestLogger fakeLogger = new();
+        using (WebDriverBiDiEventSourceLogger eventSourceLogger = new(fakeLogger, EventLevel.Verbose))
+        {
+            WebDriverBiDiEventSource.RaiseEvent.CommandCompleted("conn-1", "session-1", 7, "session.status", 42);
+        }
+
+        TestLogger.LogEntry entry = GetLastEntryForEvent(fakeLogger, "CommandCompleted");
+        using ServiceProvider services = new ServiceCollection().AddLogging(builder => builder.AddJsonConsole()).BuildServiceProvider();
+        ConsoleFormatter formatter = services.GetServices<ConsoleFormatter>().Single(formatter => formatter.Name == ConsoleFormatterNames.Json);
+        using StringWriter output = new();
+        LogEntry<object?> logEntry = new(entry.LogLevel, "WebDriverBiDi", entry.EventId, entry.State, entry.Exception, (state, exception) => entry.Message);
+        formatter.Write(in logEntry, null, output);
+
+        using JsonDocument document = JsonDocument.Parse(output.ToString());
+        JsonElement state = document.RootElement.GetProperty("State");
+        Assert.Equal("conn-1", state.GetProperty("connectionId").GetString());
+        Assert.Equal("session.status", state.GetProperty("method").GetString());
+        Assert.Equal(42, state.GetProperty("elapsedMilliseconds").GetInt64());
+        Assert.Equal("[conn-1/session-1] Command 7 (session.status) completed in 42ms", document.RootElement.GetProperty("Message").GetString());
+    }
+
+    [Fact]
+    public void OnEventWritten_PayloadPropertyNamedAsMetadataReplacesIt()
+    {
+        // A name may appear only once, because a provider may write the properties as the members of an object.
+        TestLogger fakeLogger = new();
+        using (WebDriverBiDiEventSourceLogger eventSourceLogger = new(fakeLogger, EventLevel.Verbose))
+        {
+            WebDriverBiDiEventSource.RaiseEvent.Write("CollidingEvent", new { EventSource = "payload value" });
+        }
+
+        Assert.Equal("payload value", GetState(GetLastEntryForEvent(fakeLogger, "CollidingEvent"))["EventSource"]);
     }
 
     [Fact]
@@ -160,7 +240,7 @@ public class WebDriverBiDiEventSourceLoggerTests
         }
 
         TestLogger.LogEntry entry = GetLastEntryForEvent(fakeLogger, "CommandCompleted");
-        Dictionary<string, object?> state = (Dictionary<string, object?>)entry.State!;
+        Dictionary<string, object?> state = GetState(entry);
         Assert.Equal("[{connectionId}/{sessionId}] Command {commandId} ({method}) completed in {elapsedMilliseconds}ms", state["{OriginalFormat}"]);
         Assert.Equal("[conn-1/session-1] Command 7 (session.status) completed in 42ms", entry.Message);
     }
@@ -196,8 +276,8 @@ public class WebDriverBiDiEventSourceLoggerTests
         Assert.Equal("[conn-2/session-1] Connection closed", entries[1].Message);
 
         // The second event is given the template rewritten for the first, rather than a new rewrite.
-        object? firstTemplate = ((Dictionary<string, object?>)entries[0].State!)["{OriginalFormat}"];
-        object? secondTemplate = ((Dictionary<string, object?>)entries[1].State!)["{OriginalFormat}"];
+        object? firstTemplate = GetState(entries[0])["{OriginalFormat}"];
+        object? secondTemplate = GetState(entries[1])["{OriginalFormat}"];
         Assert.Equal("[{connectionId}/{sessionId}] Connection closed", firstTemplate);
         Assert.Same(firstTemplate, secondTemplate);
     }
@@ -347,7 +427,7 @@ public class WebDriverBiDiEventSourceLoggerTests
         }
 
         TestLogger.LogEntry entry = GetLastEntryForEvent(fakeLogger, "CommandError");
-        Dictionary<string, object?> state = (Dictionary<string, object?>)entry.State!;
+        Dictionary<string, object?> state = GetState(entry);
         Assert.Equal("1", state["commandId"]);
         Assert.Equal("session.status", state["method"]);
         Assert.Equal("invalid session id", state["errorType"]);
@@ -372,7 +452,7 @@ public class WebDriverBiDiEventSourceLoggerTests
         Assert.Equal("PayloadlessEvent", entry.EventId.Name);
 
         // A self-describing event declares no message template, so the message is composed from its name.
-        Dictionary<string, object?> state = (Dictionary<string, object?>)entry.State!;
+        Dictionary<string, object?> state = GetState(entry);
         Assert.False(state.ContainsKey("{OriginalFormat}"));
         Assert.Equal("PayloadlessEvent", entry.Message);
     }
@@ -462,8 +542,7 @@ public class WebDriverBiDiEventSourceLoggerTests
         }
 
         TestLogger.LogEntry entry = GetLastEntryForEvent(fakeLogger, "ConnectionClosed");
-        Assert.IsType<Dictionary<string, object?>>(entry.State);
-        Dictionary<string, object?> state = (Dictionary<string, object?>)entry.State!;
+        Dictionary<string, object?> state = GetState(entry);
         Assert.Equal(4, state["EventId"]);
         Assert.Equal("ConnectionClosed", state["EventName"]);
     }
@@ -498,7 +577,7 @@ public class WebDriverBiDiEventSourceLoggerTests
             ["EventSource"] = "WebDriverBiDi",
         };
 
-        string result = InvokeFormatMessage(state, null);
+        string result = InvokeFormatMessage(state);
         Assert.Equal("WebDriverBiDi event", result);
     }
 
@@ -512,7 +591,7 @@ public class WebDriverBiDiEventSourceLoggerTests
             ["EventSource"] = "WebDriverBiDi",
         };
 
-        string result = InvokeFormatMessage(state, null);
+        string result = InvokeFormatMessage(state);
         Assert.Equal("WebDriverBiDi event", result);
     }
 
@@ -528,7 +607,7 @@ public class WebDriverBiDiEventSourceLoggerTests
             ["Key2"] = null,
         };
 
-        string result = InvokeFormatMessage(state, null);
+        string result = InvokeFormatMessage(state);
         Assert.Contains("TestEvent", result);
         Assert.Contains("Key1=value1", result);
         Assert.DoesNotContain("Key2", result);
@@ -544,7 +623,7 @@ public class WebDriverBiDiEventSourceLoggerTests
             ["{OriginalFormat}"] = "Missing {missing}, present {present}",
         };
 
-        string result = InvokeFormatMessage(state, null);
+        string result = InvokeFormatMessage(state);
         Assert.Equal("Missing {missing}, present value", result);
     }
 
@@ -558,7 +637,7 @@ public class WebDriverBiDiEventSourceLoggerTests
             ["{OriginalFormat}"] = "Present {present}, then {present",
         };
 
-        string result = InvokeFormatMessage(state, null);
+        string result = InvokeFormatMessage(state);
         Assert.Equal("Present value, then {present", result);
     }
 
@@ -572,7 +651,7 @@ public class WebDriverBiDiEventSourceLoggerTests
             ["{OriginalFormat}"] = "Value {present}",
         };
 
-        string result = InvokeFormatMessage(state, null);
+        string result = InvokeFormatMessage(state);
         Assert.Equal("Value (null)", result);
     }
 
@@ -586,7 +665,7 @@ public class WebDriverBiDiEventSourceLoggerTests
             ["{OriginalFormat}"] = 123,
         };
 
-        string result = InvokeFormatMessage(state, null);
+        string result = InvokeFormatMessage(state);
         Assert.StartsWith("TestEvent, Key1=value1", result);
     }
 
@@ -598,12 +677,17 @@ public class WebDriverBiDiEventSourceLoggerTests
         return (LogLevel)method.Invoke(null, new object[] { level })!;
     }
 
-    private static string InvokeFormatMessage(Dictionary<string, object?> state, Exception? exception)
+    private static string InvokeFormatMessage(Dictionary<string, object?> state)
     {
-        MethodInfo method = typeof(WebDriverBiDiEventSourceLogger).GetMethod(
-            "FormatMessage",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-        return (string)method.Invoke(null, new object?[] { state, exception })!;
+        Type stateType = typeof(WebDriverBiDiEventSourceLogger).Assembly.GetType("WebDriverBiDi.Logging.EventLogState", throwOnError: true)!;
+        object logState = Activator.CreateInstance(stateType)!;
+        MethodInfo setMethod = stateType.GetMethod("Set")!;
+        foreach (KeyValuePair<string, object?> property in state)
+        {
+            setMethod.Invoke(logState, [property.Key, property.Value]);
+        }
+
+        return logState.ToString()!;
     }
 
     [EventSource(Name = "TestWebDriverBiDiLogger")]

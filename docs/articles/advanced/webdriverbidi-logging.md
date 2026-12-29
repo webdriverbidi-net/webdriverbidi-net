@@ -159,7 +159,9 @@ registered via `AddWebDriverBiDi()`:
    `"WebDriverBiDi"` source at the requested `EventLevel`.
 2. For each event, `OnEventWritten` is called synchronously on the thread that fired the event.
    The bridge maps the `EventLevel` to a `LogLevel`, collects all payload name/value pairs as
-   structured log state, and calls `ILogger.Log`.
+   structured log state, and calls `ILogger.Log`. The state is an
+   `IReadOnlyList<KeyValuePair<string, object?>>`, the form that providers such as the JSON console
+   expect, and its `ToString()` returns the message.
 3. The log message is rendered from the message template the `EventSource` declares for the event: for
    example, `[<connectionId>/<sessionId>] Command 1 (session.status) completed in 42ms` for
    `CommandCompleted`. Every template but `AsyncHandlerTaskCount` opens with that identifier pair, and
