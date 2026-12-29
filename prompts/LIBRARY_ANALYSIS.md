@@ -13,17 +13,24 @@ the scope of your analysis.
 
 After performing this analysis, make suggestions for how to make the library
 better, and where defective issues may occur. Note carefully that the code in
-the `src/WebDriverBiDi.Client` and `src/WebDriverBiDi.Demo` projects is
-provided for demonstration to users, and is not shipping production code. The
-project ships three artifacts, the main `WebDriverBiDi` library, the
-`WebDriverBiDi.Analyzers` package, and the `WebDriverBiDi.Logging` library, and
-each is scored and reported separately (see [Output](#output)). The main library
-is the product; the other two support it, and their findings are secondary. Make
-suggestions and a plan for addressing the issues you find, but do not make any
-actual changes to the source code. Pay special attention to the public-facing
-API design, and make suggestions for improvements there. Please also pay
-attention to the documentation in the `docs` directory, as many of the design
-decisions you may find questionable could be fully documented there. 
+the `src/WebDriverBiDi.Client` and `src/WebDriverBiDi.Demo` projects are
+provided for demonstration to users, and are not shipping production code. The
+project ships several artifacts:
+
+* `WebDriverBiDi`, the main library
+* `WebDriverBiDi.Firefox`, which provides vendor-specific protocol extensions unique to Firefox
+* `WebDriverBiDi.Chromium`, which provides vendor-specific protocol extensions unique to Chromium-based browsers
+* `WebDriverBiDi.Analyzers`, the Roslyn analyzers providing analysis and code fixes
+* `WebDriverBiDi.Logging`, which provides structured logging support for users
+* `WebDriverBiDi.Extensions`, which provides convenience extension methods for users
+
+Each is scored and reported separately (see [Output](#output)). The main library
+and the vendor-specific libraries are the product; the others support it, and their
+findings are secondary. Make suggestions and a plan for addressing the issues you
+find, but do not make any actual changes to the source code. Pay special attention
+to the public-facing API design, and make suggestions for improvements there. Please
+also pay attention to the documentation in the `docs` directory, as many of the
+design decisions you may find questionable could be fully documented there. 
 
 Be very thorough in your exploration of the code and documentation.
 
