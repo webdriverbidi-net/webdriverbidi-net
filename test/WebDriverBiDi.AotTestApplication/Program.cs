@@ -9,6 +9,7 @@
 // exactly one heading, an h1.
 using System.Globalization;
 using System.Numerics;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using WebDriverBiDi;
 using WebDriverBiDi.Client.Browsers;
@@ -398,6 +399,13 @@ try
         if (answer is not 42L)
         {
             throw new InvalidOperationException($"Expected the CDP command to return a nested 42, but got: '{answer}'");
+        }
+
+        using JsonDocument cdpResultDocument = JsonDocument.Parse(cdpResult.ResultJson);
+        int jsonAnswer = cdpResultDocument.RootElement.GetProperty("result").GetProperty("value").GetProperty("answer").GetInt32();
+        if (jsonAnswer != 42)
+        {
+            throw new InvalidOperationException($"Expected the JSON of the CDP command result to contain a nested 42, but got: {jsonAnswer}");
         }
 
         CdpEventReceivedEventArgs cdpEvent = await cdpEventSource.Task.WaitAsync(TimeSpan.FromSeconds(10));

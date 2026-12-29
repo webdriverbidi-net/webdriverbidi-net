@@ -1,9 +1,12 @@
 namespace WebDriverBiDi.Chromium.Cdp;
 
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using WebDriverBiDi.Protocol;
 using WebDriverBiDi.TestUtilities;
 
-public class CdpModuleTests
+public partial class CdpModuleTests
 {
     [Fact]
     public async Task TestSendCommand()
@@ -183,5 +186,80 @@ public class CdpModuleTests
         await module.SendCommandAsync(new SendCommandCommandParameters("Browser.getVersion"), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(connection.HasSent("goog:cdp.sendCommand", """{"method":"Browser.getVersion"}"""), connection.DataSent);
+    }
+
+    [Fact]
+    public async Task TestReceivedJsonOutlivesTheMessagesItArrivedIn()
+    {
+        TestWebSocketConnection connection = new();
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
+        CdpModule module = new(driver);
+        List<CdpEventReceivedEventArgs> received = [];
+        TaskCompletionSource allReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        module.OnEventReceived.AddObserver(e =>
+        {
+            received.Add(e);
+            if (received.Count == 20)
+            {
+                allReceived.TrySetResult();
+            }
+        });
+        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+
+        for (int i = 0; i < 20; i++)
+        {
+            await connection.RaiseDataReceivedEventAsync($$"""{"type":"event","method":"goog:cdp.Domain.event","params":{"event":"Domain.event","params":{"index": {{i}} } } }""");
+        }
+
+        await allReceived.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        Assert.Equal(Enumerable.Range(0, 20).Select(i => $$"""{"index": {{i}} }"""), received.Select(e => Encoding.UTF8.GetString(e.CdpParametersJson.Span)));
+    }
+
+    [Fact]
+    public async Task TestDeeplyNestedResultCanBeRead()
+    {
+        string nestedJson = string.Concat(Enumerable.Repeat("""{"child":""", 200)) + "{}" + new string('}', 200);
+        TestWebSocketConnection connection = RespondingConnection.Create($$"""{"result":{{nestedJson}}}""");
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
+        CdpModule module = new(driver);
+        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+
+        SendCommandCommandResult result = await module.SendCommandAsync(new SendCommandCommandParameters("DOM.getDocument"), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(nestedJson, Encoding.UTF8.GetString(result.ResultJson.Span));
+        int depth = 0;
+        for (ReceivedDataDictionary node = result.Result; node.Count > 0; node = Assert.IsType<ReceivedDataDictionary>(node["child"]))
+        {
+            depth++;
+        }
+
+        Assert.Equal(200, depth);
+    }
+
+    [Fact]
+    public async Task TestParametersCanBeJsonElementsKnownToARegisteredContext()
+    {
+        TestWebSocketConnection connection = RespondingConnection.Create("""{"result":{}}""");
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
+        CdpModule module = new(driver);
+        driver.RegisterTypeInfoResolver(JsonElementContext.Default);
+        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+        string parametersJson = """{"big":18446744073709551616,"nested":{"list":[1,null]}}""";
+        using JsonDocument document = JsonDocument.Parse(parametersJson);
+        SendCommandCommandParameters parameters = new("Domain.method");
+        foreach (JsonProperty property in document.RootElement.EnumerateObject())
+        {
+            parameters.CdpParameters[property.Name] = property.Value;
+        }
+
+        await module.SendCommandAsync(parameters, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Contains($"\"params\":{parametersJson}", connection.DataSent);
+    }
+
+    [JsonSerializable(typeof(JsonElement))]
+    private sealed partial class JsonElementContext : JsonSerializerContext
+    {
     }
 }
