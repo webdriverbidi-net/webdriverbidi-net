@@ -563,11 +563,14 @@ Code coverage is generated using the `--coverlet` command line argument, **not**
 
 ### Shippable artifacts
 
-The analysis covers three shippable artifacts, and every finding belongs to exactly one of them:
+The analysis covers all shippable artifacts, and every finding belongs to exactly one of them:
 
 | Artifact | Source | Tests | Documentation |
 |---|---|---|---|
-| **Main library** | `src/WebDriverBiDi` | `test/WebDriverBiDi.Tests`, and the integration, compatibility, AOT, netstandard, named-pipe and benchmark projects that exercise it | `docs/` and `docs/code/`, except the pages listed for the other two artifacts; `src/WebDriverBiDi/README.md` |
+| **Main library** | `src/WebDriverBiDi` | `test/WebDriverBiDi.Tests`, and the integration, compatibility, AOT, netstandard, named-pipe and benchmark projects that exercise it | `docs/` and `docs/code/`, except the pages listed for the other artifacts; `src/WebDriverBiDi/README.md` |
+| **Firefox vendor-specific library** | `src/WebDriverBiDi.Firefox` | `test/WebDriverBiDi.Firefox.Tests` | `docs/articles/modules/vendor-extensions.md`; `src/WebDriverBiDi.Firefox/README.md` |
+| **Chromium vendor-specific library** | `src/WebDriverBiDi.Chromium` | `test/WebDriverBiDi.Chromium.Tests` | `docs/articles/modules/vendor-extensions.md`; `src/WebDriverBiDi.Chromium/README.md` |
+| **Extensoins** | `src/WebDriverBiDi.Extensions` | `test/WebDriverBiDi.Extensions.Tests` | `docs/articles/advanced/webdriverbidi-extensions.md`; `src/WebDriverBiDi.Extensions/README.md` |
 | **Analyzers** | `src/WebDriverBiDi.Analyzers` and `src/WebDriverBiDi.Analyzers.CodeFixProviders` | `test/WebDriverBiDi.Analyzers.Tests` | `docs/articles/advanced/analyzers.md`; `src/WebDriverBiDi.Analyzers/README.md` |
 | **Logging library** | `src/WebDriverBiDi.Logging` | `test/WebDriverBiDi.Logging.Tests` | `docs/articles/advanced/webdriverbidi-logging.md`; `src/WebDriverBiDi.Logging/README.md`; the sections of other pages whose subject is the logging package |
 
@@ -576,7 +579,7 @@ Assign a finding to an artifact by what its fix changes, not by where you notice
   A wrong statement about the library's runtime behavior on the analyzer page is an analyzer finding, because the
   analyzer page is what changes; a wrong code sample on a main library page is a main library finding, even if an
   analyzer would have caught it.
-* A CI or packaging step belongs to the artifact the step builds, packs or verifies. A step that serves all three
+* A CI or packaging step belongs to the artifact the step builds, packs or verifies. A step that serves all artifacts
   (the solution build, for example) belongs to the main library.
 * When one defect needs changes in two artifacts (a main library API change that an analyzer must follow, for
   example), file it once, under the artifact where the defect is, and deduct it there only. Name the dependent change
@@ -585,12 +588,12 @@ Assign a finding to an artifact by what its fix changes, not by where you notice
   prompted them. Record only proposals that meet the reach requirement above; a module-specific rule is not a
   proposal to record, and the absence of one is not a finding.
 
-Analyze the main library first and in full. The analyzer and logging analyses must not displace effort from it:
+Analyze the main library first and in full. The other deliverables' analyses must not displace effort from it:
 a main library finding missed because time went to the analyzers is a worse outcome than an analyzer finding missed.
 
 ### Scoring
 
-As the output of your analysis, present a scorecard for the production readiness of **each** of the three
+As the output of your analysis, present a scorecard for the production readiness of **each** of the shippable
 artifacts. Give each artifact a numeric score on a scale of 0-100 for each of the following categories:
 * Code quality
 * API design
@@ -604,7 +607,7 @@ meets (diagnostic IDs, severities, messages, help links, code fixes, and `.edito
 concurrency is the analyzers' correctness under Roslyn's concurrent execution; and performance is the cost they add
 to a consumer's IDE and build. For the logging library, API design is its registration and configuration surface.
 
-Do not combine the three scorecards into an overall score, and do not weight one artifact's scores by another's.
+Do not combine the scorecards into an overall score, and do not weight one artifact's scores by another's.
 A combined number lets findings in one artifact hide or dilute findings in another.
 
 Scores for individual categories should be accompanied by concrete suggestions
@@ -653,7 +656,7 @@ recommendations that survive the structural-refactoring bar above.
 Write the report in this order, so that a reader meets the main library's findings before anything else:
 1. **Scorecards.** One table per artifact, in the order main library, logging library, analyzers, each giving the
    six category scores with a one-line basis. No combined table or overall score.
-2. **What the project is and how it works.** A summary of the three artifacts, the main library first and in the
+2. **What the project is and how it works.** A summary of the shipped artifacts, the main library first and in the
    most depth.
 3. **Main library.** Its verified findings by category, then its Action Plan.
 4. **Logging library.** Its verified findings by category, then its Action Plan.
@@ -686,7 +689,7 @@ mutable, or missing a feature, without reading its declaration first. A
 recommendation made without reading the declaration is a false positive.
 
 For each action item in the action plan, include:
-- **Artifact:** [main library, logging library, or analyzers, per the ownership rules above]
+- **Artifact:** [main library, vendor-specific library, logging library, extensions, or analyzers, per the ownership rules above]
 - **Recommendation:** [what to do]
 - **Evidence:** [file path and line range, or grep output, showing current state]
 - **Verification:** [one-sentence confirmation that you read the declaration before recommending]
