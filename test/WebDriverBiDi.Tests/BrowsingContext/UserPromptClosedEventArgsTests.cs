@@ -105,10 +105,11 @@ public class UserPromptClosedEventArgsTests
     {
         string json = """
                       {
+                        "type": "confirm",
                         "accepted": true
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<UserPromptClosedEventArgs>(json, this.options));
+        Assert.Contains("missing required properties including: 'context'.", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<UserPromptClosedEventArgs>(json, this.options)).Message);
     }
 
     [Fact]
@@ -117,6 +118,7 @@ public class UserPromptClosedEventArgsTests
         string json = """
                       {
                         "context": {},
+                        "type": "confirm",
                         "accepted": true
                       }
                       """;
@@ -129,6 +131,7 @@ public class UserPromptClosedEventArgsTests
         string json = """
                       {
                         "context": null,
+                        "type": "confirm",
                         "accepted": true
                       }
                       """;
@@ -140,10 +143,11 @@ public class UserPromptClosedEventArgsTests
     {
         string json = """
                       {
-                        "context": "myContextId"
+                        "context": "myContextId",
+                        "type": "confirm"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<UserPromptClosedEventArgs>(json, this.options));
+        Assert.Contains("missing required properties including: 'accepted'.", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<UserPromptClosedEventArgs>(json, this.options)).Message);
     }
 
     [Fact]

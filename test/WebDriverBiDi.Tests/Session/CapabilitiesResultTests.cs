@@ -572,13 +572,13 @@ public class CapabilitiesResultTests
                         "userAgent": "WebDriverBidi.NET/1.0",
                         "acceptInsecureCerts": true,
                         "proxy": {
-                          "httpProxy": "http.proxy"
+                          "proxyType": "system"
                         },
                         "setWindowRect": true,
                         "capName": "capValue"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json));
+        Assert.Contains("missing required properties including: 'browserName'.", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json)).Message);
     }
 
     [Fact]
@@ -591,13 +591,13 @@ public class CapabilitiesResultTests
                         "userAgent": "WebDriverBidi.NET/1.0",
                         "acceptInsecureCerts": true,
                         "proxy": {
-                          "httpProxy": "http.proxy"
+                          "proxyType": "system"
                         },
                         "setWindowRect": true,
                         "capName": "capValue"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json));
+        Assert.Contains("missing required properties including: 'browserVersion'.", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json)).Message);
     }
 
     [Fact]
@@ -610,13 +610,13 @@ public class CapabilitiesResultTests
                         "userAgent": "WebDriverBidi.NET/1.0",
                         "acceptInsecureCerts": true,
                         "proxy": {
-                          "httpProxy": "http.proxy"
+                          "proxyType": "system"
                         },
                         "setWindowRect": true,
                         "capName": "capValue"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json));
+        Assert.Contains("missing required properties including: 'platformName'.", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json)).Message);
     }
 
     [Fact]
@@ -629,13 +629,13 @@ public class CapabilitiesResultTests
                         "platformName": "otherOS",
                         "acceptInsecureCerts": true,
                         "proxy": {
-                          "httpProxy": "http.proxy"
+                          "proxyType": "system"
                         },
                         "setWindowRect": true,
                         "capName": "capValue"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json));
+        Assert.Contains("missing required properties including: 'userAgent'.", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json)).Message);
     }
 
     [Fact]
@@ -648,13 +648,13 @@ public class CapabilitiesResultTests
                         "platformName": "otherOS",
                         "userAgent": "WebDriverBidi.NET/1.0",
                         "proxy": {
-                          "httpProxy": "http.proxy"
+                          "proxyType": "system"
                         },
                         "setWindowRect": true,
                         "capName": "capValue"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json));
+        Assert.Contains("missing required properties including: 'acceptInsecureCerts'.", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json)).Message);
     }
 
     [Fact]
@@ -668,12 +668,12 @@ public class CapabilitiesResultTests
                         "userAgent": "WebDriverBidi.NET/1.0",
                         "acceptInsecureCerts": true,
                         "proxy": {
-                          "httpProxy": "http.proxy"
+                          "proxyType": "system"
                         },
                         "capName": "capValue"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json));
+        Assert.Contains("missing required properties including: 'setWindowRect'.", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CapabilitiesResult>(json)).Message);
     }
 
     [Fact]

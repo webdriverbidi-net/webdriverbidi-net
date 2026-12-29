@@ -541,10 +541,10 @@ public class SetClientWindowStateCommandResultTests
                         "state": "normal",
                         "x": 100,
                         "y": 200,
-                        "width": 300,
+                        "width": 300
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SetClientWindowStateCommandResult>(json, this.options));
+        Assert.Contains("missing required properties including: 'height'.", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SetClientWindowStateCommandResult>(json, this.options)).Message);
     }
 
     [Fact]

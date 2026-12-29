@@ -370,6 +370,7 @@ public class BrowsingContextInfoTests
         string json = """
                       {
                         "context": "myContextId",
+                        "clientWindow": "myClientWindowId",
                         "url": "http://example.com",
                         "originalOpener": "openerContext",
                         "userContext": "myUserContextId",

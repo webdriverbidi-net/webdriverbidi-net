@@ -168,20 +168,20 @@ public class DownloadEndEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithNavigationThrows()
+    public void TestDeserializingWithMissingNavigationThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
                         "context": "myContextId",
                         "url": "http://example.com",
-                        "navigation": "myNavigationId",
+                        "timestamp": {{epochTimestamp}},
                         "status": "complete",
                         "download": "myDownloadId",
                         "filepath": "myFile.file"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DownloadEndEventArgs>(json, this.options));
+        Assert.Contains("missing required properties including: 'navigation'.", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DownloadEndEventArgs>(json, this.options)).Message);
     }
 
     [Fact]

@@ -60,14 +60,15 @@ public class ClientWindowsInfoTests
     {
         string json = """
                       {
+                        "active": true,
                         "state": "normal",
                         "x": 100,
                         "y": 200,
                         "width": 300,
-                        "height": 400 
+                        "height": 400
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ClientWindowInfo>(json, this.options));
+        Assert.Contains("missing required properties including: 'clientWindow'.", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ClientWindowInfo>(json, this.options)).Message);
     }
 
     [Fact]
@@ -76,7 +77,7 @@ public class ClientWindowsInfoTests
         string json = """
                       {
                         "clientWindow": 1234,
-                        "active": "invalid",
+                        "active": true,
                         "state": "normal",
                         "x": 100,
                         "y": 200,
@@ -93,7 +94,7 @@ public class ClientWindowsInfoTests
         string json = """
                       {
                         "clientWindow": null,
-                        "active": "invalid",
+                        "active": true,
                         "state": "normal",
                         "x": 100,
                         "y": 200,
