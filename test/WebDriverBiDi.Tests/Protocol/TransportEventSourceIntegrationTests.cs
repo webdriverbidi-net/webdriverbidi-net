@@ -59,6 +59,49 @@ public class TransportEventSourceIntegrationTests
     }
 
     [Fact]
+    public async Task TestEventsOfSessionStartedFromConnectionLostObserverCarryItsSessionId()
+    {
+        // The observer runs in the lost session's flow, whose ID must not appear on the new session's events.
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        using TestEventListener listener = new();
+        TaskCompletionSource observerFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new();
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
+        driver.OnConnectionLost.AddObserver(
+            async _ =>
+            {
+                try
+                {
+                    await driver.StartAsync("ws://localhost:9222", cancellationToken);
+                    await Assert.ThrowsAsync<WebDriverBiDiTimeoutException>(async () => await driver.ExecuteCommandAsync(new TestCommandParameters("module.unanswered"), TimeSpan.Zero, cancellationToken));
+                    connection.SendWebSocketDataOverride = _ => throw new InvalidOperationException("Simulated send failure");
+                    await Assert.ThrowsAsync<InvalidOperationException>(async () => await driver.ExecuteCommandAsync(new TestCommandParameters("module.unsent"), cancellationToken: cancellationToken));
+                    await driver.StopAsync(cancellationToken);
+                    observerFinished.TrySetResult();
+                }
+                catch (Exception ex)
+                {
+                    observerFinished.TrySetException(ex);
+                }
+            },
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+        await driver.StartAsync("ws://localhost:9222", cancellationToken);
+        await connection.RaiseRemoteDisconnectedEventAsync();
+        await observerFinished.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+
+        string[] eventNames = ["ConnectionOpened", "TransportStarted", "CommandSending", "PendingCommandCount", "CommandTimeout", "CommandSendFailed", "ConnectionClosing", "ConnectionClosed", "TransportStopped"];
+        List<EventWrittenEventArgs> events = listener.GetEventsForEventName(eventNames);
+        object? lostSessionId = events.First(e => e.EventName == "TransportStarted").Payload![1];
+        int newSessionIndex = events.FindLastIndex(e => e.EventName == "ConnectionOpened");
+        List<EventWrittenEventArgs> newSessionEvents = events.GetRange(newSessionIndex, events.Count - newSessionIndex);
+
+        Assert.Equal(eventNames.Order(), newSessionEvents.Select(e => e.EventName!).Distinct().Order());
+        object? newSessionId = Assert.Single(newSessionEvents.Select(e => e.Payload![1]).Distinct());
+        Assert.NotEqual(lostSessionId, newSessionId);
+    }
+
+    [Fact]
     public async Task TestTransportEmitsConnectionOpeningAndOpenedEvents()
     {
         using TestEventListener listener = new();
