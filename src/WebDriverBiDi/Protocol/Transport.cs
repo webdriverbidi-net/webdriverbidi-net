@@ -132,8 +132,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     // The ID of the session whose reader is running in the current asynchronous flow. The reader
     // sets it, and it flows to everything the reader runs or starts, including handlers run
     // asynchronously and the reporting of their faults, however late. It is null in a flow no
-    // reader started. It is an instance member, so a flow started by another transport's reader
-    // carries no value for this one.
+    // reader started, and in what a connect starts, wherever the connect was called from. It is an
+    // instance member, so a flow started by another transport's reader carries no value for this one.
     private readonly AsyncLocal<string?> sessionId = new();
 
     private readonly EventObserver<ConnectionDataReceivedEventArgs> connectionDataReceivedObserver;
@@ -574,6 +574,13 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     internal string CurrentSessionId => this.sessionId.Value ?? this.session.Id;
 
     /// <summary>
+    /// Gets the identifier of the transport's session, for the diagnostic events of an operation on it. Unlike
+    /// <see cref="CurrentSessionId"/>, this is not affected by the operation being called from a handler that a
+    /// previous session's reader started.
+    /// </summary>
+    internal string ActiveSessionId => this.session.Id;
+
+    /// <summary>
     /// Gets the collection of pending commands of the current session: commands that have been sent and
     /// have not yet received a response. This collection is thread-safe.
     /// </summary>
@@ -744,6 +751,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                 // Terminate-triggered session is not reported by a subsequent normal shutdown.
                 this.TerminationReason = NormalShutdownReason;
             }
+
+            // A reconnect made from a handler the previous session's reader started runs in that session's flow.
+            // What this session starts, its connection's receive loop included, must not inherit it. The
+            // caller's own flow is unaffected.
+            this.sessionId.Value = null;
 
             previousSession.PendingCommands.Dispose();
             Interlocked.Exchange(ref this.disconnectOwnedSignal, new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously));
@@ -989,14 +1001,14 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                 // message which re-enters the transport waits for a lock this call holds, and is bounded
                 // by ConnectionLockTimeout rather than waiting indefinitely.
                 command.StartTiming();
-                WebDriverBiDiEventSource.RaiseEvent.CommandSending(this.ConnectionId, this.CurrentSessionId, command.CommandId, command.CommandName);
+                WebDriverBiDiEventSource.RaiseEvent.CommandSending(this.ConnectionId, currentSession.Id, command.CommandId, command.CommandName);
 
                 await this.Connection.SendDataAsync(commandJson, cancellationToken).ConfigureAwait(false);
 
                 // Counted under the connection lock, after the check above that the session was not
                 // replaced, so the count goes to the session the command was sent in.
                 this.session.IncrementCommandSentCount();
-                WebDriverBiDiEventSource.RaiseEvent.PendingCommandCount(this.ConnectionId, this.CurrentSessionId, this.PendingCommands.PendingCommandCount);
+                WebDriverBiDiEventSource.RaiseEvent.PendingCommandCount(this.ConnectionId, currentSession.Id, this.PendingCommands.PendingCommandCount);
 
                 return command;
             }
@@ -1009,8 +1021,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                     command.StopTiming();
                 }
 
-                WebDriverBiDiEventSource.RaiseEvent.CommandSendFailed(this.ConnectionId, this.CurrentSessionId, command.CommandId, command.CommandName, ex.GetType().ToString(), ex.Message, command.ElapsedMilliseconds);
-                WebDriverBiDiEventSource.RaiseEvent.PendingCommandCount(this.ConnectionId, this.CurrentSessionId, this.PendingCommands.PendingCommandCount);
+                WebDriverBiDiEventSource.RaiseEvent.CommandSendFailed(this.ConnectionId, currentSession.Id, command.CommandId, command.CommandName, ex.GetType().ToString(), ex.Message, command.ElapsedMilliseconds);
+                WebDriverBiDiEventSource.RaiseEvent.PendingCommandCount(this.ConnectionId, currentSession.Id, this.PendingCommands.PendingCommandCount);
                 throw;
             }
         }
@@ -1332,7 +1344,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // re-entrant calls (e.g., from event handlers still executing
             // during shutdown) see the transport as disconnected and
             // short-circuit rather than attempting a redundant disconnect.
-            WebDriverBiDiEventSource.RaiseEvent.ConnectionClosing(this.ConnectionId, this.CurrentSessionId, this.TerminationReason);
+            WebDriverBiDiEventSource.RaiseEvent.ConnectionClosing(this.ConnectionId, this.ActiveSessionId, this.TerminationReason);
             this.State = TransportState.Disconnected;
 
             // DisconnectAsync owns the shutdown, and we are about to await the completion
@@ -1403,8 +1415,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
                 // The session is over however the stop went, so the events that close it out are raised here,
                 // pairing the ConnectionClosing raised above and the TransportStarted raised when it began.
-                WebDriverBiDiEventSource.RaiseEvent.ConnectionClosed(this.ConnectionId, this.CurrentSessionId);
-                WebDriverBiDiEventSource.RaiseEvent.TransportStopped(this.ConnectionId, this.CurrentSessionId, this.TerminationReason);
+                WebDriverBiDiEventSource.RaiseEvent.ConnectionClosed(this.ConnectionId, this.ActiveSessionId);
+                WebDriverBiDiEventSource.RaiseEvent.TransportStopped(this.ConnectionId, this.ActiveSessionId, this.TerminationReason);
             }
         }
         finally
@@ -2126,8 +2138,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // which a later stop reaches only by its fast path, so the events that close the session out are
             // raised here too.
             this.session.RaiseMessageStatisticsEvent(this.ConnectionId);
-            WebDriverBiDiEventSource.RaiseEvent.ConnectionClosed(this.ConnectionId, this.CurrentSessionId);
-            WebDriverBiDiEventSource.RaiseEvent.TransportStopped(this.ConnectionId, this.CurrentSessionId, stopReason);
+            WebDriverBiDiEventSource.RaiseEvent.ConnectionClosed(this.ConnectionId, this.ActiveSessionId);
+            WebDriverBiDiEventSource.RaiseEvent.TransportStopped(this.ConnectionId, this.ActiveSessionId, stopReason);
             await this.LogAsync(logMessage, logLevel).ConfigureAwait(false);
         }
         finally

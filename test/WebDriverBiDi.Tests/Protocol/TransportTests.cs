@@ -3968,6 +3968,38 @@ public class TransportTests
     }
 
     [Fact]
+    public async Task TestErrorInSessionStartedFromConnectionLostObserverIsCollected()
+    {
+        // The observer runs in the lost session's flow, which the new connection's receive loop must not inherit:
+        // the loop's errors belong to the new session.
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource<Task> reconnect = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ReceiveLoopLoggingConnection connection = new();
+        await using Transport transport = new(connection)
+        {
+            EventHandlerExceptionBehavior = TransportErrorBehavior.Collect,
+        };
+        transport.OnConnectionLost.AddObserver(_ => reconnect.TrySetResult(transport.ConnectAsync("ws://localhost", cancellationToken)), ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        await transport.ConnectAsync("ws://localhost", cancellationToken);
+        await connection.ReceiveLoopLogged.Task.WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+
+        connection.ReceiveLoopLogged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        connection.OnLogMessage.AddObserver(e =>
+        {
+            if (e.Message == ReceiveLoopLoggingConnection.ReceiveLoopMessage)
+            {
+                throw new WebDriverBiDiException("new session observer failure");
+            }
+        });
+        await connection.RaiseRemoteDisconnectedEventAsync();
+        await (await reconnect.Task.WaitAsync(DeadlockDetectionTimeout, cancellationToken)).WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+        await connection.ReceiveLoopLogged.Task.WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+
+        AggregateException exception = await Assert.ThrowsAsync<AggregateException>(async () => await transport.DisconnectAsync(cancellationToken));
+        Assert.Contains("new session observer failure", Assert.Single(exception.InnerExceptions).Message);
+    }
+
+    [Fact]
     public async Task TestRemoteDisconnectLogsMessage()
     {
         List<LogMessageEventArgs> logs = [];
@@ -6957,4 +6989,21 @@ public class TransportTests
     private sealed record ObservedLoss(ConnectionLostEventArgs Args, TransportState State);
 
     private sealed record NestingShape(string Open, string Close, string Leaf, string MalformedLeaf);
+
+    /// <summary>
+    /// A connection that logs a message from its receive loop as each session's loop begins.
+    /// </summary>
+    private sealed class ReceiveLoopLoggingConnection : TestWebSocketConnection
+    {
+        public const string ReceiveLoopMessage = "receive loop started";
+
+        public TaskCompletionSource ReceiveLoopLogged { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task ReceiveDataAsync()
+        {
+            await this.LogAsync(ReceiveLoopMessage, WebDriverBiDiLogLevel.Warn);
+            this.ReceiveLoopLogged.TrySetResult();
+            await base.ReceiveDataAsync();
+        }
+    }
 }
