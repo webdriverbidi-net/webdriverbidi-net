@@ -3,6 +3,8 @@ namespace WebDriverBiDi;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using WebDriverBiDi.Internal;
+using WebDriverBiDi.Storage;
+using WebDriverBiDi.TestUtilities;
 
 public class ReceivedDataDictionaryTests
 {
@@ -97,5 +99,24 @@ public class ReceivedDataDictionaryTests
     public void TestEmptyDictionary()
     {
         Assert.Empty(ReceivedDataDictionary.EmptyDictionary);
+    }
+
+    [Theory]
+    [InlineData("""{ "data": {} }""")]
+    [InlineData("""{ "data": [] }""")]
+    public void TestConvertingReceivedDataWithoutSufficientStackThrows(string json)
+    {
+        PartitionKey? partitionKey = JsonSerializer.Deserialize<PartitionKey>(json);
+        Assert.NotNull(partitionKey);
+        Assert.IsType<InsufficientExecutionStackException>(StackLimit.RecordException(() => _ = partitionKey.AdditionalData));
+
+        // The failure is not kept.
+        Assert.Single(partitionKey.AdditionalData);
+    }
+
+    [Fact]
+    public void TestToWritableCopyWithoutSufficientStackThrows()
+    {
+        Assert.IsType<InsufficientExecutionStackException>(StackLimit.RecordException(() => ReceivedDataDictionary.EmptyDictionary.ToWritableCopy()));
     }
 }

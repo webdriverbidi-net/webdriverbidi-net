@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using WebDriverBiDi.Chromium.Cdp;
+using WebDriverBiDi.TestUtilities;
 
 public class JsonPayloadTests
 {
@@ -69,6 +70,15 @@ public class JsonPayloadTests
     public void TestMalformedPayloadThrows(string message)
     {
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SendCommandCommandResult>(message, this.options));
+    }
+
+    [Fact]
+    public void TestDecodingWithoutSufficientStackCanBeRepeated()
+    {
+        SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>("""{"result":{"a":1}}""", this.options);
+        Assert.NotNull(result);
+        Assert.IsType<InsufficientExecutionStackException>(StackLimit.RecordException(() => _ = result.Result));
+        Assert.Equal(1L, result.Result["a"]);
     }
 
     [Fact]

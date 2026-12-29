@@ -6,6 +6,7 @@
 namespace WebDriverBiDi;
 
 using System.Collections.ObjectModel;
+using System.Runtime.CompilerServices;
 
 /// <summary>
 /// A read-only list containing a list of additional data from a command result.
@@ -32,8 +33,10 @@ public sealed class ReceivedDataList : ReadOnlyCollection<object?>
     /// Gets a writable copy of this list.
     /// </summary>
     /// <returns>A writable list containing a copy of the data in this ReceivedDataList.</returns>
+    /// <exception cref="InsufficientExecutionStackException">Thrown when the data is nested too deeply for the current thread's stack.</exception>
     public List<object?> ToWritableCopy()
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         List<object?> result = [];
         foreach (object? item in this.Items)
         {
