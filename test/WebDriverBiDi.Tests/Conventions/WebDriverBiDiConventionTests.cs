@@ -44,6 +44,10 @@ using Module = WebDriverBiDi.Module;
 /// <see cref="JsonDerivedTypeAttribute"/> or <see cref="JsonConverters.DiscriminatedDerivedTypeAttribute"/>
 /// is declared on it, so that it can be written or read.
 /// </para>
+/// <para>
+/// The visibility rule for converters: a converter that a public type or member declares is public, so that a
+/// consumer's own source-generated context can use it.
+/// </para>
 /// </remarks>
 public class WebDriverBiDiConventionTests
 {
@@ -775,6 +779,32 @@ public class WebDriverBiDiConventionTests
         }
 
         Assert.True(offenders.Count == 0, $"A member the library deserializes that has a non-public setter must declare [JsonInclude], or the serializer never populates it. Offenders: {string.Join(", ", offenders)}");
+    }
+
+    [Fact]
+    public void TestConvertersDeclaredOnPublicTypesAndMembersArePublic()
+    {
+        // The source generator emits code in the consumer's assembly that constructs the converter. For one that
+        // is not public it reports a warning and leaves the type out of the consumer's context instead.
+        List<string> offenders = [];
+        int converterCount = 0;
+        foreach (Type type in LibraryAssemblies.Types.Where(type => IsLibraryType(type) && type.IsVisible))
+        {
+            foreach (MemberInfo member in type.GetMembers().Prepend(type))
+            {
+                if (member.GetCustomAttribute<JsonConverterAttribute>(inherit: false)?.ConverterType is Type converterType)
+                {
+                    converterCount++;
+                    if (!converterType.IsVisible)
+                    {
+                        offenders.Add($"{type.FullName}{(member == type ? string.Empty : $".{member.Name}")} declares {converterType.Name}");
+                    }
+                }
+            }
+        }
+
+        Assert.True(converterCount > 0, "The sweep found no converters, so it checked nothing.");
+        Assert.True(offenders.Count == 0, $"A converter declared on a public type or member must be public, or a consumer's source-generated JsonSerializerContext cannot include the type. Offenders:{Environment.NewLine}{string.Join(Environment.NewLine, offenders)}");
     }
 
     [Fact]

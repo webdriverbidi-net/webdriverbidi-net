@@ -12,7 +12,7 @@ using WebDriverBiDi.BrowsingContext;
 /// <summary>
 /// A write-only converter that serializes a <see cref="PageRange"/> as the JSON string or number it holds.
 /// </summary>
-internal class PageRangeJsonConverter : JsonConverter<PageRange>
+public class PageRangeJsonConverter : JsonConverter<PageRange>
 {
     /// <summary>
     /// Not supported. Page ranges are only ever sent to the remote end.

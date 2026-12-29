@@ -1,10 +1,11 @@
 namespace WebDriverBiDi.Firefox.Debugging;
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using WebDriverBiDi.Script;
 
-public class ScopeVariableTests
+public partial class ScopeVariableTests
 {
     private readonly JsonSerializerOptions options = new()
     {
@@ -91,5 +92,18 @@ public class ScopeVariableTests
     {
         ScopeVariable? variable = JsonSerializer.Deserialize<ScopeVariable>("""{ "type": "optimizedOut" }""", this.options);
         Assert.Throws<NotSupportedException>(() => JsonSerializer.Serialize(variable, this.options));
+    }
+
+    [Fact]
+    public void TestCanDeserializeWithConsumerSourceGeneratedContext()
+    {
+        // The generator runs in this assembly, which sees only the library's public API, as a consumer's does.
+        object? variable = JsonSerializer.Deserialize("""{ "type": "optimizedOut" }""", typeof(ScopeVariable), ConsumerJsonContext.Default);
+        Assert.Equal(ScopeVariableUnavailableReason.OptimizedOut, Assert.IsType<ScopeVariable>(variable).UnavailableReason);
+    }
+
+    [JsonSerializable(typeof(ScopeVariable))]
+    private sealed partial class ConsumerJsonContext : JsonSerializerContext
+    {
     }
 }
