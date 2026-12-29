@@ -291,12 +291,18 @@ public static class BrowserSetupSamples
 #region ImplementingIPipeServerProcessProvider
 public class MyChromiumPipeLauncher : IPipeServerProcessProvider
 {
+    // Constructing the connection creates the pipes whose handles the browser inherits, so it must exist before
+    // LaunchBrowserAsync starts the browser. On Windows, pass it ReadPipeHandle and WritePipeHandle.
+    private readonly PipeConnection connection;
+
+    public MyChromiumPipeLauncher() => connection = new PipeConnection(this);
+
     public Process? PipeServerProcess => null; // Implement: launch browser process with pipe flags
 
     // For a Chromium browser the pipe carries CDP, so the Transport returned here must translate
     // WebDriver BiDi to CDP (see ChromiumTransport in the Dramaturge.Browsers
     // library, which injects the chromium-bidi mapper). A plain Transport is shown only for shape.
-    public Transport CreateTransport() => new Transport(new PipeConnection(this));
+    public Transport CreateTransport() => new Transport(connection);
 
     public Task StartAsync() => Task.CompletedTask;
     public Task LaunchBrowserAsync() => Task.CompletedTask;

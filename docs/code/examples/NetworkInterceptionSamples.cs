@@ -108,14 +108,15 @@ public static class NetworkInterceptionSamples
     public static async Task BlockingAdDomains(BiDiDriver driver)
     {
         #region BlockingAdDomains
-        // List of ad domains to block
+        // Host names to block. A pattern matches a host name exactly, not its subdomains, so list each one
+        // the page uses.
         List<string> adDomains = new List<string>
         {
-            "doubleclick.net",
-            "googlesyndication.com",
-            "google-analytics.com",
-            "facebook.com",
-            "twitter.com"
+            "securepubads.g.doubleclick.net",
+            "pagead2.googlesyndication.com",
+            "www.google-analytics.com",
+            "connect.facebook.net",
+            "platform.twitter.com"
         };
 
         // Set up intercept with URL patterns

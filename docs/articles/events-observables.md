@@ -518,6 +518,8 @@ Use `RunHandlerAsynchronously` for I/O operations or long-running work:
 - A non-`async` `Task`-returning handler that does its work synchronously and then returns a completed task — `e => { DoSlowThing(); return Task.CompletedTask; }` — is **not** offloaded at all. The option cannot help it; make the handler `async` (and `await` first) or wrap the work in `Task.Run`.
 - Handlers added with the `Action<T>` overload are the exception: with the option set, the whole action is queued to the thread pool, so none of it runs on the dispatching thread.
 
+> **Warning:** With this option, one call to a handler does not wait for the previous one, so calls can overlap and finish out of order. Guard whatever they share: write to a file under a lock or from a single writer, create a `DbContext` for each call, and use a concurrent collection or a lock for a list. Otherwise entries are lost.
+
 The BIDI007 and BIDI023 analyzers report handlers where the option is present but cannot help. That means every blocking operation or module command in a non-`async` `Task`-returning handler, and those an `async` one can reach before it has awaited anything (an `await` inside a branch that may be skipped does not count for the code after it). Their code fix converts a non-`async` lambda into an `async` one that awaits `Task.Yield()` first, and inserts `await Task.Yield();` at the top of an `async` lambda.
 
 ### Practical Examples

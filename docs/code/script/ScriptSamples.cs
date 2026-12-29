@@ -880,13 +880,15 @@ public class ScriptSamples
             }
             """;
 
-        TaskCompletionSource<bool> conditionMet = new TaskCompletionSource<bool>();
+        TaskCompletionSource<bool> conditionMet =
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         driver.Script.OnMessage.AddObserver((MessageEventArgs e) =>
         {
             if (e.ChannelId == "conditionChannel")
             {
-                conditionMet.SetResult(true);
+                // Every page and frame that loads can send a message; only the first sets the result
+                conditionMet.TrySetResult(true);
             }
         });
 

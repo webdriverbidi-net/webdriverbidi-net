@@ -45,7 +45,7 @@ Use `SimulatePreconnectedPeripheralAsync` to simulate a Bluetooth peripheral alr
 
 ### Device with Services
 
-Add known service UUIDs so the device can be discovered by `navigator.bluetooth.requestDevice` with service filters:
+Add known service UUIDs so the device can be discovered by `navigator.bluetooth.requestDevice` with service filters. This module's commands take full 128-bit UUIDs for services, characteristics and descriptors, such as `0000180d-0000-1000-8000-00805f9b34fb` for Heart Rate (`0x180D`). Only the page's own JavaScript may use a short name such as `heart_rate`:
 
 [!code-csharp[Device with Services](../../code/modules/BluetoothModuleSamples.cs#DevicewithServices)]
 
@@ -119,6 +119,8 @@ When a page calls `navigator.bluetooth.requestDevice()`, a prompt appears. Subsc
 
 Use `HandleRequestDevicePromptAcceptCommandParameters` with a device ID to accept, or `HandleRequestDevicePromptCancelCommandParameters` to cancel.
 
+The event repeats for one prompt as devices are found, and the first may list none. Answer each `PromptId` only once: Chrome can close the connection when a prompt is answered again.
+
 ## Events
 
 Subscribe to Bluetooth events via `Session.SubscribeAsync` after adding observers. Remember the two-step subscription pattern: add observer, then subscribe.
@@ -149,7 +151,7 @@ Fired when the page reads or writes a descriptor. Use this to respond with `Simu
 
 ## Common Patterns
 
-Each pattern runs to completion: it simulates an adapter before any peripheral (a peripheral on a context with no simulated adapter is rejected as an invalid argument), evaluates `requestDevice` with `UserActivation = true` (the call needs a user gesture), answers the device chooser with `HandleRequestDevicePromptAsync`, and, where it connects, answers the GATT connection attempt.
+Each pattern runs to completion: it simulates an adapter before any peripheral (a peripheral on a context with no simulated adapter is rejected as an invalid argument), navigates to an `https` page (Web Bluetooth exists only in a secure context), evaluates `requestDevice` with `UserActivation = true` (the call needs a user gesture), answers each device chooser once with `HandleRequestDevicePromptAsync`, and, where it connects, answers the GATT connection attempt.
 
 ### Testing Bluetooth Scanner
 

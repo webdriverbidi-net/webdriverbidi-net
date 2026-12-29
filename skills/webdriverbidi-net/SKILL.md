@@ -91,11 +91,21 @@ using WebDriverBiDi.Network;
 using WebDriverBiDi.Session;
 
 // 1. Add the observer. A handler that awaits anything runs asynchronously, or it blocks every message.
+//    Its calls can overlap, so a lock keeps them from writing to the file at the same time.
+SemaphoreSlim fileLock = new(1, 1);
 using EventObserver<BeforeRequestSentEventArgs> observer = driver.Network.OnBeforeRequestSent.AddObserver(
     async e =>
     {
         await Task.Yield();
-        await File.AppendAllTextAsync("requests.log", e.Request.Url + Environment.NewLine);
+        await fileLock.WaitAsync();
+        try
+        {
+            await File.AppendAllTextAsync("requests.log", e.Request.Url + Environment.NewLine);
+        }
+        finally
+        {
+            fileLock.Release();
+        }
     },
     ObservableEventHandlerOptions.RunHandlerAsynchronously);
 
@@ -104,6 +114,7 @@ SubscribeCommandResult subscription = await driver.Session.SubscribeAsync(new Su
 ```
 
 - **Handlers run on the transport's single reader thread by default.** A synchronous handler that blocks, or awaits anything, stops all message processing, and a handler that awaits a command response deadlocks. Use `ObservableEventHandlerOptions.RunHandlerAsynchronously` for any handler that does I/O, calls commands, or takes more than a moment, and make its first statement `await Task.Yield();` (the code before the first real `await` still runs on the transport thread).
+- Handlers added with `RunHandlerAsynchronously` can overlap, and may finish out of order. Guard anything they share: a file, a list, a `DbContext`.
 - Name events with `module.OnSomething.EventName`, never string literals.
 - Add observers before subscribing, so that no event is missed. Register custom modules and events before `StartAsync`; observers may be added at any time.
 - Dispose observers (`using`) when done.
@@ -116,11 +127,20 @@ using WebDriverBiDi;
 using WebDriverBiDi.Log;
 using WebDriverBiDi.Session;
 
+SemaphoreSlim fileLock = new(1, 1);
 using EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(
     async e =>
     {
         await Task.Yield();
-        await File.AppendAllTextAsync("console.log", e.Text + Environment.NewLine);
+        await fileLock.WaitAsync();
+        try
+        {
+            await File.AppendAllTextAsync("console.log", e.Text + Environment.NewLine);
+        }
+        finally
+        {
+            fileLock.Release();
+        }
     },
     ObservableEventHandlerOptions.RunHandlerAsynchronously);
 await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));

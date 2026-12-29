@@ -218,7 +218,7 @@ public class PerformanceSamples
 
         // ✅ Fast: Batch element operations
         string script = """
-            Array.from(document.querySelectorAll('[class^=""item-""]'))
+            Array.from(document.querySelectorAll('[class^="item-"]'))
                 .slice(0, 10)
                 .forEach(el => el.click());
             """;
@@ -579,9 +579,9 @@ public class PerformanceSamples
     {
         #region DriverPoolUsage
         // Usage
-        DriverPool pool = new DriverPool();
+        await using DriverPool pool = new DriverPool(websocketUrl);
 
-        BiDiDriver driver = await pool.AcquireAsync(websocketUrl);
+        BiDiDriver driver = await pool.AcquireAsync();
         try
         {
             // Use driver
@@ -905,56 +905,91 @@ public class NetworkMonitor
 /// Connection pooling for drivers.
 /// </summary>
 #region DriverPoolClass
-public class DriverPool
+public class DriverPool : IAsyncDisposable
 {
-    private readonly Stack<BiDiDriver> availableDrivers = new();
-    private readonly int maxPoolSize = 5;
-    private readonly SemaphoreSlim semaphore;
+    private readonly ConcurrentStack<BiDiDriver> idleDrivers = new();
+    private readonly SemaphoreSlim slots;
+    private readonly string webSocketUrl;
 
-    public DriverPool()
+    public DriverPool(string webSocketUrl, int maxPoolSize = 5)
     {
-        semaphore = new SemaphoreSlim(maxPoolSize, maxPoolSize);
+        this.webSocketUrl = webSocketUrl;
+        slots = new SemaphoreSlim(maxPoolSize, maxPoolSize);
     }
 
-    public async Task<BiDiDriver> AcquireAsync(string webSocketUrl)
+    public async Task<BiDiDriver> AcquireAsync()
     {
-        await semaphore.WaitAsync();
-
-        lock (availableDrivers)
+        await slots.WaitAsync();
+        try
         {
-            if (availableDrivers.Count > 0)
+            while (idleDrivers.TryPop(out BiDiDriver? idleDriver))
             {
-                return availableDrivers.Pop();
-            }
-        }
+                if (idleDriver.IsStarted)
+                {
+                    return idleDriver;
+                }
 
-        // Create new driver if none available
-        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
-        await driver.StartAsync(webSocketUrl);
-        return driver;
+                // It lost its connection while it was idle
+                await CloseAsync(idleDriver);
+            }
+
+            return await ConnectAsync();
+        }
+        catch
+        {
+            // The caller gets no driver to release, so give the slot back here
+            slots.Release();
+            throw;
+        }
     }
 
     public async Task ReleaseAsync(BiDiDriver driver)
     {
-        bool returnedToPool;
-        lock (availableDrivers)
+        try
         {
-            returnedToPool = availableDrivers.Count < maxPoolSize;
-            if (returnedToPool)
+            if (driver.IsStarted)
             {
-                availableDrivers.Push(driver);
+                idleDrivers.Push(driver);
+            }
+            else
+            {
+                await CloseAsync(driver);
             }
         }
-
-        // Shut the surplus driver down outside the lock, and await it rather than blocking with
-        // .Wait(): blocking here would hold the lock across I/O and can deadlock, and a faulted
-        // StopAsync would surface as an AggregateException instead of the original exception.
-        if (!returnedToPool)
+        finally
         {
-            await driver.StopAsync();
+            slots.Release();
         }
+    }
 
-        semaphore.Release();
+    // Closes the idle drivers; release every driver before disposing the pool
+    public async ValueTask DisposeAsync()
+    {
+        while (idleDrivers.TryPop(out BiDiDriver? driver))
+        {
+            await CloseAsync(driver);
+        }
+    }
+
+    private static async Task CloseAsync(BiDiDriver driver)
+    {
+        await driver.StopAsync();
+        await driver.DisposeAsync();
+    }
+
+    private async Task<BiDiDriver> ConnectAsync()
+    {
+        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+        try
+        {
+            await driver.StartAsync(webSocketUrl);
+            return driver;
+        }
+        catch
+        {
+            await CloseAsync(driver);
+            throw;
+        }
     }
 }
 #endregion

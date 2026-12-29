@@ -68,8 +68,9 @@ browser-specific packaging. The remote end extracts the archive before installin
 - **`ExtensionBase64Encoded`**: the same zip archive, base64-encoded, for when the file is not on the remote end's file system.
 - **`ExtensionPath`**: a directory containing `manifest.json` and the extension files — an unpacked extension.
 
-A browser-specific package such as a Chrome `.crx` or a Firefox `.xpi` is not one of these forms. Repackage
-the extension as a zip archive, or install it unpacked from a directory.
+A Firefox `.xpi` is a zip archive, so it needs no repackaging: pass its path, or its content base64-encoded. A Chrome
+`.crx` is not one of these forms, and Chrome accepts neither archive form through this module; install the extension
+unpacked from a directory.
 
 ### Safari
 
@@ -81,7 +82,7 @@ the extension as a zip archive, or install it unpacked from a directory.
 | Browser | Support Level | Format |
 |---------|---------------|--------|
 | Chrome/Edge | ⚠️ Unpacked only | unpacked (archive and base64 forms are rejected) |
-| Firefox | ⚠️ Different API | zip archive, unpacked |
+| Firefox | ✅ | zip archive or `.xpi`, base64-encoded archive, unpacked |
 | Safari | ⚠️ Limited | App extensions |
 
 ## Best Practices

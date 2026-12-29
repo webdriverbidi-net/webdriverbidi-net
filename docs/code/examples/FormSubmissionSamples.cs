@@ -355,7 +355,7 @@ public static class FormSubmissionSamples
 
                 // Find and click the submit button
                 Console.WriteLine("Finding submit button...");
-                string findButtonScript = "document.querySelector('button[type=\"submit\"]')";
+                string findButtonScript = "document.querySelector('form button')";
                 EvaluateResult buttonResult = await driver.Script.EvaluateAsync(
                     new EvaluateCommandParameters(
                         findButtonScript,
