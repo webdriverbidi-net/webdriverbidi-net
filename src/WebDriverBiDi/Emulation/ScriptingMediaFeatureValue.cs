@@ -12,7 +12,6 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "scripting" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<ScriptingMediaFeatureValue>))]
-[StringEnumNullSentinelValue(Reset)]
 public enum ScriptingMediaFeatureValue
 {
     /// <summary>
@@ -34,5 +33,6 @@ public enum ScriptingMediaFeatureValue
     /// <summary>
     /// A value to reset the emulation of the "scripting" CSS media feature.
     /// </summary>
+    [StringEnumNullSentinelValue]
     Reset,
 }

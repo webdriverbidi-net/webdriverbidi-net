@@ -94,6 +94,15 @@ public class StringEnumValueConverterTests
     }
 
     [Fact]
+    public void MembersSharingAValueAreAllReadAndTheFirstDeclaredIsWritten()
+    {
+        StringEnumValueConverter<EnumWithSharedValue> converter = new();
+        Assert.Equal(EnumWithSharedValue.Preferred, converter.GetValue("preferred-name"));
+        Assert.Equal(EnumWithSharedValue.Preferred, converter.GetValue("alternate-name"));
+        Assert.Equal("preferred-name", converter.GetString(EnumWithSharedValue.Alternate));
+    }
+
+    [Fact]
     public void ConvertInvalidStringValueThrows()
     {
         StringEnumValueConverter<BasicEnum> converter = new();
@@ -122,34 +131,34 @@ public class StringEnumValueConverterTests
     }
 
     [Fact]
-    public void UnmatchedValueOfAnotherEnumTypeThrows()
+    public void MoreThanOneUnmatchedValueThrows()
     {
-        InvalidCastException exception = Assert.Throws<InvalidCastException>(() => new StringEnumValueConverter<EnumWithMismatchedDefault>());
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() => new StringEnumValueConverter<EnumWithTwoDefaults>());
         Assert.Contains("StringEnumUnmatchedValueAttribute", exception.Message);
-        Assert.Contains("'FirstValue'", exception.Message);
+        Assert.Contains("EnumWithTwoDefaults", exception.Message);
     }
 
     [Fact]
-    public void NullSentinelValueOfAnotherEnumTypeThrows()
+    public void MoreThanOneNullSentinelValueThrows()
     {
-        InvalidCastException exception = Assert.Throws<InvalidCastException>(() => new StringEnumValueConverter<EnumWithMismatchedSentinelNullValue>());
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() => new StringEnumValueConverter<EnumWithTwoSentinelNullValues>());
         Assert.Contains("StringEnumNullSentinelValueAttribute", exception.Message);
-        Assert.Contains("'FirstValue'", exception.Message);
+        Assert.Contains("EnumWithTwoSentinelNullValues", exception.Message);
     }
 
     [Fact]
-    public void SerializingEnumWithMismatchedUnmatchedValueThrowsInvalidCastException()
+    public void SerializingEnumWithMoreThanOneUnmatchedValueThrowsInvalidOperationException()
     {
         // A converter reached through EnumValueJsonConverter, as every command reaches it, reports the misconfiguration
         // with the exception the attribute documents, not wrapped in a TargetInvocationException.
-        InvalidCastException exception = Assert.Throws<InvalidCastException>(() => JsonSerializer.Serialize(SerializedEnumWithMismatchedDefault.Value));
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() => JsonSerializer.Serialize(EnumWithTwoDefaults.First));
         Assert.Contains("StringEnumUnmatchedValueAttribute", exception.Message);
     }
 
     [Fact]
-    public void DeserializingEnumWithMismatchedNullSentinelValueThrowsInvalidCastException()
+    public void DeserializingEnumWithMoreThanOneNullSentinelValueThrowsInvalidOperationException()
     {
-        InvalidCastException exception = Assert.Throws<InvalidCastException>(() => JsonSerializer.Deserialize<SerializedEnumWithMismatchedSentinelNullValue>("\"value\""));
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() => JsonSerializer.Deserialize<EnumWithTwoSentinelNullValues>("\"first\""));
         Assert.Contains("StringEnumNullSentinelValueAttribute", exception.Message);
     }
 
@@ -161,49 +170,52 @@ public class StringEnumValueConverterTests
         SecondValue
     }
 
-    [StringEnumUnmatchedValue(DefaultValue)]
+    private enum EnumWithSharedValue
+    {
+        [StringEnumValue("preferred-name")]
+        Preferred = 1,
+
+        [StringEnumValue("alternate-name")]
+        Alternate = 1
+    }
+
     private enum EnumWithDefault
     {
         [StringEnumValue("default-value")]
+        [StringEnumUnmatchedValue]
         DefaultValue,
 
         [StringEnumValue("non-default-value")]
         NonDefaultValue
     }
 
-    [StringEnumNullSentinelValue(Reset)]
     private enum EnumWithSentinelNullValue
     {
         [StringEnumValue("non-null-value")]
         NonNull,
 
+        [StringEnumNullSentinelValue]
         Reset
     }
 
-    [StringEnumUnmatchedValue(BasicEnum.FirstValue)]
-    private enum EnumWithMismatchedDefault
+    [JsonConverter(typeof(EnumValueJsonConverter<EnumWithTwoDefaults>))]
+    private enum EnumWithTwoDefaults
     {
-        Value
+        [StringEnumUnmatchedValue]
+        First,
+
+        [StringEnumUnmatchedValue]
+        Second
     }
 
-    [StringEnumNullSentinelValue(BasicEnum.FirstValue)]
-    private enum EnumWithMismatchedSentinelNullValue
+    [JsonConverter(typeof(EnumValueJsonConverter<EnumWithTwoSentinelNullValues>))]
+    private enum EnumWithTwoSentinelNullValues
     {
-        Value
-    }
+        [StringEnumNullSentinelValue]
+        First,
 
-    [JsonConverter(typeof(EnumValueJsonConverter<SerializedEnumWithMismatchedDefault>))]
-    [StringEnumUnmatchedValue(BasicEnum.FirstValue)]
-    private enum SerializedEnumWithMismatchedDefault
-    {
-        Value
-    }
-
-    [JsonConverter(typeof(EnumValueJsonConverter<SerializedEnumWithMismatchedSentinelNullValue>))]
-    [StringEnumNullSentinelValue(BasicEnum.FirstValue)]
-    private enum SerializedEnumWithMismatchedSentinelNullValue
-    {
-        Value
+        [StringEnumNullSentinelValue]
+        Second
     }
 
     [Flags]

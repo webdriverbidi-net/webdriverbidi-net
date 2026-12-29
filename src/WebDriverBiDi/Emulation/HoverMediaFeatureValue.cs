@@ -12,7 +12,6 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "hover" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<HoverMediaFeatureValue>))]
-[StringEnumNullSentinelValue(Reset)]
 public enum HoverMediaFeatureValue
 {
     /// <summary>
@@ -28,5 +27,6 @@ public enum HoverMediaFeatureValue
     /// <summary>
     /// A value to reset the emulation of the "hover" CSS media feature.
     /// </summary>
+    [StringEnumNullSentinelValue]
     Reset,
 }

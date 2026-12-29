@@ -553,8 +553,6 @@ public class CustomModulesNamespacedCommandParameters : CommandParameters<MyComm
 /// </summary>
 #region CustomEnumWireValues
 [JsonConverter(typeof(EnumValueJsonConverter<WidgetMode>))]
-[StringEnumUnmatchedValue(Unknown)]
-[StringEnumNullSentinelValue(Reset)]
 public enum WidgetMode
 {
     // Serializes as "enabled": the member name lowercased.
@@ -565,9 +563,11 @@ public enum WidgetMode
     PowerSave,
 
     // Deserialized from any incoming string that matches no other member.
+    [StringEnumUnmatchedValue]
     Unknown,
 
     // Serializes as JSON null, signaling the remote end to reset the mode.
+    [StringEnumNullSentinelValue]
     Reset,
 }
 #endregion

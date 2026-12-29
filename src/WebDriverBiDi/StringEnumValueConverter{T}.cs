@@ -11,16 +11,17 @@ using System.Reflection;
 /// <summary>
 /// Converter for enumerated types that are represented as strings in JSON. This converter
 /// supports the use of the <see cref="StringEnumValueAttribute"/> to specify custom string
-/// values for enumerated values, and the <see cref="StringEnumUnmatchedValueAttribute"/>
+/// values for enumerated values, the <see cref="StringEnumUnmatchedValueAttribute"/>
 /// to specify a default value if the supplied string does not match any of the enumerated
-/// values.
+/// values, and the <see cref="StringEnumNullSentinelValueAttribute"/> to specify a value
+/// that is serialized as a JSON <see langword="null"/>.
 /// </summary>
 /// <typeparam name="T">An enumerated type.</typeparam>
 public class StringEnumValueConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>
     where T : struct, Enum
 {
     // Built through a factory rather than Lazy<T>'s parameterless constructor, which activates the type by
-    // reflection and so would wrap the InvalidCastException the constructor documents in a TargetInvocationException.
+    // reflection and so would wrap the InvalidOperationException the constructor documents in a TargetInvocationException.
     private static readonly Lazy<StringEnumValueConverter<T>> SharedInstance = new(static () => new StringEnumValueConverter<T>());
 
     private readonly T? defaultValue;
@@ -30,56 +31,43 @@ public class StringEnumValueConverter<[DynamicallyAccessedMembers(DynamicallyAcc
     /// <summary>
     /// Initializes a new instance of the <see cref="StringEnumValueConverter{T}"/> class.
     /// </summary>
-    /// <exception cref="InvalidCastException">
-    /// Thrown when the value of a <see cref="StringEnumUnmatchedValueAttribute"/> or
-    /// <see cref="StringEnumNullSentinelValueAttribute"/> on <typeparamref name="T"/> is not a member of <typeparamref name="T"/>.
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when more than one member of <typeparamref name="T"/> has the <see cref="StringEnumUnmatchedValueAttribute"/>,
+    /// or more than one has the <see cref="StringEnumNullSentinelValueAttribute"/>.
     /// </exception>
     public StringEnumValueConverter()
     {
-        Type enumType = typeof(T);
-        StringEnumUnmatchedValueAttribute? unmatchedValueAttribute = enumType.GetCustomAttribute<StringEnumUnmatchedValueAttribute>();
-        if (unmatchedValueAttribute is not null)
+        // Read the fields rather than calling Enum.GetValues(typeof(T)), which under native AOT needs a T[] type that
+        // trimming may have removed. A .NET 8 or 9 application published that way uses the .NET Standard 2.0 build.
+        foreach (FieldInfo member in typeof(T).GetFields(BindingFlags.Public | BindingFlags.Static))
         {
-            this.defaultValue = ReadAttributeValue(unmatchedValueAttribute.UnmatchedValue, nameof(StringEnumUnmatchedValueAttribute));
-        }
-
-        StringEnumNullSentinelValueAttribute? nullSentinelValueAttribute = enumType.GetCustomAttribute<StringEnumNullSentinelValueAttribute>();
-        if (nullSentinelValueAttribute is not null)
-        {
-            this.NullSentinelValue = ReadAttributeValue(nullSentinelValueAttribute.NullSentinelValue, nameof(StringEnumNullSentinelValueAttribute));
-        }
-
-        // A note about the below structure. We use Enum.GetValues<T>() to support AOT
-        // compilation scenarios. However, .NET Standard 2.0 does not contain that
-        // method definition. Luckily, .NET Standard 2.0 also does not have concrete
-        // AOT publishing path.
-        T[] values =
-#if !NETSTANDARD2_0
-            Enum.GetValues<T>();
-#else
-            (T[])Enum.GetValues(typeof(T));
-#endif
-
-        foreach (T value in values)
-        {
-            string memberName = value.ToString();
-            string valueAsString = memberName.ToLowerInvariant();
-
-            // Use GetField rather than GetMember so that the annotation on T
-            // ([DynamicallyAccessedMembers(PublicFields)]) is sufficient. Enum
-            // values are public static readonly fields on the enum type, so
-            // GetField(name) is the correct query for getting values. Also,
-            // the field name will always resolve, since its value is derived
-            // from the enumerated values of the type.
-            FieldInfo member = enumType.GetField(memberName)!;
+            T value = (T)member.GetValue(null)!;
+            string valueAsString = member.Name.ToLowerInvariant();
             StringEnumValueAttribute? attribute = member.GetCustomAttribute<StringEnumValueAttribute>();
             if (attribute is not null)
             {
                 valueAsString = attribute.Value;
             }
 
+            if (member.IsDefined(typeof(StringEnumUnmatchedValueAttribute), false))
+            {
+                ThrowIfAlreadyMarked(this.defaultValue, nameof(StringEnumUnmatchedValueAttribute));
+                this.defaultValue = value;
+            }
+
+            if (member.IsDefined(typeof(StringEnumNullSentinelValueAttribute), false))
+            {
+                ThrowIfAlreadyMarked(this.NullSentinelValue, nameof(StringEnumNullSentinelValueAttribute));
+                this.NullSentinelValue = value;
+            }
+
             this.stringToEnumValues[valueAsString] = value;
-            this.enumValuesToStrings[value] = valueAsString;
+
+            // Where several members share a value, the first one declared supplies its string.
+            if (!this.enumValuesToStrings.ContainsKey(value))
+            {
+                this.enumValuesToStrings[value] = valueAsString;
+            }
         }
     }
 
@@ -152,13 +140,11 @@ public class StringEnumValueConverter<[DynamicallyAccessedMembers(DynamicallyAcc
         throw new ArgumentException($"Unable to convert value '{value}' of type '{typeof(T)}' to a string.");
     }
 
-    private static T ReadAttributeValue(object attributeValue, string attributeName)
+    private static void ThrowIfAlreadyMarked(T? markedValue, string attributeName)
     {
-        if (attributeValue is T value)
+        if (markedValue is not null)
         {
-            return value;
+            throw new InvalidOperationException($"More than one member of enum type '{typeof(T)}' has the {attributeName} applied.");
         }
-
-        throw new InvalidCastException($"The {attributeName} applied to enum type '{typeof(T)}' has the value '{attributeValue}', which is not a member of '{typeof(T)}'.");
     }
 }

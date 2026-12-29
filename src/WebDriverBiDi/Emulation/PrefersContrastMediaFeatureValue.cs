@@ -12,7 +12,6 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "prefers-contrast" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<PrefersContrastMediaFeatureValue>))]
-[StringEnumNullSentinelValue(Reset)]
 public enum PrefersContrastMediaFeatureValue
 {
     /// <summary>
@@ -39,5 +38,6 @@ public enum PrefersContrastMediaFeatureValue
     /// <summary>
     /// A value to reset the emulation of the "prefers-contrast" CSS media feature.
     /// </summary>
+    [StringEnumNullSentinelValue]
     Reset,
 }

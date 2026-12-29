@@ -12,7 +12,6 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "display-mode" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<DisplayModeMediaFeatureValue>))]
-[StringEnumNullSentinelValue(Reset)]
 public enum DisplayModeMediaFeatureValue
 {
     /// <summary>
@@ -45,5 +44,6 @@ public enum DisplayModeMediaFeatureValue
     /// <summary>
     /// A value to reset the emulation of the "display-mode" CSS media feature.
     /// </summary>
+    [StringEnumNullSentinelValue]
     Reset,
 }

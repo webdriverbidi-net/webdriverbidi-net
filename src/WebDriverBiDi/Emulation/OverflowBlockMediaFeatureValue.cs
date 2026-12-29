@@ -12,7 +12,6 @@ using WebDriverBiDi.JsonConverters;
 /// Provides values for the emulation of the "overflow-block" CSS media feature.
 /// </summary>
 [JsonConverter(typeof(EnumValueJsonConverter<OverflowBlockMediaFeatureValue>))]
-[StringEnumNullSentinelValue(Reset)]
 public enum OverflowBlockMediaFeatureValue
 {
     /// <summary>
@@ -39,5 +38,6 @@ public enum OverflowBlockMediaFeatureValue
     /// <summary>
     /// A value to reset the emulation of the "overflow-block" CSS media feature.
     /// </summary>
+    [StringEnumNullSentinelValue]
     Reset,
 }
