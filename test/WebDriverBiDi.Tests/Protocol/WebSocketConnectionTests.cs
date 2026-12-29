@@ -1,5 +1,6 @@
 namespace WebDriverBiDi.Protocol;
 
+using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -643,6 +644,49 @@ public class WebSocketConnectionTests : IAsyncDisposable
         Task finalStopTask = connection.StopAsync(TestContext.Current.CancellationToken);
         await timeProvider.AdvanceUntilCompletedAsync(finalStopTask, connection.ShutdownTimeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
         await finalStopTask;
+    }
+
+    [Fact]
+    public async Task TestCancellationEndsWaitForAbandonedReceiveLoop()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource<WebSocketReceiveResult> receiveBlockSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource receiveBlockEnteredSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConcurrentQueue<string> logMessages = new();
+
+        // The virtual clock never advances, so only the cancellation can end a wait.
+        TestWebSocketConnection connection = new(new TestTimeProvider())
+        {
+            BypassStart = false,
+            ConnectWebSocketOverride = (uri, cancellationToken) => Task.CompletedTask,
+
+            // A read that ignores its cancellation token.
+            ReceiveHandler = (buffer, cancellationToken, callCount) =>
+            {
+                receiveBlockEnteredSignal.TrySetResult();
+                return receiveBlockSignal.Task;
+            },
+        };
+        connection.OnLogMessage.AddObserver(e => logMessages.Enqueue(e.Message));
+        await connection.StartAsync("ws://localhost", testCancellationToken);
+        await receiveBlockEnteredSignal.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+
+        // The connection is stopped whether or not its loop has finished, so the stop does not throw.
+        await connection.StopAsync(new CancellationToken(true)).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        Assert.False(connection.IsActive);
+        Assert.Contains("WebSocket connection closed", logMessages);
+
+        // The start is waiting for the loop by the time it returns its task.
+        using CancellationTokenSource cancellationTokenSource = new();
+        Task startTask = connection.StartAsync("ws://localhost", cancellationTokenSource.Token);
+        Assert.False(startTask.IsCompleted);
+        cancellationTokenSource.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => startTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken));
+        Assert.DoesNotContain(logMessages, message => message.StartsWith("Timed out", StringComparison.Ordinal));
+
+        // Once the loop has ended, disposal has nothing to wait for on the virtual clock.
+        receiveBlockSignal.SetResult(new WebSocketReceiveResult(0, WebSocketMessageType.Close, true));
+        await connection.DisposeAsync().AsTask().WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
     }
 
     [Fact]

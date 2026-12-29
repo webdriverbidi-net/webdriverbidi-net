@@ -1,5 +1,6 @@
 namespace WebDriverBiDi.Protocol;
 
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -5803,6 +5804,118 @@ public class TransportTests
         Assert.Equal(0, transport.IncomingQueueDepth);
 
         await transport.DisconnectAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task TestCancelingReconnectEndsWaitForPreviousMessageProcessing()
+    {
+        const string EventJson = """{"type":"event","method":"protocol.event","params":{"paramName":"paramValue"}}""";
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource handlerStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenSource cancellationTokenSource = new();
+        ConcurrentQueue<string> logMessages = new();
+        TestWebSocketConnection connection = new();
+
+        // The virtual clock never advances, so only the cancellation can end the wait.
+        await using TestTransport transport = new(connection, new TestTimeProvider()) { LogLevel = WebDriverBiDiLogLevel.Debug };
+        transport.RegisterEventMessage<TestEventArgs>("protocol.event");
+        transport.OnEventReceived.AddObserver(e =>
+        {
+            handlerStarted.TrySetResult();
+            return releaseHandler.Task;
+        });
+        transport.OnLogMessage.AddObserver(e =>
+        {
+            logMessages.Enqueue(e.Message);
+            if (e.Message.StartsWith("Waiting for message processing of the previous session", StringComparison.Ordinal))
+            {
+                cancellationTokenSource.Cancel();
+            }
+        });
+
+        await transport.ConnectAsync("ws://localhost", testCancellationToken);
+        await connection.RaiseDataReceivedEventAsync(EventJson);
+        await handlerStarted.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        await connection.RaiseRemoteDisconnectedEventAsync();
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => transport.ConnectAsync("ws://localhost", cancellationTokenSource.Token).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken));
+            Assert.Equal(TransportState.Disconnected, transport.State);
+            Assert.DoesNotContain(logMessages, message => message.StartsWith("Timed out", StringComparison.Ordinal));
+        }
+        finally
+        {
+            releaseHandler.TrySetResult();
+        }
+
+        // The canceled attempt leaves the transport able to connect.
+        await transport.ConnectAsync("ws://localhost", testCancellationToken).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        Assert.Equal(TransportState.Connected, transport.State);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task TestCancelingDisconnectEndsWaitForMessageProcessing(int heldEventCount)
+    {
+        const string EventJson = """{"type":"event","method":"protocol.event","params":{"paramName":"paramValue"}}""";
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource handlerBlocked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenSource cancellationTokenSource = new();
+        ConcurrentQueue<string> logMessages = new();
+        int eventCount = 0;
+        TestWebSocketConnection connection = new();
+
+        // The virtual clock never advances, so only the cancellation can end the waits.
+        await using TestTransport transport = new(connection, new TestTimeProvider()) { EventHandlerExceptionBehavior = TransportErrorBehavior.Collect };
+        transport.RegisterEventMessage<TestEventArgs>("protocol.event");
+        transport.OnEventReceived.AddObserver(e =>
+        {
+            if (Interlocked.Increment(ref eventCount) == 1)
+            {
+                throw new InvalidOperationException("Collected failure");
+            }
+
+            handlerBlocked.TrySetResult();
+            return releaseHandler.Task;
+        });
+        transport.OnLogMessage.AddObserver(e =>
+        {
+            logMessages.Enqueue(e.Message);
+            if (e.Message == "Closing WebSocket connection")
+            {
+                // The disconnect has the connection lock, and has begun to end the session.
+                cancellationTokenSource.Cancel();
+            }
+        });
+
+        await transport.ConnectAsync("ws://localhost", testCancellationToken);
+        await connection.RaiseDataReceivedEventAsync(EventJson);
+        await connection.RaiseDataReceivedEventAsync(EventJson);
+        await handlerBlocked.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        for (int i = 1; i < heldEventCount; i++)
+        {
+            // An event behind the one being handled keeps the queue from emptying.
+            await connection.RaiseDataReceivedEventAsync(EventJson);
+        }
+
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => transport.DisconnectAsync(cancellationTokenSource.Token).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken));
+            Assert.Equal(TransportState.Disconnected, transport.State);
+            Assert.Contains("Transport disconnected", logMessages);
+            Assert.DoesNotContain(logMessages, message => message.StartsWith("Timed out", StringComparison.Ordinal));
+
+            // The canceled disconnect did not claim the collected error.
+            AggregateException exception = await Assert.ThrowsAsync<AggregateException>(() => transport.DisconnectAsync(testCancellationToken));
+            Assert.Contains("Collected failure", exception.ToString());
+        }
+        finally
+        {
+            releaseHandler.TrySetResult();
+        }
     }
 
     [Fact]

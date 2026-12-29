@@ -106,6 +106,8 @@ A custom `Connection` must therefore allow `StopAsync` to run while a send is in
 
 `ShutdownTimeout`, reached through `BiDiDriver.TransportConfiguration` (or on a `Transport` directly), is a separate, transport-level timeout (default: 10 seconds) that controls how long `Transport.DisconnectAsync` waits for its in-memory message-processing task to drain before proceeding. If the processing task does not finish within this window, `DisconnectAsync` logs a warning and proceeds, and any pending commands are canceled. Giving up on the wait does not stop the reader: messages already delivered to the queue go on being processed in the background, and their handlers go on running. What the timeout bounds is how long shutdown waits for them, not whether they run — and a subsequent `StartAsync` waits for that processing to finish, bounded by this same timeout, before opening a new connection.
 
+**Cancellation and shutdown:** The `CancellationToken` passed to `StartAsync` or `StopAsync` ends these waits early, those bounded by either `ShutdownTimeout`. A canceled `StartAsync` throws `OperationCanceledException` and leaves the driver stopped. A `StopAsync` canceled before it has begun to stop the driver leaves it started; canceled later, it still stops the driver, without waiting for the messages already received, and then throws. Errors collected during the session are kept, and a further `StopAsync` throws them.
+
 Most users never need to tune this. Consider adjusting it only in specialized scenarios:
 
 - **Reduce** (e.g., to 1–2 seconds) for tests that want fail-fast behavior when a misbehaving handler would otherwise hold shutdown open.

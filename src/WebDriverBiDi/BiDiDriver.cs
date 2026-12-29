@@ -524,6 +524,11 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// </exception>
     /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the transport's connection is not obtained within <see cref="ITransportConfiguration.ConnectionLockTimeout"/>.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
+    /// <remarks>
+    /// Canceling <paramref name="cancellationToken"/> before the driver begins to stop leaves it started. Canceling it
+    /// later cuts short the wait for messages already received to be processed: the driver still stops, and this
+    /// method then throws. Errors collected during the session are not lost; a further call throws them.
+    /// </remarks>
     public virtual Task StopAsync(CancellationToken cancellationToken = default)
     {
         // Registration legality is derived entirely from the transport's State (registration re-opens
