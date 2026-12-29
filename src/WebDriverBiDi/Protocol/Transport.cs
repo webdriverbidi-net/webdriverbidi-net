@@ -1163,6 +1163,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// </summary>
     /// <returns>A task that represents the asynchronous dispose operation.</returns>
     /// <remarks>
+    /// Disposal waits for an operation that holds the connection lock, for no longer than
+    /// <see cref="ShutdownTimeout"/> or <see cref="ConnectionLockTimeout"/>, and then tears the session down
+    /// without it. Every command still pending is canceled.
+    /// <para/>
     /// Disposing a transport that is already disposed does nothing, as <see cref="IAsyncDisposable"/>
     /// requires. The teardown cannot simply be repeated: it releases resources that are then gone, and a
     /// second run would again wait, up to <see cref="ShutdownTimeout"/>, for an operation still holding the
@@ -1353,93 +1357,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         await this.AcquireConnectionLockForDisconnectAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Double-check the connection state after acquiring the semaphore to prevent
-            // race conditions where multiple threads pass the fast-path check simultaneously.
-            // If another thread has already disconnected, we can safely return.
-            if (this.State != TransportState.Connected)
-            {
-                this.ThrowIfCollectedExceptionsClaimed(throwCollectedExceptions);
-                return;
-            }
-
-            // Mark disconnected before performing teardown so that any
-            // re-entrant calls (e.g., from event handlers still executing
-            // during shutdown) see the transport as disconnected and
-            // short-circuit rather than attempting a redundant disconnect.
-            WebDriverBiDiEventSource.RaiseEvent.ConnectionClosing(this.ConnectionId, this.ActiveSessionId, this.TerminationReason);
-            this.State = TransportState.Disconnected;
-
-            // DisconnectAsync owns the shutdown, and we are about to await the completion
-            // of the receive data loop. We release any connection-loss handler awaiting
-            // the lock.
-            this.disconnectOwnedSignal.TrySetResult(1);
-
-            // Close the pending command collection to further addition of commands,
-            // and stop the connection from receiving further communication traffic.
-            await this.PendingCommands.CloseAsync().ConfigureAwait(false);
-            try
-            {
-                await this.Connection.StopAsync(cancellationToken).ConfigureAwait(false);
-
-                using CancellationTokenSource timeoutCancelTokenSource = new();
-                Task timeoutTask = TimeoutUtilities.DelayAsync(this.TimeProvider, this.ShutdownTimeout, timeoutCancelTokenSource.Token);
-                bool shutdownTimedOut = false;
-
-                // Mark the incoming message queue as closed for writing, indicating
-                // no further messages will be written to the queue. Existing messages
-                // currently in the queue, however should still be processed. Then,
-                // wait for the incoming message queue to consume the remaining messages
-                // already in the queue. Note that having all items consumed from the
-                // queue does not imply that processing of all items has completed; that
-                // must be awaited separately. Closing the queue tolerates a queue already
-                // closed by a remote disconnect or connection error that raced with this call.
-                this.session.CloseMessageQueue();
-                Task messageQueueReaderCompleteTask = await Task.WhenAny(this.session.QueueReadCompletionTask, timeoutTask).ConfigureAwait(false);
-                if (messageQueueReaderCompleteTask != this.session.QueueReadCompletionTask)
-                {
-                    shutdownTimedOut = true;
-                    await this.LogAsync("Timed out waiting for the message queue to empty during shutdown", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
-                }
-
-                // Clear the pending command collection. This will also cancel any tasks
-                // associated with the remaining pending commands. Then wait for the
-                // message processor to complete processing of the messages received from
-                // the message queue, but with a timeout to prevent hanging if an
-                // in-process event handler is stuck.
-                this.PendingCommands.Clear();
-                Task messageQueueProcessingTask = this.session.MessageQueueProcessingTask;
-                Task messageProcessingShutdownCompletedTask = await Task.WhenAny(messageQueueProcessingTask, timeoutTask).ConfigureAwait(false);
-                if (messageProcessingShutdownCompletedTask != messageQueueProcessingTask)
-                {
-                    shutdownTimedOut = true;
-                    await this.LogAsync("Timed out waiting for message processing to complete during shutdown", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
-                }
-
-                if (!shutdownTimedOut)
-                {
-                    timeoutCancelTokenSource.Cancel();
-                }
-
-                this.session.RaiseMessageStatisticsEvent(this.ConnectionId);
-                await this.LogAsync("Transport disconnected", WebDriverBiDiLogLevel.Info).ConfigureAwait(false);
-
-                this.ThrowIfCollectedExceptionsClaimed(throwCollectedExceptions);
-            }
-            finally
-            {
-                // Closing the queue and clearing the pending commands must happen even when the
-                // Connection.StopAsync method throws (which could happen for a custom Connection
-                // implementation). Both of these statements are no-ops if the try block completed
-                // successfully, allowing a subsequent ConnectAsync to not wait for the full shutdown
-                // timeout before reconnecting.
-                this.session.CloseMessageQueue();
-                this.PendingCommands.Clear();
-
-                // The session is over however the stop went, so the events that close it out are raised here,
-                // pairing the ConnectionClosing raised above and the TransportStarted raised when it began.
-                WebDriverBiDiEventSource.RaiseEvent.ConnectionClosed(this.ConnectionId, this.ActiveSessionId);
-                WebDriverBiDiEventSource.RaiseEvent.TransportStopped(this.ConnectionId, this.ActiveSessionId, this.TerminationReason);
-            }
+            await this.TearDownSessionAsync(throwCollectedExceptions, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -1490,7 +1408,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // and a disconnect finds nothing left to do. The wait is bounded by ShutdownTimeout so a
         // pathological disposal from code the lock holder itself invoked (such as a synchronous
         // log observer) degrades to a logged, time-bounded wait rather than a deadlock; on timeout,
-        // disposal proceeds without the serialization, which is safe because the lock itself is
+        // disposal proceeds without the serialization, and must not wait for the lock again. That is
+        // safe because only one caller can end the connected state, and because the lock itself is
         // never disposed (see below). The wait goes through AcquireConnectionLockAsync,
         // which is also bounded by ConnectionLockTimeout and reports that bound as a
         // WebDriverBiDiTimeoutException rather than a cancellation; when that timeout is the
@@ -1499,6 +1418,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // Letting it escape would abandon the teardown below and leave the connection and
         // the semaphore undisposed, with no second attempt possible because disposal has
         // already been recorded.
+        bool isLockAvailable = true;
         using (CancellationTokenSource lockWaitCancellationTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.TimeProvider, this.ShutdownTimeout))
         {
             try
@@ -1508,6 +1428,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             }
             catch (Exception ex) when (ex is OperationCanceledException or WebDriverBiDiTimeoutException)
             {
+                isLockAvailable = false;
                 await this.LogAsync("Timed out waiting for an in-progress connection operation to complete during disposal", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
             }
         }
@@ -1516,7 +1437,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             try
             {
-                await this.DisconnectAsync(false).ConfigureAwait(false);
+                Task disconnectTask = isLockAvailable ? this.DisconnectAsync(false) : this.TearDownSessionAsync(false, CancellationToken.None);
+                await disconnectTask.ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -1527,10 +1449,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             // If we lost our connection, we still need to wait for delivered messages to
             // be processed. HandleConnectionDisconnectionAsync closes the queue, but does
-            // not wait for message processing.
+            // not wait for message processing. A disconnect that never finished has not
+            // closed it, and its reader would otherwise wait for messages forever.
+            this.session.CloseMessageQueue();
             await this.WaitForMessageProcessingCompletionAsync(TimeoutUtilities.GetRemainingTimeout(this.ShutdownTimeout, this.TimeProvider.GetElapsedTime(disposalTimestamp)), "Timed out waiting for message processing to complete during disposal").ConfigureAwait(false);
         }
 
+        // Whichever way the session ended, nothing can answer a command still pending, so end its wait here.
+        await this.PendingCommands.CloseAsync().ConfigureAwait(false);
+        this.PendingCommands.Clear();
         this.PendingCommands.Dispose();
         this.connectionDataReceivedObserver.Dispose();
         this.connectionErrorObserver.Dispose();
@@ -1973,6 +1900,108 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         return Task.CompletedTask;
     }
 
+    // Moves from Connected to Disconnected as one step, so that only one caller tears a session down, even when
+    // disposal does so without the connection lock.
+    private bool TryEndConnectedState()
+    {
+        return Interlocked.CompareExchange(ref this.transportStateValue, (int)TransportState.Disconnected, (int)TransportState.Connected) == (int)TransportState.Connected;
+    }
+
+    /// <summary>
+    /// Ends the connected session. The caller holds the connection lock, except for a disposal that gave up
+    /// waiting for it.
+    /// </summary>
+    /// <param name="throwCollectedExceptions"><see langword="true"/> to throw any collected exceptions; otherwise, <see langword="false"/>.</param>
+    /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
+    /// <returns>A task that represents the asynchronous teardown.</returns>
+    private async Task TearDownSessionAsync(bool throwCollectedExceptions, CancellationToken cancellationToken)
+    {
+        // Mark disconnected before performing teardown so that any
+        // re-entrant calls (e.g., from event handlers still executing
+        // during shutdown) see the transport as disconnected and
+        // short-circuit rather than attempting a redundant disconnect.
+        // If another thread has already disconnected, we can safely return.
+        if (!this.TryEndConnectedState())
+        {
+            this.ThrowIfCollectedExceptionsClaimed(throwCollectedExceptions);
+            return;
+        }
+
+        WebDriverBiDiEventSource.RaiseEvent.ConnectionClosing(this.ConnectionId, this.ActiveSessionId, this.TerminationReason);
+
+        // DisconnectAsync owns the shutdown, and we are about to await the completion
+        // of the receive data loop. We release any connection-loss handler awaiting
+        // the lock.
+        this.disconnectOwnedSignal.TrySetResult(1);
+
+        // Close the pending command collection to further addition of commands,
+        // and stop the connection from receiving further communication traffic.
+        await this.PendingCommands.CloseAsync().ConfigureAwait(false);
+        try
+        {
+            await this.Connection.StopAsync(cancellationToken).ConfigureAwait(false);
+
+            using CancellationTokenSource timeoutCancelTokenSource = new();
+            Task timeoutTask = TimeoutUtilities.DelayAsync(this.TimeProvider, this.ShutdownTimeout, timeoutCancelTokenSource.Token);
+            bool shutdownTimedOut = false;
+
+            // Mark the incoming message queue as closed for writing, indicating
+            // no further messages will be written to the queue. Existing messages
+            // currently in the queue, however should still be processed. Then,
+            // wait for the incoming message queue to consume the remaining messages
+            // already in the queue. Note that having all items consumed from the
+            // queue does not imply that processing of all items has completed; that
+            // must be awaited separately. Closing the queue tolerates a queue already
+            // closed by a remote disconnect or connection error that raced with this call.
+            this.session.CloseMessageQueue();
+            Task messageQueueReaderCompleteTask = await Task.WhenAny(this.session.QueueReadCompletionTask, timeoutTask).ConfigureAwait(false);
+            if (messageQueueReaderCompleteTask != this.session.QueueReadCompletionTask)
+            {
+                shutdownTimedOut = true;
+                await this.LogAsync("Timed out waiting for the message queue to empty during shutdown", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+            }
+
+            // Clear the pending command collection. This will also cancel any tasks
+            // associated with the remaining pending commands. Then wait for the
+            // message processor to complete processing of the messages received from
+            // the message queue, but with a timeout to prevent hanging if an
+            // in-process event handler is stuck.
+            this.PendingCommands.Clear();
+            Task messageQueueProcessingTask = this.session.MessageQueueProcessingTask;
+            Task messageProcessingShutdownCompletedTask = await Task.WhenAny(messageQueueProcessingTask, timeoutTask).ConfigureAwait(false);
+            if (messageProcessingShutdownCompletedTask != messageQueueProcessingTask)
+            {
+                shutdownTimedOut = true;
+                await this.LogAsync("Timed out waiting for message processing to complete during shutdown", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+            }
+
+            if (!shutdownTimedOut)
+            {
+                timeoutCancelTokenSource.Cancel();
+            }
+
+            this.session.RaiseMessageStatisticsEvent(this.ConnectionId);
+            await this.LogAsync("Transport disconnected", WebDriverBiDiLogLevel.Info).ConfigureAwait(false);
+
+            this.ThrowIfCollectedExceptionsClaimed(throwCollectedExceptions);
+        }
+        finally
+        {
+            // Closing the queue and clearing the pending commands must happen even when the
+            // Connection.StopAsync method throws (which could happen for a custom Connection
+            // implementation). Both of these statements are no-ops if the try block completed
+            // successfully, allowing a subsequent ConnectAsync to not wait for the full shutdown
+            // timeout before reconnecting.
+            this.session.CloseMessageQueue();
+            this.PendingCommands.Clear();
+
+            // The session is over however the stop went, so the events that close it out are raised here,
+            // pairing the ConnectionClosing raised above and the TransportStarted raised when it began.
+            WebDriverBiDiEventSource.RaiseEvent.ConnectionClosed(this.ConnectionId, this.ActiveSessionId);
+            WebDriverBiDiEventSource.RaiseEvent.TransportStopped(this.ConnectionId, this.ActiveSessionId, this.TerminationReason);
+        }
+    }
+
     // Called with the connection lock held.
     private void BeginSend()
     {
@@ -2212,16 +2241,13 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // Only process if we were connected (or thought we were).
             // If we're still in DisconnectAsync, we'll run after it releases the lock,
             // so we'll see the correct post-connect state.
-            if (this.State != TransportState.Connected)
-            {
-                // DisconnectAsync hasn't set it yet, or we're already disconnected
-                return;
-            }
-
-            // Mark the transport as disconnected so that subsequent SendCommandAsync
+            // Marking the transport as disconnected makes subsequent SendCommandAsync
             // calls fail immediately rather than queuing commands that can never
             // receive a response.
-            this.State = TransportState.Disconnected;
+            if (!this.TryEndConnectedState())
+            {
+                return;
+            }
 
             // Close the pending command collection and fail the in-flight commands that can no longer
             // be answered. A command whose reply is already queued is left for the reader to complete:

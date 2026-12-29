@@ -4765,7 +4765,7 @@ public class TransportTests
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
         int writeCount = 0;
-        BlockedWriteConnection connection = new() { ThrowOnFirstStop = throwOnFirstStop };
+        FirstStopConnection connection = new() { ThrowOnFirstStop = throwOnFirstStop };
         connection.WriteHandler = async cancellationToken =>
         {
             Interlocked.Increment(ref writeCount);
@@ -4826,6 +4826,78 @@ public class TransportTests
 
         Assert.Equal(TransportState.Disconnected, transport.State);
         await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await blockedSend);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(60000)]
+    public async Task TestDisposeTearsDownSessionWhenSendCannotBeInterrupted(int connectionLockTimeoutMilliseconds)
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource releaseWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestTimeProvider timeProvider = new();
+        TestReceiveLoopWebSocketConnection connection = new();
+        TestTransport transport = new(connection, timeProvider)
+        {
+            ConnectionLockTimeout = TimeSpan.FromMilliseconds(connectionLockTimeoutMilliseconds),
+        };
+        await transport.ConnectAsync("ws://localhost", testCancellationToken);
+        Command unansweredCommand = await transport.SendCommandAsync(new TestCommandParameters("module.unanswered"), testCancellationToken);
+
+        // The write ignores its token, as a custom connection's can, so stopping the connection does not end it.
+        connection.WriteHandler = _ => releaseWrite.Task;
+        Task<Command> blockedSend = transport.SendCommandAsync(new TestCommandParameters("module.blocked"), testCancellationToken);
+        try
+        {
+            Task disposeTask = transport.DisposeAsync().AsTask();
+            await timeProvider.AdvanceUntilCompletedAsync(disposeTask, transport.ShutdownTimeout + TimeSpan.FromMilliseconds(1), testCancellationToken);
+            await disposeTask;
+
+            Assert.Equal(TransportState.Disconnected, transport.State);
+            Assert.False(connection.IsActive);
+            Assert.True(unansweredCommand.IsCanceled);
+            Assert.False(blockedSend.IsCompleted);
+        }
+        finally
+        {
+            releaseWrite.TrySetResult();
+        }
+
+        // The send still releases the lock cleanly, and its command was ended by the disposal.
+        Command blockedCommand = await blockedSend.WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+        Assert.True(blockedCommand.IsCanceled);
+    }
+
+    [Fact]
+    public async Task TestDisposeEndsPendingCommandsWhenDisconnectNeverFinishes()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource releaseStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestTimeProvider timeProvider = new();
+        FirstStopConnection connection = new() { FirstStopBarrier = releaseStop.Task };
+        TestTransport transport = new(connection, timeProvider);
+        await transport.ConnectAsync("ws://localhost", testCancellationToken);
+        Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), testCancellationToken);
+        Task disconnectTask = transport.DisconnectAsync(testCancellationToken);
+        try
+        {
+            Assert.Equal(TransportState.Disconnected, transport.State);
+            Assert.False(command.IsCanceled);
+
+            Task disposeTask = transport.DisposeAsync().AsTask();
+            await timeProvider.AdvanceUntilCompletedAsync(disposeTask, transport.ShutdownTimeout + TimeSpan.FromMilliseconds(1), testCancellationToken);
+            await disposeTask;
+            Assert.True(command.IsCanceled);
+        }
+        finally
+        {
+            releaseStop.TrySetResult();
+        }
+
+        // Only that the disconnect ends matters here: it resumes over a connection already disposed.
+        await Task.WhenAny(disconnectTask).WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+        _ = disconnectTask.Exception;
     }
 
     [Fact]
@@ -7101,15 +7173,22 @@ public class TransportTests
     }
 
     /// <summary>
-    /// A connection whose first stop can be made to fail.
+    /// A connection whose first stop can be made to fail, or to wait.
     /// </summary>
-    private sealed class BlockedWriteConnection : TestReceiveLoopWebSocketConnection
+    private sealed class FirstStopConnection : TestReceiveLoopWebSocketConnection
     {
         public bool ThrowOnFirstStop { get; set; }
+
+        public Task? FirstStopBarrier { get; set; }
 
         protected override async Task StopConnectionAsync(CancellationToken cancellationToken)
         {
             await base.StopConnectionAsync(cancellationToken);
+            if (this.FirstStopBarrier is not null && this.StopCallCount == 1)
+            {
+                await this.FirstStopBarrier;
+            }
+
             if (this.ThrowOnFirstStop && this.StopCallCount == 1)
             {
                 throw new InvalidOperationException("Simulated stop failure");
