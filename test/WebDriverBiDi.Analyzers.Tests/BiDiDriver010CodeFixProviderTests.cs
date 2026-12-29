@@ -543,4 +543,40 @@ public class BiDiDriver010CodeFixProviderTests
         Assert.Equal("driver.Session.StatusAsync().ConfigureAwait(false)", awaitExpression.Expression.ToString());
         Assert.IsType<ExpressionStatementSyntax>(awaitExpression.Parent);
     }
+
+    /// <summary>
+    /// Tests that no fix is offered inside a statement that cannot hold an <c>await</c>, and that one is offered in an
+    /// <c>async</c> lambda written there.
+    /// </summary>
+    /// <param name="statement">The statement that holds the command.</param>
+    /// <param name="actionCount">The number of fixes offered.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("lock (this) { driver.Session.StatusAsync(); }", 0)]
+    [InlineData("unsafe { driver.Session.StatusAsync(); }", 0)]
+    [InlineData("lock (this) { Func<Task> send = async () => { driver.Session.StatusAsync(); await Task.Yield(); }; }", 1)]
+    public async Task FireAndForgetInStatementThatCannotAwait_OffersNoCodeAction(string statement, int actionCount)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        await Task.Yield();
+                        {{statement}}
+                    }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        Assert.Equal(actionCount, actions.Count);
+    }
 }

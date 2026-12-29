@@ -5,6 +5,7 @@
 
 namespace WebDriverBiDi.Analyzers;
 
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -438,7 +439,7 @@ internal static class CodeFixHelpers
     /// <summary>
     /// Determines whether <c>await</c> is legal at a node: the nearest enclosing function is
     /// <c>async</c>, or the node is in a top-level statement (for which the compiler generates an
-    /// asynchronous entry point).
+    /// asynchronous entry point), and no <c>lock</c> or <c>unsafe</c> statement stands in between.
     /// </summary>
     /// <param name="node">The node at which an <c>await</c> would be inserted.</param>
     /// <returns><see langword="true"/> if <c>await</c> is legal there; otherwise <see langword="false"/>.</returns>
@@ -465,6 +466,8 @@ internal static class CodeFixHelpers
                 or AccessorDeclarationSyntax
                 or PropertyDeclarationSyntax
                 or IndexerDeclarationSyntax
+                or LockStatementSyntax
+                or UnsafeStatementSyntax
                 or GlobalStatementSyntax);
 
         return enclosingMember switch
@@ -477,8 +480,9 @@ internal static class CodeFixHelpers
             GlobalStatementSyntax => true,
 
             // A member that cannot be async: an expression-bodied property or indexer, an accessor, a
-            // constructor, a finalizer, or an operator. Inserting await here would replace the reported
-            // problem with CS4033, so no fix is offered.
+            // constructor, a finalizer, or an operator; or a statement that cannot hold an await, a lock or an
+            // unsafe block. Inserting await here would replace the reported problem with a compile error (CS4033,
+            // CS1996, CS4004), so no fix is offered.
             _ => false,
         };
     }
@@ -627,8 +631,9 @@ internal static class CodeFixHelpers
     /// The registration may use locals declared after the start — <c>CustomModule module = new(driver);</c>
     /// between <c>StartAsync</c> and <c>RegisterModule(module)</c> is the documented idiom — so every
     /// local declaration it depends on, transitively, moves with it; moving the registration alone
-    /// would put the use before the declaration (CS0841). A dependency that awaits something cannot
-    /// be moved before the start (it may need the started driver), and a registration that is the
+    /// would put the use before the declaration (CS0841). A dependency or a registration that awaits or
+    /// calls something asynchronous cannot be moved before the start (it may need the started driver), and a
+    /// registration that is the
     /// embedded statement of an if or a loop cannot be hoisted without making it unconditional, so
     /// no fix is offered in those cases.
     /// </para>
@@ -696,8 +701,9 @@ internal static class CodeFixHelpers
             return null;
         }
 
-        // A statement moved across a preprocessor directive would change which configuration compiles it.
-        if (block.ContainsDirectives)
+        // A statement moved across a preprocessor directive would change which configuration compiles it, and one that
+        // sends a command, for an argument of the registration say, needs the started driver.
+        if (block.ContainsDirectives || MayNeedStartedDriver(registrationStatement))
         {
             return null;
         }
@@ -707,7 +713,7 @@ internal static class CodeFixHelpers
         // Walk the statements between the start and the registration backwards, pulling in every
         // local declaration that a statement already being moved refers to by name, so that a
         // declaration's own dependencies are found in turn.
-        HashSet<string> referencedNames = new(GetReferencedNames(registrationStatement));
+        HashSet<string> referencedNames = new(GetReferencedNames(registrationStatement).Select(name => name.ValueText));
         int registrationIndex = block.Statements.IndexOf(registrationStatement);
         for (int index = registrationIndex - 1; index >= 0; index--)
         {
@@ -720,15 +726,15 @@ internal static class CodeFixHelpers
             if (candidate is LocalDeclarationStatementSyntax declaration
                 && declaration.Declaration.Variables.Any(variable => referencedNames.Contains(variable.Identifier.ValueText)))
             {
-                if (declaration.DescendantNodes().OfType<AwaitExpressionSyntax>().Any())
+                if (MayNeedStartedDriver(declaration))
                 {
                     return null;
                 }
 
                 statementsToMove.Insert(0, declaration);
-                referencedNames.UnionWith(GetReferencedNames(declaration));
+                referencedNames.UnionWith(GetReferencedNames(declaration).Select(name => name.ValueText));
             }
-            else if (WritesAnyOf(candidate, referencedNames))
+            else if (GetWrittenNames(candidate).Any(name => referencedNames.Contains(name.ValueText)))
             {
                 // A statement that stays behind but writes or declares a name the moved statements read — an
                 // assignment, an out or ref argument, or an out, pattern or deconstruction variable — would leave
@@ -741,31 +747,58 @@ internal static class CodeFixHelpers
         return statementsToMove;
     }
 
-    private static bool WritesAnyOf(StatementSyntax statement, HashSet<string> names)
+    /// <summary>
+    /// Gets the names of the variables code assigns, passes by <c>out</c> or <c>ref</c>, or declares inside an
+    /// expression: as an <c>out</c> or pattern variable, or in a deconstruction.
+    /// </summary>
+    /// <param name="scope">The code.</param>
+    /// <returns>The names, as they are written. The variables of a local declaration statement are not among them.</returns>
+    internal static IEnumerable<SyntaxToken> GetWrittenNames(SyntaxNode scope)
     {
-        foreach (SyntaxNode node in statement.DescendantNodes())
+        foreach (SyntaxNode node in scope.DescendantNodes())
         {
-            string? writtenName = node switch
+            if (node is SingleVariableDesignationSyntax designation)
             {
-                AssignmentExpressionSyntax { Left: IdentifierNameSyntax target } => target.Identifier.ValueText,
-                ArgumentSyntax { Expression: IdentifierNameSyntax target } argument
-                    when argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) || argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) => target.Identifier.ValueText,
-                SingleVariableDesignationSyntax designation => designation.Identifier.ValueText,
-                _ => null,
-            };
-
-            if (writtenName is not null && names.Contains(writtenName))
+                yield return designation.Identifier;
+            }
+            else if (node is IdentifierNameSyntax identifier && IsWritten(identifier))
             {
-                return true;
+                yield return identifier.Identifier;
             }
         }
-
-        return false;
     }
 
-    private static IEnumerable<string> GetReferencedNames(StatementSyntax statement)
+    /// <summary>
+    /// Gets every name code mentions.
+    /// </summary>
+    /// <param name="scope">The code.</param>
+    /// <returns>The names, as they are written.</returns>
+    internal static IEnumerable<SyntaxToken> GetReferencedNames(SyntaxNode scope)
     {
-        return statement.DescendantNodes().OfType<IdentifierNameSyntax>().Select(identifier => identifier.Identifier.ValueText);
+        return scope.DescendantNodes().OfType<IdentifierNameSyntax>().Select(identifier => identifier.Identifier);
+    }
+
+    private static bool IsWritten(IdentifierNameSyntax identifier)
+    {
+        // A target of a deconstruction, (first, second) = ..., is written as the tuple around it is.
+        SyntaxNode target = identifier;
+        while (target.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax tuple })
+        {
+            target = tuple;
+        }
+
+        return target.Parent switch
+        {
+            AssignmentExpressionSyntax assignment => assignment.Left == target,
+            ArgumentSyntax argument => argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) || argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword),
+            _ => false,
+        };
+    }
+
+    private static bool MayNeedStartedDriver(StatementSyntax statement)
+    {
+        return statement.DescendantNodes().Any(node => node is AwaitExpressionSyntax
+            || (node is SimpleNameSyntax name && name.Identifier.ValueText.EndsWith("Async", StringComparison.Ordinal)));
     }
 
     private static async Task<Document> MoveBeforeStartAsync(

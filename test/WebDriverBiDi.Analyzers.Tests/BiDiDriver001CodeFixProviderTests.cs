@@ -1181,4 +1181,49 @@ public class BiDiDriver001CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that no fix is offered for a registration that sends a command, itself or through a declaration that would
+    /// move with it: the command needs the started driver.
+    /// </summary>
+    /// <param name="statements">The statements after the start.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("driver.RegisterModule(new CustomModule(driver, await driver.Session.StatusAsync()));")]
+    [InlineData("driver.RegisterModule(new CustomModule(driver, driver.Session.StatusAsync()));")]
+    [InlineData("driver.RegisterModule(new CustomModule(driver, driver.ExecuteCommandAsync<StatusCommandResult>(new StatusCommandParameters())));")]
+    [InlineData("Task pending = driver.Session.StatusAsync(); driver.RegisterModule(new CustomModule(driver, pending));")]
+    public async Task NoFixWhenRegistrationSendsACommand(string statements)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        await driver.StartAsync(url);
+                        {{statements}}
+                    }
+                }
+
+                public class CustomModule : Module
+                {
+                    public CustomModule(IBiDiModuleHost driver, object state)
+                        : base(driver)
+                    {
+                    }
+
+                    public override string ModuleName => "custom";
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode);
+    }
 }

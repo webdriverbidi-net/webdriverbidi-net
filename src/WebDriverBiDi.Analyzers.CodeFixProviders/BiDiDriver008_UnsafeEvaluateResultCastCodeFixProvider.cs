@@ -425,6 +425,29 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
             && SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(tested, cancellationToken).Symbol, declaredVariable);
     }
 
+    /// <summary>
+    /// Determines whether an <c>else</c> follows a statement directly, so that a bare <c>if</c> in the statement's place
+    /// would take it: the statement ends the unbraced body of an <c>if</c> that has one, itself or through other
+    /// unbraced bodies (<c>if (a) foreach (...) Use(...); else ...</c>).
+    /// </summary>
+    /// <param name="statement">The statement.</param>
+    /// <returns><see langword="true"/> if an <c>else</c> follows; otherwise, <see langword="false"/>.</returns>
+    private static bool IsFollowedByElse(StatementSyntax statement)
+    {
+        SyntaxNode child = statement;
+        while (child.Parent is ElseClauseSyntax or StatementSyntax and not BlockSyntax)
+        {
+            if (child.Parent is IfStatementSyntax { Else: not null } outerIf && outerIf.Statement == child)
+            {
+                return true;
+            }
+
+            child = child.Parent;
+        }
+
+        return false;
+    }
+
     private static async Task<Document> ConvertToPatternMatchingAsync(
         Document document,
         ExpressionSyntax conversion,
@@ -471,8 +494,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
                 isPattern,
                 SyntaxFactory.Block(SyntaxFactory.SingletonList(newStatement.WithoutLeadingTrivia().WithoutTrailingTrivia())));
 
-            // As the unbraced body of an if that has an else, a bare if would take that else for its own.
-            if (statement.Parent is IfStatementSyntax { Else: not null } outerIf && outerIf.Statement == statement)
+            if (IsFollowedByElse(statement))
             {
                 wrapped = SyntaxFactory.Block(wrapped).WithAdditionalAnnotations(Formatter.Annotation);
             }

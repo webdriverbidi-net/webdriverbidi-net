@@ -1259,14 +1259,21 @@ public class BiDiDriver009CodeFixProviderTests
     }
 
     /// <summary>
-    /// Tests that no fix is offered where moving the command would change which configuration compiles it, or leave a
-    /// read of the variable it assigns ahead of the assignment.
+    /// Tests that no fix is offered where moving the command would change which configuration compiles it, leave a read
+    /// of a variable it assigns or declares ahead of it, or change the value of a variable it reads.
     /// </summary>
     /// <param name="statements">The statements before the start.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Theory]
     [InlineData("\n#if true\nawait driver.Session.StatusAsync();\n#endif\n")]
     [InlineData("StatusCommandResult status; status = await driver.Session.StatusAsync(); Console.WriteLine(status);")]
+    [InlineData("StatusCommandResult status; int count; (status, count) = (await driver.Session.StatusAsync(), 1); Console.WriteLine(status);")]
+    [InlineData("(StatusCommandResult status, int count) = (await driver.Session.StatusAsync(), 1); Console.WriteLine(status);")]
+    [InlineData("Read(await driver.Session.StatusAsync(), out string message); Console.WriteLine(message);")]
+    [InlineData("string message; Read(await driver.Session.StatusAsync(), out message); Console.WriteLine(message);")]
+    [InlineData("StatusCommandParameters parameters = new(); await driver.Session.StatusAsync(parameters); parameters = new();")]
+    [InlineData("StatusCommandParameters parameters = new(); await driver.Session.StatusAsync(parameters); Replace(ref parameters);")]
+    [InlineData("StatusCommandParameters parameters = new(); int count; await driver.Session.StatusAsync(parameters); (parameters, count) = (new(), 1);")]
     public async Task CodeFix_WhereMovingChangesTheProgram_NotOffered(string statements)
     {
         string testCode = $$"""
@@ -1285,6 +1292,10 @@ public class BiDiDriver009CodeFixProviderTests
                         {{statements}}
                         await driver.StartAsync(url);
                     }
+
+                    private static void Read(StatusCommandResult status, out string message) => message = status.Message;
+
+                    private static void Replace(ref StatusCommandParameters parameters) => parameters = new StatusCommandParameters();
                 }
             }
             """;
@@ -1292,6 +1303,90 @@ public class BiDiDriver009CodeFixProviderTests
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(testCode);
     }
 
+    /// <summary>
+    /// Tests that a command that declares or assigns variables in an expression still moves when every use of them
+    /// follows the start.
+    /// </summary>
+    /// <param name="command">The command, with the reported part marked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("(StatusCommandResult status, int count) = (await {|#0:driver.Session.StatusAsync()|}, 1);")]
+    [InlineData("status = await {|#0:driver.Session.StatusAsync()|};")]
+    public async Task CodeFix_VariablesUsedOnlyAfterTheStart_Moves(string command)
+    {
+        string declaration = command.StartsWith("status", StringComparison.Ordinal) ? "StatusCommandResult status;" : "int unused;";
+        string movedCommand = command.Replace("{|#0:", string.Empty, StringComparison.Ordinal).Replace("|}", string.Empty, StringComparison.Ordinal);
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        {{declaration}}
+                        {{command}}
+                        Console.WriteLine(url);
+                        try
+                        {
+                            await driver.StartAsync(url);
+                            Console.WriteLine(status);
+                        }
+                        finally
+                        {
+                            await driver.StopAsync();
+                        }
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        BiDiDriver driver = new BiDiDriver();
+                        {{declaration}}
+                        Console.WriteLine(url);
+                        try
+                        {
+                            await driver.StartAsync(url);
+                            {{movedCommand}}
+                            Console.WriteLine(status);
+                        }
+                        finally
+                        {
+                            await driver.StopAsync();
+                        }
+                    }
+                }
+            }
+            """;
+
+        RealAssemblyCodeFixTest<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider> testState = new()
+        {
+            TestCode = testCode,
+            FixedCode = fixedCode,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("StatusAsync"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
 
     /// <summary>
     /// Tests that no fix is offered when the driver is started in the command's own statement, which
