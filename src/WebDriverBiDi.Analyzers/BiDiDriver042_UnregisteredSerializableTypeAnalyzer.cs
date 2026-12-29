@@ -237,7 +237,8 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
 
     private static bool IsDeclaredIn(INamedTypeSymbol type, Compilation compilation)
     {
-        return SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly);
+        // The compiler places a type that does not resolve in the project's own assembly, but nothing declares it.
+        return type.TypeKind != TypeKind.Error && SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly);
     }
 
     private sealed class LibraryTypes

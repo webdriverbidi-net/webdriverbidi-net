@@ -263,6 +263,56 @@ public class AnalyzerConventionTests
                 public override JsonTypeInfo? GetTypeInfo(Type type) => null;
             }
             """),
+        new("as operator with its type not yet typed", """
+            using WebDriverBiDi.Script;
+
+            class C
+            {
+                void M(EvaluateResult result)
+                {
+                    object success = result as ;
+                }
+            }
+            """),
+        new("using keyword typed just before a closing brace", """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            class C
+            {
+                async Task M(BiDiDriver driver)
+                {
+                    EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                    observer.StartCapturingTasks();
+                    await driver.DisposeAsync();
+                    { using }
+                }
+            }
+            """),
+        new("unresolved and missing types of a command's result and an event's payload", """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            class UnresolvedResultParameters : CommandParameters<NotAType>
+            {
+                public override string MethodName => "custom.unresolved";
+            }
+
+            class MissingResultParameters : CommandParameters<>
+            {
+                public override string MethodName => "custom.missing";
+            }
+
+            class C
+            {
+                void M(BiDiDriver driver)
+                {
+                    driver.RegisterEvent<NotAPayload>("custom.unresolved", info => Task.CompletedTask);
+                    driver.RegisterEvent<>("custom.missing", info => Task.CompletedTask);
+                }
+            }
+            """),
     ];
 
     /// <summary>

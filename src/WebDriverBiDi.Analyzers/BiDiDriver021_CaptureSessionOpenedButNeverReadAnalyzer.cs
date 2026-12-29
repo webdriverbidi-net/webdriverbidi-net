@@ -102,9 +102,10 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                     foreach (VariableDeclaratorSyntax variable in declaration.Variables)
                     {
                         // The type test comes first so that the escape walk is forced only by a
-                        // declaration that is actually an observer.
-                        ILocalSymbol localSymbol = (ILocalSymbol)semanticModel.GetDeclaredSymbol(variable)!;
-                        if (AnalyzerSymbolHelpers.IsLibraryTypeNamed(localSymbol.Type, "EventObserver")
+                        // declaration that is actually an observer. A declaration still being typed may
+                        // have no symbol.
+                        if (semanticModel.GetDeclaredSymbol(variable) is ILocalSymbol localSymbol
+                            && AnalyzerSymbolHelpers.IsLibraryTypeNamed(localSymbol.Type, "EventObserver")
                             && !escapedNames.Value.Contains(variable.Identifier.ValueText))
                         {
                             pendingStartCapturingTasks[variable.Identifier.ValueText] = null;

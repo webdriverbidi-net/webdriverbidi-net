@@ -164,9 +164,10 @@ internal static class DisposalStateWalker
             disposedStatus.Remove(variable.Identifier.ValueText);
 
             // The type test comes first so that the escape walk is forced only by a declaration that
-            // is actually a driver, as the sibling capture-session rules do.
-            ILocalSymbol localSymbol = (ILocalSymbol)semanticModel.GetDeclaredSymbol(variable)!;
-            if (rules.IsTrackedType(localSymbol.Type)
+            // is actually a driver, as the sibling capture-session rules do. A declaration still being typed
+            // may have no symbol.
+            if (semanticModel.GetDeclaredSymbol(variable) is ILocalSymbol localSymbol
+                && rules.IsTrackedType(localSymbol.Type)
                 && !untrackableNames.Value.Contains(variable.Identifier.ValueText)
                 && !tracker.ContainsGoto)
             {

@@ -86,9 +86,9 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
     {
         BinaryExpressionSyntax asExpression = (BinaryExpressionSyntax)context.Node;
 
-        // The right operand of 'as' binds as a type in any state of editing, to an error type if need be.
-        ITypeSymbol targetType = context.SemanticModel.GetTypeInfo(asExpression.Right).Type!;
-        if (!IsEvaluateResultDerivedType(targetType))
+        // The right operand has no type while it is still to be typed.
+        ITypeSymbol? targetType = context.SemanticModel.GetTypeInfo(asExpression.Right).Type;
+        if (targetType is null || !IsEvaluateResultDerivedType(targetType))
         {
             return;
         }
