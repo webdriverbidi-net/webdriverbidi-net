@@ -5,6 +5,8 @@
 
 namespace WebDriverBiDi.Chromium;
 
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using WebDriverBiDi.JsonConverters;
 
@@ -33,6 +35,20 @@ internal sealed class JsonObjectPayloadJsonConverter : JsonPayloadJsonConverter<
             throw new JsonException($"JSON for the payload must be an object, but was {reader.TokenType}");
         }
 
-        return base.Read(ref reader, typeToConvert, options);
+        // Only a reader of a sequence, whose text may be in several buffers, has a position.
+        if (reader.Position.GetObject() is not null)
+        {
+            return base.Read(ref reader, typeToConvert, options);
+        }
+
+        // Copying the text directly is faster than JsonDocument.ParseValue, which reads the object twice.
+        ref byte start = ref MemoryMarshal.GetReference(reader.ValueSpan);
+        long startIndex = reader.TokenStartIndex;
+
+        // The serializer reads a value to its end before it calls a converter, so this always succeeds.
+        reader.TrySkip();
+        byte[] json = new byte[reader.BytesConsumed - startIndex];
+        Unsafe.CopyBlockUnaligned(ref json[0], ref start, (uint)json.Length);
+        return new JsonPayload<ReceivedDataDictionary>(json, ValueConverter);
     }
 }

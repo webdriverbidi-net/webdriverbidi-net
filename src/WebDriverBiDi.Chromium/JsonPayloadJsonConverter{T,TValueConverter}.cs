@@ -17,13 +17,16 @@ using System.Text.Json.Serialization;
 internal class JsonPayloadJsonConverter<T, TValueConverter> : JsonConverter<JsonPayload<T>>
     where TValueConverter : JsonConverter<T>, new()
 {
-    private static readonly TValueConverter ValueConverter = new();
-
     /// <summary>
     /// Gets a value indicating whether the converter reads a JSON <c>null</c>, which is a value like any other here,
     /// and not the same as an absent one.
     /// </summary>
     public override bool HandleNull => true;
+
+    /// <summary>
+    /// Gets the converter that decodes the value.
+    /// </summary>
+    protected static TValueConverter ValueConverter { get; } = new();
 
     /// <summary>
     /// Copies the text of a JSON value to a <see cref="JsonPayload{T}"/>.
