@@ -24,7 +24,6 @@ public class WebDriverBiDiJsonSerializerContextTests
     private const string PointerMoveOriginMember = "PointerMoveAction.SerializableOrigin";
     private const string WheelScrollOriginMember = "WheelScrollAction.SerializableOrigin";
     private const string LocalArgumentValueMember = "LocalArgumentValue.SerializableValue";
-    private const string PrintPageRangesMember = "PrintCommandParameters.SerializablePageRanges";
     private const string VirtualWalletResponseMember = "SetVirtualWalletBehaviorCommandParameters.Response";
 
     // Every shape the library sends whose serialization the source-generated context cannot settle from declared
@@ -983,7 +982,7 @@ public class WebDriverBiDiJsonSerializerContextTests
                 parameters.PageRanges.AddRange(pageRanges);
                 return parameters;
             },
-            [PrintPageRangesMember]);
+            []);
     }
 
     /// <summary>

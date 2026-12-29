@@ -274,6 +274,7 @@ using WebDriverBiDi.WebExtension;
 [JsonSerializable(typeof(Locator))]
 [JsonSerializable(typeof(MediaTrackConstraints))]
 [JsonSerializable(typeof(NavigateCommandParameters))]
+[JsonSerializable(typeof(PageRange))]
 [JsonSerializable(typeof(PrintCommandParameters))]
 [JsonSerializable(typeof(PrintMarginParameters))]
 [JsonSerializable(typeof(PrintOrientation))]
