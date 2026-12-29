@@ -14,7 +14,7 @@ using WebDriverBiDi.Script;
 /// The JSON converter for <see cref="ScopeVariable"/>, which the protocol sends either as a remote value or as an
 /// object whose <c>type</c> gives the reason that there is no value.
 /// </summary>
-internal sealed class ScopeVariableJsonConverter : JsonConverter<ScopeVariable>
+public sealed class ScopeVariableJsonConverter : JsonConverter<ScopeVariable>
 {
     /// <summary>
     /// Deserializes a JSON object to a <see cref="ScopeVariable"/>.
