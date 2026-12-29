@@ -25,7 +25,7 @@
 # time, and the NuGet badge and package links in the READMEs are version-independent.
 #
 # Verification runs the local subset of the release gates: a Release build with -warnaserror, the
-# four unit test projects, and the documentation region validation. The coverage thresholds, the
+# six unit test projects, and the documentation region validation. The coverage thresholds, the
 # analyzer package layout check, and the compatibility, integration, and Windows matrices remain
 # CI's job and run again on the tag push.
 #
@@ -60,7 +60,7 @@ $PSNativeCommandUseErrorActionPreference = $false
 # -Help prints the header block above, matching the -h/--help behaviour of prep-release.sh.
 if ($Help) {
     Get-Content -LiteralPath $PSCommandPath |
-        Select-Object -Skip 1 -First 37 |
+        Select-Object -Skip 1 -First 38 |
         ForEach-Object { $_ -replace '^# ?', '' } |
         Write-Host
     exit 0

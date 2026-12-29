@@ -251,8 +251,12 @@ public static class RemoteValuesSamples
             RemoteValueType.Null or RemoteValueType.Undefined => null,
             // Value is null when the remote end sent the object or array by reference, without its
             // contents: a platform object, or a value beyond the serialization depth.
-            RemoteValueType.Object or RemoteValueType.Map => value.As<KeyValuePairCollectionRemoteValue>().Value?
-                .ToDictionary(kvp => kvp.Key.ToString() ?? "", kvp => ToObject(kvp.Value)),
+            RemoteValueType.Object => value.As<KeyValuePairCollectionRemoteValue>().Value?
+                .ToDictionary(kvp => (string)kvp.Key, kvp => ToObject(kvp.Value)),
+            // The keys of a Map can be values of any type, so its entries become a list of pairs.
+            RemoteValueType.Map => value.As<KeyValuePairCollectionRemoteValue>().Value?
+                .Select(kvp => new KeyValuePair<object?, object?>(kvp.Key is RemoteValue key ? ToObject(key) : kvp.Key, ToObject(kvp.Value)))
+                .ToList(),
             RemoteValueType.Array or RemoteValueType.Set => value.As<CollectionRemoteValue>().Value?
                 .Select(ToObject)
                 .ToList(),
@@ -262,17 +266,15 @@ public static class RemoteValuesSamples
     #endregion
 
     /// <summary>
-    /// Usage: convert RemoteValueDictionary to Dictionary.
+    /// Usage: convert a JavaScript object to Dictionary.
     /// </summary>
     public static void ToObjectUsage(EvaluateResultSuccess success)
     {
         #region ToObjectUsage
-        // Usage: convert RemoteValueDictionary to Dictionary<string, object>
-        if (success.Result.As<KeyValuePairCollectionRemoteValue>().Value is RemoteValueDictionary dict)
+        // Usage: convert a JavaScript object to Dictionary<string, object?>
+        if (ToObject(success.Result) is Dictionary<string, object?> flat)
         {
-            Dictionary<string, object?> flat = dict.ToDictionary(
-                kvp => kvp.Key.ToString() ?? "",
-                kvp => ToObject(kvp.Value));
+            Console.WriteLine($"{flat.Count} properties");
         }
         #endregion
     }

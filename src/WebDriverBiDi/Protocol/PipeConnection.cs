@@ -266,7 +266,7 @@ public class PipeConnection : Connection
     /// <remarks>
     /// <para>
     /// The message and the null terminator that frames it are written as a single operation, so that
-    /// cancellation cannot separate them. Written as two cancellable writes, a token canceled after the
+    /// cancellation cannot fall between them. Written as two cancellable writes, a token canceled after the
     /// first one completes would leave an unterminated message in the pipe; the remote end would then read
     /// that message and the next one as a single malformed message, and every message after it would be
     /// framed one boundary out of step. Nothing later in the session can repair that, and the caller
@@ -275,9 +275,10 @@ public class PipeConnection : Connection
     /// <para>
     /// The only cancellation that reaches this method is the stopping of the connection; a caller's
     /// cancellation is honored only before the send begins (see <see cref="Connection.SendDataAsync"/>).
-    /// Even stopping the connection is honored only up to the point the first byte is written, and not after
-    /// it: the flush that follows the write uses <see cref="CancellationToken.None"/>, because by then the
-    /// bytes are already committed to the stream.
+    /// Stopping the connection can interrupt a write that is blocked because the remote end is not reading, and
+    /// so leave part of a message in the pipe. A session started afterwards on the same pipe would be out of
+    /// step from its first message. The flush that follows the write uses <see cref="CancellationToken.None"/>,
+    /// because by then the bytes are already committed to the stream.
     /// </para>
     /// </remarks>
     protected virtual async Task WritePipeDataAsync(ReadOnlyMemory<byte> messageBuffer, CancellationToken cancellationToken = default)
@@ -312,8 +313,8 @@ public class PipeConnection : Connection
     /// <remarks>
     /// This is the counterpart of <see cref="ReadPipeDataAsync"/> for the outbound direction, and is the
     /// single point at which bytes reach the pipe. <see cref="WritePipeDataAsync"/> calls it exactly once
-    /// per message, with the message and its null terminator already assembled into one buffer, which is
-    /// what keeps cancellation from splitting a frame.
+    /// per message, with the message and its null terminator already assembled into one buffer, so that
+    /// cancellation cannot fall between them.
     /// </remarks>
     protected virtual async Task WriteToPipeAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken = default)
     {

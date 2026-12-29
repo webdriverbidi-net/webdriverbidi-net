@@ -573,16 +573,21 @@ public static class TestLoggerUsage
         // Before each test
         logger.StartLogging(driver);
 
-        // ... run test ...
-
-        // After each test
-        if (logger.HasErrors())
+        try
         {
-            logger.SaveToFile("MyTest");
-            throw new Exception("Test failed due to JavaScript errors");
-        }
+            // ... run test ...
 
-        logger.StopLogging();
+            // After each test
+            if (logger.HasErrors())
+            {
+                logger.SaveToFile("MyTest");
+                throw new Exception("Test failed due to JavaScript errors");
+            }
+        }
+        finally
+        {
+            logger.StopLogging();
+        }
         #endregion
     }
 }

@@ -49,13 +49,9 @@ public class CustomModule : Module
 // Command parameters (mutable - sent to browser)
 public class CustomCommandParameters : CommandParameters<CustomCommandResult>
 {
-    public CustomCommandParameters()
-        : base()  // Protocol method name
-    {
-    }
-
     public string CustomProperty { get; set; }
 
+    // Protocol method name
     public override string MethodName => "custom.myCommand";
 }
 

@@ -173,6 +173,25 @@ Conveniences over the protocol, from the `WebDriverBiDi.Extensions` package. Its
 - `InputBuilder` - Builds `input.performActions` sequences tick by tick, with `InputBuilderExtensions` for clicks, typing, chords, drag-and-drop, and scrolling; `Keys` names the special keys
 - `ScriptException` - Thrown when a script called through `CallFunctionAsync` throws
 
+### WebDriverBiDi.Chromium
+
+Chromium's own commands, events and fields, from the `WebDriverBiDi.Chromium` package. See the [Vendor Extensions guide](../articles/modules/vendor-extensions.md).
+
+**Namespaces:**
+- `WebDriverBiDi.Chromium.Cdp` - `CdpModule`, which sends Chrome DevTools Protocol commands and receives its events
+- `WebDriverBiDi.Chromium.BrowsingContext` - `ChromiumBrowsingContextModule`
+- `WebDriverBiDi.Chromium.Browser`, `WebDriverBiDi.Chromium.Network`, `WebDriverBiDi.Chromium.Storage` - Chromium's fields on standard commands, results and events
+
+### WebDriverBiDi.Firefox
+
+Firefox's own commands, events and fields, from the `WebDriverBiDi.Firefox` package. See the [Vendor Extensions guide](../articles/modules/vendor-extensions.md).
+
+**Namespaces:**
+- `WebDriverBiDi.Firefox.Debugging` - `DebuggingModule`, which debugs scripts
+- `WebDriverBiDi.Firefox.Profiler` - `ProfilerModule`, which records performance profiles
+- `WebDriverBiDi.Firefox.WebExtension` - `FirefoxWebExtensionModule`, and Firefox's fields on extension installation
+- `WebDriverBiDi.Firefox.BrowsingContext`, `WebDriverBiDi.Firefox.Session` - Firefox's fields on standard commands and results
+
 Locating, downloading and launching browsers is not part of these packages; the [Dramaturge.Browsers](https://www.nuget.org/packages/Dramaturge.Browsers) package, part of the Dramaturge automation library built on WebDriverBiDi.NET, provides it. See the [Browser Setup Guide](../articles/browser-setup.md).
 
 ## Using the API Reference
@@ -185,11 +204,13 @@ To generate the full API documentation locally:
 # Install DocFX if not already installed
 dotnet tool install -g docfx
 
-# Build the library and the logging and extensions packages in Release;
+# Build the library and the logging, extensions, Chromium and Firefox packages in Release;
 # docfx metadata reads the API surface from each one's bin/Release/netstandard2.0 directory
 dotnet build src/WebDriverBiDi/WebDriverBiDi.csproj --configuration Release
 dotnet build src/WebDriverBiDi.Logging/WebDriverBiDi.Logging.csproj --configuration Release
 dotnet build src/WebDriverBiDi.Extensions/WebDriverBiDi.Extensions.csproj --configuration Release
+dotnet build src/WebDriverBiDi.Chromium/WebDriverBiDi.Chromium.csproj --configuration Release
+dotnet build src/WebDriverBiDi.Firefox/WebDriverBiDi.Firefox.csproj --configuration Release
 
 # Compile the documentation code samples (every [!code-csharp] region must compile)
 dotnet build docs/code/WebDriverBiDi.DocSnippets.csproj --configuration Release

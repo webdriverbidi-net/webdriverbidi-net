@@ -34,7 +34,7 @@ namespace WebDriverBiDi;
 public interface IEventObserverErrorReporter
 {
     /// <summary>
-    /// Gets the callback used to report a late observer execution error.
+    /// Gets the callback used to report an error thrown by an event handler.
     /// </summary>
     Func<EventObserverErrorInfo, Task> EventObserverErrorReporter { get; }
 }

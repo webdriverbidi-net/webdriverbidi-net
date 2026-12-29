@@ -1192,7 +1192,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
-    /// Reports a late observer execution error to this transport's unhandled-error pipeline,
+    /// Reports an error thrown by an event handler to this transport's unhandled-error pipeline,
     /// optionally without raising <see cref="OnEventHandlerErrorOccurred"/>.
     /// </summary>
     /// <param name="errorInfo">The details of the observer failure.</param>

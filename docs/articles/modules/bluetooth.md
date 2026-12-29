@@ -169,17 +169,17 @@ Each pattern runs to completion: it simulates an adapter before any peripheral (
 
 | Browser | Support Level |
 |---------|---------------|
-| Chrome/Edge | ⚠️ Experimental (requires flags) |
+| Chrome/Edge | ⚠️ Experimental (may require a flag) |
 | Firefox | ❌ Not supported |
 | Safari | ❌ Not supported |
 
-**Note**: Bluetooth module support is experimental and requires specific browser flags to be enabled.
+**Note**: Bluetooth module support is experimental. Where Web Bluetooth is off by default, you must turn it on with a browser flag.
 
 ## Enabling Bluetooth Support
 
 ### Chrome/Edge
 
-The Bluetooth module requires Chromium's experimental web platform features, which are enabled by a browser command-line switch supplied when the browser process is started:
+The Bluetooth module needs Web Bluetooth. Where Chromium leaves it off by default, turn on experimental web platform features with a command-line switch when the browser process is started:
 
 ```text
 --enable-experimental-web-platform-features
@@ -203,10 +203,9 @@ This library does not launch browsers (see [Browser Setup](../browser-setup.md))
 **Problem**: Module throws "not supported" errors.
 
 **Solution**:
-- Check browser version (Chrome 90+ recommended)
-- Enable experimental web platform features
-- Use Chrome or Edge (Firefox/Safari not supported)
-- Launch browser with required flags
+- Use a current Chrome or Edge
+- If Web Bluetooth is off by default on your platform, enable experimental web platform features
+- Do not use Firefox or Safari, which do not support it
 
 ### Device Not Discovered
 

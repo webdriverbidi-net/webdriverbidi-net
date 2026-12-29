@@ -50,6 +50,11 @@ public class UserPromptHandler
     /// <summary>
     /// Gets or sets the type of prompt handler for file user prompts.
     /// </summary>
+    /// <remarks>
+    /// Both <see cref="UserPromptHandlerType.Accept"/> and <see cref="UserPromptHandlerType.Dismiss"/> dismiss the file
+    /// picker; <see cref="UserPromptHandlerType.Ignore"/> leaves it open. A behavior set with the
+    /// <c>browser.setFileDialogBehavior</c> command takes precedence over this property.
+    /// </remarks>
     [JsonPropertyName("file")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public UserPromptHandlerType? File { get; set; }

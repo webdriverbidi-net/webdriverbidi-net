@@ -462,7 +462,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     public virtual ITransportDiagnostics TransportDiagnostics => this.transport;
 
     /// <summary>
-    /// Gets the callback used to report late observer execution errors to the underlying transport.
+    /// Gets the callback used to report errors thrown by event handlers to the underlying transport.
     /// </summary>
     Func<EventObserverErrorInfo, Task> IEventObserverErrorReporter.EventObserverErrorReporter => this.ReportObservableEventObserverError;
 

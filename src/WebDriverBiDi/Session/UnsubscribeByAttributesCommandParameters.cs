@@ -11,6 +11,11 @@ using System.Text.Json.Serialization;
 /// Provides parameters for the session.unsubscribe command that cancel subscriptions by the event names they were
 /// made for.
 /// </summary>
+/// <remarks>
+/// Only global subscriptions are canceled. A subscription limited to browsing contexts or user contexts stays in
+/// effect, and must be canceled by its ID with <see cref="UnsubscribeByIdsCommandParameters"/>. The remote end rejects
+/// the command with an <c>invalid argument</c> error if any of the events has no global subscription.
+/// </remarks>
 public class UnsubscribeByAttributesCommandParameters : UnsubscribeCommandParameters
 {
     /// <summary>

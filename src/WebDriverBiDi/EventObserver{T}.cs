@@ -74,7 +74,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <param name="sequence">The sequence in which the observer is added to the observable event.</param>
     /// <param name="priority">The priority with which the observer will be executed relative to other observers.</param>
     /// <remarks>
-    /// The callback used to report late observer execution errors is deliberately not captured
+    /// The callback used to report handler errors is deliberately not captured
     /// here; it is read from <see cref="ObservableEvent{T}.ObserverErrorReporter"/> when a fault
     /// is actually reported, so that a reporter installed after this observer was added still
     /// applies to it.
@@ -268,9 +268,10 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// the session is left open for that waiter to continue receiving tasks.
     /// </description></item>
     /// <item><description>
-    /// If the array length is less than <paramref name="count"/>, the wait timed out — only the
-    /// tasks that arrived before the timeout are returned. The capture session remains active and
-    /// subsequent calls will continue collecting tasks.
+    /// If the array length is less than <paramref name="count"/>, the wait ended early, and only the
+    /// tasks that arrived before then are returned. Either it timed out, in which case the capture
+    /// session remains active and subsequent calls will continue collecting tasks, or
+    /// <see cref="StopCapturingTasks"/> ended the session while the method was waiting.
     /// </description></item>
     /// </list>
     /// </returns>
@@ -336,7 +337,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
     /// <remarks>
     /// <para>
-    /// A <see langword="false"/> return can arise from two distinct timeout conditions:
+    /// A <see langword="false"/> return can arise from three distinct conditions:
     /// </para>
     /// <list type="bullet">
     /// <item><description>
@@ -354,9 +355,13 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// observer-error pipeline. The same holds when <paramref name="cancellationToken"/> is cancelled
     /// while the handlers are running.
     /// </description></item>
+    /// <item><description>
+    /// <see cref="StopCapturingTasks"/> ended the capture session before <paramref name="count"/> events arrived.
+    /// The tasks captured before then are treated as in the first case.
+    /// </description></item>
     /// </list>
     /// <para>
-    /// If you need to distinguish between these two conditions, use
+    /// If you need to distinguish between these conditions, use
     /// <see cref="WaitForCapturedTasksAsync"/> to obtain the handler tasks and then await
     /// <see cref="Task.WhenAll(Task[])"/> with your own timeout handling.
     /// </para>
@@ -379,7 +384,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         CapturedTask[] capturedTasks = await this.WaitForCapturedTasksCoreAsync(count, timeout, cancellationToken).ConfigureAwait(false);
         if (capturedTasks.Length < count)
         {
-            // The capture phase timed out. The tasks it took are not handed to the caller, who learns only that the
+            // The capture phase timed out, or the session was stopped. The tasks it took are not handed to the caller, who learns only that the
             // wait failed, so they are given back to the observer-error pipeline.
             this.ReportUnreturnedTasks(capturedTasks, capturedTasks.Length);
             return false;
@@ -555,8 +560,8 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
 
             if (!isHandlerRunAsynchronously)
             {
-                // Notification waits for a synchronously-run handler, so no task reaches the
-                // capture buffer.
+                // Notification waits for a synchronously-run handler, so its task has completed by the
+                // time it reaches the capture buffer, and one that failed never reaches it.
                 await executingTask.ConfigureAwait(false);
             }
         }
@@ -648,7 +653,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <param name="count">The number of handler tasks to wait for.</param>
     /// <param name="timeout">How long to wait before giving up.</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that can be used to cancel the wait.</param>
-    /// <returns>The captured tasks, fewer than <paramref name="count"/> when the wait timed out.</returns>
+    /// <returns>The captured tasks, fewer than <paramref name="count"/> when the wait timed out or the capture session was stopped.</returns>
     /// <remarks>
     /// Taking a task from the capture buffer takes ownership of it, and that ownership passes on only to a caller
     /// who receives the task. A wait that ends by cancellation or disposal returns nothing, so every task it took is
@@ -691,7 +696,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         bool isCountedAsWaiting = true;
         try
         {
-            // Taking thesemaphore without waiting, and draining the buffer before waiting on it,
+            // Taking the semaphore without waiting, and draining the buffer before waiting on it,
             // makes the zero-timeout case return what is already in the buffer; a caller who
             // requests a cancel is still honored, because the token is tested before the fast
             // path and by every wait after it.

@@ -47,12 +47,20 @@ public class SubscribeCommandParameters : CommandParameters<SubscribeCommandResu
     /// <summary>
     /// Gets the list of browsing context IDs for which to subscribe to the specified events.
     /// </summary>
+    /// <remarks>
+    /// The two scopes are mutually exclusive: a command that names both browsing contexts and user contexts is
+    /// rejected by the remote end with an <c>invalid argument</c> error. Scope the command one way or the other.
+    /// </remarks>
     [JsonIgnore]
     public List<string> BrowsingContextIds { get; } = [];
 
     /// <summary>
     /// Gets the list of user context IDs for which to subscribe to the specified events.
     /// </summary>
+    /// <remarks>
+    /// The two scopes are mutually exclusive: a command that names both browsing contexts and user contexts is
+    /// rejected by the remote end with an <c>invalid argument</c> error. Scope the command one way or the other.
+    /// </remarks>
     [JsonIgnore]
     public List<string> UserContextIds { get; } = [];
 

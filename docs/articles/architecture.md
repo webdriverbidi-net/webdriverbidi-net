@@ -176,7 +176,7 @@ The `Connection` abstract class defines the contract for all transport implement
 **When to Use:**
 - Development and debugging scenarios
 - Remote browser control
-- Multiple clients connecting to the same browser
+- Multiple clients connecting to the same browser (Firefox allows one session at a time)
 - Browser launched separately from your application
 - Cross-machine communication
 
@@ -243,7 +243,7 @@ The `ConnectionKind` enum identifies which transport mechanism is being used (`W
 |--------|-----------|-------|
 | **Latency** | Moderate (TCP overhead) | Lower (direct IPC) |
 | **Remote Access** | ✓ Yes | ✗ No (same machine only) |
-| **Multi-Client** | ✓ Yes | ✗ No (single client) |
+| **Multi-Client** | ✓ Yes (not Firefox) | ✗ No (single client) |
 | **Process Coupling** | Loose | Tight |
 | **Debugging** | Easy (can inspect traffic) | Moderate |
 | **Platform Support** | Universal | Universal |

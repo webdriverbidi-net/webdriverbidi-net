@@ -297,7 +297,7 @@ public static class NetworkModuleSamples
                 parameters.Headers = new List<Header>();
                 foreach (ReadOnlyHeader readOnlyHeader in e.Request.Headers)
                 {
-                    parameters.Headers.Add(new Header(readOnlyHeader.Name, readOnlyHeader.Value.Value));
+                    parameters.Headers.Add(new Header(readOnlyHeader.Name, readOnlyHeader.Value));
                 }
                 parameters.Headers.Add(new Header("X-Custom-Header", "MyValue"));
 
@@ -472,7 +472,7 @@ public static class NetworkModuleSamples
                 parameters.Headers = new List<Header>();
                 foreach (ReadOnlyHeader readOnlyHeader in e.Request.Headers)
                 {
-                    parameters.Headers.Add(new Header(readOnlyHeader.Name, readOnlyHeader.Value.Value));
+                    parameters.Headers.Add(new Header(readOnlyHeader.Name, readOnlyHeader.Value));
                 }
 
                 // Add authorization header

@@ -833,10 +833,6 @@ public static class EventObserverSamples
         SubscribeCommandParameters subscribe =
             new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName);
         await driver.Session.SubscribeAsync(subscribe);
-
-        // ✅ Also acceptable: Subscribe then add observer (but less clear)
-        await driver.Session.SubscribeAsync(subscribe);
-        driver.Log.OnEntryAdded.AddObserver(handler);
         #endregion
     }
 

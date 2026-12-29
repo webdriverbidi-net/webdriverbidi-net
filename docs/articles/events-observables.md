@@ -427,6 +427,8 @@ You can limit subscriptions to specific contexts:
 
 [!code-csharp[Unsubscribe by Event Names](../code/events-observables/SubscribeSamples.cs#UnsubscribebyEventNames)]
 
+Unsubscribing by event name cancels only global subscriptions. Cancel a subscription limited to browsing contexts or user contexts by its ID; the browser rejects an event name that has no global subscription with an `invalid argument` error.
+
 ## Event Synchronization
 
 The `EventObserver<T>` class provides a capture API for synchronizing with events.
@@ -549,7 +551,7 @@ This method waits, in order, for:
 **Note**: The single `timeout` argument is a budget for *both* phases: whatever time remains after the
 events arrive is the time allowed for the handlers to finish. A `false` return therefore means either that
 fewer than the requested number of events arrived, or that all events arrived but one or more handlers had
-not finished before the budget was exhausted; if you need to tell these apart, use
+not finished before the budget was exhausted, or that `StopCapturingTasks` ended the session while the method was waiting; if you need to tell these apart, use
 `WaitForCapturedTasksAsync` and await the returned tasks with your own timeout handling. Pass
 `Timeout.InfiniteTimeSpan` to wait indefinitely for both phases.
 
@@ -653,7 +655,7 @@ The recommended order is to add observers first, then subscribe through the Sess
 
 **Why Add Observers First?**
 
-While both orders work, adding observers before subscribing ensures your handlers are ready before the browser starts sending events. This is especially important when:
+Adding observers before subscribing ensures your handlers are ready before the browser starts sending events. In the other order, events that arrive before the observer is added are missed, and analyzer rule [BIDI044](advanced/analyzers.md#available-analyzers) warns about it. The order matters most when:
 - Setting up multiple observers
 - The browser might send events immediately after subscription
 - You want predictable initialization order

@@ -164,8 +164,7 @@ choice rather than an oversight. `validate-doc-regions.sh` fails on any unmarked
 
 Two places cannot use a region reference at all, and have rules of their own.
 
-The READMEs packed into the NuGet packages (the repository `README.md` and every `src/*/README.md`) are
-rendered by nuget.org, which knows nothing of DocFX, so their samples are written out in full. Each fence names the region it mirrors on the line above it,
+The READMEs packed into the NuGet packages (`src/*/README.md`) are rendered by nuget.org, which knows nothing of DocFX, so their samples are written out in full. Each fence names the region it mirrors on the line above it,
 `<!-- readme-csharp: docs/code/PackageReadmeSamples.cs#RegionName -->` (the path is relative to the
 repository root, because a package's reader has only the README). `validate-doc-regions.sh` then compares
 the fence with that region, ignoring indentation and line breaks, and checks that every `using` directive
@@ -256,7 +255,7 @@ To customize the appearance:
 
 1. Edit the existing custom template in `templates/webdriverbidi/` (it is already referenced from `docfx.json`)
 2. Add a further template directory to the `template` array in `docfx.json` if you need a separate one
-3. See [DocFX templating docs](https://dotnet.github.io/docfx/tutorial/howto_customize_docfx_flavored_markdown.html)
+3. See [DocFX templating docs](https://dotnet.github.io/docfx/docs/template.html)
 
 ## Publishing
 

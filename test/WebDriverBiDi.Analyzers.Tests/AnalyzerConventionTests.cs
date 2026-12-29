@@ -456,7 +456,7 @@ public class AnalyzerConventionTests
     public void EveryAnalyzerIsDiscovered()
     {
         ImmutableArray<DiagnosticAnalyzer> analyzers = CreateAllAnalyzers();
-        Assert.True(analyzers.Length >= 28, $"Expected the full analyzer package, found {analyzers.Length}.");
+        Assert.True(analyzers.Length >= 40, $"Expected the full analyzer package, found {analyzers.Length}.");
 
         IEnumerable<string> ids = analyzers.SelectMany(analyzer => analyzer.SupportedDiagnostics).Select(descriptor => descriptor.Id).Distinct();
         Assert.Contains("BIDI001", ids);

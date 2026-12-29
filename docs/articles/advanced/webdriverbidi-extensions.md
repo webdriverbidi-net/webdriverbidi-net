@@ -9,7 +9,7 @@ The core `WebDriverBiDi` package mirrors the protocol: each command takes a para
 - **Extension methods** on the modules send one command, or a short fixed sequence, and return natural .NET types.
 - **`InputBuilder`** assembles `input.performActions` sequences.
 
-Every type and method lives in the namespace of the module it belongs with, such as `WebDriverBiDi.BrowsingContext` and `WebDriverBiDi.Network`, so no extra `using` directive is needed.
+Every type and method lives in the namespace of the module it belongs with, such as `WebDriverBiDi.BrowsingContext` and `WebDriverBiDi.Input`, so no extra `using` directive is needed.
 
 Nothing here waits for page state, retries, or keeps state between calls; for that, see [Dramaturge](https://www.nuget.org/packages/Dramaturge), which also records network traffic as HAR files. For browsers to drive, see the [Browser Setup Guide](../browser-setup.md).
 

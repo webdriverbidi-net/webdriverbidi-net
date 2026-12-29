@@ -20,7 +20,8 @@ public static class StorageKeyPartitionDescriptorExtensions
         /// <summary>
         /// Gets or sets a value indicating whether the partition is that of frames with an ancestor of another site. When
         /// <see langword="null"/>, commands that find cookies match both kinds of partition, and setting a cookie uses
-        /// <see langword="false"/>. Setting a cookie with this property also needs <c>SourceOrigin</c>.
+        /// <see langword="false"/>. Setting a cookie with this property also needs
+        /// <c>SourceOrigin</c>, or the cookie's own <c>PartitionKey</c>.
         /// </summary>
         public bool? HasCrossSiteAncestor
         {

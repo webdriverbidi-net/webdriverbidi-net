@@ -189,8 +189,8 @@ public class ErrorHandlingSamples
             // Subscribe to events with potentially failing handlers
             driver.Log.OnEntryAdded.AddObserver((e) =>
             {
-                // This runs on a separate thread
-                // If it throws, error is collected but never thrown
+                // This runs on the thread that delivers messages, not on yours
+                // If it throws, error is collected and thrown from StopAsync
                 ProcessLogEntry(e);
             });
 
@@ -732,7 +732,7 @@ public class ErrorHandlingSamples
             // If throws:
             //   Terminate mode: Exception thrown on next command
             //   Collect mode: Exception stored by the transport and thrown from StopAsync()
-            //   Ignore mode: Exception discarded
+            //   Ignore mode: Exception never thrown, only reported by driver.OnEventHandlerErrorOccurred
         });
 
         // ✅ Better: Handle exceptions within the handler

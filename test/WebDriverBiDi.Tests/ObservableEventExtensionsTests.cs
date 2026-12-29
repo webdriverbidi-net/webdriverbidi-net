@@ -261,9 +261,6 @@ public class ObservableEventExtensionsTests
         Assert.Equal("value", await result2.Task);
     }
 
-    /// <summary>
-    /// Minimal IObserver implementation driven by delegate callbacks for testing.
-    /// </summary>
     [Fact]
     public async Task TestSubscriptionCompletionEndsAfterOnCompleted()
     {
@@ -332,6 +329,9 @@ public class ObservableEventExtensionsTests
         Assert.Equal(0, testEventSource.TestObservableEvent.CurrentObserverCount);
     }
 
+    /// <summary>
+    /// Minimal IObserver implementation driven by delegate callbacks for testing.
+    /// </summary>
     private sealed class DelegateObserver<T> : IObserver<T>
     {
         private readonly Action<T>? onNext;

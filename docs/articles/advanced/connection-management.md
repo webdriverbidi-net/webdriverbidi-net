@@ -341,10 +341,13 @@ Pipes use null-terminated JSON messages:
 
 Because that terminator is the only frame boundary, a message and its terminator are written as one
 operation. A send is never interrupted by canceling a command once it has begun (see
-[Cancellation and sends](#connection-timeout-settings)), and even stopping the connection is honored only up
-to the moment the first byte is written, and not after. A send can therefore never leave a partial message
-in the pipe, which would otherwise put every message after it one frame out of step for the rest of the
-session.
+[Cancellation and sends](#connection-timeout-settings)), so canceling a command never leaves a partial message
+in the pipe.
+
+Stopping the connection does interrupt a send that is blocked, for example because the browser has stopped
+reading. Part of a message may then be left in the pipe, and the browser would read the next message as the rest
+of it. After stopping a pipe connection during a send, do not start it again: launch a new browser with a new
+`PipeConnection`.
 
 ### Limitations
 

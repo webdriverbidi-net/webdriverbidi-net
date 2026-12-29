@@ -443,9 +443,9 @@ public static class ConnectionManagementSamples
     public static async Task TransportConnectionLockTimeout(string url)
     {
         #region TransportConnectionLockTimeout
-        // Connect, disconnect, command send and type-info-resolver registration each take exclusive
-        // access to the connection for the duration of their work. ConnectionLockTimeout bounds how
-        // long one of them waits while another holds it.
+        // Connect, disconnect and command send each take exclusive access to the connection for the
+        // duration of their work. ConnectionLockTimeout bounds how long one of them waits while
+        // another holds it.
         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
 
         // Default is 60 seconds, which is longer than the longest legitimate hold. Lower it only to

@@ -70,7 +70,7 @@ The [chromium-bidi](https://github.com/GoogleChromeLabs/chromium-bidi) project p
 
 ## Microsoft Edge
 
-Edge is Chromium-based and follows the chromedriver path exactly, using **msedgedriver** (from the [Edge WebDriver page](https://developer.microsoft.com/microsoft-edge/tools/webdriver/)) and `ms:edgeOptions` in place of `goog:chromeOptions`:
+Edge is Chromium-based and follows the chromedriver path exactly, using **msedgedriver** (from the [Edge WebDriver page](https://developer.microsoft.com/microsoft-edge/tools/webdriver)) and `ms:edgeOptions` in place of `goog:chromeOptions`:
 
 ```bash
 msedgedriver --port=9515
@@ -85,7 +85,7 @@ WebDriverBiDi.NET supports two transport mechanisms for communicating with brows
 **How it Works:**
 - Your application connects to a WebDriver BiDi WebSocket URL: the `webSocketUrl` of a session created through chromedriver/msedgedriver/geckodriver, or Firefox's `ws://localhost:PORT/session`
 - Works with local and remote endpoints
-- Multiple clients can connect to the same driver or browser (each gets its own session)
+- Multiple clients can connect to the same driver or browser, each with its own session, where the browser allows it; Firefox allows one session at a time
 
 **Best For:**
 - Development and debugging
@@ -132,7 +132,7 @@ The skeleton of your own `IPipeServerProcessProvider` implementation looks like 
 |---------|-----------|-------|
 | **Latency** | Moderate (TCP overhead) | Lower (direct IPC) |
 | **Remote Access** | ✓ Yes | ✗ No |
-| **Multi-Client** | ✓ Yes | ✗ No |
+| **Multi-Client** | ✓ Yes (not Firefox) | ✗ No |
 | **Setup Complexity** | Simple | Moderate (mapper required) |
 | **Debugging** | Easy (inspect traffic) | Moderate |
 | **Use Case** | Development, debugging | Automation, testing |

@@ -344,16 +344,24 @@ public static class ObservabilitySamples
     /// <summary>
     /// Custom event processing - register CustomWebDriverEventListener.
     /// </summary>
-    public static void LoggingCustomEventProcessingRegistration(IServiceCollection services)
+    public static WebApplication LoggingCustomEventProcessingRegistration(string[] args)
     {
         #region RegisterCustomEventListener
+        var builder = WebApplication.CreateBuilder(args);
+
         // Register as singleton
-        services.AddSingleton(sp =>
+        builder.Services.AddSingleton(sp =>
         {
             var logger = sp.GetRequiredService<ILogger<CustomWebDriverEventListener>>();
             return new CustomWebDriverEventListener(logger);
         });
+
+        var app = builder.Build();
+
+        // Nothing else asks for the listener, so create it now; it receives no events until it exists
+        app.Services.GetRequiredService<CustomWebDriverEventListener>();
         #endregion
+        return app;
     }
 
     /// <summary>
