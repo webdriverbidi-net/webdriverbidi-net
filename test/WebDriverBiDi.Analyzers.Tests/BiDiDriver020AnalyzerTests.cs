@@ -2563,4 +2563,79 @@ public class BiDiDriver020AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that an observer replaced by one that may already be capturing is not reported, wherever the
+    /// replacement is written.
+    /// </summary>
+    /// <param name="statements">The statements that replace the observer and wait on it.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("try { observer = GetCapturing(); await Task.Yield(); } catch (Exception) { await observer.WaitForCapturedTasksAsync(1, timeout); }")]
+    [InlineData("try { observer = GetCapturing(); await Task.Yield(); } finally { await observer.WaitForCapturedTasksAsync(1, timeout); }")]
+    [InlineData("(observer, count) = (GetCapturing(), 1); await observer.WaitForCapturedTasksAsync(1, timeout);")]
+    [InlineData("switch (count) { case 0 when (observer = GetCapturing()) != null: await observer.WaitForCapturedTasksAsync(1, timeout); break; }")]
+    public async Task Wait_OnObserverReplacedByOneThatMayBeCapturing_NoDiagnostic(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(ObservableEvent<NavigationEventArgs> navigated, TimeSpan timeout, int count)
+                    {
+                        EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                        {{statements}}
+                    }
+
+                    private static EventObserver<NavigationEventArgs> GetCapturing() => null!;
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a variable a case pattern declares is not judged by the state of an earlier observer of the same name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task Wait_OnCasePatternVariableNamedAsEarlierObserver_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(ObservableEvent<NavigationEventArgs> navigated, object candidate)
+                    {
+                        {
+                            EventObserver<NavigationEventArgs> observer = navigated.AddObserver(args => { });
+                            observer.Unobserve();
+                        }
+
+                        switch (candidate)
+                        {
+                            case EventObserver<NavigationEventArgs> observer:
+                                await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                                break;
+                        }
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
+    }
 }
