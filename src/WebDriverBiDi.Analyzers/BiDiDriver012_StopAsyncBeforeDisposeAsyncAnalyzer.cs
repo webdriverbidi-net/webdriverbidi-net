@@ -262,18 +262,17 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
     /// <summary>
     /// Gets the name a driver receiver is held under: <c>driver</c> for both <c>driver</c> and
     /// <c>this.driver</c>, so a field that is stopped and disposed through <c>this.</c> (the spelling
-    /// StyleCop's SA1101 enforces) is correlated the same way a local is. A null-forgiving operator
-    /// (<c>this.driver!</c>) names the same driver.
+    /// StyleCop's SA1101 enforces) is correlated the same way a local is. A null-forgiving operator, parentheses or a
+    /// cast (<c>this.driver!</c>, <c>((IBiDiDriverLifecycleManager)driver)</c>) names the same driver.
     /// </summary>
     /// <param name="receiver">The receiver expression.</param>
     /// <returns>The name, or <see langword="null"/> when the receiver is neither a simple identifier nor a <c>this.</c> member.</returns>
     private static string? GetReceiverName(ExpressionSyntax receiver)
     {
-        return receiver switch
+        return AnalyzerSymbolHelpers.Unwrap(receiver) switch
         {
             IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
-            MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } memberAccess => memberAccess.Name.Identifier.ValueText,
-            PostfixUnaryExpressionSyntax postfix => GetReceiverName(postfix.Operand),
+            MemberAccessExpressionSyntax memberAccess when AnalyzerSymbolHelpers.Unwrap(memberAccess.Expression) is ThisExpressionSyntax => memberAccess.Name.Identifier.ValueText,
             _ => null,
         };
     }

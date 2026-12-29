@@ -609,4 +609,73 @@ public class BiDiDriver041AnalyzerTests
             testCode,
             new DiagnosticResult(BiDiDriver041_UndisposedDriverResourceAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("BiDiDriver", "driver"));
     }
+
+    /// <summary>
+    /// Tests that a driver disposed by a <c>using</c> or handed on, under any wrapper an expression can be written
+    /// under, is not reported.
+    /// </summary>
+    /// <param name="returnType">The method's return type.</param>
+    /// <param name="statements">The statements.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("async Task", "BiDiDriver driver; await using (driver = new BiDiDriver()) { }")]
+    [InlineData("async Task", "BiDiDriver driver; await using ((driver = new BiDiDriver())) { }")]
+    [InlineData("async Task", "BiDiDriver driver; await using ((driver = new BiDiDriver()).ConfigureAwait(false)) { }")]
+    [InlineData("async Task", "BiDiDriver driver; await using var scope = (driver = new BiDiDriver()).ConfigureAwait(false);")]
+    [InlineData("async Task", "BiDiDriver driver = new(); await using ((driver)) { }")]
+    [InlineData("async Task", "BiDiDriver driver = new(); await using (driver!) { }")]
+    [InlineData("async Task", "BiDiDriver driver = new(); await using ((IAsyncDisposable)driver) { }")]
+    [InlineData("object?", "BiDiDriver driver = new(); return flag switch { true => driver, _ => null };")]
+    [InlineData("object", "BiDiDriver driver = new(); return (driver, 1);")]
+    [InlineData("void", "BiDiDriver driver = new(); Register((Func<ValueTask>)driver.DisposeAsync);")]
+    [InlineData("void", "BiDiDriver driver = new(); cleanup = driver.DisposeAsync;")]
+    [InlineData("Func<ValueTask>", "BiDiDriver driver = new(); return driver.DisposeAsync;")]
+    public async Task Driver_DisposedOrHandedOnThroughWrapper_NoDiagnostic(string returnType, string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver041_UndisposedDriverResourceAnalyzer>(CreateWrapperSource(returnType, statements));
+    }
+
+    /// <summary>
+    /// Tests that a driver created under a wrapper and never disposed is reported, also when its assignment is written
+    /// inside another expression that does not dispose it.
+    /// </summary>
+    /// <param name="statements">The statements, with the driver marked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("BiDiDriver {|#0:driver|} = (new BiDiDriver());")]
+    [InlineData("BiDiDriver driver; {|#0:driver|} = (new BiDiDriver())!;")]
+    [InlineData("BiDiDriver driver; ({|#0:driver|} = new BiDiDriver()).ToString();")]
+    [InlineData("BiDiDriver driver; var configured = ({|#0:driver|} = new BiDiDriver()).ConfigureAwait(false);")]
+    public async Task Driver_CreatedUnderWrapperAndNotDisposed_ReportsWarning(string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver041_UndisposedDriverResourceAnalyzer>(
+            CreateWrapperSource("void", statements),
+            new DiagnosticResult(BiDiDriver041_UndisposedDriverResourceAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("BiDiDriver", "driver"));
+    }
+
+    private static string CreateWrapperSource(string returnType, string statements)
+    {
+        return $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private Func<ValueTask>? cleanup;
+
+                    public {{returnType}} TestMethod(bool flag)
+                    {
+                        {{statements}}
+                    }
+
+                    private static void Register(Func<ValueTask> callback)
+                    {
+                    }
+                }
+            }
+            """;
+    }
 }

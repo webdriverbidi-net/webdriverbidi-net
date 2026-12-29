@@ -1505,7 +1505,6 @@ public class BiDiDriver012CodeFixProviderTests
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode);
     }
 
-
     /// <summary>
     /// Tests that no fix is offered when the return that ends an <c>await using</c> scope calls or awaits
     /// something, which may reach the driver through a wrapper or a task started earlier; StopAsync in
@@ -1543,6 +1542,44 @@ public class BiDiDriver012CodeFixProviderTests
                         Wrapper wrapper = new Wrapper(driver);
                         Task<string> pending = wrapper.GetTitleAsync();
                         {{returnStatement}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered when the return that ends an <c>await using</c> scope reads the driver, however
+    /// the scope and the return spell it.
+    /// </summary>
+    /// <param name="resource">The resource of the <c>await using</c> statement.</param>
+    /// <param name="returned">The expression that reads the driver.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("(this.driver)", "this.driver.IsStarted")]
+    [InlineData("this.driver!", "(this.driver).IsStarted")]
+    [InlineData("this.driver", "driver.IsStarted")]
+    public async Task AwaitUsingScopeEndingInReturnThatReadsDriver_OffersNoCodeFix(string resource, string returned)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private readonly BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+
+                    public async Task<bool> TestMethod()
+                    {
+                        await using ({{resource}})
+                        {
+                            return {{returned}};
+                        }
                     }
                 }
             }

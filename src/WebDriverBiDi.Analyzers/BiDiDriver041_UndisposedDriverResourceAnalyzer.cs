@@ -69,7 +69,8 @@ public class BiDiDriver041_UndisposedDriverResourceAnalyzer : DiagnosticAnalyzer
         // A local given its instance after its declaration: BiDiDriver driver; driver = new BiDiDriver(...);
         AssignmentExpressionSyntax assignment = (AssignmentExpressionSyntax)context.Node;
         if (assignment.Left is IdentifierNameSyntax target
-            && assignment.Right is BaseObjectCreationExpressionSyntax creation
+            && AnalyzerSymbolHelpers.Unwrap(assignment.Right) is BaseObjectCreationExpressionSyntax creation
+            && !LocalOwnership.IsUsingResource(assignment)
             && context.SemanticModel.GetSymbolInfo(target).Symbol is ILocalSymbol local
             && local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax variable)
         {
@@ -91,7 +92,7 @@ public class BiDiDriver041_UndisposedDriverResourceAnalyzer : DiagnosticAnalyzer
         {
             // Only an instance this method creates is its to dispose; one from a factory or a parameter may be owned
             // elsewhere.
-            if (variable.Initializer?.Value is BaseObjectCreationExpressionSyntax creation)
+            if (variable.Initializer is not null && AnalyzerSymbolHelpers.Unwrap(variable.Initializer.Value) is BaseObjectCreationExpressionSyntax creation)
             {
                 ReportIfNeverDisposed(context, variable, creation, variable.Identifier.GetLocation());
             }

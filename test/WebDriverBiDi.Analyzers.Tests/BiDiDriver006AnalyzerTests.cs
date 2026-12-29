@@ -2471,4 +2471,92 @@ public class BiDiDriver006AnalyzerTests
             testCode,
             new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EventObserver", "observer"));
     }
+
+    /// <summary>
+    /// Tests that a handle handed on, or disposed, through any wrapper an expression can be written under is not reported.
+    /// </summary>
+    /// <param name="returnType">The method's return type.</param>
+    /// <param name="statements">The statements that hand the handle on or dispose it.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("object?", "return flag switch { true => observer, _ => null };")]
+    [InlineData("object", "return (observer, 1);")]
+    [InlineData("Func<object>", "return () => (observer!);")]
+    [InlineData("void", "Keep((observer, 1));")]
+    [InlineData("void", "using (observer!) { }")]
+    [InlineData("void", "using ((observer)) { }")]
+    [InlineData("void", "using ((IDisposable)observer) { }")]
+    [InlineData("void", "Run((Action)observer.Dispose);")]
+    [InlineData("void", "Run((observer.Dispose));")]
+    [InlineData("void", "this.Closed += observer.Dispose;")]
+    [InlineData("void", "Closed += observer.Dispose;")]
+    [InlineData("void", "this.cleanup = observer.Dispose;")]
+    [InlineData("Action", "return observer.Dispose;")]
+    public async Task EventObserver_HandedOnOrDisposedThroughWrapper_NoDiagnostic(string returnType, string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(CreateWrapperSource(
+            returnType,
+            $"EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => {{ }}); {statements}"));
+    }
+
+    /// <summary>
+    /// Tests that a handle assigned in the parenthesized header of a <c>using</c> statement is not reported.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task EventObserver_AssignedInParenthesizedUsingHeader_NoDiagnostic()
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(CreateWrapperSource(
+            "void",
+            "EventObserver<EntryAddedEventArgs> observer; using ((observer = driver.Log.OnEntryAdded.AddObserver(e => { }))) { }"));
+    }
+
+    /// <summary>
+    /// Tests that a handle whose <c>AddObserver</c> call is itself written under a wrapper is reported when it is never
+    /// disposed, and that a disposal method group merely kept in a local is not a disposal.
+    /// </summary>
+    /// <param name="statements">The statements, with the handle marked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("EventObserver<EntryAddedEventArgs> {|#0:observer|} = (driver.Log.OnEntryAdded.AddObserver(e => { }));")]
+    [InlineData("EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(e => { })!;")]
+    [InlineData("EventObserver<EntryAddedEventArgs> {|#0:observer|}; observer = (driver.Log.OnEntryAdded.AddObserver(e => { }));")]
+    [InlineData("EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(e => { }); Action kept = observer.Dispose;")]
+    [InlineData("Action kept; EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(e => { }); { Action inner; inner = observer.Dispose; }")]
+    public async Task EventObserver_CreatedUnderWrapperAndNotDisposed_ReportsWarning(string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(
+            CreateWrapperSource("void", statements),
+            new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EventObserver", "observer"));
+    }
+
+    private static string CreateWrapperSource(string returnType, string statements)
+    {
+        return $$"""
+            using System;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    private Action? cleanup;
+
+                    private event Action? Closed;
+
+                    public {{returnType}} TestMethod(BiDiDriver driver, bool flag)
+                    {
+                        {{statements}}
+                    }
+
+                    private static void Run(Action action) => action();
+
+                    private static void Keep((EventObserver<EntryAddedEventArgs>, int) pair)
+                    {
+                    }
+                }
+            }
+            """;
+    }
 }

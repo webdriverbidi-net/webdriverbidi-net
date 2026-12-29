@@ -260,8 +260,11 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
             _ => null,
         };
 
+        // The driver is compared by name, since the scope and the exit may spell it differently: (driver), this.driver.
+        string driverName = receiver.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Last().Identifier.ValueText;
         return exitExpression is null
-            || !exitExpression.DescendantNodesAndSelf().Any(node => node is InvocationExpressionSyntax or AwaitExpressionSyntax || SyntaxFactory.AreEquivalent(node, receiver));
+            || !exitExpression.DescendantNodesAndSelf().Any(node => node is InvocationExpressionSyntax or AwaitExpressionSyntax
+                || (node is IdentifierNameSyntax identifier && identifier.Identifier.ValueText == driverName));
     }
 
     /// <summary>

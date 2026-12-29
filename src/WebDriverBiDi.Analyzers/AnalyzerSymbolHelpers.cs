@@ -846,19 +846,30 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Peels the parentheses and casts an expression is written under: <c>e =&gt; { }</c> for
-    /// <c>(Action&lt;EntryAddedEventArgs&gt;)(e =&gt; { })</c>.
+    /// Gets the expression inside the parentheses, casts and null-forgiving operators it is written under:
+    /// <c>e =&gt; { }</c> for <c>(Action&lt;EntryAddedEventArgs&gt;)(e =&gt; { })</c>, <c>driver</c> for <c>(driver!)</c>.
     /// </summary>
     /// <param name="expression">The expression.</param>
-    /// <returns>The expression inside every enclosing pair of parentheses and every cast.</returns>
-    internal static ExpressionSyntax PeelParenthesesAndCasts(ExpressionSyntax expression)
+    /// <returns>The innermost expression, or <paramref name="expression"/> itself when it is not wrapped.</returns>
+    internal static ExpressionSyntax Unwrap(ExpressionSyntax expression)
     {
-        while (expression is ParenthesizedExpressionSyntax or CastExpressionSyntax)
+        while (true)
         {
-            expression = expression is ParenthesizedExpressionSyntax parenthesized ? parenthesized.Expression : ((CastExpressionSyntax)expression).Expression;
+            switch (expression)
+            {
+                case ParenthesizedExpressionSyntax parenthesized:
+                    expression = parenthesized.Expression;
+                    break;
+                case CastExpressionSyntax cast:
+                    expression = cast.Expression;
+                    break;
+                case PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression):
+                    expression = postfix.Operand;
+                    break;
+                default:
+                    return expression;
+            }
         }
-
-        return expression;
     }
 
     /// <summary>
@@ -1418,6 +1429,40 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Peels every wrapper an expression's value may pass through before it reaches the construct that decides what
+    /// happens to it: those <see cref="PeelExpressionWrappers"/> peels, <c>as</c>, <c>??</c>, an arm of a
+    /// <c>switch</c> expression, and a tuple.
+    /// </summary>
+    /// <param name="expression">The expression.</param>
+    /// <param name="isRenamed">
+    /// When this method returns, whether the value may have become reachable under another type or name, so that what
+    /// is called on the result is not evidently called on it.
+    /// </param>
+    /// <returns>The outermost wrapper, or <paramref name="expression"/> itself when it is not wrapped.</returns>
+    internal static SyntaxNode PeelValueWrappers(SyntaxNode expression, out bool isRenamed)
+    {
+        isRenamed = false;
+        SyntaxNode current = PeelExpressionWrappers(expression);
+        while (true)
+        {
+            SyntaxNode? wrapper = current.Parent switch
+            {
+                BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AsExpression) || binary.IsKind(SyntaxKind.CoalesceExpression) => binary,
+                SwitchExpressionArmSyntax arm when arm.Expression == current => arm.Parent,
+                ArgumentSyntax { Parent: TupleExpressionSyntax tuple } => tuple,
+                _ => null,
+            };
+            if (wrapper is null)
+            {
+                return current;
+            }
+
+            isRenamed = true;
+            current = PeelExpressionWrappers(wrapper);
+        }
+    }
+
+    /// <summary>
     /// Determines whether the value of an expression is handed to code the enclosing member cannot see:
     /// returned, stored, passed as an argument, placed in a collection or initializer, or used to initialize
     /// another variable.
@@ -1427,19 +1472,41 @@ internal static class AnalyzerSymbolHelpers
     /// <returns><see langword="true"/> if the value is handed to other code; otherwise <see langword="false"/>.</returns>
     internal static bool IsHandedToOtherCode(SyntaxNode expression, bool includeArguments = true)
     {
-        // The value may be wrapped (parenthesized, cast, null-forgiven, or one arm of a conditional) before it
-        // reaches the construct that hands it out.
-        SyntaxNode mention = PeelExpressionWrappers(expression);
+        return IsHandedToOtherCode(expression, _ => includeArguments);
+    }
+
+    /// <summary>
+    /// Determines whether the value of an expression is handed to code the enclosing member cannot see, judging each
+    /// argument it is passed as.
+    /// </summary>
+    /// <param name="expression">The expression whose value is examined.</param>
+    /// <param name="isHandedOnAsArgument">Determines whether passing the value as an argument counts as handing it on.</param>
+    /// <returns><see langword="true"/> if the value is handed to other code; otherwise <see langword="false"/>.</returns>
+    internal static bool IsHandedToOtherCode(SyntaxNode expression, Func<ArgumentSyntax, bool> isHandedOnAsArgument)
+    {
+        SyntaxNode mention = PeelValueWrappers(expression, out bool isRenamed);
         return mention.Parent switch
         {
+            // What is called through the other type or name is not followed: (local as IDisposable)?.Dispose().
+            MemberAccessExpressionSyntax or ConditionalAccessExpressionSyntax => isRenamed,
+
+            // Given another name by a pattern: local is IDisposable disposable.
+            IsPatternExpressionSyntax patternMatch => patternMatch.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any(),
+
             // Returned to the caller: return observer; or yield return observer;
             ReturnStatementSyntax or YieldStatementSyntax => true,
+
+            // Returned by a lambda: () => observer.
+            AnonymousFunctionExpressionSyntax function => function.ExpressionBody == mention,
+
+            // Returned by an expression-bodied local function, or placed in an anonymous object: new { observer }.
+            ArrowExpressionClauseSyntax or AnonymousObjectMemberDeclaratorSyntax => true,
 
             // Stored somewhere this member does not own: this.observer = observer;
             AssignmentExpressionSyntax assignment => assignment.Right == mention,
 
             // Passed to a method or constructor that may operate on it: BeginCapture(observer);
-            ArgumentSyntax => includeArguments,
+            ArgumentSyntax argument => isHandedOnAsArgument(argument),
 
             // Placed in a collection expression or an initializer, or used to initialize another
             // variable that may be operated on under its own name.

@@ -51,7 +51,7 @@ public class BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer : Diagnosti
 
     private static readonly HashSet<string> MutatingMethodNames = new(StringComparer.Ordinal)
     {
-        "Add", "AddRange", "AddFirst", "AddLast", "Clear", "Dequeue", "Enqueue", "ExceptWith", "Insert", "InsertRange",
+        "Add", "AddAfter", "AddBefore", "AddRange", "AddFirst", "AddLast", "Clear", "Dequeue", "Enqueue", "ExceptWith", "Insert", "InsertRange",
         "IntersectWith", "Pop", "Push", "Remove", "RemoveAll", "RemoveAt", "RemoveFirst", "RemoveLast", "RemoveRange",
         "RemoveWhere", "Reverse", "Sort", "SymmetricExceptWith", "TryAdd", "TryDequeue", "TryPop", "UnionWith",
     };
@@ -83,7 +83,7 @@ public class BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer : Diagnosti
         }
 
         // Only a lambda captures the locals of the member that registers it. Both overloads require the handler.
-        ExpressionSyntax handlerExpression = AnalyzerSymbolHelpers.PeelParenthesesAndCasts(
+        ExpressionSyntax handlerExpression = AnalyzerSymbolHelpers.Unwrap(
             AnalyzerSymbolHelpers.GetArgumentForParameter(invocation, methodSymbol, "handler")!.Expression);
         AnonymousFunctionExpressionSyntax? handler = handlerExpression as AnonymousFunctionExpressionSyntax
             ?? AnalyzerSymbolHelpers.GetLambdaHeldInLocal(context.SemanticModel, handlerExpression);
@@ -156,13 +156,14 @@ public class BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer : Diagnosti
     private static IdentifierNameSyntax? GetMutatedCollection(SemanticModel semanticModel, SyntaxNode node, out string operation)
     {
         operation = "the indexer";
-        if (node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax memberAccess } call)
+        if (node is InvocationExpressionSyntax call)
         {
             // The collection must declare the method itself: an extension method of the same name builds a new sequence.
-            operation = memberAccess.Name.Identifier.ValueText + "()";
-            return MutatingMethodNames.Contains(memberAccess.Name.Identifier.ValueText)
+            string methodName = AnalyzerSymbolHelpers.GetInvokedName(call)?.Identifier.ValueText ?? string.Empty;
+            operation = methodName + "()";
+            return MutatingMethodNames.Contains(methodName)
                 && semanticModel.GetSymbolInfo(call).Symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary }
-                ? memberAccess.Expression as IdentifierNameSyntax
+                ? AnalyzerSymbolHelpers.GetDirectReceiver(call)
                 : null;
         }
 
@@ -180,7 +181,7 @@ public class BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer : Diagnosti
                 or SyntaxKind.PostDecrementExpression,
             _ => false,
         };
-        return isWritten ? elementAccess.Expression as IdentifierNameSyntax : null;
+        return isWritten ? AnalyzerSymbolHelpers.Unwrap(elementAccess.Expression) as IdentifierNameSyntax : null;
     }
 
     /// <summary>

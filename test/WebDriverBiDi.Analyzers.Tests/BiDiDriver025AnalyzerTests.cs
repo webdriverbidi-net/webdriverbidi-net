@@ -599,4 +599,61 @@ public class BiDiDriver025AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver025_AsyncVoidEventHandlerAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that an <c>async void</c> handler is reported when it is written under a wrapper.
+    /// </summary>
+    /// <param name="handler">The handler argument.</param>
+    /// <param name="name">The name the handler is reported under.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("(Action<EntryAddedEventArgs>)(async e => await Task.Yield())", "lambda")]
+    [InlineData("(HandleEntry)", "HandleEntry")]
+    [InlineData("(Action<EntryAddedEventArgs>)HandleEntry", "HandleEntry")]
+    [InlineData("(held)", "held")]
+    [InlineData("held!", "held")]
+    public async Task AsyncVoidHandler_UnderWrapper_ReportsWarning(string handler, string name)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver025_AsyncVoidEventHandlerAnalyzer>(
+            CreateWrapperSource($"{{|#0:{handler}|}}"),
+            new DiagnosticResult(BiDiDriver025_AsyncVoidEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments(name));
+    }
+
+    /// <summary>
+    /// Tests that an <c>async</c> lambda cast to the delegate that returns a <see cref="Task"/> is not reported.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AsyncLambda_CastToTaskReturningDelegate_NoDiagnostic()
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver025_AsyncVoidEventHandlerAnalyzer>(
+            CreateWrapperSource("(Func<EntryAddedEventArgs, Task>)(async e => await Task.Yield())"));
+    }
+
+    private static string CreateWrapperSource(string handler)
+    {
+        return $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver)
+                    {
+                        Action<EntryAddedEventArgs> held = async e => await Task.Yield();
+                        driver.Log.OnEntryAdded.AddObserver({{handler}});
+                    }
+
+                    private async void HandleEntry(EntryAddedEventArgs e)
+                    {
+                        await Task.Yield();
+                    }
+                }
+            }
+            """;
+    }
 }
