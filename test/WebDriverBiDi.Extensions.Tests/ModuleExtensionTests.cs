@@ -26,9 +26,13 @@ public class ModuleExtensionTests
         { "browsingContext.navigate", (d, t, c) => d.BrowsingContext.NavigateAsync("context-1", "https://example.com/", timeoutOverride: t, cancellationToken: c) },
         { "browsingContext.captureScreenshot", (d, t, c) => d.BrowsingContext.CaptureScreenshotAsync("context-1", timeoutOverride: t, cancellationToken: c) },
         { "browsingContext.locateNodes", (d, t, c) => d.BrowsingContext.LocateNodesByCssSelectorAsync("context-1", "p", timeoutOverride: t, cancellationToken: c) },
+        { "browsingContext.locateNodes", (d, t, c) => d.BrowsingContext.LocateNodesByXPathAsync("context-1", "//p", timeoutOverride: t, cancellationToken: c) },
+        { "browsingContext.locateNodes", (d, t, c) => d.BrowsingContext.LocateNodesByAccessibleRoleAsync("context-1", "button", timeoutOverride: t, cancellationToken: c) },
+        { "browsingContext.locateNodes", (d, t, c) => d.BrowsingContext.LocateNodesByVisibleTextAsync("context-1", "Hello", timeoutOverride: t, cancellationToken: c) },
         { "script.addPreloadScript", (d, t, c) => d.Script.AddPreloadScriptAsync("() => {}", timeoutOverride: t, cancellationToken: c) },
         { "script.removePreloadScript", (d, t, c) => d.Script.RemovePreloadScriptAsync("preload-script-1", t, c) },
         { "script.callFunction", (d, t, c) => d.Script.CallFunctionAsync("context-1", "() => 1", timeoutOverride: t, cancellationToken: c) },
+        { "script.callFunction", (d, t, c) => d.Script.CallFunctionAsync<NumberRemoteValue>("context-1", "() => 1", timeoutOverride: t, cancellationToken: c) },
         { "input.performActions", (d, t, c) => d.Input.ClickElementAsync("context-1", Element, t, c) },
         { "input.performActions", (d, t, c) => d.Input.SendKeysAsync("context-1", "a", t, c) },
         { "input.performActions", (d, t, c) => d.Input.PerformActionsAsync("context-1", new InputBuilder().AddScrollAction(0, 10), t, c) },
@@ -43,7 +47,10 @@ public class ModuleExtensionTests
         await using BiDiDriver ownedDriver = driver;
         remoteEnd.NeverAnswer(method);
 
-        await Assert.ThrowsAsync<WebDriverBiDiTimeoutException>(() => call(driver, TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken));
+        WebDriverBiDiTimeoutException exception = await Assert.ThrowsAsync<WebDriverBiDiTimeoutException>(() => call(driver, TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken));
+
+        // The driver's default timeout would throw the same exception, so the message tells which one applied.
+        Assert.Contains("after 100 milliseconds", exception.Message);
     }
 
     [Theory]
