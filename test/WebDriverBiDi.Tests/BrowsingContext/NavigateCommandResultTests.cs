@@ -70,8 +70,12 @@ public class NavigationResultTests
     [Fact]
     public void TestDeserializingWithMissingUrlThrows()
     {
-        string json = "{}";
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NavigateCommandResult>(json, this.options));
+        string json = """
+                      {
+                        "navigation": "myNavigationId"
+                      }
+                      """;
+        Assert.Contains("missing required properties including: 'url'.", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NavigateCommandResult>(json, this.options)).Message);
     }
 
     [Fact]
@@ -79,7 +83,8 @@ public class NavigationResultTests
     {
         string json = """
                       {
-                        "url": {}
+                        "url": {},
+                        "navigation": "myNavigationId"
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NavigateCommandResult>(json, this.options));
@@ -90,7 +95,8 @@ public class NavigationResultTests
     {
         string json = """
                       {
-                        "url": null
+                        "url": null,
+                        "navigation": "myNavigationId"
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NavigateCommandResult>(json, this.options));

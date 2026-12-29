@@ -164,7 +164,7 @@ public class FetchErrorEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithMissingContextIdThrows()
+    public void TestDeserializingWithMissingErrorTextThrows()
     {
         DateTime now = DateTime.UtcNow;
         DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
@@ -179,7 +179,7 @@ public class FetchErrorEventArgsTests
                              "request": {{this.requestDataJson}}
                            }
                            """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<FetchErrorEventArgs>(eventJson, this.options));
+        Assert.Contains("missing required properties including: 'errorText'.", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<FetchErrorEventArgs>(eventJson, this.options)).Message);
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public class FetchErrorEventArgsTests
         ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
         string eventJson = $$"""
                            {
-                             "context": "myContextId,
+                             "context": "myContextId",
                              "navigation": "myNavigationId",
                              "isBlocked": false,
                              "redirectCount": 0,
@@ -210,7 +210,7 @@ public class FetchErrorEventArgsTests
         ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
         string eventJson = $$"""
                            {
-                             "context": "myContextId,
+                             "context": "myContextId",
                              "navigation": "myNavigationId",
                              "isBlocked": false,
                              "redirectCount": 0,

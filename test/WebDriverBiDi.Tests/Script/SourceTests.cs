@@ -86,7 +86,7 @@ public class SourceTests
     }
 
     [Fact]
-    public void TestDeserializeWithInvalidFlagsTypeThrows()
+    public void TestDeserializeWithInvalidContextTypeThrows()
     {
         string json = """
                       {

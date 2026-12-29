@@ -265,24 +265,7 @@ public class NodePropertiesTests
                       {
                         "nodeType": 1,
                         "childNodeCount": 0,
-                        "attributes": {
-                          "attributeName": []
-                        }
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NodeProperties>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializeWithInvalidAttributeNameTypeThrows()
-    {
-        string json = """
-                      {
-                        "nodeType": 1,
-                        "childNodeCount": 0,
-                        "attributes": {
-                          true: "attributeValue"
-                        }
+                        "attributes": "invalid"
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NodeProperties>(json, this.options));
