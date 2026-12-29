@@ -50,6 +50,11 @@ public sealed class TestReportingConnection : Connection
     /// </summary>
     public Exception? FaultWhenStopped { get; set; }
 
+    /// <summary>
+    /// Gets or sets a task that the first stop waits for before it returns, as a stop waits for a close handshake.
+    /// </summary>
+    public Task? FirstStopBarrier { get; set; }
+
     protected override bool IsConnectionOpen => this.IsOpen;
 
     /// <summary>
@@ -117,15 +122,18 @@ public sealed class TestReportingConnection : Connection
         return Task.CompletedTask;
     }
 
-    protected override Task StopConnectionAsync(CancellationToken cancellationToken)
+    protected override async Task StopConnectionAsync(CancellationToken cancellationToken)
     {
-        Interlocked.Increment(ref this.stopConnectionCallCount);
+        int callCount = Interlocked.Increment(ref this.stopConnectionCallCount);
         if (!this.KeepOpenWhenStopped)
         {
             Interlocked.Exchange(ref this.isOpenFlag, 0);
         }
 
-        return Task.CompletedTask;
+        if (callCount == 1 && this.FirstStopBarrier is not null)
+        {
+            await this.FirstStopBarrier.ConfigureAwait(false);
+        }
     }
 
     protected override Task SendConnectionDataAsync(ReadOnlyMemory<byte> messageBuffer, CancellationToken cancellationToken = default)
