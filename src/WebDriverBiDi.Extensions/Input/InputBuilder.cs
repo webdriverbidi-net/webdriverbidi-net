@@ -107,6 +107,7 @@ public class InputBuilder
     /// <param name="actionToAdd">The action.</param>
     /// <returns>This builder, for chaining.</returns>
     /// <exception cref="ArgumentException">Thrown when the action's input source was not created by this builder.</exception>
+    /// <exception cref="WebDriverBiDiException">Thrown when the action's kind is not one its input source performs.</exception>
     public InputBuilder AddAction(InputAction actionToAdd)
     {
         return this.AddActions(actionToAdd);
@@ -118,12 +119,15 @@ public class InputBuilder
     /// <param name="actionsToAdd">The actions, at most one for each input source.</param>
     /// <returns>This builder, for chaining.</returns>
     /// <exception cref="ArgumentException">Thrown when an action's input source was not created by this builder, or two actions share one.</exception>
+    /// <exception cref="WebDriverBiDiException">Thrown when an action's kind is not one its input source performs.</exception>
+    /// <remarks>When this method throws, it has added none of the actions.</remarks>
     public InputBuilder AddActions(params InputAction[] actionsToAdd)
     {
         HashSet<string> usedSources = [];
+        List<Action> appends = [];
         foreach (InputAction inputAction in actionsToAdd)
         {
-            if (!this.sources.ContainsKey(inputAction.SourceId))
+            if (!this.sources.TryGetValue(inputAction.SourceId, out SourceActions? source))
             {
                 throw new ArgumentException($"Builder does not contain an input source for ID {inputAction.SourceId}", nameof(actionsToAdd));
             }
@@ -132,18 +136,20 @@ public class InputBuilder
             {
                 throw new ArgumentException("You can only add one action per input source for a single tick.", nameof(actionsToAdd));
             }
+
+            appends.Add(PrepareAppend(source, inputAction));
         }
 
-        foreach (InputAction inputAction in actionsToAdd)
+        foreach (Action append in appends)
         {
-            Append(this.sources[inputAction.SourceId], inputAction);
+            append();
         }
 
         foreach (SourceActions source in this.sources.Values)
         {
             if (!usedSources.Contains(source.SourceId))
             {
-                Append(source, null);
+                PrepareAppend(source, null)();
             }
         }
 
@@ -159,23 +165,24 @@ public class InputBuilder
         return [.. this.sources.Values];
     }
 
-    // Appends the action, or a pause when there is none.
-    private static void Append(SourceActions source, InputAction? inputAction)
+    // Returns what appends the action, or a pause when there is none. An action of the wrong kind throws here, before
+    // anything is appended.
+    private static Action PrepareAppend(SourceActions source, InputAction? inputAction)
     {
         switch (source)
         {
             case KeySourceActions keySource:
-                keySource.Actions.Add(inputAction?.AsActionType<IKeySourceAction>() ?? new PauseAction());
-                break;
+                IKeySourceAction keyAction = inputAction?.AsActionType<IKeySourceAction>() ?? new PauseAction();
+                return () => keySource.Actions.Add(keyAction);
             case PointerSourceActions pointerSource:
-                pointerSource.Actions.Add(inputAction?.AsActionType<IPointerSourceAction>() ?? new PauseAction());
-                break;
+                IPointerSourceAction pointerAction = inputAction?.AsActionType<IPointerSourceAction>() ?? new PauseAction();
+                return () => pointerSource.Actions.Add(pointerAction);
             case WheelSourceActions wheelSource:
-                wheelSource.Actions.Add(inputAction?.AsActionType<IWheelSourceAction>() ?? new PauseAction());
-                break;
+                IWheelSourceAction wheelAction = inputAction?.AsActionType<IWheelSourceAction>() ?? new PauseAction();
+                return () => wheelSource.Actions.Add(wheelAction);
             default:
-                ((NoneSourceActions)source).Actions.Add(inputAction?.AsActionType<INoneSourceAction>() ?? new PauseAction());
-                break;
+                INoneSourceAction noneAction = inputAction?.AsActionType<INoneSourceAction>() ?? new PauseAction();
+                return () => ((NoneSourceActions)source).Actions.Add(noneAction);
         }
     }
 
@@ -196,7 +203,7 @@ public class InputBuilder
         int tickCount = this.sources.Values.Select(CountActions).DefaultIfEmpty(0).Max();
         for (int tick = 0; tick < tickCount; tick++)
         {
-            Append(source, null);
+            PrepareAppend(source, null)();
         }
 
         this.sources[source.SourceId] = source;

@@ -112,6 +112,23 @@ public class InputBuilderTests
     }
 
     [Fact]
+    public async Task TickWithActionOfWrongKindAddsNothing()
+    {
+        InputBuilder builder = new();
+        KeyInputSource keyboard = builder.DefaultKeyInputSource;
+        PointerInputSource pointer = builder.DefaultPointerInputSource;
+        InputAction keyActionForPointer = new(pointer.SourceId, new KeyDownAction("a"));
+
+        Assert.Throws<WebDriverBiDiException>(() => builder.AddActions(keyboard.CreateKeyDown("a"), keyActionForPointer));
+        builder.AddAction(pointer.CreatePointerDown());
+
+        // Had the rejected call added the key action, the sources' ticks would no longer line up.
+        JsonArray sources = await SendAsync(builder);
+        Assert.Equal(["pause"], Types(sources[0]!));
+        Assert.Equal(["pointerDown"], Types(sources[1]!));
+    }
+
+    [Fact]
     public async Task NoneSourcePausesForADuration()
     {
         InputBuilder builder = new();
