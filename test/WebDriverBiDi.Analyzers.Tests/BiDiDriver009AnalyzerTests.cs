@@ -4537,4 +4537,57 @@ public class BiDiDriver009AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a driver is no longer tracked once any form of extension member receives it, because the member may start it.
+    /// </summary>
+    /// <param name="statement">The statement that uses the extension member.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await driver.StartWithRetryAsync(\"ws://localhost:9222\");")]
+    [InlineData("await (driver?.StartWithRetryAsync(\"ws://localhost:9222\") ?? Task.CompletedTask);")]
+    [InlineData("await driver.Started;")]
+    [InlineData("await (driver?.Started ?? Task.CompletedTask);")]
+    [InlineData("await RunAsync(driver.ConnectAsync);")]
+    public async Task CommandAfterExtensionMemberStart_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public static class DriverExtensions
+                {
+                    extension(BiDiDriver driver)
+                    {
+                        public Task Started => driver.StartAsync("ws://localhost:9222");
+
+                        public Task StartWithRetryAsync(string url) => driver.StartAsync(url);
+
+                        public Task Stopped => driver.StopAsync();
+
+                        public Task StopQuietlyAsync() => driver.StopAsync();
+                    }
+
+                    public static Task ConnectAsync(this BiDiDriver driver) => driver.StartAsync("ws://localhost:9222");
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new();
+                        {{statement}}
+                        await driver.Session.StatusAsync();
+                    }
+
+                    private static Task RunAsync(Func<Task> action) => action();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode);
+    }
 }
