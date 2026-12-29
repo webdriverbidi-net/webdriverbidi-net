@@ -1370,6 +1370,9 @@ public class EventObserverTests
         // Every task should appear exactly once across both batches.
         HashSet<Task> allTasks = [.. batch1, .. batch2];
         Assert.Equal(6, allTasks.Count);
+
+        // The last fulfilled wait ends the session, even though the other had only just finished.
+        Assert.False(observer.IsCapturing);
     }
 
     [Fact]
@@ -1671,6 +1674,7 @@ public class EventObserverTests
         Assert.Equal(2, results[1].Length);
         HashSet<Task> all = [.. results[0], .. results[1]];
         Assert.Equal(4, all.Count);
+        Assert.False(observer.IsCapturing);
     }
 
     [Fact]
