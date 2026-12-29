@@ -262,7 +262,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
                 return !test.IsOperandAssignedBetween(current, current.SpanStart, castExpression.SpanStart);
             }
 
-            if (current is BlockSyntax block && child is StatementSyntax statement && test.GetEarlyExitBefore(block, statement) is { } earlyExit)
+            if (child is StatementSyntax or GlobalStatementSyntax && test.GetEarlyExitBefore(current, child) is { } earlyExit)
             {
                 return !test.IsOperandAssignedBetween(current, earlyExit.Span.End, castExpression.SpanStart);
             }
@@ -397,16 +397,16 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
         }
 
         /// <summary>
-        /// Gets the last <c>if</c> before a statement in a block that leaves the block whenever the operand is
-        /// not of the target type.
+        /// Gets the last <c>if</c> before a statement in a block, a <c>switch</c> section or a top-level program that
+        /// leaves it whenever the operand is not of the target type.
         /// </summary>
-        /// <param name="block">The block.</param>
+        /// <param name="container">The node that holds the statement.</param>
         /// <param name="statement">The statement containing the cast.</param>
         /// <returns>The early exit that guards the statement, or <see langword="null"/> if there is none.</returns>
-        public IfStatementSyntax? GetEarlyExitBefore(BlockSyntax block, StatementSyntax statement)
+        public IfStatementSyntax? GetEarlyExitBefore(SyntaxNode container, SyntaxNode statement)
         {
-            return block.Statements
-                .TakeWhile(preceding => preceding != statement)
+            return AnalyzerSymbolHelpers.GetStatements(container)
+                .TakeWhile(preceding => preceding.SpanStart < statement.SpanStart)
                 .OfType<IfStatementSyntax>()
                 .LastOrDefault(guard => guard.Else is null
                     && AlwaysExits(guard.Statement)

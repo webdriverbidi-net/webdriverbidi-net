@@ -2123,6 +2123,8 @@ public class BiDiDriver008AnalyzerTests
     [InlineData("if (result is not EvaluateResultSuccess) { return; } Replace(ref result); var success = {|#0:(EvaluateResultSuccess)result|};")]
     [InlineData("if (result is not EvaluateResultSuccess) { return; } Fetch(out result); var success = {|#0:(EvaluateResultSuccess)result|};")]
     [InlineData("switch (result) { case EvaluateResultSuccess: result = other; var success = {|#0:(EvaluateResultSuccess)result|}; break; }")]
+    [InlineData("switch (count) { case 1: if (result is not EvaluateResultSuccess) { break; } result = other; var success = {|#0:(EvaluateResultSuccess)result|}; break; }")]
+    [InlineData("switch (count) { case 1: if (result is not EvaluateResultSuccess) { break; } break; case 2: var success = {|#0:(EvaluateResultSuccess)result|}; break; }")]
     [InlineData("var success = result is EvaluateResultSuccess ? Use(result = other, {|#0:(EvaluateResultSuccess)result|}) : null;")]
     public async Task GuardedCast_OperandReassignedAfterTheGuard_ReportsWarning(string statements)
     {
@@ -2144,6 +2146,8 @@ public class BiDiDriver008AnalyzerTests
     [InlineData("if (result is not EvaluateResultSuccess) { return; } result = other; if (result is not EvaluateResultSuccess) { return; } var success = (EvaluateResultSuccess)result;")]
     [InlineData("if (result is EvaluateResultSuccess) { var success = (EvaluateResultSuccess)result; result = other; }")]
     [InlineData("var success = result switch { EvaluateResultSuccess => (EvaluateResultSuccess)result, _ => null };")]
+    [InlineData("switch (count) { case 1: if (result is not EvaluateResultSuccess) { break; } var success = (EvaluateResultSuccess)result; break; }")]
+    [InlineData("switch (count) { case 1: if (result.ResultType != EvaluateResultType.Success) return; Use(result, (EvaluateResultSuccess)result); break; }")]
     public async Task GuardedCast_OperandUnchangedBetweenGuardAndCast_NoDiagnostic(string statements)
     {
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(CreateReassignmentTestCode(statements));
@@ -2159,7 +2163,7 @@ public class BiDiDriver008AnalyzerTests
             {
                 public class TestClass
                 {
-                    public void TestMethod(EvaluateResult result, EvaluateResult other)
+                    public void TestMethod(EvaluateResult result, EvaluateResult other, int count)
                     {
                         {{statements}}
                     }
@@ -2178,5 +2182,47 @@ public class BiDiDriver008AnalyzerTests
                 }
             }
             """;
+    }
+
+    /// <summary>
+    /// Tests that an early-exit guard excuses the casts after it in a top-level program, but neither one written after
+    /// the operand is assigned again nor one in a type declared after the program.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task Cast_AfterEarlyExitGuardInTopLevelProgram_ReportedOnlyWhereTheGuardDoesNotHold()
+    {
+        string testCode = """
+            using WebDriverBiDi;
+            using WebDriverBiDi.Script;
+
+            BiDiDriver driver = new BiDiDriver();
+            EvaluateResult result = await driver.Script.EvaluateAsync(new EvaluateCommandParameters("1", new ContextTarget("context"), true));
+            if (result.ResultType != EvaluateResultType.Success) return;
+            EvaluateResultSuccess guarded = (EvaluateResultSuccess)result;
+            result = await driver.Script.EvaluateAsync(new EvaluateCommandParameters("2", new ContextTarget("context"), true));
+            EvaluateResultSuccess unguarded = {|#0:(EvaluateResultSuccess)result|};
+
+            public class Holder
+            {
+                private EvaluateResult result = null!;
+
+                public EvaluateResultSuccess Success => {|#1:(EvaluateResultSuccess)result|};
+            }
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer> testState = new()
+        {
+            TestCode = testCode,
+            TestState = { OutputKind = OutputKind.ConsoleApplication },
+        };
+        for (int location = 0; location < 2; location++)
+        {
+            testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+                .WithLocation(location)
+                .WithArguments("EvaluateResultSuccess", "success"));
+        }
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
     }
 }

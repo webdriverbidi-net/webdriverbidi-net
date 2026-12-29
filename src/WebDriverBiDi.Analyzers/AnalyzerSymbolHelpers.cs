@@ -1101,6 +1101,22 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Gets the statements a node holds directly, in source order.
+    /// </summary>
+    /// <param name="container">The node.</param>
+    /// <returns>The statements of a block, a <c>switch</c> section or a top-level program; none for any other node.</returns>
+    internal static IReadOnlyList<StatementSyntax> GetStatements(SyntaxNode container)
+    {
+        return container switch
+        {
+            BlockSyntax block => block.Statements,
+            SwitchSectionSyntax section => section.Statements,
+            CompilationUnitSyntax => GetTopLevelStatements(container),
+            _ => [],
+        };
+    }
+
+    /// <summary>
     /// Gets every executable statement (including nested statements) of a method or constructor body,
     /// or of a top-level program's global statements, in source order.
     /// </summary>

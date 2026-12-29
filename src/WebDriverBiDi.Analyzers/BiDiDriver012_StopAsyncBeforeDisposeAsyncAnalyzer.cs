@@ -397,7 +397,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
 
     private static bool HasStopAsyncBeforeInBlock(SyntaxNode block, string variableName, InvocationExpressionSyntax disposeAsyncCall)
     {
-        IEnumerable<StatementSyntax> statements = block is BlockSyntax blockSyntax ? blockSyntax.Statements : ((SwitchSectionSyntax)block).Statements;
+        IEnumerable<StatementSyntax> statements = AnalyzerSymbolHelpers.GetStatements(block);
 
         return HasStopAsyncBeforeInStatements(statements, variableName, disposeAsyncCall);
     }
