@@ -2684,6 +2684,70 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TestReceiveCanceledWithoutAStopRaisesErrorEvent()
+    {
+        // The socket cancels a pending receive when it aborts itself, as it does when a keep-alive goes unanswered.
+        // No stop asked for that, so the connection has been lost and must say so.
+        await using Server server = this.CreateServer();
+        await server.StartAsync();
+
+        OperationCanceledException cancellation = new("Simulated unrequested cancellation");
+        TaskCompletionSource<Exception> errorRaised = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using TestWebSocketConnection connection = new()
+        {
+            BypassStart = false,
+            BypassStop = false,
+            ReceiveHandler = (buffer, cancellationToken, callCount) => throw cancellation,
+        };
+        connection.OnConnectionError.AddObserver(e =>
+        {
+            errorRaised.TrySetResult(e.Exception);
+        });
+
+        await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
+
+        Assert.Same(cancellation, await errorRaised.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+        Assert.False(connection.IsActive);
+    }
+
+    [Fact]
+    public async Task TestReceiveCanceledDuringLocalCloseIsNotReportedAsConnectionError()
+    {
+        // The close handshake runs before the stop cancels the session, so a receive canceled while this end waits
+        // for the remote end's answer is part of the stop even though the session's token is not yet canceled.
+        await using Server server = this.CreateServer();
+        await server.StartAsync();
+
+        TaskCompletionSource closeFrameSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool? isSessionCanceledWhenReceiveEnds = null;
+        Exception? connectionError = null;
+
+        // The handshake timeout is on a clock that never advances, so only the end of the loop lets the stop go on.
+        await using TestWebSocketConnection connection = new(new TestTimeProvider())
+        {
+            BypassStart = false,
+            BypassStop = false,
+            CloseFrameSentSignal = closeFrameSent,
+            ReceiveHandler = async (buffer, cancellationToken, callCount) =>
+            {
+                await closeFrameSent.Task;
+                isSessionCanceledWhenReceiveEnds = cancellationToken.IsCancellationRequested;
+                throw new OperationCanceledException("Simulated unrequested cancellation");
+            },
+        };
+        connection.OnConnectionError.AddObserver(e =>
+        {
+            connectionError = e.Exception;
+        });
+
+        await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
+        await connection.StopAsync(TestContext.Current.CancellationToken).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        Assert.False(isSessionCanceledWhenReceiveEnds);
+        Assert.Null(connectionError);
+    }
+
+    [Fact]
     public async Task TestLocalCloseAnsweredBeforeCloseFrameSendReturnsIsNotAcknowledged()
     {
         // The socket records that it has sent a Close frame only once the send has returned. If the thread

@@ -1484,6 +1484,31 @@ public class PipeConnectionTests
         testPipeServer.Stop();
     }
 
+    [Fact]
+    public async Task TestReadCanceledWithoutAStopRaisesErrorEvent()
+    {
+        // Only a stop cancels the session. A read that ends in cancellation for any other reason has still ended
+        // the receive loop, so it is a lost connection and must be reported as one.
+        OperationCanceledException cancellation = new("Simulated unrequested cancellation");
+        TaskCompletionSource<Exception> errorRaised = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using TestPipeServer testPipeServer = new();
+        await using TestPipeConnection connection = new(testPipeServer)
+        {
+            ReadHandler = (buffer, offset, count, callNumber) => throw cancellation,
+        };
+        connection.OnConnectionError.AddObserver(e =>
+        {
+            errorRaised.TrySetResult(e.Exception);
+        });
+
+        testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
+        await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
+
+        Assert.Same(cancellation, await errorRaised.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+        Assert.False(connection.IsActive);
+        testPipeServer.Stop();
+    }
+
     [Theory]
     [InlineData("io")]
     [InlineData("disposed")]

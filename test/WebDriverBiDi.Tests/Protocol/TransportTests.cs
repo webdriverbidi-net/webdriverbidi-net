@@ -1314,11 +1314,15 @@ public class TransportTests
     /// <summary>
     /// A custom connection whose receive loop lets an exception escape has ended without reporting it. Before the
     /// connection reported such an end on the loop's behalf, the transport stayed connected, the pending command
-    /// waited out its whole timeout, and the connection kept reporting itself active.
+    /// waited out its whole timeout, and the connection kept reporting itself active. The same holds for a
+    /// cancellation that no stop requested.
     /// </summary>
+    /// <param name="isCancellation">Whether the exception that escapes the loop is a cancellation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
-    [Fact]
-    public async Task TestUnreportedReceiveLoopFaultTearsDownTheSessionAndFailsPendingCommands()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestUnreportedReceiveLoopFaultTearsDownTheSessionAndFailsPendingCommands(bool isCancellation)
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
         TestReportingConnection connection = new();
@@ -1334,7 +1338,9 @@ public class TransportTests
 
         // No timeout bounds the wait, so only the loss of the connection can complete the command.
         Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), testCancellationToken);
-        InvalidOperationException fault = new("Simulated unhandled receive failure");
+        Exception fault = isCancellation
+            ? new OperationCanceledException("Simulated unrequested cancellation")
+            : new InvalidOperationException("Simulated unhandled receive failure");
         connection.EndReceiveLoopWithUnreportedFault(fault);
         await connectionErrorHandled.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
 

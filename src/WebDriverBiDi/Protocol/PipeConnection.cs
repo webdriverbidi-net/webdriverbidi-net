@@ -407,11 +407,10 @@ public class PipeConnection : Connection
                 await this.NotifyRemoteDisconnectedObserversAsync().ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (connectionCancellationToken.IsCancellationRequested)
         {
-            // An OperationCanceledException is normal upon task/token cancellation, so disregard it.
-            // The flag is deliberately left alone here: cancellation means StopAsync is running,
-            // and StopAsync owns clearing the flag on that path.
+            // The connection is being stopped, so this is a normal end; any other cancellation is reported below.
+            // The flag is deliberately left alone here: StopAsync owns clearing the flag on this path.
         }
         catch (IOException e)
         {
