@@ -10,6 +10,9 @@ using System.Text.Json.Serialization;
 /// <summary>
 /// Represents a locator for locating nodes via accessibility attributes.
 /// </summary>
+/// <remarks>
+/// Set <see cref="Role"/>, <see cref="Name"/> or both; the remote end rejects a locator with neither.
+/// </remarks>
 public class AccessibilityLocator : Locator
 {
     private readonly string type = "accessibility";

@@ -11,6 +11,7 @@ using System.Text;
 using System.Text.Json;
 using WebDriverBiDi;
 using WebDriverBiDi.BrowsingContext;
+using WebDriverBiDi.Protocol;
 using WebDriverBiDi.Script;
 using WebDriverBiDi.Session;
 
@@ -212,6 +213,19 @@ public static class GettingStartedSamples
     {
         #region CreatingtheDriver
         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(10));
+        #endregion
+    }
+
+    /// <summary>
+    /// Making errors that are otherwise only reported throw during development.
+    /// </summary>
+    public static void SurfaceErrorsDuringDevelopment(BiDiDriver driver)
+    {
+        #region SurfaceErrorsDuringDevelopment
+        driver.TransportConfiguration.EventHandlerExceptionBehavior = TransportErrorBehavior.Terminate;
+        driver.TransportConfiguration.ProtocolErrorBehavior = TransportErrorBehavior.Terminate;
+        driver.TransportConfiguration.UnknownMessageBehavior = TransportErrorBehavior.Terminate;
+        driver.TransportConfiguration.UnexpectedErrorBehavior = TransportErrorBehavior.Terminate;
         #endregion
     }
 

@@ -71,7 +71,8 @@ public class ContinueRequestCommandParameters : CommandParameters<ContinueReques
     /// <c>network.continueRequest</c> is given a <c>cookies</c> field, the remote end starts from an empty
     /// cookie header and appends an entry for each element, replacing whatever the intercepted request
     /// carried. Sending <c>[]</c> therefore removes the request's cookies, while omitting the field leaves
-    /// them untouched.
+    /// them untouched, unless <see cref="Headers"/> is set: it replaces the whole header list, including the
+    /// <c>Cookie</c> header.
     /// </para>
     /// <para>
     /// When <see langword="null"/>, the property is not included in the command; when an empty list, an

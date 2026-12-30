@@ -86,9 +86,11 @@ public class SimulateDescriptorResponseCommandParameters : CommandParameters<Sim
     /// </summary>
     /// <remarks>
     /// This property is optional in the protocol. An empty list means "not specified": the
-    /// property is omitted from the JSON payload entirely, and the remote end's behavior for
-    /// a response without data is implementation-defined; an empty array is never sent. Add
-    /// entries to the list to populate it.
+    /// property is omitted from the JSON payload entirely; an empty array is never sent. Add
+    /// entries to the list to populate it. A successful response to a read needs data: the
+    /// specification reads this value without saying what happens when it is missing, and
+    /// Chromium rejects a successful read without data, and a failed read with data. A
+    /// successful read of a zero-length value therefore cannot be sent with this property.
     /// </remarks>
     [JsonIgnore]
     public List<uint> Data { get; } = [];

@@ -42,6 +42,8 @@ public class ReloadCommandParameters : CommandParameters<ReloadCommandResult>
 
     /// <summary>
     /// Gets or sets the <see cref="ReadinessState" /> value for which to wait during the reload.
+    /// When omitted or <see langword="null"/>, the command returns once the navigation is committed, without waiting
+    /// for the document to load, as for <see cref="ReadinessState.None"/>.
     /// </summary>
     [JsonPropertyName("wait")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

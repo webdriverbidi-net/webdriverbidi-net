@@ -92,7 +92,7 @@ public record BrowsingContextInfo : IExtensibleEventPayload
     public string? Title { get; internal set; }
 
     /// <summary>
-    /// Gets read-only dictionary of additional properties deserialized with this message.
+    /// Gets read-only dictionary of additional properties deserialized with this browsing context information.
     /// </summary>
     [JsonIgnore]
     public ReceivedDataDictionary AdditionalData
@@ -121,7 +121,7 @@ public record BrowsingContextInfo : IExtensibleEventPayload
     internal List<BrowsingContextInfo>? SerializableChildren { get; set; }
 
     /// <summary>
-    /// Gets or sets additional properties deserialized with this message.
+    /// Gets or sets additional properties deserialized with this browsing context information.
     /// </summary>
     [JsonExtensionData]
     [JsonInclude]

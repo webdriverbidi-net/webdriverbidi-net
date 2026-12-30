@@ -93,7 +93,15 @@ Use `TraverseHistoryAsync` to navigate back or forward in the browser history. T
 
 ## Locating Elements
 
-The Browsing Context module provides element location functionality.
+The Browsing Context module provides element location functionality. `LocateNodesAsync` takes one of five locators:
+
+| Locator | Finds |
+|---|---|
+| `CssLocator` | Elements matching a CSS selector |
+| `XPathLocator` | Nodes matching an XPath expression |
+| `InnerTextLocator` | Elements by their visible text. `MatchType` chooses a full or partial match, `IgnoreCase` ignores case, and `MaxDepth` limits how deep the search goes. The text cannot be empty |
+| `AccessibilityLocator` | Elements by accessible `Role`, `Name` or both. At least one must be set |
+| `ContextLocator` | The element, such as an `iframe`, that hosts a child browsing context. The child must be a direct child of the context searched, and `StartNodes` must be empty |
 
 ### Locate by CSS Selector
 
@@ -102,6 +110,18 @@ The Browsing Context module provides element location functionality.
 ### Locate by XPath
 
 [!code-csharp[Locate by XPath](../../code/modules/BrowsingContextModuleSamples.cs#LocatebyXPath)]
+
+### Locate by Visible Text
+
+[!code-csharp[Locate by Inner Text](../../code/modules/BrowsingContextModuleSamples.cs#LocatebyInnerText)]
+
+### Locate by Accessibility Attributes
+
+[!code-csharp[Locate by Accessibility](../../code/modules/BrowsingContextModuleSamples.cs#LocatebyAccessibility)]
+
+### Locate the Element Hosting a Frame
+
+[!code-csharp[Locate by Context](../../code/modules/BrowsingContextModuleSamples.cs#LocatebyContext)]
 
 ### Locate with Maximum Results
 

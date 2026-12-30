@@ -72,6 +72,12 @@ Fired when a server asks for authentication. To answer with credentials, block t
 
 [!code-csharp[AuthRequired](../../code/modules/NetworkModuleSamples.cs#AuthRequired)]
 
+To answer without credentials, use `ContinueWithAuthNoCredentialsCommandParameters`.
+`ContinueWithAuthNoCredentialsAction.Cancel` declines the challenge, and `Default` leaves it to the browser, which
+does what it would have done without the intercept:
+
+[!code-csharp[Decline Authentication](../../code/modules/NetworkModuleSamples.cs#DeclineAuthentication)]
+
 ## Intercepting Network Traffic
 
 Network interception allows you to block, modify, or replace network requests.

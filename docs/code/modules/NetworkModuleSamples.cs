@@ -207,6 +207,19 @@ public static class NetworkModuleSamples
     }
 
     /// <summary>
+    /// Answer an authentication challenge without credentials.
+    /// </summary>
+    public static async Task DeclineAuthentication(BiDiDriver driver, AuthRequiredEventArgs e)
+    {
+        #region DeclineAuthentication
+        await driver.Network.ContinueWithAuthAsync(
+            new ContinueWithAuthNoCredentialsCommandParameters(
+                e.Request.RequestId,
+                ContinueWithAuthNoCredentialsAction.Cancel));
+        #endregion
+    }
+
+    /// <summary>
     /// Add intercept.
     /// </summary>
     public static async Task AddIntercept(BiDiDriver driver, string contextId)

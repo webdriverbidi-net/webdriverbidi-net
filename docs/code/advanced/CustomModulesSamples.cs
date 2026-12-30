@@ -583,6 +583,39 @@ public enum WidgetMode
 }
 #endregion
 
+/// <summary>
+/// Custom union type: the "type" property of the JSON selects the derived type.
+/// </summary>
+#region CustomUnionType
+[JsonConverter(typeof(DiscriminatedUnionJsonConverter<WidgetState>))]
+[DiscriminatedTypeProperty("type", UnmatchedValueType = typeof(UnknownWidgetState))]
+[DiscriminatedDerivedType(typeof(ReadyWidgetState), "ready")]
+[DiscriminatedDerivedType(typeof(FailedWidgetState), "failed")]
+public abstract record WidgetState
+{
+    [JsonPropertyName("type")]
+    [JsonRequired]
+    public string Type { get; init; } = string.Empty;
+}
+
+public record ReadyWidgetState : WidgetState
+{
+    [JsonPropertyName("size")]
+    [JsonRequired]
+    public ulong Size { get; init; }
+}
+
+public record FailedWidgetState : WidgetState
+{
+    [JsonPropertyName("reason")]
+    [JsonRequired]
+    public string Reason { get; init; } = string.Empty;
+}
+
+// Any "type" the module does not know.
+public record UnknownWidgetState : WidgetState;
+#endregion
+
 public class Waiter
 {
     private readonly IBiDiModuleHost Driver;

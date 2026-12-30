@@ -258,7 +258,7 @@ Use a data collector instead of an observer when:
 
 - You want to **inspect results after an operation** rather than reacting event-by-event
 - You are writing **test assertions** against events that occurred during a step
-- You need a **per-step snapshot**: drain before an action, do the action, drain again — each drain contains only that step's events
+- You need a **per-step snapshot**: drain before an action, do the action, drain again — the second drain holds the events that arrived in between
 - You don't need to run code on every individual event — just need the list when you're done
 
 Use an observer when you need to **react immediately** to each event (e.g., intercept a network request, log to a stream, abort on an error condition).
@@ -269,9 +269,11 @@ Use an observer when you need to **react immediately** to each event (e.g., inte
 
 ### Drain and Reset Pattern
 
-`GetCollectedEventData()` atomically drains the internal queue and returns all accumulated events as a read-only list. Events that arrive after the call will appear in the next drain. This makes it straightforward to isolate events from individual steps:
+`GetCollectedEventData()` drains the internal queue and returns the events that have arrived so far as a read-only list. An event that arrives during the call may be in that list or in the next one, but never in both:
 
 [!code-csharp[Data Collector Drain Pattern](../code/events-observables/EventObserverSamples.cs#DataCollectorDrainPattern)]
+
+A drain separates events by when they arrived, not by the step that caused them, so a late event from one step can appear in the drain for the next. To attribute events exactly, compare an ID they carry, such as `BrowsingContextId` when each page loads in its own browsing context.
 
 ### Filtering Collected Events
 
@@ -686,7 +688,7 @@ The two-step design (add observer + subscribe) is intentional to prevent race co
 - Events require two steps: add an observer or data collector locally, then subscribe through the Session module
 - Recommended order: add observers/collectors first, then subscribe (ensures handlers are ready before events arrive)
 - Use **observers** (`AddObserver`) to react to each event immediately as it occurs
-- Use **data collectors** (`AddDataCollector`) to accumulate events and inspect them on demand — `GetCollectedEventData()` drains the buffer atomically and resets it for the next interval; use `Events` (`IAsyncEnumerable<T>`) to stream items one at a time via `await foreach`; pass an optional filter predicate to `AddDataCollector` to discard unwanted events at collection time
+- Use **data collectors** (`AddDataCollector`) to accumulate events and inspect them on demand — `GetCollectedEventData()` returns the events that have arrived so far and removes them from the buffer; use `Events` (`IAsyncEnumerable<T>`) to stream items one at a time via `await foreach`; pass an optional filter predicate to `AddDataCollector` to discard unwanted events at collection time
 - Store the observer returned by `AddObserver` when you need to remove it or use the capture API
 - Use `await using` on `EventDataCollector<T>` for automatic cleanup; never leave a collector attached after you no longer need it
 - Use `ToObservable()` to adapt any `ObservableEvent<T>` to `IObservable<T>` — each `Subscribe` call is independent and counts as one observer; dispose the returned handle to stop delivery and trigger `OnCompleted`, and await its `CompletionTask` when you need to know delivery has ended

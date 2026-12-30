@@ -68,6 +68,9 @@ public class LocateNodesCommandParameters : CommandParameters<LocateNodesCommand
     /// If empty, nodes are located from the active document of the browsing context
     /// identified by <see cref="BrowsingContextId"/>.
     /// </summary>
+    /// <remarks>
+    /// This must be empty when the locator is a <see cref="ContextLocator"/>; the remote end rejects the command otherwise.
+    /// </remarks>
     [JsonIgnore]
     public List<SharedReference> StartNodes { get; } = [];
 

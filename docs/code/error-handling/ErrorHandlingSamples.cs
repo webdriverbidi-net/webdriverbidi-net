@@ -521,7 +521,7 @@ public class ErrorHandlingSamples
     [Test]
     public async Task TestNavigationTimeout()
     {
-        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(1));
+        await using BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(1));
 
         try
         {
@@ -550,7 +550,7 @@ public class ErrorHandlingSamples
     [Test]
     public async Task TestInvalidContext()
     {
-        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(1));
+        await using BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(1));
 
         try
         {

@@ -254,6 +254,52 @@ public static class BrowsingContextModuleSamples
     }
 
     /// <summary>
+    /// Locate by visible text.
+    /// </summary>
+    public static async Task LocateByInnerText(BiDiDriver driver, string contextId)
+    {
+        #region LocatebyInnerText
+        LocateNodesCommandParameters parameters = new LocateNodesCommandParameters(
+            contextId,
+            new InnerTextLocator("sign in")
+            {
+                IgnoreCase = true,
+                MatchType = InnerTextMatchType.Partial,
+            });
+
+        LocateNodesCommandResult result = await driver.BrowsingContext.LocateNodesAsync(parameters);
+        #endregion
+    }
+
+    /// <summary>
+    /// Locate by accessibility attributes.
+    /// </summary>
+    public static async Task LocateByAccessibility(BiDiDriver driver, string contextId)
+    {
+        #region LocatebyAccessibility
+        LocateNodesCommandParameters parameters = new LocateNodesCommandParameters(
+            contextId,
+            new AccessibilityLocator { Role = "button", Name = "Submit" });
+
+        LocateNodesCommandResult result = await driver.BrowsingContext.LocateNodesAsync(parameters);
+        #endregion
+    }
+
+    /// <summary>
+    /// Locate the element hosting a child browsing context.
+    /// </summary>
+    public static async Task LocateByContext(BiDiDriver driver, string contextId, string childContextId)
+    {
+        #region LocatebyContext
+        LocateNodesCommandParameters parameters = new LocateNodesCommandParameters(
+            contextId,
+            new ContextLocator(childContextId));
+
+        LocateNodesCommandResult result = await driver.BrowsingContext.LocateNodesAsync(parameters);
+        #endregion
+    }
+
+    /// <summary>
     /// Locate with maximum results.
     /// </summary>
     public static async Task LocateWithMaxResults(BiDiDriver driver, string contextId)

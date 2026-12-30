@@ -241,46 +241,61 @@ public static class BrowserSetupSamples
     {
         #region WebSocketLauncherPattern
         // Launch chromedriver (it launches Chrome itself when a session is created)
-        Process driverProcess = new Process
+        using Process driverProcess = new Process
         {
             StartInfo = new ProcessStartInfo
             {
                 FileName = "chromedriver",
                 Arguments = "--port=9515",
                 UseShellExecute = false,
-                RedirectStandardOutput = true,
             },
         };
         driverProcess.Start();
 
-        // Wait until the driver answers /status
-        using HttpClient client = new HttpClient();
-        while (true)
+        try
         {
-            try
+            // Wait until the driver answers /status, for at most 30 seconds
+            using HttpClient client = new HttpClient();
+            using CancellationTokenSource startupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            while (true)
             {
-                using HttpResponseMessage status = await client.GetAsync("http://localhost:9515/status");
-                if (status.IsSuccessStatusCode)
+                if (driverProcess.HasExited)
                 {
-                    break;
+                    throw new InvalidOperationException($"chromedriver exited with code {driverProcess.ExitCode}.");
                 }
-            }
-            catch (HttpRequestException)
-            {
-                // Not listening yet
+
+                try
+                {
+                    using HttpResponseMessage status = await client.GetAsync("http://localhost:9515/status", startupTimeout.Token);
+                    if (status.IsSuccessStatusCode)
+                    {
+                        break;
+                    }
+                }
+                catch (HttpRequestException)
+                {
+                    // Not listening yet
+                }
+
+                await Task.Delay(100, startupTimeout.Token);
             }
 
-            await Task.Delay(100);
+            // Create the session and connect to its WebDriver BiDi endpoint
+            (string sessionId, string webSocketUrl) = await CreateBiDiSessionAsync("http://localhost:9515");
+            await driver.StartAsync(webSocketUrl);
+
+            // Use the driver, then end the session, which closes the browser
+            await driver.Session.EndAsync();
+            await driver.StopAsync();
         }
-
-        // Create the session and connect to its WebDriver BiDi endpoint
-        (string sessionId, string webSocketUrl) = await CreateBiDiSessionAsync("http://localhost:9515");
-        await driver.StartAsync(webSocketUrl);
-
-        // Later: clean up - end the session (closes the browser), then stop the driver process
-        await driver.Session.EndAsync();
-        await driver.StopAsync();
-        driverProcess.Kill();
+        finally
+        {
+            // Stop the driver process however the work above ended
+            if (!driverProcess.HasExited)
+            {
+                driverProcess.Kill(entireProcessTree: true);
+            }
+        }
         #endregion
     }
 }

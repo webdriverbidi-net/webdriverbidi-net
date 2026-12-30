@@ -39,6 +39,10 @@ public class SetMediaFeaturesOverrideCommandParameters : CommandParameters<SetMe
     /// <summary>
     /// Gets or sets the media features to emulate. When <see langword="null"/>, clears all emulated media features.
     /// </summary>
+    /// <remarks>
+    /// Each command replaces every media feature emulated at the scope it targets: a feature set by an earlier
+    /// command and not included here is no longer emulated.
+    /// </remarks>
     [JsonPropertyName("features")]
     public MediaFeatures? Features { get; set; }
 

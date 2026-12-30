@@ -160,7 +160,7 @@ The exception is a fragment that could never compile on its own: a list of membe
 sketch, a declaration quoted from the library, or code written deliberately to trip an analyzer. Such a
 fragment may stay in the markdown, but the line directly above its fence must carry a marker naming the
 reason, `<!-- inline-csharp: why this cannot be a compiled region -->`, so the exception is a deliberate
-choice rather than an oversight. `validate-doc-regions.sh` fails on any unmarked C# fence.
+choice rather than an oversight. `validate-doc-regions.sh` fails on any unmarked C# fence, including one that is indented or inside a blockquote.
 
 Two places cannot use a region reference at all, and have rules of their own.
 
@@ -292,8 +292,10 @@ Ensure all referenced files exist and paths are correct. Check:
 
 ### Changes not appearing
 
-1. Clear the `_site` folder: `rm -rf _site`
-2. Rebuild: `docfx build`
+From the repository root:
+
+1. Clear the `docs/_site` folder: `rm -rf docs/_site`
+2. Rebuild: `docfx build docs/docfx.json`
 3. Hard refresh in browser (Ctrl+F5)
 
 ## Resources
