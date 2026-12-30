@@ -635,15 +635,16 @@ public static class DemoScenarios
         // message, which cannot be processed until processing of this event
         // message is completed. To ensure that we can wait for the command
         // response to be completely processed, capture the Task returned by the
-        // command execution, and await its completion later.
+        // command execution, and await its completion later. The handler returns
+        // that Task itself: an async lambda would return a Task of its own, which
+        // does not carry the command result.
         string responseStartLine = string.Empty;
         List<ReadOnlyHeader> responseHeaders = [];
-        await using EventObserver<ResponseCompletedEventArgs> observer = driver.Network.OnResponseCompleted.AddObserver(async (e) =>
+        await using EventObserver<ResponseCompletedEventArgs> observer = driver.Network.OnResponseCompleted.AddObserver((e) =>
         {
             // Limit processing to the retrieval just of the HTML file.
             if (e.Response.Url.Contains("simpleContent.html"))
             {
-                await Task.Yield();
                 responseStartLine = $"{e.Response.Protocol} {e.Response.Status} {e.Response.StatusText}";
                 responseHeaders.AddRange(e.Response.Headers);
 
@@ -653,8 +654,10 @@ public static class DemoScenarios
                     CollectorId = collectorId,
                     DisownCollectedData = true,
                 };
-                await driver.Network.GetDataAsync(getDataParameters);
+                return driver.Network.GetDataAsync(getDataParameters);
             }
+
+            return Task.CompletedTask;
         }, ObservableEventHandlerOptions.RunHandlerAsynchronously);
 
         observer.StartCapturingTasks();
