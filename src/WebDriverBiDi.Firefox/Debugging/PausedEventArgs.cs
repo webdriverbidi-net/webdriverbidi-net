@@ -46,7 +46,7 @@ public record PausedEventArgs : WebDriverBiDiEventArgs
     public ulong LineNumber { get; internal set; }
 
     /// <summary>
-    /// Gets the column of the line.
+    /// Gets the column of the line, where the first column is 1.
     /// </summary>
     [JsonPropertyName("column")]
     [JsonRequired]

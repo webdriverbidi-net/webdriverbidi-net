@@ -42,8 +42,13 @@ public class SetBreakpointCommandParameters : CommandParameters<SetBreakpointCom
     public string Url { get; set; }
 
     /// <summary>
-    /// Gets or sets the column of the line. When <see langword="null"/>, the browser chooses it.
+    /// Gets or sets the column of the line, where the first column is 1. When <see langword="null"/>, the browser
+    /// chooses it.
     /// </summary>
+    /// <remarks>
+    /// The script can pause only at certain columns, such as the start of a statement. Firefox accepts any other
+    /// column without an error, but the script then never pauses at the breakpoint.
+    /// </remarks>
     [JsonIgnore]
     public ulong? ColumnNumber { get; set; }
 
