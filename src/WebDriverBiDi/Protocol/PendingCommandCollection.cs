@@ -179,11 +179,16 @@ public class PendingCommandCollection : IDisposable
     {
         bool canceled = command.Cancel();
 
-        // Remove the entry only if it holds this instance: removal through the collection interface compares
-        // the value as well as the key.
-        if (((ICollection<KeyValuePair<long, Command>>)this.pendingCommands).Remove(new KeyValuePair<long, Command>(command.CommandId, command)))
+        // Hold the lock from the removal until the command is remembered, so that a response arriving between
+        // the two waits in TryRemoveCanceledCommand and is recognized rather than reported as unknown.
+        lock (this.canceledCommandsLock)
         {
-            this.TrackCanceledCommand(command, reason);
+            // Remove the entry only if it holds this instance: removal through the collection interface compares
+            // the value as well as the key.
+            if (((ICollection<KeyValuePair<long, Command>>)this.pendingCommands).Remove(new KeyValuePair<long, Command>(command.CommandId, command)))
+            {
+                this.TrackCanceledCommand(command, reason);
+            }
         }
 
         return canceled;
