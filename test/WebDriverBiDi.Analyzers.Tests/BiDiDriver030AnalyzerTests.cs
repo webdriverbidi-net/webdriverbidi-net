@@ -1916,4 +1916,47 @@ public class BiDiDriver030AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that the end of a <c>using</c> statement over an observer ends its session, and that its body, and one
+    /// over anything else, do not.
+    /// </summary>
+    /// <param name="statements">The statements, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("using (observer) { observer.StartCapturingTasks(); } observer.StartCapturingTasks();")]
+    [InlineData("observer.StartCapturingTasks(); await using (observer) { } observer.StartCapturingTasks();")]
+    [InlineData("observer.StartCapturingTasks(); await using (observer.ConfigureAwait(false)) { } observer.StartCapturingTasks();")]
+    [InlineData("observer.StartCapturingTasks(); try { using (observer) { } } catch (Exception) { observer.StartCapturingTasks(); }")]
+    [InlineData("while (flag) { using (observer) { observer.StartCapturingTasks(); if (flag) { break; } } break; } observer.StartCapturingTasks();")]
+    [InlineData("observer.StartCapturingTasks(); using (observer) { observer = other; } observer.StartCapturingTasks();")]
+    [InlineData("using (observer) { observer.StartCapturingTasks(); {|#0:observer.StartCapturingTasks()|}; }")]
+    [InlineData("using (System.IO.MemoryStream stream = new()) { observer.StartCapturingTasks(); } {|#0:observer.StartCapturingTasks()|};")]
+    [InlineData("observer.StartCapturingTasks(); using (resource) { } {|#0:observer.StartCapturingTasks()|};")]
+    [InlineData("observer.StartCapturingTasks(); try { using (resource) { } } catch (Exception) { {|#0:observer.StartCapturingTasks()|}; }")]
+    public async Task StartAroundUsingStatement_ReportedOnlyWhileTheSessionIsActive(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver, EventObserver<EntryAddedEventArgs> other, IDisposable resource, bool flag)
+                {
+                    EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => { });
+                    {{statements}}
+                    await Task.CompletedTask;
+                }
+            }
+            """;
+
+        DiagnosticResult[] expected = statements.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver030_DuplicateCaptureSessionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("observer")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode, expected);
+    }
 }

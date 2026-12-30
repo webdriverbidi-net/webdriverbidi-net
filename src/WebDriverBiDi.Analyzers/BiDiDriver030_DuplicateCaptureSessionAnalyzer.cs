@@ -140,8 +140,8 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
     {
         // Walk the node's descendants in document order, checking each invocation against the tracked
         // capturing state. The walk does not descend into the bodies of nested functions: their code
-        // runs when the delegate is invoked, not at its textual position. It also stops at if, switch, try
-        // and loop statements — including one that is itself the root, which the barrier yields without
+        // runs when the delegate is invoked, not at its textual position. It also stops at if, switch, try,
+        // using and loop statements — including one that is itself the root, which the barrier yields without
         // descending into — and processes them recursively below with a forked copy of the state for each
         // path through the statement.
         foreach (SyntaxNode descendant in node.DescendantNodesAndSelf(descendIntoChildren: child =>
@@ -152,7 +152,8 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
             child is not ForStatementSyntax &&
             child is not CommonForEachStatementSyntax &&
             child is not WhileStatementSyntax &&
-            child is not DoStatementSyntax))
+            child is not DoStatementSyntax &&
+            child is not UsingStatementSyntax))
         {
             if (descendant is IfStatementSyntax ifStatement)
             {
@@ -183,6 +184,10 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
             {
                 ProcessTryStatement(tryStatement, context, reportDiagnostics, capturingState, untrackableVariables, tracker);
             }
+            else if (descendant is UsingStatementSyntax usingStatement)
+            {
+                ProcessUsingStatement(usingStatement, context, reportDiagnostics, capturingState, untrackableVariables, tracker);
+            }
             else if (descendant is VariableDeclarationSyntax declaration)
             {
                 TrackObserverDeclarations(declaration, context.SemanticModel, capturingState, untrackableVariables, tracker);
@@ -205,6 +210,36 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
                 tracker.RecordJump((StatementSyntax)descendant, capturingState);
             }
         }
+    }
+
+    private static void ProcessUsingStatement(
+        UsingStatementSyntax usingStatement,
+        SyntaxNodeAnalysisContext context,
+        Func<SyntaxNode, bool> reportDiagnostics,
+        Dictionary<string, bool> capturingState,
+        Lazy<HashSet<ISymbol?>> untrackableVariables,
+        StateWalkTracker tracker)
+    {
+        foreach (SyntaxNode child in usingStatement.ChildNodes())
+        {
+            ProcessNode(child, context, reportDiagnostics, capturingState, untrackableVariables, tracker);
+        }
+
+        // The statement disposes its resource once the body, its last child, has finished, which ends the session. An
+        // observer that the body replaced is no longer tracked.
+        foreach (string observerName in GetDisposedVariables(usingStatement).Where(capturingState.ContainsKey))
+        {
+            capturingState[observerName] = false;
+        }
+    }
+
+    // The variables named by a using statement over an expression, whether `observer` or `observer.ConfigureAwait(false)`.
+    private static IEnumerable<string> GetDisposedVariables(UsingStatementSyntax usingStatement)
+    {
+        return usingStatement.ChildNodes()
+            .OfType<ExpressionSyntax>()
+            .SelectMany(resource => resource.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+            .Select(identifier => identifier.Identifier.ValueText);
     }
 
     private static void ProcessIfStatement(
@@ -259,6 +294,7 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         foreach (string observerName in capturingState.Keys)
         {
             bool everNotCapturing = SessionEndingMethodNames.Any(methodName => AnalyzerSymbolHelpers.ContainsCallOnVariable(tryStatement.Block, observerName, methodName))
+                || tryStatement.Block.DescendantNodes().OfType<UsingStatementSyntax>().Any(usingStatement => GetDisposedVariables(usingStatement).Contains(observerName))
                 || AnalyzerSymbolHelpers.ContainsRebinding(tryStatement.Block, observerName);
             partialTryState[observerName] = capturingState[observerName] && !everNotCapturing;
         }
