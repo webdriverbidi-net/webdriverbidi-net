@@ -636,21 +636,27 @@ public class BiDiDriverTests
     public async Task TestCancelingCommandEndsWaitForSendInProgress()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        TestWebSocketConnection connection = new() { SendBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+
+        // Completing this barrier runs everything that waits for the send, on the completing thread.
+        TestWebSocketConnection connection = new() { SendBarrier = new() };
         CancellationReportingTransport transport = new(connection, new TestTimeProvider());
         await using BiDiDriver driver = new(TimeSpan.FromSeconds(10), transport);
         await driver.StartAsync("ws://localhost:5555", cancellationToken);
         try
         {
+            using TestEventListener listener = new();
             using CancellationTokenSource callerTokenSource = new();
             Task commandTask = driver.ExecuteCommandAsync(new TestCommandParameters("test.command"), cancellationToken: callerTokenSource.Token);
             callerTokenSource.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await commandTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
 
-            connection.SendBarrier.SetResult();
-            CancellationReport report = await transport.CommandCanceled.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            // A pool thread has no synchronization context, which would keep the continuations from running inline.
+            await Task.Run(connection.SendBarrier.SetResult, cancellationToken);
+            Assert.True(transport.CommandCanceled.Task.IsCompleted);
+            CancellationReport report = await transport.CommandCanceled.Task;
             Assert.Equal(CommandCancellationReason.Canceled, report.Reason);
             Assert.True(report.TookEffect);
+            Assert.Empty(listener.GetEventsForEventName("CommandTimeout"));
             Assert.Equal(TransportState.Connected, transport.State);
         }
         finally

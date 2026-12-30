@@ -1777,6 +1777,9 @@ public class TransportTests
 
         Task disconnectTask = transport.DisconnectAsync(testCancellationToken);
         Assert.False(disconnectTask.IsCompleted);
+
+        // From here on, the connection is active until something stops it.
+        connection.IsConnectionOpenOverride = () => true;
         startBarrier.TrySetResult();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connectTask.WaitAsync(DeadlockDetectionTimeout, testCancellationToken));
