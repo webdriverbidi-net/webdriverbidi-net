@@ -31,7 +31,7 @@ public class CommandTests
         command.AdditionalCommandProperties["additionalCommandProperty"] = "additionalCommandPropertyValue";
         string json = JsonSerializer.Serialize(command);
         Dictionary<string, object?> dataValue = JObject.Parse(json).ToParsedDictionary();
-        Assert.Equivalent(expected, dataValue);
+        Assert.Equivalent(expected, dataValue, strict: true);
     }
 
     [Fact]
