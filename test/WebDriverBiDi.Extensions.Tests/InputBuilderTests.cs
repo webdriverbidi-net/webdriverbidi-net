@@ -223,19 +223,27 @@ public class InputBuilderTests
         Assert.Equal(100, (int?)actions[0]!["duration"]);
         foreach (JsonNode? action in actions.Take(2))
         {
-            Assert.Equal(0.5, (double?)action!["pressure"]);
+            Assert.Equal(2, (int?)action!["width"]);
+            Assert.Equal(3, (int?)action["height"]);
+            Assert.Equal(0.5, (double?)action["pressure"]);
+            Assert.Equal(-0.25, (double?)action["tangentialPressure"]);
             Assert.Equal(90, (int?)action["twist"]);
+            Assert.Equal(1.2, (double?)action["altitudeAngle"]);
             Assert.Equal(3.1, (double?)action["azimuthAngle"]);
         }
     }
 
     [Fact]
-    public void TouchPointerHasOnlyOneButton()
+    public async Task TouchPointerHasOnlyOneButton()
     {
-        PointerInputSource touch = new InputBuilder().CreatePointerInputSource(PointerType.Touch);
+        InputBuilder builder = new();
+        PointerInputSource touch = builder.CreatePointerInputSource(PointerType.Touch);
 
         Assert.Throws<ArgumentException>(() => touch.CreatePointerDown(PointerButton.Right));
         Assert.Throws<ArgumentException>(() => touch.CreatePointerUp(PointerButton.Right));
+
+        builder.AddAction(touch.CreatePointerDown()).AddAction(touch.CreatePointerUp());
+        Assert.Equal(["pointerDown", "pointerUp"], Types((await SendAsync(builder))[0]!));
     }
 
     [Fact]
