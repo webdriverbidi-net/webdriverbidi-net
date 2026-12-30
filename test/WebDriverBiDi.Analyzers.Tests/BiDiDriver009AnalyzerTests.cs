@@ -4983,4 +4983,41 @@ public class BiDiDriver009AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a driver type with a base type that cannot be found, as while it is being written, is still judged.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DriverTypeWithMissingBaseType_ReportsError()
+    {
+        RealAssemblyAnalyzerTest<BiDiDriver009_CommandExecutionBeforeStartAnalyzer> testState = new()
+        {
+            CompilerDiagnostics = CompilerDiagnostics.None,
+            TestCode = """
+                using System.Threading.Tasks;
+                using WebDriverBiDi;
+                using WebDriverBiDi.Session;
+
+                public class HostDriver : MissingType, IBiDiModuleHost
+                {
+                    public SessionModule Session => new(this);
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        HostDriver driver = new HostDriver();
+                        await {|#0:driver.Session.StatusAsync(new StatusCommandParameters())|};
+                    }
+                }
+                """,
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("StatusAsync"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
 }

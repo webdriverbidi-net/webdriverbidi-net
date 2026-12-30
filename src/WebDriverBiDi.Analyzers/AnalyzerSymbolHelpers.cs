@@ -114,15 +114,34 @@ internal static class AnalyzerSymbolHelpers
     /// </remarks>
     internal static bool MayStartItself(ITypeSymbol? driverType)
     {
-        for (INamedTypeSymbol? current = driverType as INamedTypeSymbol; current is not null && !IsInWebDriverBiDiNamespace(current); current = current.BaseType)
-        {
-            if (MentionsStart(current, ".ctor", []))
-            {
-                return true;
-            }
-        }
+        return GetConsumerTypes(driverType).Any(type => MentionsStart(type, ".ctor", []));
+    }
 
-        return false;
+    /// <summary>
+    /// Gets a type and the types it derives from, up to the first that the library or the runtime declares.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <returns>The types a consumer declares, the most derived first.</returns>
+    internal static IEnumerable<INamedTypeSymbol> GetConsumerTypes(ITypeSymbol? type)
+    {
+        for (INamedTypeSymbol? current = type as INamedTypeSymbol; current is { SpecialType: SpecialType.None } && !IsInWebDriverBiDiNamespace(current); current = current.BaseType)
+        {
+            yield return current;
+        }
+    }
+
+    /// <summary>
+    /// Determines whether a consumer's own driver or module type may send a subscription itself: its source, or that
+    /// of a type it derives from, mentions one, or cannot be read.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <returns><see langword="true"/> if the type may subscribe; otherwise, including for the library's own types, <see langword="false"/>.</returns>
+    internal static bool MaySubscribe(ITypeSymbol? type)
+    {
+        return GetConsumerTypes(type).Any(consumerType => consumerType.DeclaringSyntaxReferences.IsEmpty
+            || consumerType.DeclaringSyntaxReferences
+                .SelectMany(declaration => declaration.GetSyntax().DescendantNodes().OfType<IdentifierNameSyntax>())
+                .Any(mention => mention.Identifier.ValueText.StartsWith("Subscribe", StringComparison.Ordinal)));
     }
 
     private static bool MentionsStart(INamedTypeSymbol type, string memberName, HashSet<string> visitedNames)

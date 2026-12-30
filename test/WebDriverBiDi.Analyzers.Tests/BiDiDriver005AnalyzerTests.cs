@@ -1569,7 +1569,7 @@ public class BiDiDriver005AnalyzerTests
 
     /// <summary>
     /// Tests that handing the driver to a custom module's constructor does not stop the driver being judged: the
-    /// module keeps the driver to send commands through it, and subscribes nothing.
+    /// module keeps the driver to send commands through it, and this one subscribes nothing.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
@@ -4501,5 +4501,208 @@ public class BiDiDriver005AnalyzerTests
             """;
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a driver is not judged when its own type, or a module it is given to, may subscribe.
+    /// </summary>
+    /// <param name="statements">The statements that create the driver and observe the event.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("StartingDriver driver = new(); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("BiDiDriver driver = new LaterDriver(); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("new LaterDriver().Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("SubscribingDriver driver = new(); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("ModuleDriver driver = new(); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("BiDiDriver driver = new(); driver.RegisterModule(new SubscribingModule(driver)); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("BiDiDriver driver = new(); SubscribingModule module = new(driver!); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("BiDiDriver driver = new(); driver.Log.OnEntryAdded.AddObserver(e => { }); CommandParameters parameters = new SubscribeCommandParameters(\"log.entryAdded\"); await driver.ExecuteCommandAsync<CommandResult>(parameters);")]
+    public async Task DriverThatMayBeSubscribedByItsTypeOrModule_NoDiagnostic(string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(CreateOwnTypesSource(statements));
+    }
+
+    /// <summary>
+    /// Tests that a driver of a type of the consumer's own, or one given to a module, is judged when neither can be
+    /// seen to subscribe.
+    /// </summary>
+    /// <param name="statements">The statements that create the driver and observe the event.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("QuietDriver driver = new(); {|#0:driver.Log.OnEntryAdded.AddObserver(e => { })|};")]
+    [InlineData("BiDiDriver driver = new(); driver.RegisterModule(new QuietModule(driver)); {|#0:driver.Log.OnEntryAdded.AddObserver(e => { })|};")]
+    [InlineData("BiDiDriver driver = new(); {|#0:driver.Log.OnEntryAdded.AddObserver(e => { })|}; CommandParameters<StatusCommandResult> parameters = new StatusCommandParameters(); await driver.ExecuteCommandAsync(parameters);")]
+    [InlineData("BiDiDriver driver = new(); {|#0:driver.Log.OnEntryAdded.AddObserver(e => { })|}; await driver.ExecuteCommandAsync<StatusCommandResult>(null!);")]
+    public async Task DriverWhoseTypeAndModuleDoNotSubscribe_ReportsWarning(string statements)
+    {
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("log.entryAdded");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(CreateOwnTypesSource(statements), expected);
+    }
+
+    /// <summary>
+    /// Tests that a driver is not judged when it is given to a module whose source cannot be read.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DriverGivenToModuleFromAnotherAssembly_NoDiagnostic()
+    {
+        const string moduleSource = """
+            using WebDriverBiDi;
+
+            public class CompiledModule : Module
+            {
+                public CompiledModule(IBiDiModuleHost driver) : base(driver) { }
+
+                public override string ModuleName => "compiled";
+            }
+            """;
+
+        ImmutableArray<MetadataReference> references = await ReferenceAssemblies.Net.Net100.ResolveAsync(LanguageNames.CSharp, TestContext.Current.CancellationToken);
+        CSharpCompilation compilation = CSharpCompilation.Create(
+            "CompiledModules",
+            [CSharpSyntaxTree.ParseText(moduleSource, cancellationToken: TestContext.Current.CancellationToken)],
+            references.Add(MetadataReference.CreateFromFile(AnalyzerTestHelpers.GetWebDriverBiDiAssemblyPath())),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using MemoryStream stream = new();
+        Assert.True(compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken).Success);
+        stream.Position = 0;
+
+        RealAssemblyAnalyzerTest<BiDiDriver005_MissingEventSubscriptionAnalyzer> testState = new()
+        {
+            TestCode = CreateOwnTypesSource("BiDiDriver driver = new(); driver.RegisterModule(new CompiledModule(driver)); driver.Log.OnEntryAdded.AddObserver(e => { });"),
+        };
+        testState.TestState.AdditionalReferences.Add(MetadataReference.CreateFromStream(stream));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that a driver type that implements the library's interface rather than deriving from its driver is judged
+    /// by its own source, and not at all when a base type of it cannot be found.
+    /// </summary>
+    /// <param name="baseTypes">The base types of the driver type.</param>
+    /// <param name="isJudged">A value indicating whether the driver is judged.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("IBiDiModuleHost", true)]
+    [InlineData("MissingType, IBiDiModuleHost", false)]
+    public async Task DriverTypeImplementingTheInterface_IsJudgedByItsSource(string baseTypes, bool isJudged)
+    {
+        // The interface's members are left out, which changes nothing the rule reads.
+        RealAssemblyAnalyzerTest<BiDiDriver005_MissingEventSubscriptionAnalyzer> testState = new()
+        {
+            CompilerDiagnostics = CompilerDiagnostics.None,
+            TestCode = $$"""
+                using WebDriverBiDi;
+                using WebDriverBiDi.Log;
+
+                public class HostDriver : {{baseTypes}}
+                {
+                    public LogModule Log => new(this);
+                }
+
+                public class TestClass
+                {
+                    public void TestMethod()
+                    {
+                        HostDriver driver = new();
+                        {|#0:driver.Log.OnEntryAdded.AddObserver(e => { })|};
+                    }
+                }
+                """,
+        };
+        if (isJudged)
+        {
+            testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+                .WithLocation(0)
+                .WithArguments("log.entryAdded"));
+        }
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static string CreateOwnTypesSource(string statements)
+    {
+        return $$"""
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task TestMethod()
+                {
+                    {{statements}}
+                    await Task.Yield();
+                }
+            }
+
+            public class StartingDriver : BiDiDriver
+            {
+                public override async Task StartAsync(string connectionString, CancellationToken cancellationToken = default)
+                {
+                    await base.StartAsync(connectionString, cancellationToken);
+                    await Preparation.PrepareAsync(this);
+                }
+            }
+
+            public class LaterDriver : StartingDriver
+            {
+            }
+
+            public class SubscribingDriver : BiDiDriver
+            {
+                public Task ObserveLogAsync() => this.Session.SubscribeAsync(new SubscribeCommandParameters("log.entryAdded"));
+            }
+
+            public class ModuleDriver : BiDiDriver
+            {
+                public ModuleDriver()
+                {
+                    this.Custom = new SubscribingModule(this);
+                }
+
+                public SubscribingModule Custom { get; }
+            }
+
+            public class QuietDriver : BiDiDriver
+            {
+                public QuietDriver()
+                {
+                    this.Custom = new QuietModule(this);
+                }
+
+                public string Name { get; } = "quiet";
+
+                public int[] Numbers { get; } = [];
+
+                public QuietModule Custom { get; }
+            }
+
+            public class SubscribingModule : Module
+            {
+                public SubscribingModule(IBiDiModuleHost driver) : base(driver) { }
+
+                public override string ModuleName => "subscribing";
+
+                public Task EnableAsync() => this.Driver.ExecuteCommandAsync(new SubscribeCommandParameters("log.entryAdded"));
+            }
+
+            public class QuietModule : Module
+            {
+                public QuietModule(IBiDiModuleHost driver) : base(driver) { }
+
+                public override string ModuleName => "quiet";
+            }
+
+            public static class Preparation
+            {
+                public static Task PrepareAsync(BiDiDriver driver) => driver.Session.SubscribeAsync(new SubscribeCommandParameters("log.entryAdded"));
+            }
+            """;
     }
 }

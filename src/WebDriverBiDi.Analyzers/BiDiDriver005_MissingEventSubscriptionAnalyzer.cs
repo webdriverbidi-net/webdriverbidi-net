@@ -91,8 +91,8 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
             // driver held in a field, received as a parameter, or returned by a call is typically subscribed where
             // it is set up (a test fixture's set-up method, say), which this body cannot see; so is a local driver
             // passed to a helper. Reporting for those would warn about a subscription that exists. A driver handed to
-            // a module's constructor (driver.RegisterModule(new CustomModule(driver))) is not handed on in that sense:
-            // the module keeps it in order to send commands through it, and subscribes nothing.
+            // a module's constructor (driver.RegisterModule(new CustomModule(driver))) is not handed on in that sense,
+            // unless the module may subscribe through it.
             escapedVariables ??= FindDriversThatMayBeSubscribedElsewhere(context.Node, context.SemanticModel);
             if (IsDriverCreatedInBody(context.SemanticModel, subscription.DriverExpression, escapedVariables))
             {
@@ -156,7 +156,8 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Collects the driver variables whose subscriptions this body cannot see: those handed to other code,
-    /// and those whose session module is handed to other code, which can subscribe through it.
+    /// those whose session module is handed to other code, which can subscribe through it, and those handed to a
+    /// consumer's module that may subscribe.
     /// </summary>
     /// <param name="body">The member body being analyzed.</param>
     /// <param name="semanticModel">The semantic model for the body.</param>
@@ -171,6 +172,18 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
         System.Collections.Generic.HashSet<ISymbol?> escapedVariables = DriverStartStateWalker.FindDriversWithUnknownStartedState(body, semanticModel);
         foreach (SyntaxNode node in AnalyzerSymbolHelpers.GetBodyDescendantNodes(body))
         {
+            if (node is ArgumentSyntax argument)
+            {
+                if (AnalyzerSymbolHelpers.Unwrap(argument.Expression) is IdentifierNameSyntax handedOn
+                    && AnalyzerSymbolHelpers.IsModuleConstructionArgument(argument, semanticModel)
+                    && AnalyzerSymbolHelpers.MaySubscribe(semanticModel.GetTypeInfo(argument.Parent!.Parent!).Type))
+                {
+                    escapedVariables.UnionWith(AnalyzerSymbolHelpers.GetNamedLocals([handedOn], semanticModel));
+                }
+
+                continue;
+            }
+
             // A consumer's extension member may subscribe through the module: driver.Session.SubscribeToLogAsync().
             if (node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax
                 && DriverStartStateWalker.IsExtensionMember(semanticModel.GetSymbolInfo(node).Symbol)
@@ -228,7 +241,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     /// <summary>
     /// Determines whether a driver expression names a driver this body creates and keeps to itself: a
     /// <c>new BiDiDriver(...)</c> in the event access itself, or a local initialized with one that is never handed
-    /// to other code or given another driver.
+    /// to other code or given another driver. A consumer's own driver type that may subscribe itself does not count.
     /// </summary>
     /// <param name="semanticModel">The semantic model for the body.</param>
     /// <param name="driverExpression">The expression the module is read from.</param>
@@ -238,13 +251,31 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     {
         return driverExpression switch
         {
-            BaseObjectCreationExpressionSyntax => true,
+            BaseObjectCreationExpressionSyntax creation => !MaySubscribeItself(semanticModel, creation),
             IdentifierNameSyntax identifier => semanticModel.GetSymbolInfo(identifier).Symbol is ILocalSymbol local
-                && local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax } declarator
+                && local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax creation } declarator
                 && !escapedVariables.Contains(local)
+                && !MaySubscribeItself(semanticModel, creation)
                 && !AnalyzerSymbolHelpers.GetLocalScopeDescendantNodes(declarator).Any(node => AnalyzerSymbolHelpers.MayRebind(node, local, semanticModel)),
             _ => false,
         };
+    }
+
+    /// <summary>
+    /// Determines whether a consumer's own driver type may subscribe without being asked to: it declares its
+    /// own <c>StartAsync</c>, its source mentions a subscription, or a module it exposes may subscribe.
+    /// </summary>
+    /// <param name="semanticModel">The semantic model for the body.</param>
+    /// <param name="creation">The creation of the driver.</param>
+    /// <returns><see langword="true"/> if the driver may subscribe itself; otherwise <see langword="false"/>.</returns>
+    private static bool MaySubscribeItself(SemanticModel semanticModel, BaseObjectCreationExpressionSyntax creation)
+    {
+        ITypeSymbol? driverType = semanticModel.GetTypeInfo(creation).Type;
+        return AnalyzerSymbolHelpers.MaySubscribe(driverType)
+            || AnalyzerSymbolHelpers.GetConsumerTypes(driverType).Any(type => !type.GetMembers("StartAsync").IsEmpty
+                || type.GetMembers().OfType<IPropertySymbol>().Any(property => property.Type is INamedTypeSymbol moduleType
+                    && AnalyzerSymbolHelpers.IsModuleSubclass(moduleType)
+                    && AnalyzerSymbolHelpers.MaySubscribe(moduleType)));
     }
 
     private static bool TryGetRemoteSubscriptions(
