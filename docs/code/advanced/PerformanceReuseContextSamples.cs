@@ -24,11 +24,11 @@ public class Wrapper
             await driver.BrowsingContext.CloseAsync(new CloseCommandParameters(ctx.BrowsingContextId));
         }
 
-        // ✅ Fast: Reuse context, just navigate
+        // ✅ Fast: Create one context before the first test, and just navigate in each test
         private string sharedContextId;
 
-        [SetUp]
-        public async Task Setup()
+        [OneTimeSetUp]
+        public async Task OneTimeSetup()
         {
             CreateCommandResult ctx = await driver.BrowsingContext.CreateAsync(
                 new CreateCommandParameters(CreateType.Tab));
@@ -43,8 +43,8 @@ public class Wrapper
             // Test...
         }
 
-        [TearDown]
-        public async Task Teardown()
+        [OneTimeTearDown]
+        public async Task OneTimeTeardown()
         {
             await driver.BrowsingContext.CloseAsync(
                 new CloseCommandParameters(sharedContextId));

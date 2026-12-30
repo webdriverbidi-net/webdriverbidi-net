@@ -392,7 +392,12 @@ public class ScriptSamples
 
         await driver.Script.AddPreloadScriptAsync(parameters);
 
-        // Later, call the utility from the same sandbox
+        // A preload script runs only in documents created after it was added
+        await driver.BrowsingContext.NavigateAsync(
+            new NavigateCommandParameters(contextId, "https://example.com")
+            { Wait = ReadinessState.Complete });
+
+        // Call the utility from the same sandbox
         ContextTarget target = new ContextTarget(contextId)
         {
             Sandbox = "utilsSandbox",

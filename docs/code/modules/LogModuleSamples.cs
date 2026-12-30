@@ -167,12 +167,7 @@ public static class LogModuleSamples
     public static async Task CollectAllLogs(BiDiDriver driver)
     {
         #region CollectAllLogs
-        List<EntryAddedEventArgs> logs = new List<EntryAddedEventArgs>();
-
-        driver.Log.OnEntryAdded.AddObserver((EntryAddedEventArgs e) =>
-        {
-            logs.Add(e);
-        });
+        using EventDataCollector<EntryAddedEventArgs> logCollector = driver.Log.OnEntryAdded.AddDataCollector();
 
         SubscribeCommandParameters subscribe =
             new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName);
@@ -180,7 +175,8 @@ public static class LogModuleSamples
 
         // Perform actions...
 
-        // Later, analyze logs
+        // Later, analyze the logs collected so far
+        IReadOnlyList<EntryAddedEventArgs> logs = logCollector.GetCollectedEventData();
         int errorCount = logs.Count(l => l.Level == LogLevel.Error);
         int warnCount = logs.Count(l => l.Level == LogLevel.Warn);
 

@@ -723,11 +723,8 @@ public static class CommonPitfallsSamples
         }
         finally
         {
-            // Always stop driver
-            if (driver.IsStarted)
-            {
-                await driver.StopAsync();
-            }
+            // Always dispose the driver; this stops it first if it is still running
+            await driver.DisposeAsync();
         }
         #endregion
     }

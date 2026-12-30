@@ -41,6 +41,10 @@ public static class AdditionalModulesSamples
     public static async Task SimulateBluetoothDevice(BiDiDriver driver, string contextId)
     {
         #region SimulateBluetoothDevice
+        // A device can be simulated only once the context has a simulated adapter
+        await driver.Bluetooth.SimulateAdapterAsync(
+            new SimulateAdapterCommandParameters(contextId, AdapterState.PoweredOn));
+
         // Simulate a Bluetooth device
         SimulatePreconnectedPeripheralCommandParameters parameters =
             new SimulatePreconnectedPeripheralCommandParameters(

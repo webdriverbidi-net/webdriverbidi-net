@@ -618,7 +618,7 @@ public class PerformanceSamples
                 DisownCollectedData = true  // Free memory after retrieval
             };
             GetDataCommandResult data = await driver.Network.GetDataAsync(getDataParams);
-            Console.WriteLine($"Collected {data.Bytes.Value.Length} bytes");
+            Console.WriteLine($"Collected {data.Bytes.ValueAsByteArray.Length} bytes");
         }
         finally
         {
@@ -765,18 +765,23 @@ public class PerformanceSamples
     #region AnalyzePageLoad
     public async Task AnalyzePageLoadAsync(BiDiDriver driver, string contextId, string url)
     {
+        // The handler runs on the thread that delivers messages, and may still run while the results are read
+        object resourceLock = new();
         Dictionary<string, int> resourceCounts = new();
         Dictionary<string, long> resourceSizes = new();
         DateTime startTime = DateTime.Now;
 
-        driver.Network.OnResponseCompleted.AddObserver((e) =>
+        using EventObserver<ResponseCompletedEventArgs> observer = driver.Network.OnResponseCompleted.AddObserver((e) =>
         {
             Uri uri = new Uri(e.Response.Url);
             string extension = Path.GetExtension(uri.LocalPath).ToLower();
 
-            resourceCounts[extension] = resourceCounts.GetValueOrDefault(extension) + 1;
-            resourceSizes[extension] = resourceSizes.GetValueOrDefault(extension) +
-                (long)e.Response.BytesReceived;
+            lock (resourceLock)
+            {
+                resourceCounts[extension] = resourceCounts.GetValueOrDefault(extension) + 1;
+                resourceSizes[extension] = resourceSizes.GetValueOrDefault(extension) +
+                    (long)e.Response.BytesReceived;
+            }
         });
 
         SubscribeCommandParameters subscribe =
@@ -793,10 +798,13 @@ public class PerformanceSamples
         Console.WriteLine($"Total Time: {loadTime.TotalSeconds:F2}s");
         Console.WriteLine("\nResources by Type:");
 
-        foreach (var kvp in resourceCounts.OrderByDescending(x => x.Value))
+        lock (resourceLock)
         {
-            long sizeKB = resourceSizes[kvp.Key] / 1024;
-            Console.WriteLine($"  {kvp.Key,-10} {kvp.Value,3} files  {sizeKB,6} KB");
+            foreach (var kvp in resourceCounts.OrderByDescending(x => x.Value))
+            {
+                long sizeKB = resourceSizes[kvp.Key] / 1024;
+                Console.WriteLine($"  {kvp.Key,-10} {kvp.Value,3} files  {sizeKB,6} KB");
+            }
         }
     }
     #endregion

@@ -8,6 +8,7 @@
 
 namespace WebDriverBiDi.Docs.Code.ErrorHandling;
 
+using System.Collections.Concurrent;
 using System.Linq;
 using System.Text;
 using WebDriverBiDi;
@@ -182,6 +183,13 @@ public class ErrorHandlingSamples
         };
         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30), transport);
 
+        // The collected exceptions do not say where they came from, so note the ones handlers throw
+        ConcurrentQueue<Exception> handlerExceptions = new ConcurrentQueue<Exception>();
+        driver.OnEventHandlerErrorOccurred.AddObserver((e) =>
+        {
+            handlerExceptions.Enqueue(e.ErrorInfo.Exception);
+        });
+
         try
         {
             await driver.StartAsync("ws://localhost:9515/session/YOUR-SESSION-ID");
@@ -222,7 +230,7 @@ public class ErrorHandlingSamples
 
                 // Analyze error types
                 var eventHandlerErrors = ex.InnerExceptions
-                    .Where(e => e.StackTrace?.Contains("AddObserver") == true)
+                    .Where(handlerExceptions.Contains)
                     .ToList();
 
                 // WebDriverBiDiProtocolException is raised for error responses that match no
@@ -1243,11 +1251,11 @@ public sealed class TestAttribute : Attribute
 {
 }
 
-public sealed class SetUpAttribute : Attribute
+public sealed class OneTimeSetUpAttribute : Attribute
 {
 }
 
-public sealed class TearDownAttribute : Attribute
+public sealed class OneTimeTearDownAttribute : Attribute
 {
 }
 

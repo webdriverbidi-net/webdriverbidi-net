@@ -418,7 +418,7 @@ public static class BluetoothModuleSamples
                 SimulateCharacteristicResponseType.Read,
                 0)
             {
-                Data = { 0x64 },  // Heart rate value 100
+                Data = { 0x00, 0x64 },  // Flags (the rate is one byte), then a heart rate of 100
             };
         await driver.Bluetooth.SimulateCharacteristicResponseAsync(readParams);
         #endregion
