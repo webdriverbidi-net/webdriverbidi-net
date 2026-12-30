@@ -346,7 +346,7 @@ public static class NetworkInterceptionSamples
         Console.WriteLine($"\n✓ Captured {responseBodies.Count} JSON responses");
         foreach (var kvp in responseBodies)
         {
-            Console.WriteLine($"  {kvp.Key}: {kvp.Value.Length} bytes");
+            Console.WriteLine($"  {kvp.Key}: {kvp.Value.Length} characters");
         }
 
         // Clean up

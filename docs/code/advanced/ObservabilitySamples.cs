@@ -31,7 +31,7 @@ public static class ObservabilitySamples
     public static async Task ConsoleLogging()
     {
         #region ConsoleLogging
-        // Create a simple console event listener (see ObservabilityConsoleEventListener below)
+        // Create a simple console event listener (see ObservabilityConsoleEventListener above)
         using var listener = new ObservabilityConsoleEventListener();
 
         // Use WebDriverBiDi normally - events will be logged to console

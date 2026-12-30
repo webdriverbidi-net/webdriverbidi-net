@@ -426,13 +426,15 @@ public static class PreloadScriptSamples
             }
             """;
 
-        RemoteValueDictionary? performanceData = null;
+        TaskCompletionSource<RemoteValueDictionary> performanceDataSource =
+            new TaskCompletionSource<RemoteValueDictionary>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         driver.Script.OnMessage.AddObserver((MessageEventArgs e) =>
         {
-            if (e.ChannelId == "performanceMonitor")
+            if (e.ChannelId == "performanceMonitor" &&
+                e.Data.As<KeyValuePairCollectionRemoteValue>().Value is RemoteValueDictionary data)
             {
-                performanceData = e.Data.As<KeyValuePairCollectionRemoteValue>().Value;
+                performanceDataSource.TrySetResult(data);
             }
         });
 
@@ -449,16 +451,15 @@ public static class PreloadScriptSamples
             new NavigateCommandParameters(contextId, "https://example.com")
             { Wait = ReadinessState.Complete });
 
-        await Task.Delay(1000);  // Wait for load event
+        // The script reports just after the load event, so wait for its message
+        RemoteValueDictionary performanceData =
+            await performanceDataSource.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        if (performanceData != null)
-        {
-            Console.WriteLine("\n⏱️ Performance Metrics:");
-            Console.WriteLine($"  DOM Content Loaded: {performanceData["domContentLoaded"].As<NumberRemoteValue>().Value}ms");
-            Console.WriteLine($"  Load Complete: {performanceData["loadComplete"].As<NumberRemoteValue>().Value}ms");
-            Console.WriteLine($"  DOM Interactive: {performanceData["domInteractive"].As<NumberRemoteValue>().Value}ms");
-            Console.WriteLine($"  Total Time: {performanceData["totalTime"].As<NumberRemoteValue>().Value}ms");
-        }
+        Console.WriteLine("\n⏱️ Performance Metrics:");
+        Console.WriteLine($"  DOM Content Loaded: {performanceData["domContentLoaded"].As<NumberRemoteValue>().Value}ms");
+        Console.WriteLine($"  Load Complete: {performanceData["loadComplete"].As<NumberRemoteValue>().Value}ms");
+        Console.WriteLine($"  DOM Interactive: {performanceData["domInteractive"].As<NumberRemoteValue>().Value}ms");
+        Console.WriteLine($"  Total Time: {performanceData["totalTime"].As<NumberRemoteValue>().Value}ms");
         #endregion
     }
 
