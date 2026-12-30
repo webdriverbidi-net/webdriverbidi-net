@@ -873,13 +873,16 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
             await this.LogAsync($"Unexpected exception during disposal: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
         }
 
+        // After a connection loss, it is this disposal that waits for the messages received before the loss, so
+        // the observers that forward them are removed only afterwards.
+        await this.transport.DisposeAsync().ConfigureAwait(false);
+
         await this.transportEventReceivedObserver.DisposeAsync().ConfigureAwait(false);
         await this.transportErrorReceivedObserver.DisposeAsync().ConfigureAwait(false);
         await this.transportUnknownMessageReceivedObserver.DisposeAsync().ConfigureAwait(false);
         await this.transportLogMessageObserver.DisposeAsync().ConfigureAwait(false);
         await this.transportEventHandlerErrorOccurredObserver.DisposeAsync().ConfigureAwait(false);
         await this.transportConnectionLostObserver.DisposeAsync().ConfigureAwait(false);
-        await this.transport.DisposeAsync().ConfigureAwait(false);
     }
 
     /// <summary>

@@ -161,6 +161,40 @@ public class BiDiDriverTests
     }
 
     [Fact]
+    public async Task TestDisposalAfterConnectionLossForwardsTheMessagesReceivedBeforeIt()
+    {
+        TaskCompletionSource firstHandlerStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseFirstHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<string> receivedEvents = [];
+        bool isLossReported = false;
+        TestWebSocketConnection connection = new();
+        BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
+        driver.RegisterEvent<TestEventArgs>("module.event", e => Task.CompletedTask);
+        driver.OnEventReceived.AddObserver(async e =>
+        {
+            receivedEvents.Add(e.EventName);
+            firstHandlerStarted.TrySetResult();
+            await releaseFirstHandler.Task;
+        });
+        driver.OnConnectionLost.AddObserver(e => isLossReported = true);
+        await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
+
+        string json = """{ "type": "event", "method": "module.event", "params": { "paramName": "paramValue" } }""";
+        await connection.RaiseDataReceivedEventAsync(json);
+        await firstHandlerStarted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        await connection.RaiseDataReceivedEventAsync(json);
+        await connection.RaiseDataReceivedEventAsync(json);
+        await connection.RaiseRemoteDisconnectedEventAsync();
+
+        Task disposeTask = driver.DisposeAsync().AsTask();
+        releaseFirstHandler.SetResult();
+        await disposeTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        Assert.Equal(3, receivedEvents.Count);
+        Assert.True(isLossReported);
+    }
+
+    [Fact]
     public async Task TestCanExecuteReceiveErrorWithoutCommand()
     {
         ErrorResult? response = null;
