@@ -6,6 +6,7 @@
 
 namespace WebDriverBiDi.Docs.Code.Examples;
 
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Channels;
@@ -110,15 +111,16 @@ public static class ConsoleMonitoringSamples
     public static async Task ErrorDetectionAndReporting(BiDiDriver driver)
     {
         #region ErrorDetectionandReporting
-        // Track JavaScript errors
-        List<EntryAddedEventArgs> errors = new List<EntryAddedEventArgs>();
-        List<EntryAddedEventArgs> warnings = new List<EntryAddedEventArgs>();
+        // Track JavaScript errors. The handler runs on the thread that delivers messages, and may still
+        // run while the results are read, so the collections must be thread-safe.
+        ConcurrentQueue<EntryAddedEventArgs> errors = new ConcurrentQueue<EntryAddedEventArgs>();
+        ConcurrentQueue<EntryAddedEventArgs> warnings = new ConcurrentQueue<EntryAddedEventArgs>();
 
         driver.Log.OnEntryAdded.AddObserver((EntryAddedEventArgs e) =>
         {
             if (e.Level == LogLevel.Error)
             {
-                errors.Add(e);
+                errors.Enqueue(e);
                 Console.ForegroundColor = ConsoleColor.Red;
                 Console.WriteLine($"❌ ERROR: {e.Text}");
                 Console.ResetColor();
@@ -134,7 +136,7 @@ public static class ConsoleMonitoringSamples
             }
             else if (e.Level == LogLevel.Warn)
             {
-                warnings.Add(e);
+                warnings.Enqueue(e);
                 Console.ForegroundColor = ConsoleColor.Yellow;
                 Console.WriteLine($"⚠️ WARNING: {e.Text}");
                 Console.ResetColor();
@@ -346,7 +348,7 @@ public static class ConsoleMonitoringSamples
     /// <summary>
     /// LogAnalyzer usage - add observer and print summary after actions.
     /// </summary>
-    public static void LogAnalyzerUsage(BiDiDriver driver)
+    public static async Task LogAnalyzerUsage(BiDiDriver driver)
     {
         #region LogAnalyzerusage
         // Usage
@@ -358,6 +360,9 @@ public static class ConsoleMonitoringSamples
             Console.WriteLine($"[{e.Level}] {e.Text}");
         });
 
+        // The browser sends only the events that have been subscribed to
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));
+
         // ... navigate and perform actions ...
 
         analyzer.PrintSummary();
@@ -366,7 +371,7 @@ public static class ConsoleMonitoringSamples
     /// <summary>
     /// ConsoleAsserter usage - add observer, perform actions, verify expectations.
     /// </summary>
-    public static void ConsoleAsserterUsage(BiDiDriver driver)
+    public static async Task ConsoleAsserterUsage(BiDiDriver driver)
     {
         #region ConsoleAsserterusage
         // Usage
@@ -376,6 +381,9 @@ public static class ConsoleMonitoringSamples
         {
             asserter.AddLog(e);
         });
+
+        // The browser sends only the events that have been subscribed to
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));
 
         // ... perform test actions ...
 
@@ -396,11 +404,12 @@ public static class ConsoleMonitoringSamples
 #region LogAnalyzerclass
 public class LogAnalyzer
 {
-    private readonly List<EntryAddedEventArgs> allLogs = new List<EntryAddedEventArgs>();
+    // Logs are added on the thread that delivers messages, and read on yours
+    private readonly ConcurrentQueue<EntryAddedEventArgs> allLogs = new ConcurrentQueue<EntryAddedEventArgs>();
 
     public void AddLog(EntryAddedEventArgs log)
     {
-        allLogs.Add(log);
+        allLogs.Enqueue(log);
     }
 
     public void PrintSummary()
@@ -470,11 +479,12 @@ public class LogAnalyzer
 #region ConsoleAsserterclass
 public class ConsoleAsserter
 {
-    private readonly List<EntryAddedEventArgs> logs = new List<EntryAddedEventArgs>();
+    // Logs are added on the thread that delivers messages, and read on yours
+    private readonly ConcurrentQueue<EntryAddedEventArgs> logs = new ConcurrentQueue<EntryAddedEventArgs>();
 
     public void AddLog(EntryAddedEventArgs log)
     {
-        logs.Add(log);
+        logs.Enqueue(log);
     }
 
     public void AssertNoErrors()
@@ -522,16 +532,20 @@ public class ConsoleAsserter
 #region TestLoggerclass
 public class TestLogger
 {
-    private readonly List<EntryAddedEventArgs> testLogs = new List<EntryAddedEventArgs>();
+    // Logs are added on the thread that delivers messages, and read on yours
+    private readonly ConcurrentQueue<EntryAddedEventArgs> testLogs = new ConcurrentQueue<EntryAddedEventArgs>();
     private EventObserver<EntryAddedEventArgs>? observer;
 
-    public void StartLogging(BiDiDriver driver)
+    public async Task StartLoggingAsync(BiDiDriver driver)
     {
         testLogs.Clear();
         observer = driver.Log.OnEntryAdded.AddObserver((e) =>
         {
-            testLogs.Add(e);
+            testLogs.Enqueue(e);
         });
+
+        // The browser sends only the events that have been subscribed to
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));
     }
 
     public void StopLogging()
@@ -564,14 +578,14 @@ public class TestLogger
 /// </summary>
 public static class TestLoggerUsage
 {
-    public static void Demonstrate(BiDiDriver driver)
+    public static async Task Demonstrate(BiDiDriver driver)
     {
         #region TestLoggerusage
         // Usage in test framework
         TestLogger logger = new TestLogger();
 
         // Before each test
-        logger.StartLogging(driver);
+        await logger.StartLoggingAsync(driver);
 
         try
         {
