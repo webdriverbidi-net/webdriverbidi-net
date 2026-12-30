@@ -318,7 +318,7 @@ Always dispose EventListener instances:
 - **Works with the standard logging pipeline** - the `WebDriverBiDi.Logging` bridge forwards events to `ILogger`, whose `Log` method is synchronous
 
 **Overhead:**
-- With no listener attached, event emission is effectively free: the EventSource short-circuits before building any event data.
+- With no listener attached, event emission costs almost nothing: each event method returns before formatting or writing anything, and only the few call sites mentioned above build an argument first.
 - With a listener attached, the per-event cost scales with the configured level and the amount of data captured, and is small relative to the network round-trips the events describe.
 
 > The repository does not include a benchmark for EventSource emission, so specific per-event timings are intentionally not quoted here.
