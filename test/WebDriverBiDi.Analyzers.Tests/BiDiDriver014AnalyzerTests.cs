@@ -2022,4 +2022,93 @@ public class BiDiDriver014AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>
+    /// Tests what counts as configuring the parameters: an initializer that sets something, or an assignment to a member, but not a read.
+    /// </summary>
+    /// <param name="statement">The statement under test, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await driver.Emulation.SetTimeZoneOverrideAsync(new SetTimeZoneOverrideCommandParameters() { TimeZone = \"UTC\" });")]
+    [InlineData("await driver.Emulation.SetTimeZoneOverrideAsync({|#0:new SetTimeZoneOverrideCommandParameters() { }|});")]
+    [InlineData("SetTimeZoneOverrideCommandParameters parameters = {|#0:new SetTimeZoneOverrideCommandParameters() { }|}; await driver.Emulation.SetTimeZoneOverrideAsync(parameters);")]
+    [InlineData("SetTimeZoneOverrideCommandParameters parameters = {|#0:new SetTimeZoneOverrideCommandParameters()|}; string? read = null; read = parameters.TimeZone; await driver.Emulation.SetTimeZoneOverrideAsync(parameters);")]
+    [InlineData("SetTimeZoneOverrideCommandParameters parameters = {|#0:new SetTimeZoneOverrideCommandParameters()|}; bool isUnset = parameters.BrowsingContextIds is null; await driver.Emulation.SetTimeZoneOverrideAsync(parameters);")]
+    [InlineData("SetTimeZoneOverrideCommandParameters parameters = new SetTimeZoneOverrideCommandParameters(); ref SetTimeZoneOverrideCommandParameters alias = ref parameters; alias.TimeZone = \"UTC\"; await driver.Emulation.SetTimeZoneOverrideAsync(parameters);")]
+    public async Task ParametersThatAreConfiguredOrNot_ReportedOnlyWhereNothingIsSet(string statement)
+    {
+        string testCode = $$"""
+            #nullable enable
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Emulation;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        DiagnosticResult[] expected = statement.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
+    /// Tests that only a public static property named for a reset is suggested.
+    /// </summary>
+    /// <param name="statement">The statement under test, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await driver.Emulation.SetTimeZoneOverrideAsync({|#0:new UsableParameters()|});")]
+    [InlineData("await driver.Emulation.SetTimeZoneOverrideAsync(new HiddenParameters());")]
+    [InlineData("await driver.Emulation.SetTimeZoneOverrideAsync(new InstanceParameters());")]
+    [InlineData("await driver.Emulation.SetTimeZoneOverrideAsync(new DefaultParameters());")]
+    public async Task CustomParameters_ReportedOnlyWithAPublicStaticResetProperty(string statement)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Emulation;
+
+            public class UsableParameters : SetTimeZoneOverrideCommandParameters
+            {
+                public static UsableParameters ResetUsable => new UsableParameters();
+            }
+
+            public class HiddenParameters : SetTimeZoneOverrideCommandParameters
+            {
+                internal static HiddenParameters ResetHidden => new HiddenParameters();
+            }
+
+            public class InstanceParameters : SetTimeZoneOverrideCommandParameters
+            {
+                public InstanceParameters ResetInstance => this;
+            }
+
+            public class DefaultParameters : SetTimeZoneOverrideCommandParameters
+            {
+                public static DefaultParameters Default => new DefaultParameters();
+            }
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        DiagnosticResult[] expected = statement.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("UsableParameters", "ResetUsable")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(testCode, expected);
+    }
 }

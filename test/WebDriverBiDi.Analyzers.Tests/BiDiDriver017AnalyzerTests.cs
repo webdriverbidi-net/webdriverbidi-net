@@ -2134,4 +2134,73 @@ public class BiDiDriver017AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests which tests and assignments show that the list exists where nullable analysis is off.
+    /// </summary>
+    /// <param name="statement">The statement under test, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("parameters.Headers ??= Create(); parameters.Headers.Add(header);")]
+    [InlineData("if (null != parameters.Headers) { parameters.Headers.Add(header); }")]
+    [InlineData("parameters.Headers = null; {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("if (parameters.Headers != null) { } else { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if (other.Headers != null) { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if (null != other.Headers) { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if (parameters.Headers != null) { Action later = () => { {|#0:parameters.Headers|}.Add(header); }; }")]
+    public async Task NullableDisabledContext_AddAfterATestOrAssignment_ReportedUnlessTheListExists(string statement)
+    {
+        string testCode = $$"""
+            #nullable disable
+            using System;
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            public class TestClass
+            {
+                public void TestMethod(ContinueRequestCommandParameters parameters, ContinueRequestCommandParameters other, Header header)
+                {
+                    {{statement}}
+                }
+
+                private static List<Header> Create() => new List<Header>();
+            }
+            """;
+
+        DiagnosticResult[] expected = statement.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Header", "Headers")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
+    /// Tests that a list assigned to parameters that are then replaced does not count for the replacement.
+    /// </summary>
+    /// <param name="statement">The statement under test, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("parameters.Headers = new List<Header>(); parameters = other; {|#0:parameters.Headers|}.Add(header);")]
+    public async Task NullableEnabledContext_AddAfterTheParametersAreReplaced_ReportsWarning(string statement)
+    {
+        string testCode = $$"""
+            #nullable enable
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            public class TestClass
+            {
+                public void TestMethod(ContinueRequestCommandParameters parameters, ContinueRequestCommandParameters other, Header header)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        DiagnosticResult[] expected = statement.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Header", "Headers")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode, expected);
+    }
 }
