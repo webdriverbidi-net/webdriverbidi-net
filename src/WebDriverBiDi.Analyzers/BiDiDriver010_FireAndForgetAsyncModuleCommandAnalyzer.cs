@@ -127,7 +127,7 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer : DiagnosticA
 
     private static bool IsExecuteCommandAsync(IMethodSymbol method)
     {
-        return method.Name == "ExecuteCommandAsync" && AnalyzerSymbolHelpers.IsCommandExecutorType(method.ContainingType);
+        return method.Name == "ExecuteCommandAsync" && AnalyzerSymbolHelpers.IsCommandExecutorType(method.ContainingType) && AnalyzerSymbolHelpers.IsLibraryOperation(method);
     }
 
     private static bool IsDriverLifecycleMethod(IMethodSymbol method)
@@ -136,7 +136,8 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer : DiagnosticA
         // other type reached through the driver, may declare a method of the same name, and
         // discarding that task is not this rule's subject.
         return System.Array.IndexOf(DriverLifecycleMethodNames, method.Name) >= 0
-            && AnalyzerSymbolHelpers.IsCommandExecutorType(method.ContainingType);
+            && AnalyzerSymbolHelpers.IsCommandExecutorType(method.ContainingType)
+            && AnalyzerSymbolHelpers.IsLibraryOperation(method);
     }
 
     /// <summary>

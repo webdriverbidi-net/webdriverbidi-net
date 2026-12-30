@@ -354,7 +354,9 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
                     memberAccess.Name.Identifier.ValueText == "DisposeAsync")
                 {
                     ITypeSymbol? receiverType = semanticModel.GetTypeInfo(memberAccess.Expression).Type;
-                    if (IsLifecycleManagerType(receiverType))
+                    if (IsLifecycleManagerType(receiverType)
+                        && semanticModel.GetSymbolInfo(invocation).Symbol is IMethodSymbol method
+                        && AnalyzerSymbolHelpers.IsLibraryOperation(method))
                     {
                         return true;
                     }

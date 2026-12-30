@@ -80,8 +80,8 @@ public class BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer : Diagnostic
             return;
         }
 
-        // Only the library's ExecuteCommandAsync is of interest, not a same-named method on another type.
-        if (!AnalyzerSymbolHelpers.IsCommandExecutorType(methodSymbol.ContainingType))
+        // Only the library's ExecuteCommandAsync is of interest, not a same-named method of a consumer's own.
+        if (!AnalyzerSymbolHelpers.IsCommandExecutorType(methodSymbol.ContainingType) || !AnalyzerSymbolHelpers.IsLibraryOperation(methodSymbol))
         {
             return;
         }

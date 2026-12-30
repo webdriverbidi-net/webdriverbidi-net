@@ -259,4 +259,151 @@ public class BiDiDriver027AnalyzerTests
             new DiagnosticResult(BiDiDriver027_RegisterEventWithBuiltInNameAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("log.entryAdded"),
             new DiagnosticResult(BiDiDriver027_RegisterEventWithBuiltInNameAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("log.entryAdded"));
     }
+
+    /// <summary>
+    /// Tests that a derived driver's own overload is not taken for the library method whose name it shares.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task OwnRegisterEventOverload_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class CustomDriver : BiDiDriver
+                {
+                    public Task StopAsync(int attempts) => Task.CompletedTask;
+
+                    public Task DisposeAsync(bool flush) => Task.CompletedTask;
+
+                    public void RegisterEvent<T>(string eventName) { }
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters<StatusCommandResult> parameters, int attempts) => Task.FromResult(default(T)!);
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        CustomDriver driver = new();
+                        await Task.Yield();
+                        driver.RegisterEvent<string>("log.entryAdded");
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver027_RegisterEventWithBuiltInNameAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a consumer's own module host, which registers no events of its own, is not judged.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task RegisterEventOnCustomModuleHost_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class CustomDriver : BiDiDriver
+                {
+                    public Task StopAsync(int attempts) => Task.CompletedTask;
+
+                    public Task DisposeAsync(bool flush) => Task.CompletedTask;
+
+                    public void RegisterEvent<T>(string eventName) { }
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters<StatusCommandResult> parameters, int attempts) => Task.FromResult(default(T)!);
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        CustomHost host = new();
+                        await Task.Yield();
+                        host.RegisterEvent<string>("log.entryAdded", info => Task.CompletedTask);
+                    }
+                }
+
+                public class CustomHost : IBiDiModuleHost
+                {
+                    public bool IsStarted => false;
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters<T> parameters, TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default) where T : CommandResult => throw new NotImplementedException();
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters parameters, TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default) where T : CommandResult => throw new NotImplementedException();
+
+                    public void RegisterTypeInfoResolver(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver resolver) { }
+
+                    public void RegisterEvent<T>(string eventName, Func<EventInfo<T>, Task> eventInvoker) { }
+
+                    public void RegisterEventPrefix<T>(string prefix, Func<EventInfo<T>, Task> eventInvoker) { }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver027_RegisterEventWithBuiltInNameAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that an override of the library's method is judged as the library's is.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task RegisterEventThroughOverride_ReportsError()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class CustomDriver : BiDiDriver
+                {
+                    public Task StopAsync(int attempts) => Task.CompletedTask;
+
+                    public Task DisposeAsync(bool flush) => Task.CompletedTask;
+
+                    public void RegisterEvent<T>(string eventName) { }
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters<StatusCommandResult> parameters, int attempts) => Task.FromResult(default(T)!);
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        OverridingDriver driver = new();
+                        await Task.Yield();
+                        driver.RegisterEvent<string>({|#0:"log.entryAdded"|}, info => Task.CompletedTask);
+                    }
+                }
+
+                public class OverridingDriver : BiDiDriver
+                {
+                    public override void RegisterEvent<T>(string eventName, Func<EventInfo<T>, Task> eventInvoker) => base.RegisterEvent(eventName, eventInvoker);
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver027_RegisterEventWithBuiltInNameAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("log.entryAdded");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver027_RegisterEventWithBuiltInNameAnalyzer>(testCode, expected);
+    }
 }

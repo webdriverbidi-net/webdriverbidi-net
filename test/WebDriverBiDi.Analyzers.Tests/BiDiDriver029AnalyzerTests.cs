@@ -2644,4 +2644,45 @@ public class BiDiDriver029AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a derived driver's own overload is not taken for the library method whose name it shares.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task OwnDisposeAsyncOverload_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class CustomDriver : BiDiDriver
+                {
+                    public Task StopAsync(int attempts) => Task.CompletedTask;
+
+                    public Task DisposeAsync(bool flush) => Task.CompletedTask;
+
+                    public void RegisterEvent<T>(string eventName) { }
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters<StatusCommandResult> parameters, int attempts) => Task.FromResult(default(T)!);
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        CustomDriver driver = new();
+                        await driver.DisposeAsync(true);
+                        await driver.Session.StatusAsync();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
+    }
 }

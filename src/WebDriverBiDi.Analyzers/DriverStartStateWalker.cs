@@ -229,7 +229,7 @@ internal sealed class DriverStartStateWalker
         }
 
         return IsExtensionMember(method)
-            || (AnalyzerSymbolHelpers.IsCommandExecutorType(method.ContainingType) && !IsDeclaredOrOverriddenFromLibrary(method));
+            || (AnalyzerSymbolHelpers.IsCommandExecutorType(method.ContainingType) && !AnalyzerSymbolHelpers.IsDeclaredOrOverriddenFromLibrary(method));
     }
 
     /// <summary>
@@ -242,24 +242,6 @@ internal sealed class DriverStartStateWalker
         // The compiler places the members of an extension block in a type of its own kind, and does not call its
         // methods extension methods.
         return symbol is IMethodSymbol { IsExtensionMethod: true } or { ContainingType.TypeKind: TypeKind.Extension };
-    }
-
-    /// <summary>
-    /// Determines whether a method is declared by the library, or overrides a method the library declares.
-    /// </summary>
-    /// <param name="method">The method to inspect.</param>
-    /// <returns><see langword="true"/> if the method or a method it overrides is the library's; otherwise <see langword="false"/>.</returns>
-    private static bool IsDeclaredOrOverriddenFromLibrary(IMethodSymbol method)
-    {
-        for (IMethodSymbol? current = method; current is not null; current = current.OverriddenMethod)
-        {
-            if (AnalyzerSymbolHelpers.IsInWebDriverBiDiNamespace(current.ContainingType))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>

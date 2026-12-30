@@ -223,7 +223,7 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
         // it from a synchronous handler deadlocks in exactly the same way. Reaching a command through the
         // executor rather than through a module is a spelling difference, not a different hazard. Both
         // of its overloads return Task<T>, so it needs no separate return-type test.
-        if (method.Name == "ExecuteCommandAsync" && AnalyzerSymbolHelpers.IsCommandExecutorType(method.ContainingType))
+        if (method.Name == "ExecuteCommandAsync" && AnalyzerSymbolHelpers.IsCommandExecutorType(method.ContainingType) && AnalyzerSymbolHelpers.IsLibraryOperation(method))
         {
             return true;
         }
