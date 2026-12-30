@@ -91,8 +91,14 @@ public class SetViewportCommandParameters : CommandParameters<SetViewportCommand
     /// Gets or sets the ID of the browsing context for which to set the viewport.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// The ID must be that of a top-level browsing context. The remote end rejects any other with an
+    /// <c>invalid argument</c> error.
+    /// </para>
+    /// <para>
     /// This and <see cref="UserContextIds"/> are mutually exclusive: a command that names both a browsing context
     /// and user contexts is rejected by the remote end with an <c>invalid argument</c> error.
+    /// </para>
     /// </remarks>
     [JsonPropertyName("context")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

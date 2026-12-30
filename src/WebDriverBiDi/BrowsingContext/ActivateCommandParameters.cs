@@ -30,6 +30,10 @@ public class ActivateCommandParameters : CommandParameters<ActivateCommandResult
     /// <summary>
     /// Gets or sets the ID of the browsing context to activate.
     /// </summary>
+    /// <remarks>
+    /// The ID must be that of a top-level browsing context. The remote end rejects any other with an
+    /// <c>invalid argument</c> error.
+    /// </remarks>
     [JsonPropertyName("context")]
     public string BrowsingContextId { get; set; }
 }
