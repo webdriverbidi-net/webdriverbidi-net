@@ -458,6 +458,30 @@ public class WebDriverBiDiEventSourceLoggerTests
     }
 
     [Fact]
+    public void OnEventWritten_KeepsOnePropertyForAPayloadNameThatIsAlreadyInUse()
+    {
+        TestLogger fakeLogger = new();
+        using (WebDriverBiDiEventSourceLogger eventSourceLogger = new(fakeLogger, EventLevel.Verbose))
+        {
+            WebDriverBiDiEventSource.RaiseEvent.Write("DuplicateNameEvent", new { EventId = "from payload" });
+        }
+
+        TestLogger.LogEntry entry = GetLastEntryForEvent(fakeLogger, "DuplicateNameEvent");
+        IReadOnlyList<KeyValuePair<string, object?>> state = Assert.IsAssignableFrom<IReadOnlyList<KeyValuePair<string, object?>>>(entry.State);
+        KeyValuePair<string, object?> property = Assert.Single(state, property => property.Key == "EventId");
+        Assert.Equal("from payload", property.Value);
+    }
+
+    [Fact]
+    public void OnEventSourceCreated_DoesNotEnableOtherEventSources()
+    {
+        using WebDriverBiDiEventSourceLogger eventSourceLogger = new(new TestLogger(), EventLevel.Verbose);
+        using EventSource otherEventSource = new($"WebDriverBiDi-Other-{Guid.NewGuid():N}");
+
+        Assert.False(otherEventSource.IsEnabled());
+    }
+
+    [Fact]
     public void OnEventWritten_IgnoresEventsFromNonWebDriverBiDiEventSource()
     {
         TestLogger fakeLogger = new();
@@ -533,7 +557,7 @@ public class WebDriverBiDiEventSourceLoggerTests
     }
 
     [Fact]
-    public void OnEventWritten_HandlesEventWithNullPayload()
+    public void OnEventWritten_ForwardsTheEventIdAndName()
     {
         TestLogger fakeLogger = new();
         using (WebDriverBiDiEventSourceLogger eventSourceLogger = new(fakeLogger, EventLevel.Verbose))
