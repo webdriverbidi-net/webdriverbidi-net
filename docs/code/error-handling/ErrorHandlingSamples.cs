@@ -650,16 +650,18 @@ public class ErrorHandlingSamples
     {
         string waitFunction = """
             (selector, timeoutMs) => new Promise((resolve) => {
+                const deadline = Date.now() + timeoutMs;
                 const checkElement = () => {
                     const element = document.querySelector(selector);
                     if (element) {
                         resolve(true);
-                    } else {
+                    } else if (Date.now() < deadline) {
                         setTimeout(checkElement, 100);
+                    } else {
+                        resolve(false);
                     }
                 };
                 checkElement();
-                setTimeout(() => resolve(false), timeoutMs);
             })
             """;
 
@@ -670,7 +672,9 @@ public class ErrorHandlingSamples
                 new CallFunctionCommandParameters(waitFunction, true, new ContextTarget(contextId));
             parameters.Arguments.Add(LocalValue.String(selector));
             parameters.Arguments.Add(LocalValue.Number(timeout.TotalMilliseconds));
-            EvaluateResult result = await driver.Script.CallFunctionAsync(parameters);
+
+            // The command must outlast the wait in the page, or it times out before the page can answer
+            EvaluateResult result = await driver.Script.CallFunctionAsync(parameters, timeout + TimeSpan.FromSeconds(10));
 
             if (result is EvaluateResultSuccess success &&
                 success.Result is BooleanRemoteValue boolValue)

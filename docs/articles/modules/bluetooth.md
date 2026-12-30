@@ -53,7 +53,7 @@ Add known service UUIDs so the device can be discovered by `navigator.bluetooth.
 
 ### Basic Advertisement
 
-Use `SimulateAdvertisementAsync` to simulate Bluetooth Low Energy advertisements. Create a `ScanRecord` and `SimulateAdvertisementScanEntry` with device address, RSSI (signal strength), and scan data:
+Use `SimulateAdvertisementAsync` to simulate Bluetooth Low Energy advertisements. Create a `SimulateAdvertisementScanEntry` with the device address and RSSI (signal strength). To advertise more, such as a name or service UUIDs, set it on the entry's `ScanRecord` property, which starts empty:
 
 [!code-csharp[Basic Advertisement](../../code/modules/BluetoothModuleSamples.cs#BasicAdvertisement)]
 

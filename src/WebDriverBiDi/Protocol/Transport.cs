@@ -565,9 +565,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// observes it.
     /// </summary>
     /// <remarks>
-    /// Every state transition is performed while holding the connection lock (or, in the case of a
-    /// connection-loss transition, while racing that lock for ownership), so the setter is an
-    /// unconditional atomic publish; no compare-and-swap is required.
+    /// The transport leaves <see cref="TransportState.Connected"/>, on a disconnect or a connection loss, by a
+    /// compare-and-swap, because a disposal that gave up waiting for the connection lock does so without holding
+    /// it. Every other transition is made while holding that lock, so the setter is an unconditional atomic publish.
     /// </remarks>
     public TransportState State
     {

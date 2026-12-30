@@ -900,6 +900,10 @@ public class NetworkMonitor
                 Console.WriteLine($"Events/sec: {count / 10.0:F1}, Queue depth: {queueDepth}");
             }
         });
+
+        // The browser sends the event only once it is subscribed to
+        await driver.Session.SubscribeAsync(
+            new SubscribeCommandParameters(driver.Network.OnResponseCompleted.EventName));
     }
 
     private async Task AnalyzeResponseAsync(ResponseData response)

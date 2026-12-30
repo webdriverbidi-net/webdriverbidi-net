@@ -209,7 +209,7 @@ Monitors connection errors:
 
 [!code-csharp[OnConnectionError Event](../../code/advanced/ConnectionManagementSamples.cs#OnConnectionErrorEvent)]
 
-**Error scenarios:** Disconnections, network failures, protocol violations, timeouts.
+**Error scenarios:** Failures while receiving, such as a network failure or a connection the remote end drops without closing it. A normal close by the remote end raises `OnRemoteDisconnected` instead, and a failure or timeout while starting or sending is thrown to the caller.
 
 ### OnLogMessage Event
 
@@ -225,7 +225,7 @@ In addition to the `Connection`-level observable events above, the transport exp
 
 ### State
 
-`TransportDiagnostics.State` reports where the transport is in its connection lifecycle as a `TransportState` value: `Disconnected` (the initial state, the state after a completed disconnect, and the state a failed connection attempt rolls back to), `Connecting` (a connection attempt is in flight but not yet complete), or `Connected` (the transport can exchange messages with the remote end). `BiDiDriver.IsStarted` derives from it (it is `true` exactly when the state is `Connected`), and so does registration legality: `RegisterModule` and `RegisterEvent` are rejected once the transport has left `Disconnected`, and become legal again when a stop returns it there.
+`TransportDiagnostics.State` reports where the transport is in its connection lifecycle as a `TransportState` value: `Disconnected` (the initial state, the state after a completed disconnect or the loss of an established connection, and the state a failed connection attempt rolls back to), `Connecting` (a connection attempt is in flight but not yet complete), or `Connected` (the transport can exchange messages with the remote end). `BiDiDriver.IsStarted` derives from it (it is `true` exactly when the state is `Connected`), and so does registration legality: `RegisterModule` and `RegisterEvent` are rejected once the transport has left `Disconnected`, and become legal again when a stop or a connection loss returns it there.
 
 [!code-csharp[Transport State Diagnostic](../../code/advanced/ConnectionManagementSamples.cs#TransportStateDiagnostic)]
 
