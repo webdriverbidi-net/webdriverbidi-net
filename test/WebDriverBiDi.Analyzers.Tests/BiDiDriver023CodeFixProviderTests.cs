@@ -408,7 +408,8 @@ public class BiDiDriver023CodeFixProviderTests
 
     /// <summary>
     /// Tests that the fix is offered when the call is made through a conditional access, and when the
-    /// handler lambda is written inside parentheses or a cast.
+    /// handler lambda is written inside parentheses or a cast, and that a handler that already awaits before its
+    /// command is given only the option.
     /// </summary>
     /// <param name="call">The AddObserver call.</param>
     /// <param name="title">The title of the action expected.</param>
@@ -418,6 +419,7 @@ public class BiDiDriver023CodeFixProviderTests
     [InlineData("maybe?.AddObserver(e => driver.Session.StatusAsync())", "Make handler async and add RunHandlerAsynchronously option", "maybe?.AddObserver(async e =>")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver((Func<EntryAddedEventArgs, Task>)(e => driver.Session.StatusAsync()))", "Make handler async and add RunHandlerAsynchronously option", "(Func<EntryAddedEventArgs, Task>)(async e =>")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(((Func<EntryAddedEventArgs, Task>)(async e => await driver.Session.StatusAsync())))", "Await Task.Yield() first and add RunHandlerAsynchronously option", "((Func<EntryAddedEventArgs, Task>)(async e =>")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { await Task.Delay(1); await driver.Session.StatusAsync(); })", "Add RunHandlerAsynchronously option", "async e => { await Task.Delay(1); await driver.Session.StatusAsync(); }, ")]
     public async Task ConditionalAccessCallOrWrappedLambda_IsFixed(string call, string title, string expected)
     {
         string source = $$"""

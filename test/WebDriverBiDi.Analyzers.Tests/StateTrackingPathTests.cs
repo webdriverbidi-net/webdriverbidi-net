@@ -14,9 +14,26 @@ using Xunit;
 /// <summary>
 /// Tests that every rule that tracks the state of a local follows the same paths through a member. In each case CHANGE is
 /// the call after which USE is a mistake: a use is reported only where every path that reaches it has made the change.
+/// RESET undoes the change, or gives the local another object.
 /// </summary>
 public class StateTrackingPathTests
 {
+    private const string CreateDriver = "BiDiDriver driver = new BiDiDriver();";
+
+    private const string CreateObserver = "EventObserver<EntryAddedEventArgs> observer = source.Log.OnEntryAdded.AddObserver(e => { });";
+
+    private static readonly TrackedState StopDriver = new($"{CreateDriver} await driver.StartAsync(text);", "driver.StopAsync()", "await driver.StartAsync(text)", "driver.Session.StatusAsync()");
+
+    private static readonly TrackedState StartDriver = new(CreateDriver, "driver.StartAsync(text)", "await driver.StopAsync()", "driver.StartAsync(text)");
+
+    private static readonly TrackedState DisposeDriver = new(CreateDriver, "driver.DisposeAsync()", null, "driver.StartAsync(text)");
+
+    private static readonly TrackedState StopCapturing = new($"{CreateObserver} observer.StartCapturingTasks();", "observer.StopCapturingTasks()", "observer.StartCapturingTasks()", "observer.WaitForCapturedTasksAsync(1, TimeSpan.Zero)");
+
+    private static readonly TrackedState StartCapturing = new(CreateObserver, "observer.StartCapturingTasks()", "observer.StopCapturingTasks()", "observer.StartCapturingTasks()");
+
+    private static readonly TrackedState DisposeObserver = new(CreateObserver, "observer.Dispose()", null, "observer.StartCapturingTasks()");
+
     /// <summary>
     /// Gets the statements in which every path to the use has made the change.
     /// </summary>
@@ -43,6 +60,11 @@ public class StateTrackingPathTests
         "do { CHANGE; } while (flag); USE;",
         "while (flag) { CHANGE; USE; break; }",
         "CHANGE; { USE; }",
+        "for (CALL; flag;) { } USE;",
+        "CHANGE; for (USE, Other(); flag;) { }",
+        "CHANGE; for (; flag; USE) { }",
+        "CHANGE; Action nested = () => { }; USE;",
+        "{ REDECLARE; } { SETUP; CHANGE; USE; }",
     ];
 
     /// <summary>
@@ -68,6 +90,39 @@ public class StateTrackingPathTests
         "while (true) { if (flag) { break; } CHANGE; break; } USE;",
         "do { if (flag) { continue; } CHANGE; } while (kind == 0); USE;",
         "Action nested = () => { }; USE;",
+        "Action nested = () => { CALL; }; USE;",
+        "for (; flag; CALL) { } USE;",
+        "for (; flag; CALL) { if (kind == 0) { USE; } }",
+        "CHANGE; RESET; USE;",
+        "CHANGE; if (flag) { RESET; } USE;",
+        "CHANGE; if (flag) { } else { RESET; } USE;",
+        "CHANGE; switch (kind) { case 0: RESET; break; } USE;",
+        "CHANGE; switch (kind) { case 0: RESET; break; default: break; } USE;",
+        "CHANGE; try { Other(); } catch (Exception) { RESET; } USE;",
+        "CHANGE; try { Other(); } catch (Exception) { RESET; } finally { USE; }",
+        "CHANGE; try { RESET; } catch (Exception) { USE; }",
+        "CHANGE; try { RESET; } finally { USE; }",
+        "CHANGE; try { Other(); } finally { RESET; } USE;",
+        "CHANGE; using (new MemoryStream()) { RESET; } USE;",
+        "CHANGE; for (int i = 0; i < kind; i++) { RESET; } USE;",
+        "CHANGE; for (int i = 0; i < kind; i++) { if (flag) { USE; } RESET; }",
+        "CHANGE; for (int i = 0; i < kind; RESET) { if (flag) { USE; } }",
+        "CHANGE; foreach (char c in text) { if (flag) { USE; } RESET; }",
+        "CHANGE; while (true) { if (flag) { RESET; break; } if (kind == 0) { break; } } USE;",
+        "CHANGE; while (flag) { if (kind == 0) { RESET; continue; } Other(); } USE;",
+        "CHANGE; while (flag) { if (kind == 0) { RESET; continue; } if (kind == 1) { USE; } }",
+        "CHANGE; do { if (kind == 0) { RESET; continue; } } while (flag); USE;",
+        "CHANGE; Func<Task> nested = async () => { USE; };",
+        "{ SETUP; CHANGE; } { REDECLARE; USE; }",
+        "{ SETUP; CHANGE; } { REDECLARE; Take(ref LOCAL); USE; }",
+        "{ SETUP; CHANGE; } if (flag) { REDECLARE; Take(ref LOCAL); USE; }",
+        "{ SETUP; CHANGE; } if (flag) { } else { REDECLARE; Take(ref LOCAL); USE; }",
+        "{ SETUP; CHANGE; } switch (kind) { case 0: { REDECLARE; Take(ref LOCAL); USE; break; } }",
+        "{ SETUP; CHANGE; } try { REDECLARE; Take(ref LOCAL); USE; } catch (Exception) { }",
+        "{ SETUP; CHANGE; } try { Other(); } catch (Exception) { REDECLARE; Take(ref LOCAL); USE; } finally { }",
+        "{ SETUP; CHANGE; } while (flag) { REDECLARE; Take(ref LOCAL); USE; }",
+        "{ SETUP; CHANGE; } while (flag) { if (kind == 0) { REDECLARE; Take(ref LOCAL); USE; continue; } Other(); }",
+        "{ SETUP; CHANGE; } while (flag) { if (kind == 0) { REDECLARE; Take(ref LOCAL); USE; break; } Other(); }",
     ];
 
     /// <summary>
@@ -126,6 +181,14 @@ public class StateTrackingPathTests
         "bool done = kind switch { 0 => CALL.IsCompleted, _ => false }; USE;",
         "bool done = kind switch { 0 => false, _ => CALL.IsCompleted }; USE;",
         "for (int i = 0; i < kind; i += CALL.GetHashCode()) { } USE;",
+        "CHANGE; LOCAL ??= Create(); USE;",
+        "CHANGE; bool done = flag && (LOCAL = Create()) is not null; USE;",
+        "CHANGE; bool done = flag ? (LOCAL = Create()) is null : false; USE;",
+        "CHANGE; bool done = kind switch { 0 => (LOCAL = Create()) is null, _ => false }; USE;",
+        "{ SETUP; CHANGE; } { bool done = flag ? (object)source is BiDiDriver LOCAL && USE.IsCompleted : false; }",
+        "{ SETUP; CHANGE; } { bool done = flag ? false : (object)source is BiDiDriver LOCAL && USE.IsCompleted; }",
+        "{ SETUP; CHANGE; } { bool done = flag && (object)source is BiDiDriver LOCAL && USE.IsCompleted; }",
+        "{ SETUP; CHANGE; } { bool done = (object)source switch { BiDiDriver LOCAL => USE.IsCompleted, _ => false }; }",
     ];
 
     /// <summary>
@@ -211,11 +274,10 @@ public class StateTrackingPathTests
     [MemberData(nameof(StartedStateTests))]
     public async Task UseGuardedByATestOfIsStarted_IsJudgedByWhatTheTestSettles(string body, bool? isStarted)
     {
-        const string created = "BiDiDriver driver = new BiDiDriver();";
-        foreach (string setup in new[] { created, $"{created} await driver.StartAsync(text);" })
+        foreach (string setup in new[] { StartDriver.Setup, StopDriver.Setup })
         {
-            await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(setup, body, "driver.StopAsync()", "driver.Session.StatusAsync()", true, isStarted == false);
-            await VerifyAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(setup, body, "driver.StartAsync(text)", "driver.StartAsync(text)", true, isStarted == true);
+            await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(StopDriver with { Setup = setup }, body, isStarted == false);
+            await VerifyAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(StartDriver with { Setup = setup }, body, isStarted == true);
         }
     }
 
@@ -228,7 +290,7 @@ public class StateTrackingPathTests
     [MemberData(nameof(PossiblyStartedDrivers))]
     public async Task CommandOnADriverThatMayBeStarted_DoesNotReportDiagnostic(string body)
     {
-        await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>("BiDiDriver driver = new BiDiDriver();", body, "driver.StopAsync()", "driver.Session.StatusAsync()", true, false);
+        await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(StopDriver with { Setup = StartDriver.Setup }, body, false);
     }
 
     /// <summary>
@@ -258,8 +320,8 @@ public class StateTrackingPathTests
     }
 
     /// <summary>
-    /// Tests a change or a use inside an expression, where every path to the use has made the change. The rules that track
-    /// an observer have no such cases, since the calls that start and stop a capture session return nothing.
+    /// Tests a change or a use inside an expression, where every path to the use has made the change. Of the calls on an
+    /// observer only the wait for captured tasks returns something.
     /// </summary>
     /// <param name="body">The body of the member under test.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
@@ -268,6 +330,10 @@ public class StateTrackingPathTests
     public async Task ExpressionAfterTheChangeOnEveryPath_IsReportedByEveryDriverRule(string body)
     {
         await VerifyDriverRulesAsync(body, true);
+        if (body.StartsWith("CHANGE;"))
+        {
+            await VerifyAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(StopCapturing, body, true);
+        }
     }
 
     /// <summary>
@@ -284,30 +350,42 @@ public class StateTrackingPathTests
 
     private static async Task VerifyDriverRulesAsync(string body, bool isReported)
     {
-        const string driver = "BiDiDriver driver = new BiDiDriver();";
-        await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>($"{driver} await driver.StartAsync(text);", body, "driver.StopAsync()", "driver.Session.StatusAsync()", true, isReported);
-        await VerifyAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(driver, body, "driver.StartAsync(text)", "driver.StartAsync(text)", true, isReported);
-        await VerifyAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(driver, body, "driver.DisposeAsync()", "driver.StartAsync(text)", true, isReported);
+        await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(StopDriver, body, isReported);
+        await VerifyAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(StartDriver, body, isReported);
+        await VerifyAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(DisposeDriver, body, isReported);
     }
 
     private static async Task VerifyObserverRulesAsync(string body, bool isReported)
     {
-        const string observer = "EventObserver<EntryAddedEventArgs> observer = source.Log.OnEntryAdded.AddObserver(e => { });";
-        await VerifyAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>($"{observer} observer.StartCapturingTasks();", body, "observer.StopCapturingTasks()", "observer.WaitForCapturedTasksAsync(1, TimeSpan.Zero)", false, isReported);
-        await VerifyAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(observer, body, "observer.StartCapturingTasks()", "observer.StartCapturingTasks()", false, isReported);
-        await VerifyAsync<BiDiDriver038_ObserverUseAfterDisposalAnalyzer>(observer, body, "observer.Dispose()", "observer.StartCapturingTasks()", false, isReported);
+        await VerifyAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(StopCapturing, body, isReported);
+        await VerifyAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(StartCapturing, body, isReported);
+        await VerifyAsync<BiDiDriver038_ObserverUseAfterDisposalAnalyzer>(DisposeObserver, body, isReported);
     }
 
-    private static async Task VerifyAsync<TAnalyzer>(string setup, string body, string change, string use, bool isChangeAwaited, bool isReported)
+    private static async Task VerifyAsync<TAnalyzer>(TrackedState state, string body, bool isReported)
         where TAnalyzer : DiagnosticAnalyzer, new()
     {
-        string markedUse = isReported ? $"{{|#0:{use}|}}" : use;
-        bool isUseAwaited = use.Contains("Async(");
+        await VerifyAsync<TAnalyzer>(state, body, state.Rebinding, isReported);
+        if (body.Contains("RESET") && state.Undo is not null)
+        {
+            await VerifyAsync<TAnalyzer>(state, body, state.Undo, isReported);
+        }
+    }
+
+    private static async Task VerifyAsync<TAnalyzer>(TrackedState state, string body, string reset, bool isReported)
+        where TAnalyzer : DiagnosticAnalyzer, new()
+    {
+        string markedUse = isReported ? $"{{|#0:{state.Use}|}}" : state.Use;
+        string setup = body.Contains("SETUP;") ? string.Empty : state.Setup;
 
         // As a statement of its own a call is awaited where it returns a task; inside an expression it is not.
-        string code = body.Replace("CHANGE;", $"{(isChangeAwaited ? "await " : string.Empty)}{change};")
-            .Replace("CALL", change)
-            .Replace("USE;", $"{(isUseAwaited ? "await " : string.Empty)}{markedUse};")
+        string code = body.Replace("SETUP;", state.Setup)
+            .Replace("REDECLARE", state.Redeclaration)
+            .Replace("LOCAL", state.Setup.StartsWith(CreateDriver) ? "driver" : "observer")
+            .Replace("RESET", reset)
+            .Replace("CHANGE;", $"{(state.IsChangeAwaited ? "await " : string.Empty)}{state.Change};")
+            .Replace("CALL", state.Change)
+            .Replace("USE;", $"{(state.Use.Contains("Async(") ? "await " : string.Empty)}{markedUse};")
             .Replace("USE", markedUse);
         RealAssemblyAnalyzerTest<TAnalyzer> test = new()
         {
@@ -330,7 +408,11 @@ public class StateTrackingPathTests
 
                     private static void Other() { }
 
+                    private static void Take<T>(ref T value) { }
+
                     private static BiDiDriver Create() => new BiDiDriver();
+
+                    private static EventObserver<EntryAddedEventArgs> CreateObserver(BiDiDriver source) => source.Log.OnEntryAdded.AddObserver(e => { });
                 }
 
                 public class SelfStartingDriver : BiDiDriver
@@ -356,5 +438,30 @@ public class StateTrackingPathTests
         {
             Assert.Fail($"{typeof(TAnalyzer).Name}: {code}{Environment.NewLine}{ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// The calls that make up a case for one rule.
+    /// </summary>
+    /// <param name="Setup">The statements that create the object and bring it to the state before the change.</param>
+    /// <param name="Change">The call that makes the use a mistake.</param>
+    /// <param name="Undo">The statement that undoes the change, or <see langword="null"/> if nothing does.</param>
+    /// <param name="Use">The call that is reported after the change.</param>
+    private sealed record TrackedState(string Setup, string Change, string? Undo, string Use)
+    {
+        /// <summary>
+        /// Gets a value indicating whether the change returns a task.
+        /// </summary>
+        public bool IsChangeAwaited => this.Change.Contains("Async(");
+
+        /// <summary>
+        /// Gets the statement that gives the local an object whose state is not known.
+        /// </summary>
+        public string Rebinding => this.Setup.StartsWith(CreateDriver) ? "driver = Create()" : "observer = CreateObserver(source)";
+
+        /// <summary>
+        /// Gets the declaration, for another scope, of a local of the same name that holds an object whose state is not known.
+        /// </summary>
+        public string Redeclaration => this.Setup.StartsWith(CreateDriver) ? "BiDiDriver driver = Create()" : "EventObserver<EntryAddedEventArgs> observer = CreateObserver(source)";
     }
 }
