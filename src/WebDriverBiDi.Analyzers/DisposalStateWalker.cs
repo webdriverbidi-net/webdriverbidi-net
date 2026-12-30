@@ -108,7 +108,8 @@ internal static class DisposalStateWalker
     /// </remarks>
     private static bool IsPassedByReference(IdentifierNameSyntax identifier, SemanticModel semanticModel, DisposalRules rules)
     {
-        return (identifier.Parent is RefExpressionSyntax || (identifier.Parent is ArgumentSyntax argument && !argument.RefKindKeyword.IsKind(SyntaxKind.None)))
+        SyntaxNode? parent = AnalyzerSymbolHelpers.PeelExpressionWrappers(identifier).Parent;
+        return (parent is RefExpressionSyntax || (parent is ArgumentSyntax argument && !argument.RefKindKeyword.IsKind(SyntaxKind.None)))
             && rules.IsTrackedType(semanticModel.GetTypeInfo(identifier).Type);
     }
 

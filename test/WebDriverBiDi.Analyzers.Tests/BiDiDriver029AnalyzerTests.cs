@@ -2685,4 +2685,40 @@ public class BiDiDriver029AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a disposed driver replaced through a reference is a new driver, however the reference is written.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("Replace(ref driver!);")]
+    [InlineData("Create(out driver!);")]
+    public async Task CommandAfterDriverReplacedThroughWrappedReference_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod()
+                    {
+                        BiDiDriver driver = new();
+                        await driver.DisposeAsync();
+                        {{statement}}
+                        await driver.Session.StatusAsync();
+                    }
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+
+                    private static void Create(out BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
+    }
 }
