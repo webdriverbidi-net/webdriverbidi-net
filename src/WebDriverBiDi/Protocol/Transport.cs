@@ -773,6 +773,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <exception cref="WebDriverBiDiConnectionException">Thrown when the transport is not connected to a remote end, or is disconnected before the command is sent.</exception>
     /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the connection is not obtained within <see cref="ConnectionLockTimeout"/>.</exception>
     /// <exception cref="ArgumentNullException">Thrown when the command parameters are null.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown when the transport is disposed.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled before the command begins to be written to the connection.</exception>
     /// <remarks>
     /// The returned task completes once the command has been written to the connection. Writing has no timeout, and

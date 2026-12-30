@@ -36,6 +36,7 @@ public class CommandResponseMessage<T> : CommandResponseMessage
     /// <summary>
     /// Gets the result of the command.
     /// </summary>
+    /// <exception cref="InvalidOperationException">Thrown when the message was created without a result.</exception>
     [JsonIgnore]
     public override CommandResult Result => this.SerializableResult ?? throw new InvalidOperationException("Result cannot be null");
 

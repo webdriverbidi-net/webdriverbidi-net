@@ -22,6 +22,7 @@ public class NumberJsonConverter : JsonConverter<double>
     /// <param name="typeToConvert">The Type description of the type to convert.</param>
     /// <param name="options">The JsonSerializerOptions used for deserializing the JSON.</param>
     /// <returns>The deserialized double value.</returns>
+    /// <exception cref="JsonException">Thrown when the value is neither a number nor one of the special number strings.</exception>
     public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType == JsonTokenType.String)

@@ -23,6 +23,7 @@ public class EnumValueJsonConverter<[DynamicallyAccessedMembers(DynamicallyAcces
     /// <param name="typeToConvert">The Type description of the type to convert.</param>
     /// <param name="options">The JsonSerializerOptions used for deserializing the JSON.</param>
     /// <returns>A value of the specified enum.</returns>
+    /// <exception cref="JsonException">Thrown when the value is not a string, or does not name a value of the enum.</exception>
     public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType != JsonTokenType.String)
@@ -52,6 +53,7 @@ public class EnumValueJsonConverter<[DynamicallyAccessedMembers(DynamicallyAcces
     /// <param name="writer">A Utf8JsonWriter used to write the JSON string.</param>
     /// <param name="value">The enum value to be serialized.</param>
     /// <param name="options">The JsonSerializerOptions used for serializing the object.</param>
+    /// <exception cref="JsonException">Thrown when <paramref name="value"/> is not a defined value of the enum.</exception>
     public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
     {
         try
