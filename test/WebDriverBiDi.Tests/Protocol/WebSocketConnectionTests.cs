@@ -264,7 +264,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await connectStartedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         cancellationTokenSource.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await startTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+        OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await startTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+        Assert.Equal(cancellationTokenSource.Token, exception.CancellationToken);
     }
 
     [Fact]
@@ -3171,6 +3172,35 @@ public class WebSocketConnectionTests : IAsyncDisposable
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await connection.SendDataAsync(Encoding.UTF8.GetBytes("test"), cts.Token));
+    }
+
+    [Fact]
+    public async Task TestCancelingSendThatWaitsForAnotherSendReportsTheTokenOfTheCaller()
+    {
+        TestTimeProvider timeProvider = new();
+        TaskCompletionSource sendBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using TestWebSocketConnection connection = new(timeProvider)
+        {
+            BypassStart = false,
+            IsConnectionOpenOverride = () => true,
+            SendBarrier = sendBarrier,
+        };
+
+        // The first send holds the connection until the barrier is released, and the second arms its timeout just
+        // before it waits for the first.
+        Task firstSendTask = connection.SendDataAsync(Encoding.UTF8.GetBytes("first"), TestContext.Current.CancellationToken);
+        using CancellationTokenSource cancellationTokenSource = new();
+        int observedTimerCount = timeProvider.TimerCount;
+        Task secondSendTask = connection.SendDataAsync(Encoding.UTF8.GetBytes("second"), cancellationTokenSource.Token);
+        await timeProvider.WaitForTimerCreatedAsync(observedTimerCount).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        cancellationTokenSource.Cancel();
+
+        OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await secondSendTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+        Assert.Equal(cancellationTokenSource.Token, exception.CancellationToken);
+
+        sendBarrier.SetResult();
+        await firstSendTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.Equal("first", connection.DataSent);
     }
 
     [Fact]
