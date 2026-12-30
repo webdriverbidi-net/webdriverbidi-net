@@ -1685,4 +1685,51 @@ public class BiDiDriver007CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a handler whose body is a throw expression is given a throw statement.
+    /// </summary>
+    /// <param name="handler">The handler.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("(Func<EntryAddedEventArgs, Task>)(e => throw new InvalidOperationException(pending.Result))")]
+    [InlineData("async e => throw new InvalidOperationException(pending.Result)")]
+    public async Task ThrowExpressionHandler_CodeFixWritesAThrowStatement(string handler)
+    {
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(CreateHandlerSource(handler), referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Matches(@"await Task\.Yield\(\);\s+throw new InvalidOperationException\(pending\.Result\);", fixedText);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered for a handler that returns no task, which cannot be awaited.
+    /// </summary>
+    /// <param name="returned">The returned expression.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("null!")]
+    [InlineData("default!")]
+    public async Task HandlerReturningNoTask_OffersNoCodeFix(string returned)
+    {
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(CreateHandlerSource($"(Func<EntryAddedEventArgs, Task>)(e => {{ pending.Wait(); return {returned}; }})"));
+    }
+
+    private static string CreateHandlerSource(string handler)
+    {
+        return $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver, Task<string> pending)
+                {
+                    driver.Log.OnEntryAdded.AddObserver({{handler}});
+                }
+            }
+            """;
+    }
 }

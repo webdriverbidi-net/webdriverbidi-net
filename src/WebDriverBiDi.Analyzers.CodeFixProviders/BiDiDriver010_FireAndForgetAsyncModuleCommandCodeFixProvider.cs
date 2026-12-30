@@ -67,10 +67,16 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider : Code
         }
 
         // A call that a longer chain continues from, driver.Session.StatusAsync().ConfigureAwait(false), is awaited
-        // through the end of the chain, which is what `await` written in front of it means.
-        while (target.Parent is MemberAccessExpressionSyntax or InvocationExpressionSyntax)
+        // through the end of the chain, which is what `await` written in front of it means. The chain may continue
+        // from parentheses or a null-forgiving operator around the call.
+        ExpressionSyntax wrapped = target;
+        while (wrapped.Parent is MemberAccessExpressionSyntax or InvocationExpressionSyntax or ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax)
         {
-            target = (ExpressionSyntax)target.Parent;
+            wrapped = (ExpressionSyntax)wrapped.Parent;
+            if (wrapped is InvocationExpressionSyntax)
+            {
+                target = wrapped;
+            }
         }
 
         // A conditional access over a value-type awaitable yields that type's nullable form, which only
@@ -81,23 +87,28 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider : Code
         IMethodSymbol method = (IMethodSymbol)semanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol!;
         bool isValueTypeAwaitable = method.ReturnType.IsValueType;
 
+        // A chain that continues in a way the climb above does not follow, (driver.StopAsync())?.ConfigureAwait(false),
+        // cannot use the awaited result.
+        Document fixedDocument = AddAwait(context.Document, root, target, isValueTypeAwaitable);
+        if (await CodeFixHelpers.IntroducesCompileErrorsAsync(semanticModel, fixedDocument, context.CancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: "Await the command",
-                createChangedDocument: c => AddAwaitAsync(context.Document, root, target, isValueTypeAwaitable, c),
+                createChangedDocument: _ => Task.FromResult(fixedDocument),
                 equivalenceKey: "AwaitModuleCommand"),
             diagnostic);
     }
 
-    private static Task<Document> AddAwaitAsync(
+    private static Document AddAwait(
         Document document,
         SyntaxNode root,
         ExpressionSyntax target,
-        bool isValueTypeAwaitable,
-        CancellationToken cancellationToken)
+        bool isValueTypeAwaitable)
     {
-        _ = cancellationToken;
-
         ExpressionSyntax operand = target.WithoutLeadingTrivia();
         if (target is ConditionalAccessExpressionSyntax)
         {
@@ -128,6 +139,6 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider : Code
         AwaitExpressionSyntax awaitExpression = SyntaxFactory.AwaitExpression(operand)
             .WithLeadingTrivia(target.GetLeadingTrivia());
 
-        return Task.FromResult(document.WithSyntaxRoot(root.ReplaceNode(target, awaitExpression)));
+        return document.WithSyntaxRoot(root.ReplaceNode(target, awaitExpression));
     }
 }

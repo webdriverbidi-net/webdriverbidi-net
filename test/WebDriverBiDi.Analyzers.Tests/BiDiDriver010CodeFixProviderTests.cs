@@ -579,4 +579,50 @@ public class BiDiDriver010CodeFixProviderTests
 
         Assert.Equal(actionCount, actions.Count);
     }
+
+    /// <summary>
+    /// Tests that a call in parentheses, or with a null-forgiving operator, that a chain continues from is awaited
+    /// through the end of the chain.
+    /// </summary>
+    /// <param name="statement">The statement that holds the command.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("(driver.StopAsync()).ConfigureAwait(false);")]
+    [InlineData("driver.StopAsync()!.ConfigureAwait(false);")]
+    [InlineData("((driver.Session.StatusAsync()!)).ConfigureAwait(false);")]
+    [InlineData("(driver?.StopAsync())!.ConfigureAwait(false);")]
+    public async Task ChainContinuingFromAWrappedCall_IsAwaitedAsAWhole(string statement)
+    {
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider>(CreateStatementSource(statement), referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("await " + statement, fixedText);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered where the awaited result could not be used by what follows it.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task ConditionalChainContinuingFromAWrappedCall_OffersNoCodeFix()
+    {
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider>(CreateStatementSource("(driver.StopAsync())?.ConfigureAwait(false);"));
+    }
+
+    private static string CreateStatementSource(string statement)
+    {
+        return $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver)
+                {
+                    await Task.Yield();
+                    {{statement}}
+                }
+            }
+            """;
+    }
 }
