@@ -90,8 +90,9 @@ public class BiDiDriver027_RegisterEventWithBuiltInNameAnalyzer : DiagnosticAnal
             return;
         }
 
-        // Only the library's RegisterEvent (on BiDiDriver / IBiDiModuleHost) is of interest.
-        if (!AnalyzerSymbolHelpers.IsCommandExecutorType(methodSymbol.ContainingType))
+        // Only the library's RegisterEvent (on BiDiDriver / IBiDiModuleHost) is of interest. A consumer's own module
+        // host need not have the built-in modules, so its implementation is not judged.
+        if (!AnalyzerSymbolHelpers.IsCommandExecutorType(methodSymbol.ContainingType) || !AnalyzerSymbolHelpers.IsDeclaredOrOverriddenFromLibrary(methodSymbol))
         {
             return;
         }

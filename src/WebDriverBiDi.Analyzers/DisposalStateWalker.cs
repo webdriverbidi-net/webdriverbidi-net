@@ -739,7 +739,7 @@ internal static class DisposalStateWalker
         // Disposal is recognized by its receiver being the driver itself, not by the type declaring DisposeAsync: a
         // call through a cast, `((IAsyncDisposable)driver).DisposeAsync()`, binds to IAsyncDisposable's member but
         // disposes the same driver.
-        if (isDirectCall && rules.DisposalMethodNames.Contains(methodSymbol.Name))
+        if (isDirectCall && rules.DisposalMethodNames.Contains(methodSymbol.Name) && AnalyzerSymbolHelpers.IsLibraryOperation(methodSymbol))
         {
             disposedStatus[variableName] = true;
             return;

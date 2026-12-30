@@ -986,6 +986,52 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Determines whether a method is declared by the library, or overrides a method the library declares.
+    /// </summary>
+    /// <param name="method">The method to inspect.</param>
+    /// <returns><see langword="true"/> if the method or a method it overrides is the library's; otherwise <see langword="false"/>.</returns>
+    internal static bool IsDeclaredOrOverriddenFromLibrary(IMethodSymbol method)
+    {
+        // A generic method knows what it overrides only as it was declared, without its type arguments.
+        for (IMethodSymbol? current = method.OriginalDefinition; current is not null; current = current.OverriddenMethod)
+        {
+            if (IsInWebDriverBiDiNamespace(current.ContainingType))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Determines whether a method is one of the library's operations: one it declares, an override of one, or an
+    /// implementation of a member of one of its interfaces. A method a consumer's type merely declares under the same
+    /// name (<c>StopAsync(int attempts)</c> on a derived driver) is not.
+    /// </summary>
+    /// <param name="method">The method to inspect.</param>
+    /// <returns><see langword="true"/> if the method is the library's operation; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// Disposal, which the library's types take from <see cref="IDisposable"/> and <c>IAsyncDisposable</c>, counts too.
+    /// </remarks>
+    internal static bool IsLibraryOperation(IMethodSymbol method)
+    {
+        return IsDeclaredOrOverriddenFromLibrary(method)
+            || IsLibraryOrDisposalInterface(method.ContainingType)
+            || method.ContainingType.AllInterfaces
+                .Where(IsLibraryOrDisposalInterface)
+                .SelectMany(implemented => implemented.GetMembers(method.Name))
+                .Any(member => SymbolEqualityComparer.Default.Equals(method.ContainingType.FindImplementationForInterfaceMember(member), method.OriginalDefinition));
+    }
+
+    private static readonly string[] DisposalInterfaceNames = ["IDisposable", "IAsyncDisposable"];
+
+    private static bool IsLibraryOrDisposalInterface(INamedTypeSymbol type)
+    {
+        return IsInWebDriverBiDiNamespace(type) || (DisposalInterfaceNames.Contains(type.Name) && type.ContainingNamespace.Name == "System");
+    }
+
+    /// <summary>
     /// Determines whether a method is one the library's <c>ObservableEvent&lt;T&gt;</c> declares, such as its
     /// <c>AddObserver</c> and <c>AddDataCollector</c>, rather than a consumer's extension method of the same name.
     /// </summary>

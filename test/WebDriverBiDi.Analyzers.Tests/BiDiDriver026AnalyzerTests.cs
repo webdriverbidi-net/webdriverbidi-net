@@ -447,4 +447,44 @@ public class BiDiDriver026AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a derived driver's own overload is not taken for the library method whose name it shares.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task OwnExecuteCommandAsyncOverload_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class CustomDriver : BiDiDriver
+                {
+                    public Task StopAsync(int attempts) => Task.CompletedTask;
+
+                    public Task DisposeAsync(bool flush) => Task.CompletedTask;
+
+                    public void RegisterEvent<T>(string eventName) { }
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters<StatusCommandResult> parameters, int attempts) => Task.FromResult(default(T)!);
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        CustomDriver driver = new();
+                        await driver.ExecuteCommandAsync<string>(new StatusCommandParameters(), 1);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer>(testCode);
+    }
 }

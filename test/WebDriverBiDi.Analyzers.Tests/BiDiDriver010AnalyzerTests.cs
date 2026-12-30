@@ -2274,4 +2274,109 @@ public class BiDiDriver010AnalyzerTests
             .WithLocation(location)
             .WithArguments(methodName);
     }
+
+    /// <summary>
+    /// Tests that a derived driver's own overload is not taken for the library method whose name it shares.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("driver.StopAsync(1);")]
+    [InlineData("driver.DisposeAsync(true);")]
+    [InlineData("driver.ExecuteCommandAsync<string>(new StatusCommandParameters(), 1);")]
+    public async Task OwnOverloadOfLibraryMethodName_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class CustomDriver : BiDiDriver
+                {
+                    public Task StopAsync(int attempts) => Task.CompletedTask;
+
+                    public Task DisposeAsync(bool flush) => Task.CompletedTask;
+
+                    public void RegisterEvent<T>(string eventName) { }
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters<StatusCommandResult> parameters, int attempts) => Task.FromResult(default(T)!);
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        CustomDriver driver = new();
+                        await Task.Yield();
+                        {{statement}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a consumer's implementation of a library method is judged as the library's is.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CommandOnCustomModuleHost_ReportsError()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class CustomDriver : BiDiDriver
+                {
+                    public Task StopAsync(int attempts) => Task.CompletedTask;
+
+                    public Task DisposeAsync(bool flush) => Task.CompletedTask;
+
+                    public void RegisterEvent<T>(string eventName) { }
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters<StatusCommandResult> parameters, int attempts) => Task.FromResult(default(T)!);
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        CustomHost host = new();
+                        await Task.Yield();
+                        {|#0:host.ExecuteCommandAsync(new StatusCommandParameters())|};
+                    }
+                }
+
+                public class CustomHost : IBiDiModuleHost
+                {
+                    public bool IsStarted => false;
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters<T> parameters, TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default) where T : CommandResult => throw new NotImplementedException();
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters parameters, TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default) where T : CommandResult => throw new NotImplementedException();
+
+                    public void RegisterTypeInfoResolver(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver resolver) { }
+
+                    public void RegisterEvent<T>(string eventName, Func<EventInfo<T>, Task> eventInvoker) { }
+
+                    public void RegisterEventPrefix<T>(string prefix, Func<EventInfo<T>, Task> eventInvoker) { }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("ExecuteCommandAsync");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer>(testCode, expected);
+    }
 }

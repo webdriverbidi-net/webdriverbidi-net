@@ -2263,4 +2263,45 @@ public class BiDiDriver023AnalyzerTests
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver023_ModuleCommandInEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithArguments("GetTreeAsync");
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(testCode, expected.WithLocation(0), expected.WithLocation(1), expected.WithLocation(1));
     }
+
+    /// <summary>
+    /// Tests that a derived driver's own overload is not taken for the library method whose name it shares.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task OwnExecuteCommandAsyncOverload_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class CustomDriver : BiDiDriver
+                {
+                    public Task StopAsync(int attempts) => Task.CompletedTask;
+
+                    public Task DisposeAsync(bool flush) => Task.CompletedTask;
+
+                    public void RegisterEvent<T>(string eventName) { }
+
+                    public Task<T> ExecuteCommandAsync<T>(CommandParameters<StatusCommandResult> parameters, int attempts) => Task.FromResult(default(T)!);
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        CustomDriver driver = new();
+                        await Task.Yield();
+                        driver.Log.OnEntryAdded.AddObserver(args => { driver.ExecuteCommandAsync<string>(new StatusCommandParameters(), 1).GetAwaiter().GetResult(); });
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(testCode);
+    }
 }
