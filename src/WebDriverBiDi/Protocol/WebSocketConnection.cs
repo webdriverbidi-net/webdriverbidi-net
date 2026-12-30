@@ -401,6 +401,12 @@ public class WebSocketConnection : Connection
             // The connection is being stopped, so this is a normal end. Any other cancellation, such as the socket
             // aborting itself when a keep-alive goes unanswered, is a lost connection and is reported below.
         }
+        catch (WebSocketException e) when (this.IsLocalCloseInitiated)
+        {
+            // The remote end dropped the connection instead of answering the close this end started. The caller
+            // asked for the connection to end, so this is not a connection error.
+            await this.LogAsync($"The connection ended before the remote end completed the close handshake: {e.Message}", WebDriverBiDiLogLevel.Debug).ConfigureAwait(false);
+        }
         catch (WebSocketException e)
         {
             await this.NotifyConnectionErrorObserversAsync($"Unexpected error during receive of data: {e.Message}", e).ConfigureAwait(false);
