@@ -656,4 +656,74 @@ public class BiDiDriver025AnalyzerTests
             }
             """;
     }
+
+    /// <summary>
+    /// Tests that a handler written as a delegate construction is read as the lambda it holds.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver({|#0:new Action<EntryAddedEventArgs>(async e => await Task.Yield())|});")]
+    public async Task HandlerWrittenAsDelegateConstruction_ReportsWarning(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                private readonly object gate = new();
+
+                public void TestMethod(BiDiDriver driver)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver025_AsyncVoidEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("lambda");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver025_AsyncVoidEventHandlerAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
+    /// Tests that a handler held in a local initialized with a delegate construction is read as the lambda it holds.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("Action<EntryAddedEventArgs> handler = new(async e => await Task.Yield()); driver.Log.OnEntryAdded.AddObserver({|#0:handler|});")]
+    public async Task LocalHeldDelegateConstruction_ReportsWarning(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                private readonly object gate = new();
+
+                public void TestMethod(BiDiDriver driver)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver025_AsyncVoidEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("handler");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver025_AsyncVoidEventHandlerAnalyzer>(testCode, expected);
+    }
 }

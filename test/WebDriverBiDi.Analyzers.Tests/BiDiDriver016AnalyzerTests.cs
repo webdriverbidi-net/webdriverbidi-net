@@ -2179,4 +2179,39 @@ public class BiDiDriver016AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a handler written as a delegate construction is read as the lambda it holds.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(new Func<EntryAddedEventArgs, Task>(async e => { {|#0:lock (gate) { }|} await Task.Yield(); }));")]
+    public async Task HandlerWrittenAsDelegateConstruction_ReportsWarning(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                private readonly object gate = new();
+
+                public void TestMethod(BiDiDriver driver)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("lock statement");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer>(testCode, expected);
+    }
 }

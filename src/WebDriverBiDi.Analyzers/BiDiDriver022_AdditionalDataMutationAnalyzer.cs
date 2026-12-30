@@ -87,7 +87,7 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
         // Only the wrappers a bind sees through are peeled: parentheses and the null-forgiving operator.
         // A cast is not peeled, because binding one yields a conversion rather than the property, so a
         // cast receiver is rejected here exactly as it was rejected by the bind before.
-        ExpressionSyntax receiver = PeelWrappers(expression);
+        ExpressionSyntax receiver = AnalyzerSymbolHelpers.UnwrapKeepingType(expression);
 
         if (receiver is not (MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or IdentifierNameSyntax)
             || !AnalyzerSymbolHelpers.ExtensionDataPropertyNames.Contains(receiver.GetLastToken().ValueText))
@@ -143,13 +143,7 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
     // all name the type of `cmd`.
     private static string ReceiverTypeName(SyntaxNodeAnalysisContext context, ExpressionSyntax additionalDataExpr)
     {
-        ExpressionSyntax? receiver = PeelWrappers(additionalDataExpr) switch
-        {
-            MemberAccessExpressionSyntax memberAccess => memberAccess.Expression,
-            MemberBindingExpressionSyntax memberBinding => memberBinding.Ancestors().OfType<ConditionalAccessExpressionSyntax>().First(conditionalAccess => conditionalAccess.WhenNotNull.Span.Contains(memberBinding.Span)).Expression,
-            _ => null,
-        };
-        if (receiver is not null)
+        if (EventSubscriptionReader.GetReceiver(AnalyzerSymbolHelpers.UnwrapKeepingType(additionalDataExpr)) is { } receiver)
         {
             return context.SemanticModel.GetTypeInfo(receiver).Type!.Name;
         }
@@ -159,19 +153,6 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
         // to a property symbol here.
         IPropertySymbol property = (IPropertySymbol)context.SemanticModel.GetSymbolInfo(additionalDataExpr).Symbol!;
         return property.ContainingType.Name;
-    }
-
-    // Peels the wrappers a bind sees through: parentheses and the null-forgiving operator.
-    private static ExpressionSyntax PeelWrappers(ExpressionSyntax expression)
-    {
-        while (expression is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax)
-        {
-            expression = expression is ParenthesizedExpressionSyntax parenthesized
-                ? parenthesized.Expression
-                : ((PostfixUnaryExpressionSyntax)expression).Operand;
-        }
-
-        return expression;
     }
 
     private static void AnalyzeAssignment(SyntaxNodeAnalysisContext context, INamedTypeSymbol? extensionDataAttribute)
@@ -238,13 +219,14 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
     {
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
 
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess
-            || !ValueAddingMethodNames.Contains(memberAccess.Name.Identifier.ValueText))
+        // The call may be made through a conditional access: cmd.AdditionalData?.Add("key", value).
+        if (EventSubscriptionReader.GetReceiver(invocation.Expression) is not { } dictionary
+            || !ValueAddingMethodNames.Contains(AnalyzerSymbolHelpers.GetInvokedName(invocation)!.Identifier.ValueText))
         {
             return;
         }
 
-        if (GetExtensionDataProperty(context, memberAccess.Expression, extensionDataAttribute) is not { } property)
+        if (GetExtensionDataProperty(context, dictionary, extensionDataAttribute) is not { } property)
         {
             return;
         }
@@ -259,7 +241,7 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        string typeName = ReceiverTypeName(context, memberAccess.Expression);
+        string typeName = ReceiverTypeName(context, dictionary);
         context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), typeName, property.Name));
     }
 

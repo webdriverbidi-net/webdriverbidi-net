@@ -105,7 +105,7 @@ public class BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer : Diagnost
         }
 
         // A handler written under a cast or in parentheses is the same handler.
-        ExpressionSyntax handler = AnalyzerSymbolHelpers.Unwrap(handlerArgument.Expression);
+        ExpressionSyntax handler = AnalyzerSymbolHelpers.UnwrapHandler(handlerArgument.Expression);
         bool isAsyncHandler = IsAsyncHandler(handler);
         if (!isAsyncHandler)
         {

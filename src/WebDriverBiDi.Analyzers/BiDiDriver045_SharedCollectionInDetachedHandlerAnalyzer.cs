@@ -83,7 +83,7 @@ public class BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer : Diagnosti
         }
 
         // Only a lambda captures the locals of the member that registers it. Both overloads require the handler.
-        ExpressionSyntax handlerExpression = AnalyzerSymbolHelpers.Unwrap(
+        ExpressionSyntax handlerExpression = AnalyzerSymbolHelpers.UnwrapHandler(
             AnalyzerSymbolHelpers.GetArgumentForParameter(invocation, methodSymbol, "handler")!.Expression);
         AnonymousFunctionExpressionSyntax? handler = handlerExpression as AnonymousFunctionExpressionSyntax
             ?? AnalyzerSymbolHelpers.GetLambdaHeldInLocal(context.SemanticModel, handlerExpression);

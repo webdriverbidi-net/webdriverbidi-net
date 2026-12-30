@@ -1343,4 +1343,35 @@ public class BiDiDriver022AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that the wrappers and conditional accesses an extension-data dictionary is written with do not hide a
+    /// write to it.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("parameters.AdditionalData?{|#0:.Add(\"key\", new int[0])|};")]
+    [InlineData("parameters?.AdditionalData?{|#0:.TryAdd(\"key\", new int[0])|};")]
+    [InlineData("(parameters.AdditionalData!)?{|#0:.Add(\"key\", new int[0])|};")]
+    public async Task DictionaryReachedThroughWrappersOrConditionalAccess_ReportsWarning(string statement)
+    {
+        string testCode = $$"""
+            using WebDriverBiDi.BrowsingContext;
+
+            public class TestClass
+            {
+                public void TestMethod(GetTreeCommandParameters parameters)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("GetTreeCommandParameters", "AdditionalData");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(testCode, expected);
+    }
 }

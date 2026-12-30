@@ -81,7 +81,7 @@ internal static class EventSubscriptionReader
         // Found by parameter rather than position, so named and reordered arguments are read as the positional form is.
         return AnalyzerSymbolHelpers.GetArgumentForFirstParameter(invocation, methodSymbol) is { } parametersArgument
             && IsSubscription(context, memberName, methodSymbol, parametersArgument.Expression)
-            ? parametersArgument.Expression
+            ? AnalyzerSymbolHelpers.UnwrapKeepingType(parametersArgument.Expression)
             : null;
     }
 
@@ -163,7 +163,8 @@ internal static class EventSubscriptionReader
 
     /// <summary>
     /// Gets the expression a member is read from, whether it is written as a member access (<c>receiver.Member</c>)
-    /// or as the member binding of a conditional access (<c>receiver?.Member</c>).
+    /// or as the member binding of a conditional access (<c>receiver?.Member</c>), without the parentheses and
+    /// null-forgiving operators around it.
     /// </summary>
     /// <param name="member">The member expression.</param>
     /// <returns>The receiver, or <see langword="null"/> when the expression is neither shape.</returns>
@@ -171,13 +172,13 @@ internal static class EventSubscriptionReader
     {
         return member switch
         {
-            MemberAccessExpressionSyntax memberAccess => memberAccess.Expression,
+            MemberAccessExpressionSyntax memberAccess => AnalyzerSymbolHelpers.UnwrapKeepingType(memberAccess.Expression),
 
             // A member binding always sits in the non-null branch of the conditional access that supplies its receiver.
-            MemberBindingExpressionSyntax memberBinding => memberBinding.Ancestors()
+            MemberBindingExpressionSyntax memberBinding => AnalyzerSymbolHelpers.UnwrapKeepingType(memberBinding.Ancestors()
                 .OfType<ConditionalAccessExpressionSyntax>()
                 .First(conditionalAccess => conditionalAccess.WhenNotNull.Span.Contains(memberBinding.Span))
-                .Expression,
+                .Expression),
             _ => null,
         };
     }
