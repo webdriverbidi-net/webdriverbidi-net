@@ -264,11 +264,11 @@ Commands follow a strict pattern for type safety and consistency.
    ↓
 2. Pass to Module Method
    ↓
-3. Module Creates Command
+3. Module Passes Parameters to Driver
    ↓
 4. Driver Executes via Transport
    ↓
-5. Transport Sends WebSocket Message
+5. Transport Creates Command and Sends Message
    ↓
 6. Browser Processes Command
    ↓
@@ -361,7 +361,7 @@ The library includes specialized converters for WebDriver BiDi types:
 
 ### Extension Data
 
-Command results and event args expose extension properties from two distinct positions: those found inside the `result`/`params` object beside the specified members (`AdditionalData`) and those found on the message *envelope* beside `id`, `type`, `result`, `method` and `params` (`AdditionalResponseProperties` on results, `AdditionalEventProperties` on event args) — mirroring `CommandParameters.AdditionalData` and `Command.AdditionalCommandProperties` on the sending side. Both are captured by the transport for every result and event without any attribute on the type. Nested objects that the protocol marks `Extensible` additionally capture their own: `Cookie`, `CapabilitiesResult` (as `AdditionalCapabilities`) and the `ProxyConfigurationResult` it carries as `Proxy`, the storage partition types, and `SharedReferenceInfo` (the `element` of `input.fileDialogOpened`). `RequestData` and `ResponseData` capture theirs too, although the protocol does not mark them `Extensible`, because Chromium places `goog:`-prefixed request and response fields there. See [API Design Guide — Reading vendor extension data](advanced/api-design.md#reading-vendor-extension-data). This allows forward compatibility with new protocol versions.
+Command results and event args expose extension properties from two distinct positions: those found inside the `result`/`params` object beside the specified members (`AdditionalData`) and those found on the message *envelope* beside `id`, `type`, `result`, `method` and `params` (`AdditionalResponseProperties` on results, `AdditionalEventProperties` on event args) — mirroring `CommandParameters.AdditionalData` and `Command.AdditionalCommandProperties` on the sending side. Both are captured by the transport for every result and event without any attribute on the type. Nested objects that the protocol marks `Extensible` additionally capture their own: `Cookie`, `CapabilitiesResult` (as `AdditionalCapabilities`) and the `ProxyConfigurationResult` it carries as `Proxy`, `BrowsingContextInfo`, the storage partition types, and `SharedReferenceInfo` (the `element` of `input.fileDialogOpened`). `RequestData` and `ResponseData` capture theirs too, although the protocol does not mark them `Extensible`, because Chromium places `goog:`-prefixed request and response fields there. See [API Design Guide — Reading vendor extension data](advanced/api-design.md#reading-vendor-extension-data). This allows forward compatibility with new protocol versions.
 
 ## Threading Model
 

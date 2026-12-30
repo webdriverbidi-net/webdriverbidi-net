@@ -344,7 +344,7 @@ public class PerformanceSamples
         driver.Network.OnBeforeRequestSent.AddObserver(
             async (e) =>
             {
-                // Runs on task pool, doesn't block queue processing
+                // Starts on the message thread, which is free again at the first incomplete await
                 await Task.Delay(200);
                 await ProcessRequestAsync(e);
             },

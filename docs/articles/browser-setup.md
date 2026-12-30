@@ -207,7 +207,9 @@ Then create the session at `http://localhost:4444` exactly as in the chromedrive
 
 ## Common Launch Options
 
-When the browser is launched by a driver, pass these as `goog:chromeOptions.args` / `ms:edgeOptions.args` / `moz:firefoxOptions.args` in the new-session capabilities; when you launch Firefox directly, put them on the command line.
+These options are for Chrome and Edge. When the browser is launched by a driver, pass them as `goog:chromeOptions.args` / `ms:edgeOptions.args` in the new-session capabilities; when you launch the browser directly, put them on the command line.
+
+Firefox does not support them. Of its own options, `--headless` runs it without a window and `--private-window` opens a private window; its `--window-size` option applies only to `--screenshot`. Pass Firefox options as `moz:firefoxOptions.args`, or on the command line. To set the size of a page in any browser, call `driver.BrowsingContext.SetViewportAsync`.
 
 ### Disable GPU
 
