@@ -438,16 +438,20 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             }
         }
 
+        Task taskToAwait = whenAllTask;
         if (whenAllTask.Status != TaskStatus.RanToCompletion)
         {
             // The await below throws the failure of only one handler: the first that faulted or, if none did, the
             // first canceled. The caller never receives the others, so they are given back to the observer-error pipeline.
+            // That handler's own task is awaited, because the wrapper throws the first failure to happen, which can be another's.
             int thrownTaskIndex = Array.FindIndex(tasksToWait, task => task.Status == whenAllTask.Status);
             this.ReportUnreturnedTasks(capturedTasks.Where((_, index) => index != thrownTaskIndex));
+            ObserveFaultOf(whenAllTask);
+            taskToAwait = tasksToWait[thrownTaskIndex];
         }
 
         // Propagate exceptions in event handlers.
-        await whenAllTask.ConfigureAwait(false);
+        await taskToAwait.ConfigureAwait(false);
 
         return true;
     }
