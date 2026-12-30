@@ -237,13 +237,16 @@ internal static class CodeFixHelpers
     /// </summary>
     /// <param name="node">A node inside the handler.</param>
     /// <returns>The invocation, or <see langword="null"/> when no <c>AddObserver</c> call encloses the node.</returns>
+    /// <remarks>
+    /// A node in the filter of an <c>AddDataCollector</c> call belongs to that filter, which takes no handler options,
+    /// even where the collector is created inside a handler.
+    /// </remarks>
     internal static InvocationExpressionSyntax? FindEnclosingAddObserver(SyntaxNode node)
     {
-        return node.AncestorsAndSelf()
+        InvocationExpressionSyntax? registration = node.AncestorsAndSelf()
             .OfType<InvocationExpressionSyntax>()
-            .FirstOrDefault(invocation => invocation.Expression
-                is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AddObserver" }
-                or MemberBindingExpressionSyntax { Name.Identifier.ValueText: "AddObserver" });
+            .FirstOrDefault(invocation => invocation.Expression.GetLastToken().ValueText is "AddObserver" or "AddDataCollector");
+        return registration?.Expression.GetLastToken().ValueText == "AddObserver" ? registration : null;
     }
 
     private static async Task<Document> ApplyHandlerFixAsync(

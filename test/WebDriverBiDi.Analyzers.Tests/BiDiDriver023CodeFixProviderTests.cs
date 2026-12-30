@@ -447,4 +447,31 @@ public class BiDiDriver023CodeFixProviderTests
         Assert.Contains(expected, fixedText);
         Assert.Contains("ObservableEventHandlerOptions.RunHandlerAsynchronously)", fixedText);
     }
+
+    /// <summary>
+    /// Tests that no fix is offered for an operation in a data collector filter, which takes no handler options, when
+    /// the collector is created inside a handler.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task OperationInFilterNestedInHandler_OffersNoCodeFix()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver, Task task)
+                {
+                    driver.Log.OnEntryAdded.AddObserver(e =>
+                    {
+                        driver.Network.OnBeforeRequestSent.AddDataCollector(data => { driver.Session.StatusAsync(); return true; });
+                    });
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer, BiDiDriver023_ModuleCommandInEventHandlerCodeFixProvider>(testCode);
+    }
 }
