@@ -63,10 +63,8 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
 
         context.RegisterCompilationStartAction(compilationStart =>
         {
-            // The .NET SDK sets these for PublishAot and IsAotCompatible, and for PublishTrimmed and IsTrimmable. With
-            // reflection available, the serializer handles these types without any context.
-            if (!IsEnabled(compilationStart.Options.AnalyzerConfigOptionsProvider.GlobalOptions, "build_property.EnableAotAnalyzer")
-                && !IsEnabled(compilationStart.Options.AnalyzerConfigOptionsProvider.GlobalOptions, "build_property.EnableTrimAnalyzer"))
+            // With reflection available, the serializer handles these types without any context.
+            if (!SerializableTypeReader.IsReflectionUnavailable(compilationStart.Options))
             {
                 return;
             }
@@ -77,28 +75,22 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
                 return;
             }
 
-            // The library depends on System.Text.Json, so a compilation that references the library references it too.
-            LibraryTypes types = new(
-                commandParametersType,
-                compilation.GetTypeByMetadataName("WebDriverBiDi.CommandParameters`1")!,
-                compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonSerializerContext")!,
-                compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonSerializableAttribute")!,
-                compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonDerivedTypeAttribute")!,
-                compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonIncludeAttribute")!);
+            INamedTypeSymbol commandParametersOfResultType = compilation.GetTypeByMetadataName("WebDriverBiDi.CommandParameters`1")!;
+            SerializableTypeReader reader = new(compilation);
 
             // Each type the project must register, with the kind of type it is, and each type a context names.
             ConcurrentDictionary<INamedTypeSymbol, string> requiredTypes = new(SymbolEqualityComparer.Default);
             ConcurrentDictionary<ITypeSymbol, byte> registeredTypes = new(SymbolEqualityComparer.Default);
 
             compilationStart.RegisterSymbolAction(
-                symbolContext => CollectFromType((INamedTypeSymbol)symbolContext.Symbol, compilation, types, requiredTypes, registeredTypes),
+                symbolContext => CollectFromType((INamedTypeSymbol)symbolContext.Symbol, compilation, commandParametersType, commandParametersOfResultType, reader, requiredTypes, registeredTypes),
                 SymbolKind.NamedType);
             compilationStart.RegisterOperationAction(
                 operationContext => CollectEventPayloadType((IInvocationOperation)operationContext.Operation, compilation, requiredTypes),
                 OperationKind.Invocation);
             compilationStart.RegisterCompilationEndAction(endContext =>
             {
-                HashSet<ITypeSymbol> reachableTypes = GetReachableTypes(registeredTypes.Keys, compilation, types);
+                HashSet<ITypeSymbol> reachableTypes = reader.GetReachableTypes(registeredTypes.Keys, type => IsDeclaredIn(type, compilation));
                 foreach (KeyValuePair<INamedTypeSymbol, string> required in requiredTypes.Where(required => !reachableTypes.Contains(required.Key)))
                 {
                     endContext.ReportDiagnostic(Diagnostic.Create(Rule, required.Key.Locations[0], required.Key.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat), required.Value));
@@ -107,93 +99,18 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
         });
     }
 
-    /// <summary>
-    /// Gets every type a context's registered roots give metadata for: the roots, the element types of arrays, the type
-    /// arguments of generic types, the types <c>[JsonDerivedType]</c> names, and the types of the properties and
-    /// serializable fields of the project's own types, base types included.
-    /// </summary>
-    /// <param name="registeredTypes">The types the project's contexts name.</param>
-    /// <param name="compilation">The compilation.</param>
-    /// <param name="types">The library and serializer types.</param>
-    /// <returns>The reachable types.</returns>
-    /// <remarks>
-    /// The source generator produces metadata for everything reachable from its roots, so a type a registered type
-    /// holds needs no attribute of its own. Every property is followed, whether or not the serializer writes it, so the
-    /// set may hold more than the generator does; that can only miss a report, never make one.
-    /// </remarks>
-    private static HashSet<ITypeSymbol> GetReachableTypes(IEnumerable<ITypeSymbol> registeredTypes, Compilation compilation, LibraryTypes types)
-    {
-        HashSet<ITypeSymbol> reachable = new(SymbolEqualityComparer.Default);
-        Stack<ITypeSymbol> pending = new(registeredTypes);
-        while (pending.Count > 0)
-        {
-            ITypeSymbol type = pending.Pop();
-            if (!reachable.Add(type))
-            {
-                continue;
-            }
-
-            if (type is IArrayTypeSymbol array)
-            {
-                pending.Push(array.ElementType);
-                continue;
-            }
-
-            if (type is not INamedTypeSymbol named)
-            {
-                continue;
-            }
-
-            foreach (ITypeSymbol typeArgument in named.TypeArguments)
-            {
-                pending.Push(typeArgument);
-            }
-
-            foreach (ITypeSymbol derivedType in GetTypesNamedByAttribute(named, types.DerivedTypeAttribute))
-            {
-                pending.Push(derivedType);
-            }
-
-            for (INamedTypeSymbol? current = named; current is not null && IsDeclaredIn(current, compilation); current = current.BaseType)
-            {
-                foreach (IPropertySymbol property in current.GetMembers().OfType<IPropertySymbol>().Where(property => !property.IsStatic))
-                {
-                    pending.Push(property.Type);
-                }
-
-                foreach (IFieldSymbol field in current.GetMembers().OfType<IFieldSymbol>().Where(field => MayBeSerialized(field, types.IncludeAttribute)))
-                {
-                    pending.Push(field.Type);
-                }
-            }
-        }
-
-        return reachable;
-    }
-
-    // A public field is serialized where a context sets IncludeFields, and one marked [JsonInclude] everywhere.
-    private static bool MayBeSerialized(IFieldSymbol field, INamedTypeSymbol includeAttribute)
-    {
-        return !field.IsStatic
-            && (field.DeclaredAccessibility == Accessibility.Public
-                || field.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, includeAttribute)));
-    }
-
-    private static bool IsEnabled(AnalyzerConfigOptions options, string propertyName)
-    {
-        return options.TryGetValue(propertyName, out string? value) && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
-    }
-
     private static void CollectFromType(
         INamedTypeSymbol type,
         Compilation compilation,
-        LibraryTypes types,
+        INamedTypeSymbol commandParametersType,
+        INamedTypeSymbol commandParametersOfResultType,
+        SerializableTypeReader reader,
         ConcurrentDictionary<INamedTypeSymbol, string> requiredTypes,
         ConcurrentDictionary<ITypeSymbol, byte> registeredTypes)
     {
-        if (DerivesFrom(type, types.SerializerContext))
+        if (reader.IsSerializerContext(type))
         {
-            foreach (ITypeSymbol registeredType in GetTypesNamedByAttribute(type, types.SerializableAttribute))
+            foreach (ITypeSymbol registeredType in reader.GetRegisteredTypes(type))
             {
                 registeredTypes.TryAdd(registeredType, 0);
             }
@@ -202,7 +119,7 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
         }
 
         // An abstract or open generic type is never itself serialized; its concrete closed types are.
-        if (type.IsAbstract || type.IsGenericType || !DerivesFrom(type, types.CommandParameters))
+        if (type.IsAbstract || type.IsGenericType || !SerializableTypeReader.DerivesFrom(type, commandParametersType))
         {
             return;
         }
@@ -212,26 +129,13 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
         {
             // CommandParameters<TResult> constrains its argument to a class deriving from CommandResult, but code that
             // does not compile may name anything, an array included.
-            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, types.CommandParametersOfResult)
+            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, commandParametersOfResultType)
                 && current.TypeArguments[0] is INamedTypeSymbol resultType
                 && IsDeclaredIn(resultType, compilation))
             {
                 requiredTypes.TryAdd(resultType, "a command result type");
             }
         }
-    }
-
-    /// <summary>
-    /// Gets the types a type's attributes of one class name in their first argument.
-    /// </summary>
-    private static IEnumerable<ITypeSymbol> GetTypesNamedByAttribute(INamedTypeSymbol type, INamedTypeSymbol attributeClass)
-    {
-        // Every constructor of the attributes read here takes the type first, which code under edit may leave null, or
-        // leave out altogether while the argument is still being typed.
-        return type.GetAttributes()
-            .Where(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, attributeClass) && attribute.ConstructorArguments.Length > 0)
-            .Select(attribute => attribute.ConstructorArguments[0].Value)
-            .OfType<ITypeSymbol>();
     }
 
     private static void CollectEventPayloadType(IInvocationOperation invocation, Compilation compilation, ConcurrentDictionary<INamedTypeSymbol, string> requiredTypes)
@@ -257,47 +161,9 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
             || (type is INamedTypeSymbol named && (named.TypeArguments.Any(ContainsTypeParameter) || (named.ContainingType is not null && ContainsTypeParameter(named.ContainingType))));
     }
 
-    private static bool DerivesFrom(INamedTypeSymbol type, INamedTypeSymbol baseType)
-    {
-        for (INamedTypeSymbol? current = type.BaseType; current is not null; current = current.BaseType)
-        {
-            if (SymbolEqualityComparer.Default.Equals(current, baseType))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private static bool IsDeclaredIn(INamedTypeSymbol type, Compilation compilation)
     {
         // The compiler places a type that does not resolve in the project's own assembly, but nothing declares it.
         return type.TypeKind != TypeKind.Error && SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly);
-    }
-
-    private sealed class LibraryTypes
-    {
-        public LibraryTypes(INamedTypeSymbol commandParameters, INamedTypeSymbol commandParametersOfResult, INamedTypeSymbol serializerContext, INamedTypeSymbol serializableAttribute, INamedTypeSymbol derivedTypeAttribute, INamedTypeSymbol includeAttribute)
-        {
-            this.CommandParameters = commandParameters;
-            this.CommandParametersOfResult = commandParametersOfResult;
-            this.SerializerContext = serializerContext;
-            this.SerializableAttribute = serializableAttribute;
-            this.DerivedTypeAttribute = derivedTypeAttribute;
-            this.IncludeAttribute = includeAttribute;
-        }
-
-        public INamedTypeSymbol CommandParameters { get; }
-
-        public INamedTypeSymbol CommandParametersOfResult { get; }
-
-        public INamedTypeSymbol SerializerContext { get; }
-
-        public INamedTypeSymbol SerializableAttribute { get; }
-
-        public INamedTypeSymbol DerivedTypeAttribute { get; }
-
-        public INamedTypeSymbol IncludeAttribute { get; }
     }
 }

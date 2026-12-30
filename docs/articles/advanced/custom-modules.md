@@ -332,7 +332,7 @@ valid JSON, and captures any other exception as a `ProtocolError` unhandled erro
 
 Overriding `CreateCommand` is the supported way to add a vendor extension property to every command; adding
 it per call through `CommandParameters.AdditionalData` works too; under AOT and trimming a value whose type the
-library's own context does not register needs a registered context of yours, and BIDI022 flags such writes.
+library's own context does not register needs a registered context of yours, and BIDI022 flags such writes until the project declares one.
 
 ## Next Steps
 
