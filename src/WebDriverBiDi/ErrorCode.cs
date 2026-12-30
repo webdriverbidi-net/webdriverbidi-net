@@ -286,7 +286,7 @@ public enum ErrorCode
     /// The WebDriver BiDi specification does not define this error code, but remote ends built on a classic
     /// WebDriver implementation have been observed to return it.
     /// </remarks>
-    [StringEnumValue("script timeout error")]
+    [StringEnumValue("script timeout")]
     ScriptTimeoutError,
 
     /// <summary>
