@@ -971,7 +971,15 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
 
         using (sendCancellationTokenSource)
         {
-            return await sendTask.ConfigureAwait(false);
+            try
+            {
+                return await sendTask.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+            {
+                // Names the caller's token rather than the linked one, which the caller has never seen.
+                throw new OperationCanceledException(ex.Message, ex, cancellationToken);
+            }
         }
     }
 

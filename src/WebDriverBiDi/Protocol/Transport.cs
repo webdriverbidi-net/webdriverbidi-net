@@ -1408,6 +1408,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // The caller did not cancel, so the linked token can only have fired for the timeout.
             throw new WebDriverBiDiTimeoutException($"Timed out after {this.ConnectionLockTimeout} waiting for exclusive access to the connection. An operation issued from an observer that this transport invoked while holding that access cannot proceed until the holder finishes; run such an observer asynchronously with ObservableEventHandlerOptions.RunHandlerAsynchronously.");
         }
+        catch (OperationCanceledException ex)
+        {
+            // Names the caller's token rather than the linked one, which the caller has never seen.
+            throw new OperationCanceledException(ex.Message, ex, cancellationToken);
+        }
     }
 
     /// <summary>

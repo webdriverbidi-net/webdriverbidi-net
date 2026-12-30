@@ -1271,6 +1271,12 @@ public abstract class Connection : IAsyncDisposable
                 throw new ObjectDisposedException($"This {this.ConnectionKind} connection was disposed while it was connecting; the connection was not established.", ex);
             }
 
+            if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
+            {
+                // Names the caller's token, whatever token linked to it the implementation was waiting on.
+                throw new OperationCanceledException(ex.Message, ex, cancellationToken);
+            }
+
             throw;
         }
 
@@ -1417,6 +1423,11 @@ public abstract class Connection : IAsyncDisposable
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return false;
+        }
+        catch (OperationCanceledException ex)
+        {
+            // Names the caller's token rather than the linked one, which the caller has never seen.
+            throw new OperationCanceledException(ex.Message, ex, cancellationToken);
         }
     }
 

@@ -1792,7 +1792,8 @@ public class BiDiDriverTests
         cts.Cancel();
 
         TestCommandParameters commandParams = new("module.command");
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await driver.ExecuteCommandAsync(commandParams, cancellationToken: cts.Token));
+        OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await driver.ExecuteCommandAsync(commandParams, cancellationToken: cts.Token));
+        Assert.Equal(cts.Token, exception.CancellationToken);
     }
 
     [Fact]
@@ -1806,7 +1807,8 @@ public class BiDiDriverTests
         cts.Cancel();
 
         TestCommandParameters commandParams = new("module.command");
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await driver.ExecuteCommandAsync(commandParams, TimeSpan.FromSeconds(5), cts.Token));
+        OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await driver.ExecuteCommandAsync(commandParams, TimeSpan.FromSeconds(5), cts.Token));
+        Assert.Equal(cts.Token, exception.CancellationToken);
     }
 
     [Fact]

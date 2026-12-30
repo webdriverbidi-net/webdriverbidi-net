@@ -1647,7 +1647,8 @@ public class TransportTests
         await timeProvider.WaitForTimerCreatedAsync(observedTimerCount).WaitAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken);
         cancellationTokenSource.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await contenderTask);
+        OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await contenderTask);
+        Assert.Equal(cancellationTokenSource.Token, exception.CancellationToken);
 
         releaseLockTaskCompletionSource.TrySetResult();
         await lockHolderTask;
