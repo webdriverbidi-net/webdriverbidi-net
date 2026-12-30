@@ -1,6 +1,7 @@
 namespace WebDriverBiDi.Protocol;
 
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Diagnostics.Tracing;
 using TestUtilities;
 
@@ -755,6 +756,7 @@ public class TransportEventSourceIntegrationTests
 
         await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
         Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken);
+        Stopwatch timeSinceBeforeCancellation = Stopwatch.StartNew();
         transport.CancelCommand(command, CommandCancellationReason.TimedOut);
         listener.ClearEvents();
 
@@ -769,7 +771,9 @@ public class TransportEventSourceIntegrationTests
         Assert.Equal(command.CommandId.ToString(), payload[2]);
         Assert.Equal("module.command", payload[3]);
         Assert.Equal("TimedOut", payload[4]);
-        Assert.True((long)payload[5]! >= 0);
+
+        // Both intervals are read from the same monotonic counter, so the later start can never give the longer one.
+        Assert.InRange((long)payload[5]!, 0, timeSinceBeforeCancellation.ElapsedMilliseconds);
 
         await transport.DisconnectAsync(TestContext.Current.CancellationToken);
     }
