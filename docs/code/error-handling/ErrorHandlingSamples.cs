@@ -640,10 +640,10 @@ public class ErrorHandlingSamples
         string selector,
         TimeSpan timeout)
     {
-        string waitScript = $$"""
-            new Promise((resolve) => {
+        string waitFunction = """
+            (selector, timeoutMs) => new Promise((resolve) => {
                 const checkElement = () => {
-                    const element = document.querySelector('{{selector}}');
+                    const element = document.querySelector(selector);
                     if (element) {
                         resolve(true);
                     } else {
@@ -651,17 +651,18 @@ public class ErrorHandlingSamples
                     }
                 };
                 checkElement();
-                setTimeout(() => resolve(false), {{timeout.TotalMilliseconds}});
+                setTimeout(() => resolve(false), timeoutMs);
             })
             """;
 
         try
         {
-            EvaluateResult result = await driver.Script.EvaluateAsync(
-                new EvaluateCommandParameters(
-                    waitScript,
-                    new ContextTarget(contextId),
-                    true));
+            // Values are passed as arguments rather than pasted into the script, which a quote would break
+            CallFunctionCommandParameters parameters =
+                new CallFunctionCommandParameters(waitFunction, true, new ContextTarget(contextId));
+            parameters.Arguments.Add(LocalValue.String(selector));
+            parameters.Arguments.Add(LocalValue.Number(timeout.TotalMilliseconds));
+            EvaluateResult result = await driver.Script.CallFunctionAsync(parameters);
 
             if (result is EvaluateResultSuccess success &&
                 success.Result is BooleanRemoteValue boolValue)
