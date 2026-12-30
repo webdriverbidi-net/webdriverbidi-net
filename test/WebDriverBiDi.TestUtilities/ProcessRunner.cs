@@ -42,8 +42,8 @@ public static class ProcessRunner
             // The process must be killed before its output can be collected, for the reason
             // given above.
             process.Kill(entireProcessTree: true);
-            await ReportConsoleContentAsync(fileName, stdoutTask, stderrTask, diagnosticReporter);
-            throw new TimeoutException($"Process '{fileName}' timed out after {timeout.TotalSeconds}s.");
+            ConsoleOutputs partialOutputs = await ReportConsoleContentAsync(fileName, stdoutTask, stderrTask, diagnosticReporter);
+            throw new TimeoutException($"Process '{fileName}' timed out after {timeout.TotalSeconds}s.\nstdout:\n{partialOutputs.StandardOutput}\nstderr:\n{partialOutputs.StandardError}");
         }
 
         ConsoleOutputs outputs = await ReportConsoleContentAsync(fileName, stdoutTask, stderrTask, diagnosticReporter);

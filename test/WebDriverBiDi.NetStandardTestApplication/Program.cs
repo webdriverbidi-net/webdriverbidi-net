@@ -20,6 +20,10 @@ if (args.Length < 1)
 
 string webSocketUrl = args[0];
 
+// Bounds each wait that ends when something arrives. It only turns a hang into a failure, so it is far
+// longer than any plausible delay on a slow machine.
+TimeSpan safetyBound = TimeSpan.FromSeconds(30);
+
 // Optional: when supplied, the path to the NamedPipeTestApplication is used to run a PipeConnection
 // round trip that exercises the netstandard2.0 pipe code paths in addition to the WebSocket ones.
 string? pipePeerDllPath = args.Length > 1 ? args[1] : null;
@@ -66,7 +70,7 @@ try
 
     Console.WriteLine("Doubles were written without losing precision.");
 
-    driver = new BiDiDriver(TimeSpan.FromSeconds(10));
+    driver = new BiDiDriver(safetyBound);
 
     // Exercises EventObserver<T>'s netstandard2.0-specific CancellationTokenSource/TimeProvider
     // extension path (used internally by WaitForCapturedTasksAsync below). The event args are
@@ -91,7 +95,7 @@ try
     observer.StartCapturingTasks();
     await driver.Session.SubscribeAsync(new SubscribeCommandParameters([driver.Log.OnEntryAdded.EventName]));
 
-    Task[] capturedTasks = await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+    Task[] capturedTasks = await observer.WaitForCapturedTasksAsync(1, safetyBound);
     if (capturedTasks.Length != 1)
     {
         throw new InvalidOperationException("Did not receive the expected log entry event within the timeout.");
@@ -143,7 +147,7 @@ try
 
     // A second subscribe prompts the scripted server to push another log.entryAdded event.
     await driver.Session.SubscribeAsync(new SubscribeCommandParameters([driver.Log.OnEntryAdded.EventName]));
-    await secondEventReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    await secondEventReceived.Task.WaitAsync(safetyBound);
 
     bool handlersCompleted = await pendingHandlerObserver.WaitForCapturedTasksCompleteAsync(1, TimeSpan.FromMilliseconds(500));
     if (handlersCompleted)

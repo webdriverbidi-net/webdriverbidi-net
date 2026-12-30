@@ -121,11 +121,13 @@ public class NetStandardCompatibilityTests : IClassFixture<NetStandardCompatibil
             "dotnet",
             $"\"{this.fixture.DllPath}\" ws://localhost:{server.Port} \"{this.fixture.PipePeerPath}\" \"{this.fixture.FakeBrowserPath}\"",
             workingDirectory: this.fixture.BuildDir,
-            timeout: TimeSpan.FromSeconds(30),
+            timeout: TimeSpan.FromMinutes(2),
             diagnosticReporter: (output) => TestContext.Current.SendDiagnosticMessage(output));
 
-
         await server.StopAsync();
+
+        // Checked first, so that a failure in the application is reported with its own output.
+        Assert.True(runResult.ExitCode == 0, runResult.Describe());
 
         Assert.Contains(".NETStandard,Version=v2.0", runResult.StandardOutputConsoleContent);
 
@@ -157,6 +159,5 @@ public class NetStandardCompatibilityTests : IClassFixture<NetStandardCompatibil
         Assert.Contains("Browsers: the installed browser's version was read and the new cache was marked.", runResult.StandardOutputConsoleContent);
         Assert.Contains("Browsers: a remote grid header was added.", runResult.StandardOutputConsoleContent);
         Assert.Contains("PASS:", runResult.StandardOutputConsoleContent);
-        Assert.Equal(0, runResult.ExitCode);
     }
 }

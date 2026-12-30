@@ -45,7 +45,7 @@ public class NetStandardCompatibilityFixture : IAsyncLifetime
             timeout: TimeSpan.FromMinutes(3),
             diagnosticReporter: (output) => TestContext.Current.SendDiagnosticMessage(output));
 
-        Assert.Equal(0, buildExit.ExitCode);
+        Assert.True(buildExit.ExitCode == 0, buildExit.Describe());
 
         this.DllPath = Path.Combine(this.BuildDir, "WebDriverBiDi.NetStandardTestApplication.dll");
         Assert.True(File.Exists(this.DllPath));

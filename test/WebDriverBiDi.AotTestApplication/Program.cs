@@ -173,7 +173,7 @@ try
     // Ignore: a NavigationEventArgs that failed to deserialize under native AOT would leave the handler
     // uncalled, and this application would otherwise print PASS having exercised nothing. The wait ends
     // as soon as the handler's task is captured, so the bound only matters to a failing run.
-    Task[] navigationTasks = await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+    Task[] navigationTasks = await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(30));
     if (navigationTasks.Length != 1 || capturedNavigation is null)
     {
         throw new InvalidOperationException("Did not receive the browsingContext.load event within the timeout.");
@@ -369,7 +369,7 @@ try
     logObserver.StartCapturingTasks();
     EvaluateCommandParameters consoleParams = new("console.warn('aot probe')", new ContextTarget(contextId), true);
     await driver.Script.EvaluateAsync(consoleParams);
-    await logObserver.WaitForCapturedTasksCompleteAsync(1, TimeSpan.FromSeconds(10));
+    await logObserver.WaitForCapturedTasksCompleteAsync(1, TimeSpan.FromSeconds(30));
 
     if (capturedLogEntry is null)
     {
@@ -408,7 +408,7 @@ try
             throw new InvalidOperationException($"Expected the JSON of the CDP command result to contain a nested 42, but got: {jsonAnswer}");
         }
 
-        CdpEventReceivedEventArgs cdpEvent = await cdpEventSource.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        CdpEventReceivedEventArgs cdpEvent = await cdpEventSource.Task.WaitAsync(TimeSpan.FromSeconds(30));
         object? cdpConsoleText = ((cdpEvent.CdpParameters["args"] as ReceivedDataList)?[0] as ReceivedDataDictionary)?["value"];
         if (cdpConsoleText is not "aot cdp probe")
         {
