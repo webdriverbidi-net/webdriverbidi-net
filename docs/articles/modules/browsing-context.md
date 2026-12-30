@@ -172,6 +172,17 @@ constructor. Screencast output is written by the remote end for the duration of 
 
 ## Handling User Prompts
 
+By default the browser dismisses a prompt as soon as it opens, and `HandleUserPromptAsync` then fails with a `no such
+alert` error. To handle prompts yourself, create the session with an `UnhandledPromptBehavior` that leaves them open:
+
+[!code-csharp[Leave Prompts Open](../../code/modules/BrowsingContextModuleSamples.cs#LeavePromptsOpen)]
+
+A session that already exists when you connect to it keeps the behavior it was created with. In Chromium-based browsers
+you can instead set `UnhandledPromptBehavior` on a user context you create; Firefox currently ignores it there.
+
+While a prompt is open, the page is blocked: a command that caused the prompt, such as an `EvaluateAsync` that calls
+`confirm()`, does not complete until the prompt is handled.
+
 ### Accept Alert/Confirm
 
 [!code-csharp[Accept Alert](../../code/modules/BrowsingContextModuleSamples.cs#AcceptAlert)]
@@ -216,9 +227,10 @@ page the context will load.
 
 [!code-csharp[Context Lifecycle Events](../../code/modules/BrowsingContextModuleSamples.cs#ContextLifecycleEvents)]
 
-The events report only contexts created after you subscribe. To handle contexts that are already open with the same
-code, convert each one in a `GetTreeAsync` result with `ToContextCreatedEventArgs()`. The protocol does not send a
-parent ID with the children in a tree, so pass the parent's ID when converting a child; without it, the child looks
+When you subscribe, the browser sends a `contextCreated` event for every context that is already open, so an observer
+added before subscribing sees them all. To handle the open contexts with the same code without subscribing, convert each
+one in a `GetTreeAsync` result with `ToContextCreatedEventArgs()`; do not do both, or each open context is handled twice.
+The protocol does not send a parent ID with the children in a tree, so pass the parent's ID when converting a child; without it, the child looks
 like a top-level context. `HasPlannedNavigation` is `null` on a converted context.
 
 [!code-csharp[Handle Existing Contexts](../../code/modules/BrowsingContextModuleSamples.cs#HandleExistingContexts)]

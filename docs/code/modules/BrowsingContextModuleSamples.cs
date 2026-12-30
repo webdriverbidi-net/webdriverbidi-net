@@ -462,26 +462,48 @@ public static class BrowsingContextModuleSamples
     }
 
     /// <summary>
+    /// Create a session that leaves prompts open.
+    /// </summary>
+    public static async Task LeavePromptsOpen(BiDiDriver driver)
+    {
+        #region LeavePromptsOpen
+        NewCommandParameters parameters = new NewCommandParameters
+        {
+            Capabilities = new CapabilitiesRequest
+            {
+                AlwaysMatch = new CapabilityRequest
+                {
+                    UnhandledPromptBehavior = new UserPromptHandler { Default = UserPromptHandlerType.Ignore },
+                },
+            },
+        };
+        await driver.Session.NewSessionAsync(parameters);
+        #endregion
+    }
+
+    /// <summary>
     /// Accept alert/confirm.
     /// </summary>
-    public static async Task AcceptAlert(BiDiDriver driver, string contextId)
+    public static async Task AcceptAlert(BiDiDriver driver)
     {
         #region AcceptAlert
-        driver.BrowsingContext.OnUserPromptOpened.AddObserver((UserPromptOpenedEventArgs e) =>
+        // When a prompt appears, handle it
+        driver.BrowsingContext.OnUserPromptOpened.AddObserver(async (UserPromptOpenedEventArgs e) =>
         {
+            await Task.Yield(); // Leave the dispatching thread before issuing a command
             Console.WriteLine($"Prompt: {e.Message}");
-        });
+
+            HandleUserPromptCommandParameters handleParams =
+                new HandleUserPromptCommandParameters(e.BrowsingContextId);
+            handleParams.Accept = true;  // Click OK/Accept
+
+            await driver.BrowsingContext.HandleUserPromptAsync(handleParams);
+        },
+        ObservableEventHandlerOptions.RunHandlerAsynchronously);
 
         SubscribeCommandParameters subscribe =
             new SubscribeCommandParameters(driver.BrowsingContext.OnUserPromptOpened.EventName);
         await driver.Session.SubscribeAsync(subscribe);
-
-        // When prompt appears, handle it
-        HandleUserPromptCommandParameters handleParams =
-            new HandleUserPromptCommandParameters(contextId);
-        handleParams.Accept = true;  // Click OK/Accept
-
-        await driver.BrowsingContext.HandleUserPromptAsync(handleParams);
         #endregion
     }
 
