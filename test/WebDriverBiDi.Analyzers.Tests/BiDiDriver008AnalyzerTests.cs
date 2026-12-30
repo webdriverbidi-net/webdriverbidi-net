@@ -2001,7 +2001,7 @@ public class BiDiDriver008AnalyzerTests
                     {
                         object wrongArm = result.ResultType switch
                         {
-                            EvaluateResultType.Exception => {|#0:(EvaluateResultSuccess)result|},
+                            EvaluateResultType.Exception when result.RealmId.Length > 0 => {|#0:(EvaluateResultSuccess)result|},
                             _ => {|#1:(EvaluateResultSuccess)result|},
                         };
 
@@ -2224,5 +2224,174 @@ public class BiDiDriver008AnalyzerTests
         }
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that a cast is not reported where the result is known to be of the type it is cast to.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("if (result.ResultType == EvaluateResultType.Exception) { throw new Exception(); } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is EvaluateResultException) { return; } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is EvaluateResultException exception) { return; } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is EvaluateResultException { }) { return; } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is EvaluateResultException) { } else { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result.ResultType != EvaluateResultType.Exception) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (!(result.ResultType == EvaluateResultType.Exception)) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result.ResultType is not EvaluateResultType.Exception) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result is not EvaluateResultSuccess) { if (flag) { return; } else { throw new Exception(); } } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is not EvaluateResultSuccess) { using (null as IDisposable) { return; } } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is EvaluateResultSuccess) { } else { return; } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is EvaluateResultSuccess) { flag = false; } else { throw new Exception(); } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is not EvaluateResultSuccess) { return; } else { flag = false; } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is { ResultType: EvaluateResultType.Success }) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result is { ResultType: not EvaluateResultType.Exception }) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result is not { ResultType: EvaluateResultType.Success }) { return; } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is EvaluateResult { ResultType: EvaluateResultType.Success, RealmId: not null }) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result?.ResultType == EvaluateResultType.Success) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result?.ResultType is EvaluateResultType.Success) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result!.ResultType == EvaluateResultType.Success) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (((EvaluateResult)result) is EvaluateResultSuccess) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result is EvaluateResultSuccess and not null) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result is not null and EvaluateResultSuccess) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result is (EvaluateResultSuccess)) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result is not (EvaluateResultException or null)) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result is null or EvaluateResultException) { return; } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is EvaluateResultSuccess || result.ResultType == EvaluateResultType.Success) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (flag && !(result is not EvaluateResultSuccess || flag)) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (!(result is EvaluateResultSuccess && result.ResultType == EvaluateResultType.Success)) { return; } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (this.field is EvaluateResultSuccess) { _ = ((EvaluateResultSuccess)field).RealmId; }")]
+    [InlineData("if (field is EvaluateResultSuccess) { _ = ((EvaluateResultSuccess)this.field!).RealmId; }")]
+    [InlineData("if (this.field.ResultType == EvaluateResultType.Success) { _ = ((EvaluateResultSuccess)this.field).RealmId; }")]
+    [InlineData("while (result is EvaluateResultSuccess) { _ = ((EvaluateResultSuccess)result).RealmId; result = other; }")]
+    [InlineData("for (int i = 0; result is EvaluateResultSuccess; i++) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("switch (result) { case EvaluateResultException: break; default: _ = ((EvaluateResultSuccess)result).RealmId; break; }")]
+    [InlineData("switch (result) { default: _ = ((EvaluateResultSuccess)result).RealmId; break; case EvaluateResultException: break; }")]
+    [InlineData("switch (result) { case EvaluateResultException exception: break; case not null: _ = ((EvaluateResultSuccess)result).RealmId; break; }")]
+    [InlineData("switch (result.ResultType) { case EvaluateResultType.Exception: break; default: _ = ((EvaluateResultSuccess)result).RealmId; break; }")]
+    [InlineData("_ = result switch { EvaluateResultException => string.Empty, _ => ((EvaluateResultSuccess)result).RealmId };")]
+    [InlineData("_ = result.ResultType switch { EvaluateResultType.Exception => string.Empty, _ => ((EvaluateResultSuccess)result).RealmId };")]
+    public async Task GuardedCast_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using WebDriverBiDi.Script;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private EvaluateResult field = null!;
+                    private EvaluateResult unrelated = null!;
+
+                    public void Test(EvaluateResult result, EvaluateResult other, bool flag)
+                    {
+                        {{statement}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that leaving an iterator guards the cast that follows.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task GuardedCast_AfterYieldBreak_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using WebDriverBiDi.Script;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private EvaluateResult field = null!;
+                    private EvaluateResult unrelated = null!;
+
+                    public IEnumerable<int> Yield(EvaluateResult result, bool flag)
+                    {
+                        if (result is not EvaluateResultSuccess) { yield break; }
+                        _ = ((EvaluateResultSuccess)result).RealmId;
+                        yield return 1;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a condition the result can pass with either type guards nothing.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("if (result is EvaluateResultException) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("if (result.ResultType != EvaluateResultType.Success) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("if (result is EvaluateResultException { ExceptionDetails: not null }) { return; } _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    [InlineData("if (result is EvaluateResultException && flag) { return; } _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    [InlineData("if (result is EvaluateResultSuccess || flag) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("if (result is EvaluateResultSuccess or not null) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("if (result is { ResultType: EvaluateResultType.Exception, RealmId: not null }) { return; } _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    [InlineData("if (result is { }) { return; } _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    [InlineData("if (result is var any) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("if (result.ResultType is { }) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("{ TestClass peer = new(); if (this.field is EvaluateResultSuccess) { _ = ({|#0:(EvaluateResultSuccess)peer.field|}).RealmId; } }")]
+    [InlineData("{ TestClass peer = new(); if (result is EvaluateResultSuccess) { _ = ({|#0:(EvaluateResultSuccess)peer.field|}).RealmId; } }")]
+    [InlineData("{ TestClass peer = new(); TestClass second = new(); if (second.field is EvaluateResultSuccess) { _ = ({|#0:(EvaluateResultSuccess)peer.field|}).RealmId; } }")]
+    [InlineData("{ TestClass peer = new(); if (peer.unrelated is EvaluateResultSuccess) { _ = ({|#0:(EvaluateResultSuccess)peer.field|}).RealmId; } }")]
+    [InlineData("if (result is { }) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("if (result is not { }) { return; } _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    [InlineData("if (result is { RealmId: not null }) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("if (result is not EvaluateResultSuccess) { if (flag) { return; } } _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    [InlineData("if (result is not EvaluateResultSuccess) { while (flag) { break; } } _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    [InlineData("if (result is EvaluateResultSuccess) { result = other; } else { return; } _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    [InlineData("if (result is EvaluateResultSuccess) { (result, flag) = (other, true); _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("if (other is EvaluateResultSuccess) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("if (other.ResultType == EvaluateResultType.Success) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("if (this.field is EvaluateResultSuccess) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("{ EvaluateResult field = other; if (this.field is EvaluateResultSuccess) { _ = ({|#0:(EvaluateResultSuccess)field|}).RealmId; } }")]
+    [InlineData("while (flag) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("for (int i = 0; ; i++) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("switch (result) { case EvaluateResultException when flag: break; default: _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; break; }")]
+    [InlineData("switch (result) { case null: break; default: _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; break; }")]
+    [InlineData("switch (result) { case EvaluateResult: _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; break; }")]
+    [InlineData("_ = result switch { EvaluateResultException when flag => string.Empty, _ => ({|#0:(EvaluateResultSuccess)result|}).RealmId };")]
+    public async Task CastUnderConditionThatDoesNotEstablishType_ReportsWarning(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using WebDriverBiDi.Script;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private EvaluateResult field = null!;
+                    private EvaluateResult unrelated = null!;
+
+                    public void Test(EvaluateResult result, EvaluateResult other, bool flag)
+                    {
+                        {{statement}}
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("EvaluateResultSuccess", "success");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode, expected);
     }
 }

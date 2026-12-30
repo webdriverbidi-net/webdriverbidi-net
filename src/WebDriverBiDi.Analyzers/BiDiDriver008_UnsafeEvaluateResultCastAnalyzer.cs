@@ -5,6 +5,7 @@
 
 namespace WebDriverBiDi.Analyzers;
 
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -212,17 +213,18 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
     /// <param name="targetType">The type the cast converts to.</param>
     /// <returns><see langword="true"/> if a type test guards the cast; otherwise <see langword="false"/>.</returns>
     /// <remarks>
-    /// Two tests establish the type: the discriminator the library exposes for exactly this purpose,
+    /// Two tests settle the type: the discriminator the library exposes for exactly this purpose,
     /// <c>result.ResultType == EvaluateResultType.Success</c> (or <c>Exception</c>), and a type test,
-    /// <c>result is EvaluateResultSuccess</c>. The test guards the cast when the cast sits in the
-    /// then-branch of an <c>if</c> on it or the else-branch of an <c>if</c> on its negation, in the true arm of a
-    /// conditional expression on it or the false arm of one on its negation, on the right of an <c>&amp;&amp;</c> whose
-    /// left operand is it or of an <c>||</c> whose left operand is its negation, in a <c>switch</c> section every label
-    /// of which selects it, in a <c>switch</c> expression arm that selects it, or after an <c>if</c> on
-    /// its negation whose body leaves the enclosing block (a return, throw, break or continue guard). A
-    /// label or arm selects it by its pattern, or by a <c>when</c> clause on it, which guards the
-    /// section's statements or the arm's expression but not the clause itself. Only a syntactically identical operand counts:
-    /// the test and the cast must name the same expression.
+    /// <c>result is EvaluateResultSuccess</c>. A result is always of one of the two types, so ruling the other one out
+    /// establishes the target type as well. The test guards the cast when the cast sits in the
+    /// then-branch of an <c>if</c> on it or the else-branch of an <c>if</c> on its negation, in the body of a loop whose
+    /// condition is it, in the true arm of a conditional expression on it or the false arm of one on its negation, on
+    /// the right of an <c>&amp;&amp;</c> whose left operand is it or of an <c>||</c> whose left operand is its negation,
+    /// in a <c>switch</c> section every label of which selects it, in a <c>switch</c> expression arm that selects it, or
+    /// after an <c>if</c> that leaves the enclosing block (a return, throw, break or continue guard) unless it holds. A
+    /// label or arm selects it by its pattern, by a <c>when</c> clause on it, which guards the
+    /// section's statements or the arm's expression but not the clause itself, or by coming after a label or arm that
+    /// takes every other result. The test and the cast must name the same expression.
     /// </remarks>
     private static bool IsGuardedByTypeTest(SyntaxNodeAnalysisContext context, CastExpressionSyntax castExpression, ITypeSymbol targetType)
     {
@@ -240,12 +242,14 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
 
             bool guarded = current switch
             {
-                IfStatementSyntax ifStatement when ifStatement.Statement == child => test.IsEstablishedBy(ifStatement.Condition),
-                IfStatementSyntax ifStatement when ifStatement.Else == child => test.IsNegatedBy(ifStatement.Condition),
-                ConditionalExpressionSyntax conditional when conditional.WhenTrue == child => test.IsEstablishedBy(conditional.Condition),
-                ConditionalExpressionSyntax conditional when conditional.WhenFalse == child => test.IsNegatedBy(conditional.Condition),
-                BinaryExpressionSyntax logicalAnd when logicalAnd.IsKind(SyntaxKind.LogicalAndExpression) && logicalAnd.Right == child => test.IsEstablishedBy(logicalAnd.Left),
-                BinaryExpressionSyntax logicalOr when logicalOr.IsKind(SyntaxKind.LogicalOrExpression) && logicalOr.Right == child => test.IsNegatedBy(logicalOr.Left),
+                IfStatementSyntax ifStatement when ifStatement.Statement == child => test.IsEstablishedWhen(ifStatement.Condition, true),
+                IfStatementSyntax ifStatement when ifStatement.Else == child => test.IsEstablishedWhen(ifStatement.Condition, false),
+                WhileStatementSyntax whileStatement when whileStatement.Statement == child => test.IsEstablishedWhen(whileStatement.Condition, true),
+                ForStatementSyntax { Condition: { } condition } forStatement when forStatement.Statement == child => test.IsEstablishedWhen(condition, true),
+                ConditionalExpressionSyntax conditional when conditional.WhenTrue == child => test.IsEstablishedWhen(conditional.Condition, true),
+                ConditionalExpressionSyntax conditional when conditional.WhenFalse == child => test.IsEstablishedWhen(conditional.Condition, false),
+                BinaryExpressionSyntax logicalAnd when logicalAnd.IsKind(SyntaxKind.LogicalAndExpression) && logicalAnd.Right == child => test.IsEstablishedWhen(logicalAnd.Left, true),
+                BinaryExpressionSyntax logicalOr when logicalOr.IsKind(SyntaxKind.LogicalOrExpression) && logicalOr.Right == child => test.IsEstablishedWhen(logicalOr.Left, false),
                 _ => false,
             };
 
@@ -264,7 +268,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
 
             if (child is StatementSyntax or GlobalStatementSyntax && test.GetEarlyExitBefore(current, child) is { } earlyExit)
             {
-                return !test.IsOperandAssignedBetween(current, earlyExit.Span.End, castExpression.SpanStart);
+                return !test.IsOperandAssignedBetween(current, earlyExit.Else is null ? earlyExit.Span.End : earlyExit.Condition.Span.End, castExpression.SpanStart);
             }
         }
 
@@ -277,78 +281,67 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
     /// </summary>
     private sealed class TypeTest
     {
+        private const string DiscriminatorName = "ResultType";
+
         private readonly SemanticModel semanticModel;
         private readonly ExpressionSyntax operand;
         private readonly ITypeSymbol targetType;
 
-        // The EvaluateResultType member that corresponds to the target type: Success for
-        // EvaluateResultSuccess, Exception for EvaluateResultException.
-        private readonly string discriminatorValueName;
-
         public TypeTest(SemanticModel semanticModel, ExpressionSyntax operand, ITypeSymbol targetType)
         {
             this.semanticModel = semanticModel;
-            this.operand = Unparenthesize(operand);
+            this.operand = operand;
             this.targetType = targetType;
-            this.discriminatorValueName = targetType.Name.Substring("EvaluateResult".Length);
+        }
+
+        private enum Subject
+        {
+            /// <summary>The operand itself, which a type pattern settles.</summary>
+            Operand,
+
+            /// <summary>The operand's <c>ResultType</c>, which a constant settles.</summary>
+            Discriminator,
+
+            /// <summary>Anything else, which settles nothing.</summary>
+            Other,
         }
 
         /// <summary>
-        /// Determines whether a condition being true establishes the operand's type.
+        /// Determines whether a condition having the given value establishes the operand's type.
         /// </summary>
         /// <param name="condition">The condition.</param>
+        /// <param name="holds">Whether the condition is true.</param>
         /// <returns><see langword="true"/> if the condition establishes the type; otherwise <see langword="false"/>.</returns>
-        public bool IsEstablishedBy(ExpressionSyntax condition)
+        public bool IsEstablishedWhen(ExpressionSyntax condition, bool holds)
         {
-            return Unparenthesize(condition) switch
+            switch (AnalyzerSymbolHelpers.Unwrap(condition))
             {
-                // Either conjunct being true is enough: both hold when the whole condition does.
-                BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.LogicalAndExpression)
-                    => this.IsEstablishedBy(binary.Left) || this.IsEstablishedBy(binary.Right),
-                BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.EqualsExpression)
-                    => this.IsDiscriminatorComparison(binary.Left, binary.Right) || this.IsDiscriminatorComparison(binary.Right, binary.Left),
-                // Two readings of one syntax: the parser gives `x is Name` and `x is Qualified.Name`
-                // this shape whichever the name turns out to be, so the type test
-                // (`result is EvaluateResultSuccess`) and the discriminator test
-                // (`result.ResultType is EvaluateResultType.Success`, the pattern spelling of the
-                // equality test above) both arrive here.
-                BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.IsExpression)
-                    => (this.IsOperand(binary.Left) && this.IsTargetType(binary.Right))
-                        || this.IsDiscriminatorComparison(binary.Left, binary.Right),
-                IsPatternExpressionSyntax isPattern
-                    => this.IsOperand(isPattern.Expression) && this.IsTargetTypePattern(isPattern.Pattern),
-                _ => false,
-            };
-        }
+                case PrefixUnaryExpressionSyntax logicalNot:
+                    return this.IsEstablishedWhen(logicalNot.Operand, !holds);
 
-        /// <summary>
-        /// Determines whether a condition being false establishes the operand's type — the shape of an
-        /// early-exit guard, <c>if (result.ResultType != EvaluateResultType.Success) return;</c>.
-        /// </summary>
-        /// <param name="condition">The condition.</param>
-        /// <returns><see langword="true"/> if the condition's negation establishes the type; otherwise <see langword="false"/>.</returns>
-        public bool IsNegatedBy(ExpressionSyntax condition)
-        {
-            return Unparenthesize(condition) switch
-            {
-                // When a disjunction is false every disjunct is false, so one of them ruling the
-                // type out is enough.
-                BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.LogicalOrExpression)
-                    => this.IsNegatedBy(binary.Left) || this.IsNegatedBy(binary.Right),
-                BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.NotEqualsExpression)
-                    => this.IsDiscriminatorComparison(binary.Left, binary.Right) || this.IsDiscriminatorComparison(binary.Right, binary.Left),
-                PrefixUnaryExpressionSyntax logicalNot when logicalNot.IsKind(SyntaxKind.LogicalNotExpression)
-                    => this.IsEstablishedBy(logicalNot.Operand),
+                // Both operands of a true conjunction hold, and neither of a false disjunction does, so either operand
+                // is enough. Otherwise only one of them is known to have the value, whichever it is.
+                case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.LogicalAndExpression) || binary.IsKind(SyntaxKind.LogicalOrExpression):
+                    bool left = this.IsEstablishedWhen(binary.Left, holds);
+                    bool right = this.IsEstablishedWhen(binary.Right, holds);
+                    return binary.IsKind(SyntaxKind.LogicalAndExpression) == holds ? left || right : left && right;
 
-                // As in IsEstablishedBy, the negated pattern reads either as a type test
-                // (`result is not EvaluateResultSuccess`) or as a discriminator test
-                // (`result.ResultType is not EvaluateResultType.Success`); both are early-exit guards.
-                IsPatternExpressionSyntax { Pattern: UnaryPatternSyntax notPattern } isPattern when notPattern.IsKind(SyntaxKind.NotPattern)
-                    => (this.IsOperand(isPattern.Expression) && this.IsTargetTypePattern(notPattern.Pattern))
-                        || (notPattern.Pattern is ConstantPatternSyntax constantPattern
-                            && this.IsDiscriminatorComparison(isPattern.Expression, constantPattern.Expression)),
-                _ => false,
-            };
+                case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression):
+                    bool isEqual = binary.IsKind(SyntaxKind.EqualsExpression) == holds;
+                    return this.IsEstablishedByComparison(binary.Left, binary.Right, isEqual)
+                        || this.IsEstablishedByComparison(binary.Right, binary.Left, isEqual);
+
+                // The parser gives `x is Name` and `x is Qualified.Name` this shape whichever the name turns out to be,
+                // a type (`result is EvaluateResultSuccess`) or a constant (`result.ResultType is EvaluateResultType.Success`).
+                case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.IsExpression):
+                    return this.IsEstablishedByValue(this.GetSubject(binary.Left), binary.Right, holds);
+
+                case IsPatternExpressionSyntax isPattern:
+                    return this.IsEstablishedByPattern(this.GetSubject(isPattern.Expression), isPattern.Pattern, holds);
+
+                default:
+                    return false;
+            }
         }
 
         /// <summary>
@@ -367,16 +360,37 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
             // pattern label; it is a type test when that name resolves to the target type. A when
             // clause runs only after its label's pattern has matched, and the statements only after
             // the clause holds, so the clause guards the statements but not a cast inside itself.
-            ExpressionSyntax governing = ((SwitchStatementSyntax)section.Parent!).Expression;
+            // A label is reached only when no earlier one matched, and the default label, wherever it is written, only
+            // when none did.
+            SwitchStatementSyntax switchStatement = (SwitchStatementSyntax)section.Parent!;
+            Subject subject = this.GetSubject(switchStatement.Expression);
             bool isInStatements = child is StatementSyntax;
-            return section.Labels.All(label => label switch
+            List<SwitchLabelSyntax> allLabels = switchStatement.Sections.SelectMany(each => each.Labels).ToList();
+            return section.Labels.All(label =>
+                this.IsSelectedByLabel(subject, label, isInStatements)
+                || allLabels.Where(other => label is DefaultSwitchLabelSyntax || other.SpanStart < label.SpanStart).Any(other => this.IsEstablishedByMissing(subject, other)));
+        }
+
+        private bool IsSelectedByLabel(Subject subject, SwitchLabelSyntax label, bool isInStatements)
+        {
+            return label switch
             {
-                CaseSwitchLabelSyntax caseLabel => this.IsDiscriminatorComparison(governing, caseLabel.Value)
-                    || (this.IsOperand(governing) && this.IsTargetType(caseLabel.Value)),
-                CasePatternSwitchLabelSyntax patternLabel => this.IsSelectedByPattern(governing, patternLabel.Pattern)
-                    || (isInStatements && patternLabel.WhenClause is not null && this.IsEstablishedBy(patternLabel.WhenClause.Condition)),
+                CaseSwitchLabelSyntax caseLabel => this.IsEstablishedByValue(subject, caseLabel.Value, true),
+                CasePatternSwitchLabelSyntax patternLabel => this.IsEstablishedByPattern(subject, patternLabel.Pattern, true)
+                    || (isInStatements && patternLabel.WhenClause is not null && this.IsEstablishedWhen(patternLabel.WhenClause.Condition, true)),
                 _ => false,
-            });
+            };
+        }
+
+        private bool IsEstablishedByMissing(Subject subject, SwitchLabelSyntax label)
+        {
+            // A when clause can turn away a result that the pattern matches.
+            return label switch
+            {
+                CaseSwitchLabelSyntax caseLabel => this.IsEstablishedByValue(subject, caseLabel.Value, false),
+                CasePatternSwitchLabelSyntax { WhenClause: null } patternLabel => this.IsEstablishedByPattern(subject, patternLabel.Pattern, false),
+                _ => false,
+            };
         }
 
         /// <summary>
@@ -391,9 +405,11 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
             // An arm always belongs to a switch expression. As in a section, the when clause runs only
             // after the pattern has matched and the expression only after the clause holds, so the
             // clause guards the expression but not a cast inside itself.
-            ExpressionSyntax governing = ((SwitchExpressionSyntax)arm.Parent!).GoverningExpression;
-            return this.IsSelectedByPattern(governing, arm.Pattern)
-                || (child == arm.Expression && arm.WhenClause is not null && this.IsEstablishedBy(arm.WhenClause.Condition));
+            SwitchExpressionSyntax switchExpression = (SwitchExpressionSyntax)arm.Parent!;
+            Subject subject = this.GetSubject(switchExpression.GoverningExpression);
+            return this.IsEstablishedByPattern(subject, arm.Pattern, true)
+                || (child == arm.Expression && arm.WhenClause is not null && this.IsEstablishedWhen(arm.WhenClause.Condition, true))
+                || switchExpression.Arms.TakeWhile(earlier => earlier != arm).Any(earlier => earlier.WhenClause is null && this.IsEstablishedByPattern(subject, earlier.Pattern, false));
         }
 
         /// <summary>
@@ -408,9 +424,8 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
             return AnalyzerSymbolHelpers.GetStatements(container)
                 .TakeWhile(preceding => preceding.SpanStart < statement.SpanStart)
                 .OfType<IfStatementSyntax>()
-                .LastOrDefault(guard => guard.Else is null
-                    && AlwaysExits(guard.Statement)
-                    && this.IsNegatedBy(guard.Condition));
+                .LastOrDefault(guard => (this.IsEstablishedWhen(guard.Condition, false) && this.AlwaysExits(guard.Statement))
+                    || (guard.Else is not null && this.IsEstablishedWhen(guard.Condition, true) && this.AlwaysExits(guard.Else.Statement)));
         }
 
         /// <summary>
@@ -428,76 +443,125 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
                 && node.Span.End <= end
                 && node switch
                 {
-                    AssignmentExpressionSyntax assignment => this.IsOperand(assignment.Left),
+                    AssignmentExpressionSyntax assignment => this.IsOperand(assignment.Left) || AnalyzerSymbolHelpers.GetAssignedIdentifiers(assignment).Any(this.IsOperand),
                     ArgumentSyntax argument => argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword && this.IsOperand(argument.Expression),
                     _ => false,
                 });
         }
 
-        private static ExpressionSyntax Unparenthesize(ExpressionSyntax expression)
+        private static bool IsMemberOfThis(ExpressionSyntax expression)
         {
-            ExpressionSyntax current = expression;
-            while (current is ParenthesizedExpressionSyntax parenthesized)
-            {
-                current = parenthesized.Expression;
-            }
-
-            return current;
+            return expression is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax };
         }
 
-        private static bool AlwaysExits(StatementSyntax statement)
+        private bool AlwaysExits(StatementSyntax statement)
         {
-            return statement switch
-            {
-                ReturnStatementSyntax or ThrowStatementSyntax or BreakStatementSyntax or ContinueStatementSyntax => true,
-                BlockSyntax block => block.Statements.Count > 0 && AlwaysExits(block.Statements[block.Statements.Count - 1]),
-                _ => false,
-            };
+            // The analysis is null only for a model of a language other than C#.
+            return !this.semanticModel.AnalyzeControlFlow(statement)!.EndPointIsReachable;
         }
 
         private bool IsOperand(ExpressionSyntax expression)
         {
-            return SyntaxFactory.AreEquivalent(Unparenthesize(expression), this.operand);
+            return this.IsSameExpression(expression, this.operand);
         }
 
-        private bool IsSelectedByPattern(ExpressionSyntax governing, PatternSyntax pattern)
+        private bool IsSameExpression(ExpressionSyntax first, ExpressionSyntax second)
         {
-            // The discriminator matched against the member for the target type
-            // (`EvaluateResultType.Success`), or the operand matched against the target type
-            // (`EvaluateResultSuccess`, `EvaluateResultSuccess success`, `EvaluateResultSuccess { }`).
-            return (pattern is ConstantPatternSyntax constant && this.IsDiscriminatorComparison(governing, constant.Expression))
-                || (this.IsOperand(governing) && this.IsTargetTypePattern(pattern));
-        }
+            ExpressionSyntax left = AnalyzerSymbolHelpers.Unwrap(first);
+            ExpressionSyntax right = AnalyzerSymbolHelpers.Unwrap(second);
 
-        private bool IsTargetType(ExpressionSyntax type)
-        {
-            return SymbolEqualityComparer.Default.Equals(this.semanticModel.GetTypeInfo(type).Type, this.targetType);
-        }
-
-        private bool IsTargetTypePattern(PatternSyntax pattern)
-        {
-            // `is EvaluateResultSuccess success`, `is EvaluateResultSuccess { ... }`, and the bare name
-            // in `is not EvaluateResultSuccess` or `case EvaluateResultSuccess when ...:`, which the
-            // parser reads as a constant pattern and the compiler binds as a type.
-            ExpressionSyntax? type = pattern switch
+            // this.result and result name one field, unless a local hides it.
+            if (IsMemberOfThis(left) != IsMemberOfThis(right))
             {
-                DeclarationPatternSyntax declarationPattern => declarationPattern.Type,
-                RecursivePatternSyntax recursivePattern => recursivePattern.Type,
-                ConstantPatternSyntax constantPattern => constantPattern.Expression,
+                return (left is IdentifierNameSyntax || right is IdentifierNameSyntax)
+                    && SymbolEqualityComparer.Default.Equals(this.semanticModel.GetSymbolInfo(left).Symbol, this.semanticModel.GetSymbolInfo(right).Symbol);
+            }
+
+            return left is MemberAccessExpressionSyntax leftMember && right is MemberAccessExpressionSyntax rightMember
+                ? leftMember.Name.Identifier.ValueText == rightMember.Name.Identifier.ValueText && this.IsSameExpression(leftMember.Expression, rightMember.Expression)
+                : SyntaxFactory.AreEquivalent(left, right);
+        }
+
+        private Subject GetSubject(ExpressionSyntax expression)
+        {
+            ExpressionSyntax? owner = AnalyzerSymbolHelpers.Unwrap(expression) switch
+            {
+                MemberAccessExpressionSyntax { Name.Identifier.ValueText: DiscriminatorName } access => access.Expression,
+                ConditionalAccessExpressionSyntax { WhenNotNull: MemberBindingExpressionSyntax { Name.Identifier.ValueText: DiscriminatorName } } conditionalAccess => conditionalAccess.Expression,
+                _ => null,
+            };
+            if (owner is not null && this.IsOperand(owner))
+            {
+                return Subject.Discriminator;
+            }
+
+            return this.IsOperand(expression) ? Subject.Operand : Subject.Other;
+        }
+
+        private bool IsEstablishedByComparison(ExpressionSyntax discriminator, ExpressionSyntax value, bool isEqual)
+        {
+            return this.GetSubject(discriminator) == Subject.Discriminator && this.IsEstablishedByValue(Subject.Discriminator, value, isEqual);
+        }
+
+        /// <summary>
+        /// Determines whether the operand's type is established by its being, or not being, of a named type, or by its
+        /// discriminator's being, or not being, a named constant.
+        /// </summary>
+        private bool IsEstablishedByValue(Subject subject, ExpressionSyntax value, bool matches)
+        {
+            // Success for EvaluateResultSuccess and EvaluateResultType.Success alike.
+            string? named = subject switch
+            {
+                Subject.Operand when this.semanticModel.GetTypeInfo(value).Type is { } type && IsEvaluateResultDerivedType(type) => type.Name,
+                Subject.Discriminator when this.semanticModel.GetSymbolInfo(value).Symbol is IFieldSymbol field && AnalyzerSymbolHelpers.IsLibraryTypeNamed(field.ContainingType, "EvaluateResultType") => "EvaluateResult" + field.Name,
                 _ => null,
             };
 
-            return type is not null && this.IsTargetType(type);
+            // Not being of one of the two types is being of the other, or null, which a cast accepts.
+            return named is not null && (named == this.targetType.Name) == matches;
         }
 
-        private bool IsDiscriminatorComparison(ExpressionSyntax discriminator, ExpressionSyntax value)
+        private bool IsEstablishedByPattern(Subject subject, PatternSyntax pattern, bool matches)
         {
-            // result.ResultType compared with the EvaluateResultType member for the target type.
-            return Unparenthesize(discriminator) is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ResultType" } access
-                && this.IsOperand(access.Expression)
-                && this.semanticModel.GetSymbolInfo(value).Symbol is IFieldSymbol field
-                && field.Name == this.discriminatorValueName
-                && AnalyzerSymbolHelpers.IsLibraryTypeNamed(field.ContainingType, "EvaluateResultType");
+            switch (pattern)
+            {
+                case ParenthesizedPatternSyntax parenthesized:
+                    return this.IsEstablishedByPattern(subject, parenthesized.Pattern, matches);
+                case UnaryPatternSyntax notPattern:
+                    return this.IsEstablishedByPattern(subject, notPattern.Pattern, !matches);
+                case BinaryPatternSyntax binary:
+                    bool left = this.IsEstablishedByPattern(subject, binary.Left, matches);
+                    bool right = this.IsEstablishedByPattern(subject, binary.Right, matches);
+                    return binary.IsKind(SyntaxKind.AndPattern) == matches ? left || right : left && right;
+
+                // The bare name in `is not EvaluateResultSuccess` or `case EvaluateResultSuccess when ...:` is read by the
+                // parser as a constant and bound by the compiler as a type.
+                case ConstantPatternSyntax constant:
+                    return this.IsEstablishedByValue(subject, constant.Expression, matches);
+                case DeclarationPatternSyntax declaration:
+                    return this.IsEstablishedByValue(subject, declaration.Type, matches);
+                case RecursivePatternSyntax recursive when subject == Subject.Operand:
+                    return this.IsEstablishedByRecursivePattern(recursive, matches);
+                default:
+                    return false;
+            }
+        }
+
+        private bool IsEstablishedByRecursivePattern(RecursivePatternSyntax recursive, bool matches)
+        {
+            // Each part of a pattern that matches holds, but one that does not match may have failed on any part.
+            List<bool> parts = recursive.ChildNodes()
+                .OfType<PropertyPatternClauseSyntax>()
+                .SelectMany(clause => clause.Subpatterns)
+                .Select(subpattern => subpattern.ExpressionColon?.Expression is IdentifierNameSyntax { Identifier.ValueText: DiscriminatorName }
+                    && this.IsEstablishedByPattern(Subject.Discriminator, subpattern.Pattern, matches))
+                .ToList();
+            if (recursive.Type is not null)
+            {
+                parts.Add(this.IsEstablishedByValue(Subject.Operand, recursive.Type, matches));
+            }
+
+            return matches ? parts.Contains(true) : parts.Count > 0 && !parts.Contains(false);
         }
     }
 }
