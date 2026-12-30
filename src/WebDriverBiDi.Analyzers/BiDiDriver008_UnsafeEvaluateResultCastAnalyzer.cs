@@ -234,8 +234,9 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
         for (SyntaxNode? current = castExpression.Parent; current is not null; child = current, current = current.Parent)
         {
             // A guard outside the member, or outside a nested function, does not hold inside it: a
-            // nested function's body runs when the delegate is invoked, not where it is written.
-            if (current is MethodDeclarationSyntax || !AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(current))
+            // nested function's body runs when the delegate is invoked, not where it is written. A
+            // query is usually enumerated under the guard it is written in, so it is not a boundary.
+            if (current is MethodDeclarationSyntax or AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
             {
                 break;
             }

@@ -148,7 +148,7 @@ internal static class DisposalStateWalker
         // stops the walk.
         return identifier.Ancestors()
             .TakeWhile(ancestor => ancestor != body)
-            .Any(ancestor => ancestor is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax);
+            .Any(ancestor => !AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(ancestor));
     }
 
     private static void TrackDeclarations(

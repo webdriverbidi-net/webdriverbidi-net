@@ -2378,4 +2378,38 @@ public class BiDiDriver023AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerWithReferencedProjectAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(testCode, referencedProjectCode);
     }
+
+    /// <summary>
+    /// Tests that code in a LINQ query, which runs when the query is enumerated, is not judged where it is written.
+    /// </summary>
+    /// <param name="statements">The statements under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("IEnumerable<Task> commands = from url in urls select (Task)driver.Session.StatusAsync();")]
+    [InlineData("IEnumerable<string> ready = from url in urls let status = driver.Session.StatusAsync() where status.IsCompleted select url;")]
+    public async Task CommandInQuery_NoDiagnostic(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver, string[] urls)
+                {
+                    driver.Log.OnEntryAdded.AddObserver(e =>
+                    {
+                        {{statements}}
+                    });
+                    await Task.Yield();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(testCode);
+    }
 }
