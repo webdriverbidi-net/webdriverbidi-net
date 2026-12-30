@@ -869,4 +869,37 @@ public class BiDiDriver021AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a session read through one arm of a conditional receiver may be the observer's.
+    /// </summary>
+    /// <param name="receiver">The conditional receiver, with its member access operator.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("(useFirst ? first : other).")]
+    [InlineData("(useFirst ? first : other)!.")]
+    public async Task StartReadThroughConditionalReceiver_NoDiagnostic(string receiver)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(ObservableEvent<NavigationEventArgs> navigated, EventObserver<NavigationEventArgs> other, bool useFirst)
+                    {
+                        EventObserver<NavigationEventArgs> first = navigated.AddObserver(args => { });
+                        first.StartCapturingTasks();
+                        await {{receiver}}WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(5));
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode);
+    }
 }

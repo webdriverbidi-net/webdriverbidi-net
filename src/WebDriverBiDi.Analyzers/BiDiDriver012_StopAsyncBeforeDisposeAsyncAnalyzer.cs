@@ -245,7 +245,27 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             _ => null,
         };
 
-        return receiver is not null && GetReceiverName(receiver) == variableName;
+        return receiver is not null && MayBeDriver(receiver, variableName);
+    }
+
+    /// <summary>
+    /// Determines whether a receiver is the named driver, or an expression that may choose it
+    /// (<c>(useFirst ? driver : other).StopAsync()</c>).
+    /// </summary>
+    /// <param name="receiver">The receiver expression.</param>
+    /// <param name="variableName">The driver's name, as <see cref="GetReceiverName"/> reports it.</param>
+    /// <returns><see langword="true"/> if the receiver may be the driver; otherwise <see langword="false"/>.</returns>
+    private static bool MayBeDriver(ExpressionSyntax receiver, string variableName)
+    {
+        return AnalyzerSymbolHelpers.Unwrap(receiver) switch
+        {
+            ConditionalExpressionSyntax conditional => MayBeDriver(conditional.WhenTrue, variableName) || MayBeDriver(conditional.WhenFalse, variableName),
+            SwitchExpressionSyntax switchExpression => switchExpression.Arms.Any(arm => MayBeDriver(arm.Expression, variableName)),
+
+            // driver ?? other, or driver as IBiDiDriverLifecycleManager, whose right operand is a type.
+            BinaryExpressionSyntax binary => MayBeDriver(binary.Left, variableName) || MayBeDriver(binary.Right, variableName),
+            _ => GetReceiverName(receiver) == variableName,
+        };
     }
 
     /// <summary>

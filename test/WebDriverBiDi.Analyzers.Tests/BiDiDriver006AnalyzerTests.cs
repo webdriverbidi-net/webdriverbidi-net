@@ -2559,4 +2559,37 @@ public class BiDiDriver006AnalyzerTests
             }
             """;
     }
+
+    /// <summary>
+    /// Tests that an observer disposed through one arm of a conditional receiver is left to the code that chooses.
+    /// </summary>
+    /// <param name="receiver">The conditional receiver, with its member access operator.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("(useFirst ? first : other).")]
+    [InlineData("(useFirst ? first : other)!.")]
+    [InlineData("(useFirst ? other : (first))?.")]
+    public async Task ObserverDisposedThroughConditionalReceiver_NoDiagnostic(string receiver)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(ObservableEvent<NavigationEventArgs> navigated, EventObserver<NavigationEventArgs> other, bool useFirst)
+                    {
+                        EventObserver<NavigationEventArgs> first = navigated.AddObserver(args => { });
+                        {{receiver}}Dispose();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(testCode);
+    }
 }

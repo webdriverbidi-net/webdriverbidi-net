@@ -173,6 +173,9 @@ internal sealed class DriverStartStateWalker
         SyntaxNode mention = AnalyzerSymbolHelpers.PeelExpressionWrappers(identifier);
         return mention.Parent switch
         {
+            // Possibly started or stopped, depending on a condition: await (useFirst ? driver : other).StartAsync(url);
+            MemberAccessExpressionSyntax or ConditionalAccessExpressionSyntax when AnalyzerSymbolHelpers.IsChosenByCondition(mention) => true,
+
             // Passed to a method or constructor that may start it: await StartHelperAsync(driver);
             ArgumentSyntax argument => !AnalyzerSymbolHelpers.IsModuleConstructionArgument(argument, semanticModel),
 
