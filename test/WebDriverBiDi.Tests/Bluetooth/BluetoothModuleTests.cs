@@ -337,19 +337,6 @@ public class BluetoothModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnCharacteristicEventGenerated.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("myAddress", e.Address);
-            Assert.Equal("my-service-uuid", e.ServiceUuid);
-            Assert.Equal("my-characteristic-uuid", e.CharacteristicUuid);
-            Assert.Equal(CharacteristicEventGeneratedType.Read, e.Type);
-            Assert.Null(e.Data);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = """
                            {
                              "type": "event",
@@ -363,8 +350,14 @@ public class BluetoothModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        CharacteristicEventGeneratedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnCharacteristicEventGenerated, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("myAddress", eventArgs.Address);
+        Assert.Equal("my-service-uuid", eventArgs.ServiceUuid);
+        Assert.Equal("my-characteristic-uuid", eventArgs.CharacteristicUuid);
+        Assert.Equal(CharacteristicEventGeneratedType.Read, eventArgs.Type);
+        Assert.Null(eventArgs.Data);
     }
 
     [Fact]
@@ -374,20 +367,6 @@ public class BluetoothModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnDescriptorEventGenerated.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("myAddress", e.Address);
-            Assert.Equal("my-service-uuid", e.ServiceUuid);
-            Assert.Equal("my-characteristic-uuid", e.CharacteristicUuid);
-            Assert.Equal("my-descriptor-uuid", e.DescriptorUuid);
-            Assert.Equal(DescriptorEventGeneratedType.Read, e.Type);
-            Assert.Null(e.Data);
-
-            taskCompletionSource.TrySetResult();
-        });
 
         string eventJson = """
                            {
@@ -403,8 +382,15 @@ public class BluetoothModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        DescriptorEventGeneratedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnDescriptorEventGenerated, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("myAddress", eventArgs.Address);
+        Assert.Equal("my-service-uuid", eventArgs.ServiceUuid);
+        Assert.Equal("my-characteristic-uuid", eventArgs.CharacteristicUuid);
+        Assert.Equal("my-descriptor-uuid", eventArgs.DescriptorUuid);
+        Assert.Equal(DescriptorEventGeneratedType.Read, eventArgs.Type);
+        Assert.Null(eventArgs.Data);
     }
 
     [Fact]
@@ -414,15 +400,6 @@ public class BluetoothModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnGattConnectionAttempted.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("myAddress", e.Address);
-
-            taskCompletionSource.TrySetResult();
-        });
 
         string eventJson = """
                            {
@@ -434,8 +411,10 @@ public class BluetoothModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        GattConnectionAttemptedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnGattConnectionAttempted, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("myAddress", eventArgs.Address);
     }
 
     [Fact]
@@ -445,18 +424,6 @@ public class BluetoothModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BluetoothModule module = driver.Bluetooth;
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnRequestDevicePromptUpdated.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("myPrompt", e.PromptId);
-            Assert.Single(e.Devices);
-            Assert.Equal("myDeviceId", e.Devices[0].DeviceId);
-            Assert.Equal("myDeviceName", e.Devices[0].DeviceName);
-
-            taskCompletionSource.TrySetResult();
-        });
 
         string eventJson = """
                            {
@@ -474,7 +441,12 @@ public class BluetoothModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        RequestDevicePromptUpdatedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnRequestDevicePromptUpdated, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("myPrompt", eventArgs.PromptId);
+        Assert.Single(eventArgs.Devices);
+        Assert.Equal("myDeviceId", eventArgs.Devices[0].DeviceId);
+        Assert.Equal("myDeviceName", eventArgs.Devices[0].DeviceName);
     }
 }

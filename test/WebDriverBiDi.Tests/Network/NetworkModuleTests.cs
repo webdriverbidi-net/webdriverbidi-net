@@ -441,53 +441,6 @@ public class NetworkModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         NetworkModule module = driver.Network;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnAuthRequired.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("myNavigationId", e.NavigationId);
-            Assert.Equal(0u, e.RedirectCount);
-            Assert.Equal(eventTime, e.Timestamp);
-            Assert.Equal((ulong)((ulong)(milliseconds)), e.EpochTimestamp);
-            Assert.Equal("myRequestId", e.Request.RequestId);
-            Assert.Equal("https://example.com", e.Request.Url);
-            Assert.Equal("get", e.Request.Method);
-            Assert.Single(e.Request.Headers);
-            Assert.Equal("headerName", e.Request.Headers[0].Name);
-            Assert.Equal(BytesValueType.String, e.Request.Headers[0].Value.Type);
-            Assert.Equal("headerValue", e.Request.Headers[0].Value.Value);
-            Assert.Single(e.Request.Cookies);
-            Assert.Equal("cookieName", e.Request.Cookies[0].Name);
-            Assert.Equal(BytesValueType.String, e.Request.Cookies[0].Value.Type);
-            Assert.Equal("cookieValue", e.Request.Cookies[0].Value.Value);
-            Assert.Equal("cookieDomain", e.Request.Cookies[0].Domain);
-            Assert.Equal("/cookiePath", e.Request.Cookies[0].Path);
-            Assert.Equal(CookieSameSiteValue.Strict, e.Request.Cookies[0].SameSite);
-            Assert.False(e.Request.Cookies[0].Secure);
-            Assert.True(e.Request.Cookies[0].HttpOnly);
-            Assert.Equal(10ul, e.Request.Cookies[0].Size);
-            Assert.Null(e.Request.Cookies[0].Expires);
-            Assert.Equal(100u, e.Request.HeadersSize);
-            Assert.Equal(300u, e.Request.BodySize);
-            Assert.NotNull(e.Request.Timings);
-            Assert.Equal("https://example.com", e.Response.Url);
-            Assert.Equal("https", e.Response.Protocol);
-            Assert.Equal(200u, e.Response.Status);
-            Assert.Equal("OK", e.Response.StatusText);
-            Assert.False(e.Response.FromCache);
-            Assert.Single(e.Response.Headers);
-            Assert.Equal("headerName", e.Response.Headers[0].Name);
-            Assert.Equal(BytesValueType.String, e.Response.Headers[0].Value.Type);
-            Assert.Equal("headerValue", e.Response.Headers[0].Value.Value);
-            Assert.Equal("text/html", e.Response.MimeType);
-            Assert.Equal(400u, e.Response.BytesReceived);
-            Assert.Equal(100u, e.Response.HeadersSize);
-            Assert.Equal(300u, e.Response.BodySize);
-            Assert.Equal(300u, e.Response.Content.Size);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = $$"""
                            {
                              "type": "event",
@@ -503,8 +456,48 @@ public class NetworkModuleTests
                             }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        AuthRequiredEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnAuthRequired, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("myNavigationId", eventArgs.NavigationId);
+        Assert.Equal(0u, eventArgs.RedirectCount);
+        Assert.Equal(eventTime, eventArgs.Timestamp);
+        Assert.Equal((ulong)((ulong)(milliseconds)), eventArgs.EpochTimestamp);
+        Assert.Equal("myRequestId", eventArgs.Request.RequestId);
+        Assert.Equal("https://example.com", eventArgs.Request.Url);
+        Assert.Equal("get", eventArgs.Request.Method);
+        Assert.Single(eventArgs.Request.Headers);
+        Assert.Equal("headerName", eventArgs.Request.Headers[0].Name);
+        Assert.Equal(BytesValueType.String, eventArgs.Request.Headers[0].Value.Type);
+        Assert.Equal("headerValue", eventArgs.Request.Headers[0].Value.Value);
+        Assert.Single(eventArgs.Request.Cookies);
+        Assert.Equal("cookieName", eventArgs.Request.Cookies[0].Name);
+        Assert.Equal(BytesValueType.String, eventArgs.Request.Cookies[0].Value.Type);
+        Assert.Equal("cookieValue", eventArgs.Request.Cookies[0].Value.Value);
+        Assert.Equal("cookieDomain", eventArgs.Request.Cookies[0].Domain);
+        Assert.Equal("/cookiePath", eventArgs.Request.Cookies[0].Path);
+        Assert.Equal(CookieSameSiteValue.Strict, eventArgs.Request.Cookies[0].SameSite);
+        Assert.False(eventArgs.Request.Cookies[0].Secure);
+        Assert.True(eventArgs.Request.Cookies[0].HttpOnly);
+        Assert.Equal(10ul, eventArgs.Request.Cookies[0].Size);
+        Assert.Null(eventArgs.Request.Cookies[0].Expires);
+        Assert.Equal(100u, eventArgs.Request.HeadersSize);
+        Assert.Equal(300u, eventArgs.Request.BodySize);
+        Assert.NotNull(eventArgs.Request.Timings);
+        Assert.Equal("https://example.com", eventArgs.Response.Url);
+        Assert.Equal("https", eventArgs.Response.Protocol);
+        Assert.Equal(200u, eventArgs.Response.Status);
+        Assert.Equal("OK", eventArgs.Response.StatusText);
+        Assert.False(eventArgs.Response.FromCache);
+        Assert.Single(eventArgs.Response.Headers);
+        Assert.Equal("headerName", eventArgs.Response.Headers[0].Name);
+        Assert.Equal(BytesValueType.String, eventArgs.Response.Headers[0].Value.Type);
+        Assert.Equal("headerValue", eventArgs.Response.Headers[0].Value.Value);
+        Assert.Equal("text/html", eventArgs.Response.MimeType);
+        Assert.Equal(400u, eventArgs.Response.BytesReceived);
+        Assert.Equal(100u, eventArgs.Response.HeadersSize);
+        Assert.Equal(300u, eventArgs.Response.BodySize);
+        Assert.Equal(300u, eventArgs.Response.Content.Size);
     }
 
     [Fact]
@@ -518,41 +511,6 @@ public class NetworkModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         NetworkModule module = driver.Network;
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnBeforeRequestSent.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("myNavigationId", e.NavigationId);
-            Assert.Equal(0u, e.RedirectCount);
-            Assert.Equal(eventTime, e.Timestamp);
-            Assert.Equal((ulong)((ulong)(milliseconds)), e.EpochTimestamp);
-            Assert.Equal("myRequestId", e.Request.RequestId);
-            Assert.Equal("https://example.com", e.Request.Url);
-            Assert.Equal("get", e.Request.Method);
-            Assert.Single(e.Request.Headers);
-            Assert.Equal("headerName", e.Request.Headers[0].Name);
-            Assert.Equal(BytesValueType.String, e.Request.Headers[0].Value.Type);
-            Assert.Equal("headerValue", e.Request.Headers[0].Value.Value);
-            Assert.Single(e.Request.Cookies);
-            Assert.Equal("cookieName", e.Request.Cookies[0].Name);
-            Assert.Equal(BytesValueType.String, e.Request.Cookies[0].Value.Type);
-            Assert.Equal("cookieValue", e.Request.Cookies[0].Value.Value);
-            Assert.Equal("cookieDomain", e.Request.Cookies[0].Domain);
-            Assert.Equal("/cookiePath", e.Request.Cookies[0].Path);
-            Assert.Equal(CookieSameSiteValue.Strict, e.Request.Cookies[0].SameSite);
-            Assert.False(e.Request.Cookies[0].Secure);
-            Assert.True(e.Request.Cookies[0].HttpOnly);
-            Assert.Equal(10ul, e.Request.Cookies[0].Size);
-            Assert.Null(e.Request.Cookies[0].Expires);
-            Assert.Equal(100u, e.Request.HeadersSize);
-            Assert.Equal(300u, e.Request.BodySize);
-            Assert.NotNull(e.Request.Timings);
-            Assert.NotNull(e.Initiator);
-            Assert.Equal(InitiatorType.Parser, e.Initiator.Type);
-
-            taskCompletionSource.TrySetResult();
-        });
 
         string eventJson = $$"""
                            {
@@ -571,8 +529,36 @@ public class NetworkModuleTests
                             }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        BeforeRequestSentEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnBeforeRequestSent, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("myNavigationId", eventArgs.NavigationId);
+        Assert.Equal(0u, eventArgs.RedirectCount);
+        Assert.Equal(eventTime, eventArgs.Timestamp);
+        Assert.Equal((ulong)((ulong)(milliseconds)), eventArgs.EpochTimestamp);
+        Assert.Equal("myRequestId", eventArgs.Request.RequestId);
+        Assert.Equal("https://example.com", eventArgs.Request.Url);
+        Assert.Equal("get", eventArgs.Request.Method);
+        Assert.Single(eventArgs.Request.Headers);
+        Assert.Equal("headerName", eventArgs.Request.Headers[0].Name);
+        Assert.Equal(BytesValueType.String, eventArgs.Request.Headers[0].Value.Type);
+        Assert.Equal("headerValue", eventArgs.Request.Headers[0].Value.Value);
+        Assert.Single(eventArgs.Request.Cookies);
+        Assert.Equal("cookieName", eventArgs.Request.Cookies[0].Name);
+        Assert.Equal(BytesValueType.String, eventArgs.Request.Cookies[0].Value.Type);
+        Assert.Equal("cookieValue", eventArgs.Request.Cookies[0].Value.Value);
+        Assert.Equal("cookieDomain", eventArgs.Request.Cookies[0].Domain);
+        Assert.Equal("/cookiePath", eventArgs.Request.Cookies[0].Path);
+        Assert.Equal(CookieSameSiteValue.Strict, eventArgs.Request.Cookies[0].SameSite);
+        Assert.False(eventArgs.Request.Cookies[0].Secure);
+        Assert.True(eventArgs.Request.Cookies[0].HttpOnly);
+        Assert.Equal(10ul, eventArgs.Request.Cookies[0].Size);
+        Assert.Null(eventArgs.Request.Cookies[0].Expires);
+        Assert.Equal(100u, eventArgs.Request.HeadersSize);
+        Assert.Equal(300u, eventArgs.Request.BodySize);
+        Assert.NotNull(eventArgs.Request.Timings);
+        Assert.NotNull(eventArgs.Initiator);
+        Assert.Equal(InitiatorType.Parser, eventArgs.Initiator.Type);
     }
 
     [Fact]
@@ -586,40 +572,6 @@ public class NetworkModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         NetworkModule module = driver.Network;
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnFetchError.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("myNavigationId", e.NavigationId);
-            Assert.Equal(0u, e.RedirectCount);
-            Assert.Equal(eventTime, e.Timestamp);
-            Assert.Equal((ulong)((ulong)(milliseconds)), e.EpochTimestamp);
-            Assert.Equal("myRequestId", e.Request.RequestId);
-            Assert.Equal("https://example.com", e.Request.Url);
-            Assert.Equal("get", e.Request.Method);
-            Assert.Single(e.Request.Headers);
-            Assert.Equal("headerName", e.Request.Headers[0].Name);
-            Assert.Equal(BytesValueType.String, e.Request.Headers[0].Value.Type);
-            Assert.Equal("headerValue", e.Request.Headers[0].Value.Value);
-            Assert.Single(e.Request.Cookies);
-            Assert.Equal("cookieName", e.Request.Cookies[0].Name);
-            Assert.Equal(BytesValueType.String, e.Request.Cookies[0].Value.Type);
-            Assert.Equal("cookieValue", e.Request.Cookies[0].Value.Value);
-            Assert.Equal("cookieDomain", e.Request.Cookies[0].Domain);
-            Assert.Equal("/cookiePath", e.Request.Cookies[0].Path);
-            Assert.Equal(CookieSameSiteValue.Strict, e.Request.Cookies[0].SameSite);
-            Assert.False(e.Request.Cookies[0].Secure);
-            Assert.True(e.Request.Cookies[0].HttpOnly);
-            Assert.Equal(10ul, e.Request.Cookies[0].Size);
-            Assert.Null(e.Request.Cookies[0].Expires);
-            Assert.Equal(100u, e.Request.HeadersSize);
-            Assert.Equal(300u, e.Request.BodySize);
-            Assert.NotNull(e.Request.Timings);
-            Assert.Equal("An error occurred", e.ErrorText);
-
-            taskCompletionSource.TrySetResult();
-        });
 
         string eventJson = $$"""
                            {
@@ -636,8 +588,35 @@ public class NetworkModuleTests
                             }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        FetchErrorEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnFetchError, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("myNavigationId", eventArgs.NavigationId);
+        Assert.Equal(0u, eventArgs.RedirectCount);
+        Assert.Equal(eventTime, eventArgs.Timestamp);
+        Assert.Equal((ulong)((ulong)(milliseconds)), eventArgs.EpochTimestamp);
+        Assert.Equal("myRequestId", eventArgs.Request.RequestId);
+        Assert.Equal("https://example.com", eventArgs.Request.Url);
+        Assert.Equal("get", eventArgs.Request.Method);
+        Assert.Single(eventArgs.Request.Headers);
+        Assert.Equal("headerName", eventArgs.Request.Headers[0].Name);
+        Assert.Equal(BytesValueType.String, eventArgs.Request.Headers[0].Value.Type);
+        Assert.Equal("headerValue", eventArgs.Request.Headers[0].Value.Value);
+        Assert.Single(eventArgs.Request.Cookies);
+        Assert.Equal("cookieName", eventArgs.Request.Cookies[0].Name);
+        Assert.Equal(BytesValueType.String, eventArgs.Request.Cookies[0].Value.Type);
+        Assert.Equal("cookieValue", eventArgs.Request.Cookies[0].Value.Value);
+        Assert.Equal("cookieDomain", eventArgs.Request.Cookies[0].Domain);
+        Assert.Equal("/cookiePath", eventArgs.Request.Cookies[0].Path);
+        Assert.Equal(CookieSameSiteValue.Strict, eventArgs.Request.Cookies[0].SameSite);
+        Assert.False(eventArgs.Request.Cookies[0].Secure);
+        Assert.True(eventArgs.Request.Cookies[0].HttpOnly);
+        Assert.Equal(10ul, eventArgs.Request.Cookies[0].Size);
+        Assert.Null(eventArgs.Request.Cookies[0].Expires);
+        Assert.Equal(100u, eventArgs.Request.HeadersSize);
+        Assert.Equal(300u, eventArgs.Request.BodySize);
+        Assert.NotNull(eventArgs.Request.Timings);
+        Assert.Equal("An error occurred", eventArgs.ErrorText);
     }
 
     [Fact]
@@ -651,53 +630,6 @@ public class NetworkModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         NetworkModule module = driver.Network;
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnResponseStarted.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("myNavigationId", e.NavigationId);
-            Assert.Equal(0u, e.RedirectCount);
-            Assert.Equal(eventTime, e.Timestamp);
-            Assert.Equal((ulong)((ulong)(milliseconds)), e.EpochTimestamp);
-            Assert.Equal("myRequestId", e.Request.RequestId);
-            Assert.Equal("https://example.com", e.Request.Url);
-            Assert.Equal("get", e.Request.Method);
-            Assert.Single(e.Request.Headers);
-            Assert.Equal("headerName", e.Request.Headers[0].Name);
-            Assert.Equal(BytesValueType.String, e.Request.Headers[0].Value.Type);
-            Assert.Equal("headerValue", e.Request.Headers[0].Value.Value);
-            Assert.Single(e.Request.Cookies);
-            Assert.Equal("cookieName", e.Request.Cookies[0].Name);
-            Assert.Equal(BytesValueType.String, e.Request.Cookies[0].Value.Type);
-            Assert.Equal("cookieValue", e.Request.Cookies[0].Value.Value);
-            Assert.Equal("cookieDomain", e.Request.Cookies[0].Domain);
-            Assert.Equal("/cookiePath", e.Request.Cookies[0].Path);
-            Assert.Equal(CookieSameSiteValue.Strict, e.Request.Cookies[0].SameSite);
-            Assert.False(e.Request.Cookies[0].Secure);
-            Assert.True(e.Request.Cookies[0].HttpOnly);
-            Assert.Equal(10ul, e.Request.Cookies[0].Size);
-            Assert.Null(e.Request.Cookies[0].Expires);
-            Assert.Equal(100u, e.Request.HeadersSize);
-            Assert.Equal(300u, e.Request.BodySize);
-            Assert.NotNull(e.Request.Timings);
-            Assert.Equal("https://example.com", e.Response.Url);
-            Assert.Equal("https", e.Response.Protocol);
-            Assert.Equal(200u, e.Response.Status);
-            Assert.Equal("OK", e.Response.StatusText);
-            Assert.False(e.Response.FromCache);
-            Assert.Single(e.Response.Headers);
-            Assert.Equal("headerName", e.Response.Headers[0].Name);
-            Assert.Equal(BytesValueType.String, e.Response.Headers[0].Value.Type);
-            Assert.Equal("headerValue", e.Response.Headers[0].Value.Value);
-            Assert.Equal("text/html", e.Response.MimeType);
-            Assert.Equal(400u, e.Response.BytesReceived);
-            Assert.Equal(100u, e.Response.HeadersSize);
-            Assert.Equal(300u, e.Response.BodySize);
-            Assert.Equal(300u, e.Response.Content.Size);
-
-            taskCompletionSource.TrySetResult();
-        });
 
         string eventJson = $$"""
                            {
@@ -714,8 +646,48 @@ public class NetworkModuleTests
                             }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        ResponseStartedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnResponseStarted, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("myNavigationId", eventArgs.NavigationId);
+        Assert.Equal(0u, eventArgs.RedirectCount);
+        Assert.Equal(eventTime, eventArgs.Timestamp);
+        Assert.Equal((ulong)((ulong)(milliseconds)), eventArgs.EpochTimestamp);
+        Assert.Equal("myRequestId", eventArgs.Request.RequestId);
+        Assert.Equal("https://example.com", eventArgs.Request.Url);
+        Assert.Equal("get", eventArgs.Request.Method);
+        Assert.Single(eventArgs.Request.Headers);
+        Assert.Equal("headerName", eventArgs.Request.Headers[0].Name);
+        Assert.Equal(BytesValueType.String, eventArgs.Request.Headers[0].Value.Type);
+        Assert.Equal("headerValue", eventArgs.Request.Headers[0].Value.Value);
+        Assert.Single(eventArgs.Request.Cookies);
+        Assert.Equal("cookieName", eventArgs.Request.Cookies[0].Name);
+        Assert.Equal(BytesValueType.String, eventArgs.Request.Cookies[0].Value.Type);
+        Assert.Equal("cookieValue", eventArgs.Request.Cookies[0].Value.Value);
+        Assert.Equal("cookieDomain", eventArgs.Request.Cookies[0].Domain);
+        Assert.Equal("/cookiePath", eventArgs.Request.Cookies[0].Path);
+        Assert.Equal(CookieSameSiteValue.Strict, eventArgs.Request.Cookies[0].SameSite);
+        Assert.False(eventArgs.Request.Cookies[0].Secure);
+        Assert.True(eventArgs.Request.Cookies[0].HttpOnly);
+        Assert.Equal(10ul, eventArgs.Request.Cookies[0].Size);
+        Assert.Null(eventArgs.Request.Cookies[0].Expires);
+        Assert.Equal(100u, eventArgs.Request.HeadersSize);
+        Assert.Equal(300u, eventArgs.Request.BodySize);
+        Assert.NotNull(eventArgs.Request.Timings);
+        Assert.Equal("https://example.com", eventArgs.Response.Url);
+        Assert.Equal("https", eventArgs.Response.Protocol);
+        Assert.Equal(200u, eventArgs.Response.Status);
+        Assert.Equal("OK", eventArgs.Response.StatusText);
+        Assert.False(eventArgs.Response.FromCache);
+        Assert.Single(eventArgs.Response.Headers);
+        Assert.Equal("headerName", eventArgs.Response.Headers[0].Name);
+        Assert.Equal(BytesValueType.String, eventArgs.Response.Headers[0].Value.Type);
+        Assert.Equal("headerValue", eventArgs.Response.Headers[0].Value.Value);
+        Assert.Equal("text/html", eventArgs.Response.MimeType);
+        Assert.Equal(400u, eventArgs.Response.BytesReceived);
+        Assert.Equal(100u, eventArgs.Response.HeadersSize);
+        Assert.Equal(300u, eventArgs.Response.BodySize);
+        Assert.Equal(300u, eventArgs.Response.Content.Size);
     }
 
     [Fact]
@@ -729,53 +701,6 @@ public class NetworkModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         NetworkModule module = driver.Network;
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnResponseCompleted.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("myNavigationId", e.NavigationId);
-            Assert.Equal(0u, e.RedirectCount);
-            Assert.Equal(eventTime, e.Timestamp);
-            Assert.Equal((ulong)((ulong)(milliseconds)), e.EpochTimestamp);
-            Assert.Equal("myRequestId", e.Request.RequestId);
-            Assert.Equal("https://example.com", e.Request.Url);
-            Assert.Equal("get", e.Request.Method);
-            Assert.Single(e.Request.Headers);
-            Assert.Equal("headerName", e.Request.Headers[0].Name);
-            Assert.Equal(BytesValueType.String, e.Request.Headers[0].Value.Type);
-            Assert.Equal("headerValue", e.Request.Headers[0].Value.Value);
-            Assert.Single(e.Request.Cookies);
-            Assert.Equal("cookieName", e.Request.Cookies[0].Name);
-            Assert.Equal(BytesValueType.String, e.Request.Cookies[0].Value.Type);
-            Assert.Equal("cookieValue", e.Request.Cookies[0].Value.Value);
-            Assert.Equal("cookieDomain", e.Request.Cookies[0].Domain);
-            Assert.Equal("/cookiePath", e.Request.Cookies[0].Path);
-            Assert.Equal(CookieSameSiteValue.Strict, e.Request.Cookies[0].SameSite);
-            Assert.False(e.Request.Cookies[0].Secure);
-            Assert.True(e.Request.Cookies[0].HttpOnly);
-            Assert.Equal(10ul, e.Request.Cookies[0].Size);
-            Assert.Null(e.Request.Cookies[0].Expires);
-            Assert.Equal(100u, e.Request.HeadersSize);
-            Assert.Equal(300u, e.Request.BodySize);
-            Assert.NotNull(e.Request.Timings);
-            Assert.Equal("https://example.com", e.Response.Url);
-            Assert.Equal("https", e.Response.Protocol);
-            Assert.Equal(200u, e.Response.Status);
-            Assert.Equal("OK", e.Response.StatusText);
-            Assert.False(e.Response.FromCache);
-            Assert.Single(e.Response.Headers);
-            Assert.Equal("headerName", e.Response.Headers[0].Name);
-            Assert.Equal(BytesValueType.String, e.Response.Headers[0].Value.Type);
-            Assert.Equal("headerValue", e.Response.Headers[0].Value.Value);
-            Assert.Equal("text/html", e.Response.MimeType);
-            Assert.Equal(400u, e.Response.BytesReceived);
-            Assert.Equal(100u, e.Response.HeadersSize);
-            Assert.Equal(300u, e.Response.BodySize);
-            Assert.Equal(300u, e.Response.Content.Size);
-
-            taskCompletionSource.TrySetResult();
-        });
 
         string eventJson = $$"""
                            {
@@ -792,7 +717,47 @@ public class NetworkModuleTests
                             }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        ResponseCompletedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnResponseCompleted, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("myNavigationId", eventArgs.NavigationId);
+        Assert.Equal(0u, eventArgs.RedirectCount);
+        Assert.Equal(eventTime, eventArgs.Timestamp);
+        Assert.Equal((ulong)((ulong)(milliseconds)), eventArgs.EpochTimestamp);
+        Assert.Equal("myRequestId", eventArgs.Request.RequestId);
+        Assert.Equal("https://example.com", eventArgs.Request.Url);
+        Assert.Equal("get", eventArgs.Request.Method);
+        Assert.Single(eventArgs.Request.Headers);
+        Assert.Equal("headerName", eventArgs.Request.Headers[0].Name);
+        Assert.Equal(BytesValueType.String, eventArgs.Request.Headers[0].Value.Type);
+        Assert.Equal("headerValue", eventArgs.Request.Headers[0].Value.Value);
+        Assert.Single(eventArgs.Request.Cookies);
+        Assert.Equal("cookieName", eventArgs.Request.Cookies[0].Name);
+        Assert.Equal(BytesValueType.String, eventArgs.Request.Cookies[0].Value.Type);
+        Assert.Equal("cookieValue", eventArgs.Request.Cookies[0].Value.Value);
+        Assert.Equal("cookieDomain", eventArgs.Request.Cookies[0].Domain);
+        Assert.Equal("/cookiePath", eventArgs.Request.Cookies[0].Path);
+        Assert.Equal(CookieSameSiteValue.Strict, eventArgs.Request.Cookies[0].SameSite);
+        Assert.False(eventArgs.Request.Cookies[0].Secure);
+        Assert.True(eventArgs.Request.Cookies[0].HttpOnly);
+        Assert.Equal(10ul, eventArgs.Request.Cookies[0].Size);
+        Assert.Null(eventArgs.Request.Cookies[0].Expires);
+        Assert.Equal(100u, eventArgs.Request.HeadersSize);
+        Assert.Equal(300u, eventArgs.Request.BodySize);
+        Assert.NotNull(eventArgs.Request.Timings);
+        Assert.Equal("https://example.com", eventArgs.Response.Url);
+        Assert.Equal("https", eventArgs.Response.Protocol);
+        Assert.Equal(200u, eventArgs.Response.Status);
+        Assert.Equal("OK", eventArgs.Response.StatusText);
+        Assert.False(eventArgs.Response.FromCache);
+        Assert.Single(eventArgs.Response.Headers);
+        Assert.Equal("headerName", eventArgs.Response.Headers[0].Name);
+        Assert.Equal(BytesValueType.String, eventArgs.Response.Headers[0].Value.Type);
+        Assert.Equal("headerValue", eventArgs.Response.Headers[0].Value.Value);
+        Assert.Equal("text/html", eventArgs.Response.MimeType);
+        Assert.Equal(400u, eventArgs.Response.BytesReceived);
+        Assert.Equal(100u, eventArgs.Response.HeadersSize);
+        Assert.Equal(300u, eventArgs.Response.BodySize);
+        Assert.Equal(300u, eventArgs.Response.Content.Size);
     }
 }

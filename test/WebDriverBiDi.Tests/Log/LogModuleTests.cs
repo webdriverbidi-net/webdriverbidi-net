@@ -12,18 +12,6 @@ public class LogModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         LogModule module = driver.Log;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnEntryAdded.AddObserver(e =>
-        {
-            Assert.Equal("javascript", e.Type);
-            Assert.Equal("my log message", e.Text);
-            Assert.IsType<JavaScriptEntryAddedEventArgs>(e);
-            Assert.NotNull(e.StackTrace);
-            Assert.Empty(e.StackTrace.CallFrames);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string eventJson = $$"""
                            {
@@ -44,8 +32,13 @@ public class LogModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        EntryAddedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnEntryAdded, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("javascript", eventArgs.Type);
+        Assert.Equal("my log message", eventArgs.Text);
+        Assert.IsType<JavaScriptEntryAddedEventArgs>(eventArgs);
+        Assert.NotNull(eventArgs.StackTrace);
+        Assert.Empty(eventArgs.StackTrace.CallFrames);
     }
 
     [Fact]
@@ -56,23 +49,7 @@ public class LogModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         LogModule module = driver.Log;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        module.OnEntryAdded.AddObserver(e =>
-        {
-            Assert.Equal("console", e.Type);
-            Assert.Equal("my log message", e.Text);
-            ConsoleEntryAddedEventArgs consoleEventArgs = Assert.IsType<ConsoleEntryAddedEventArgs>(e);
-            Assert.Equal("myMethod", consoleEventArgs.Method);
-            Assert.Empty(consoleEventArgs.Arguments);
-            Assert.NotNull(e.Source);
-            Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), e.Timestamp);
-            Assert.NotNull(e.StackTrace);
-            Assert.Empty(e.StackTrace.CallFrames);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = $$"""
                            {
                              "type": "event",
@@ -94,7 +71,16 @@ public class LogModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        EntryAddedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnEntryAdded, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("console", eventArgs.Type);
+        Assert.Equal("my log message", eventArgs.Text);
+        ConsoleEntryAddedEventArgs consoleEventArgs = Assert.IsType<ConsoleEntryAddedEventArgs>(eventArgs);
+        Assert.Equal("myMethod", consoleEventArgs.Method);
+        Assert.Empty(consoleEventArgs.Arguments);
+        Assert.NotNull(eventArgs.Source);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
+        Assert.NotNull(eventArgs.StackTrace);
+        Assert.Empty(eventArgs.StackTrace.CallFrames);
     }
 }
