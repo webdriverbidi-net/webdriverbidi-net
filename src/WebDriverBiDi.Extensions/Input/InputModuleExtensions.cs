@@ -29,7 +29,9 @@ public static class InputModuleExtensions
 
         /// <summary>
         /// Types text into the element that has focus, as a sequence of key presses. To type into a
-        /// particular element, focus it first, for example with <see cref="ClickElementAsync"/>.
+        /// particular element, focus it first, for example with <see cref="ClickElementAsync"/>. A line break
+        /// presses <see cref="Keys.Enter"/> and a tab presses <see cref="Keys.Tab"/>, with whatever effect those
+        /// keys have on the page, such as submitting a form or moving the focus.
         /// </summary>
         /// <param name="browsingContextId">The ID of the browsing context.</param>
         /// <param name="keysToSend">The text to type, which may include special keys from <see cref="Keys"/>.</param>

@@ -38,14 +38,28 @@ public class TypedCharacterTests
     };
 
     [Theory]
+    [InlineData("a\nb", new[] { "a", Keys.Enter, "b" })]
+    [InlineData("a\rb", new[] { "a", Keys.Enter, "b" })]
+    [InlineData("a\r\nb", new[] { "a", Keys.Enter, "b" })]
+    [InlineData("\r\n\r\n\n\r", new[] { Keys.Enter, Keys.Enter, Keys.Enter, Keys.Enter })]
+    [InlineData("a\tb", new[] { "a", Keys.Tab, "b" })]
+    public void LineBreaksAndTabsAreTypedAsEnterAndTab(string text, string[] expected)
+    {
+        Assert.Equal(expected, GetTypedKeys(text));
+    }
+
+    [Theory]
     [MemberData(nameof(FrameworkSplits))]
     public void EachUserPerceivedCharacterIsTypedAsOneKey(string[] frameworkElements, string[] expected)
     {
+        Assert.Equal(expected, GetTypedKeys(string.Concat(frameworkElements)));
+    }
+
+    private static IEnumerable<string> GetTypedKeys(string text)
+    {
         InputBuilder builder = new();
-
-        builder.AddSendKeysToActiveElementAction(string.Concat(frameworkElements));
-
+        builder.AddSendKeysToActiveElementAction(text);
         KeySourceActions keyboard = Assert.IsType<KeySourceActions>(Assert.Single(builder.Build()));
-        Assert.Equal(expected, keyboard.Actions.OfType<KeyDownAction>().Select(action => action.Value));
+        return keyboard.Actions.OfType<KeyDownAction>().Select(action => action.Value);
     }
 }

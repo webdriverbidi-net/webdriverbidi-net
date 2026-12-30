@@ -44,7 +44,9 @@ public static class InputBuilderExtensions
         /// <summary>
         /// Adds typing text into the element that has focus, with the default keyboard, as a press and a
         /// release of each character. A character made of several code points, such as an emoji or a
-        /// letter with a combining accent, is typed as a single key.
+        /// letter with a combining accent, is typed as a single key. A line break (<c>\n</c>, <c>\r</c> or
+        /// <c>\r\n</c>) presses <see cref="Keys.Enter"/> and a tab presses <see cref="Keys.Tab"/>, with whatever
+        /// effect those keys have on the page, such as submitting a form or moving the focus.
         /// </summary>
         /// <param name="keysToSend">The text, which may include special keys from <see cref="Keys"/>.</param>
         /// <param name="delayBetweenKeys">The time the browser waits between one key and the next. Defaults to no wait.</param>
