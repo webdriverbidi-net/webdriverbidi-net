@@ -65,7 +65,9 @@ public class FixedDoubleJsonConverterTests
         string json = JsonSerializer.Serialize(wrapper);
         TestWrapper? deserialized = JsonSerializer.Deserialize<TestWrapper>(json);
         Assert.NotNull(deserialized);
-        Assert.Equal(value, deserialized.Value);
+
+        // Compare the bits, because zero and negative zero are equal.
+        Assert.Equal(BitConverter.DoubleToInt64Bits(value), BitConverter.DoubleToInt64Bits(deserialized.Value));
     }
 
     [Fact]

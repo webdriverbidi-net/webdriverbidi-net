@@ -220,7 +220,7 @@ public class NodeRemoteValueTests
     }
 
     [Fact]
-    public void TestDeserializingObjectReferenceRemoteValueWithInvalidHandleTypeThrows()
+    public void TestDeserializingNodeRemoteValueWithInvalidHandleTypeThrows()
     {
         string json = """
                       {
@@ -234,11 +234,11 @@ public class NodeRemoteValueTests
                       }
                       """;
 
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ObjectReferenceRemoteValue>(json));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NodeRemoteValue>(json));
     }
 
     [Fact]
-    public void TestDeserializingObjectReferenceRemoteValueWithInvalidInternalIdTypeThrows()
+    public void TestDeserializingNodeRemoteValueWithInvalidInternalIdTypeThrows()
     {
         string json = """
                       {
@@ -252,7 +252,7 @@ public class NodeRemoteValueTests
                       }
                       """;
 
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ObjectReferenceRemoteValue>(json));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NodeRemoteValue>(json));
     }
 
     [Fact]

@@ -113,6 +113,32 @@ public class ExpandedYearDateTimeJsonConverterTests
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DateTime>("\"0000-99-01T00:00:00.000Z\"", ConverterOptions));
     }
 
+    [Theory]
+    [InlineData("+000001-01-01T00:00:00.000Z", 1)]
+    [InlineData("+001999-01-01T00:00:00.000Z", 1999)]
+    [InlineData("+009999-01-01T00:00:00.000Z", 9999)]
+    public void TestDeserializingExpandedYearAtTheEdgesOfTheRepresentableRange(string dateString, int expectedYear)
+    {
+        DateTime result = JsonSerializer.Deserialize<DateTime>($"\"{dateString}\"", ConverterOptions);
+        Assert.Equal(new DateTime(expectedYear, 1, 1, 0, 0, 0, DateTimeKind.Utc), result);
+    }
+
+    [Fact]
+    public void TestDeserializingNegativeYearWhoseDigitsAreRepresentableClampsToMinimum()
+    {
+        DateTime result = JsonSerializer.Deserialize<DateTime>("\"-002020-07-19T23:47:19.856Z\"", ConverterOptions);
+        Assert.Equal(DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc), result);
+    }
+
+    [Theory]
+    [InlineData("2021-02-29T00:00:00.000Z")]
+    [InlineData("x002020-07-19T23:47:19.856Z")]
+    [InlineData("+00202")]
+    public void TestDeserializingInvalidDateThrows(string dateString)
+    {
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DateTime>($"\"{dateString}\"", ConverterOptions));
+    }
+
     [Fact]
     public void TestSerializationThrows()
     {

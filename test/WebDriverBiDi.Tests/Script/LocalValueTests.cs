@@ -320,6 +320,14 @@ public class LocalValueTests
     }
 
     [Fact]
+    public void TestCanSerializeDateOnAWholeSecond()
+    {
+        // The milliseconds are written even when they are zero, as Date.prototype.toISOString() writes them.
+        string json = JsonSerializer.Serialize(LocalValue.Date(new DateTime(2026, 8, 30, 12, 0, 0, DateTimeKind.Utc)));
+        Assert.Contains("\"2026-08-30T12:00:00.000Z\"", json);
+    }
+
+    [Fact]
     public void TestCanSerializeRegularExpression()
     {
         LocalValue value = LocalValue.RegExp("pattern.*");
