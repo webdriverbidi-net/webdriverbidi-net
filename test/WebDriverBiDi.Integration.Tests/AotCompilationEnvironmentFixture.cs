@@ -37,7 +37,7 @@ public class AotCompilationEnvironmentFixture : IAsyncLifetime
             timeout: TimeSpan.FromMinutes(5),
             diagnosticReporter: (output) => TestContext.Current.SendDiagnosticMessage(output));
 
-        Assert.Equal(0, publishExit.ExitCode);
+        Assert.True(publishExit.ExitCode == 0, publishExit.Describe());
 
         string executableName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
             ? "WebDriverBiDi.AotTestApplication.exe"

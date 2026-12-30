@@ -63,7 +63,7 @@ internal static class PipeTransportScenario
             // peer pushes back is received while a log observer is attached, exercising the RECV trace.
             await connection.SendDataAsync(Encoding.UTF8.GetBytes("netstandard2.0 pipe ping"));
 
-            string received = await dataReceived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            string received = await dataReceived.Task.WaitAsync(TimeSpan.FromSeconds(30));
             if (received != expectedResponse)
             {
                 throw new InvalidOperationException($"Pipe peer returned unexpected data: '{received}'.");

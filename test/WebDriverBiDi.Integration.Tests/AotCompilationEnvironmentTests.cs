@@ -45,6 +45,6 @@ public class AotCompilationEnvironmentTests : IClassFixture<AotCompilationEnviro
             timeout: TimeSpan.FromMinutes(2),
             diagnosticReporter: (output) => TestContext.Current.SendDiagnosticMessage(output));
 
-        Assert.Equal(0, runExit.ExitCode);
+        Assert.True(runExit.ExitCode == 0, runExit.Describe());
     }
 }
