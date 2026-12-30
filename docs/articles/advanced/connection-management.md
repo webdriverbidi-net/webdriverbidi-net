@@ -346,8 +346,9 @@ in the pipe.
 
 Stopping the connection does interrupt a send that is blocked, for example because the browser has stopped
 reading. Part of a message may then be left in the pipe, and the browser would read the next message as the rest
-of it. After stopping a pipe connection during a send, do not start it again: launch a new browser with a new
-`PipeConnection`.
+of it. Stopping it while a message is arriving has the same effect the other way round: a new receive loop would
+take the rest of the old message for the start of a new one. Do not start a pipe connection again after stopping
+it during a send or a receive: launch a new browser with a new `PipeConnection`.
 
 ### Limitations
 
