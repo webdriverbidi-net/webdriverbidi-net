@@ -546,7 +546,7 @@ internal static class DisposalStateWalker
         // As for if statements, a driver counts as disposed after the switch only when every path
         // through it disposed the driver. Without a default section, matching no section is one of them.
         List<Dictionary<string, bool>> sectionStatuses = [];
-        if (!switchStatement.Sections.Any(section => section.Labels.Any(label => label is DefaultSwitchLabelSyntax)))
+        if (!AnalyzerSymbolHelpers.HasDefaultSection(switchStatement))
         {
             sectionStatuses.Add(new Dictionary<string, bool>(disposedStatus));
         }

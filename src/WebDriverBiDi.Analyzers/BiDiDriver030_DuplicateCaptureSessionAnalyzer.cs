@@ -440,16 +440,19 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
             sectionStates.Add(sectionState);
         }
 
-        // As for if statements, an observer counts as capturing after the switch only when every path
-        // through it leaves a session active. The unchanged state at the switch is the path taken when
-        // no section matches and participates in the merge; when a default section makes that path
-        // impossible, including it can only suppress a report, never create a false positive.
+        // As for if statements, an observer counts as capturing after the switch only when every path through it
+        // leaves a session active. Without a default section, matching no section is one of those paths.
+        if (!AnalyzerSymbolHelpers.HasDefaultSection(switchStatement))
+        {
+            sectionStates.Add(new Dictionary<string, bool>(capturingState));
+        }
+
         // A break is a way out of the switch from wherever in a section it is written.
         sectionStates.AddRange(tracker.TakeBreakStates(switchStatement));
         AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, sectionStates);
         foreach (string observerName in capturingState.Keys.ToList())
         {
-            capturingState[observerName] = capturingState[observerName] && sectionStates.All(sectionState => sectionState[observerName]);
+            capturingState[observerName] = sectionStates.All(sectionState => sectionState[observerName]);
         }
     }
 

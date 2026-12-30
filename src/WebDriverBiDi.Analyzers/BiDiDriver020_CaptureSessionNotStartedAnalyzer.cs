@@ -285,17 +285,19 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
             sectionStates.Add(sectionState);
         }
 
-        // As for if statements, an observer counts as not capturing after the switch only
-        // when no path through the switch leaves it capturing. The unchanged state at the
-        // switch (the path taken when no section matches) participates in the merge; when a
-        // default section makes that path impossible, including it can only suppress a
-        // report, never create a false positive, so default detection is not needed.
+        // As for if statements, an observer counts as not capturing after the switch only when no path through
+        // the switch leaves it capturing. Without a default section, matching no section is one of those paths.
+        if (!AnalyzerSymbolHelpers.HasDefaultSection(switchStatement))
+        {
+            sectionStates.Add(new Dictionary<string, bool>(capturingState));
+        }
+
         // A break is a way out of the switch from wherever in a section it is written.
         sectionStates.AddRange(tracker.TakeBreakStates(switchStatement));
         AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, sectionStates);
         foreach (string observerName in capturingState.Keys.ToList())
         {
-            capturingState[observerName] = capturingState[observerName] || sectionStates.Any(sectionState => sectionState[observerName]);
+            capturingState[observerName] = sectionStates.Any(sectionState => sectionState[observerName]);
         }
     }
 

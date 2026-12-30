@@ -824,15 +824,9 @@ internal sealed class DriverStartStateWalker
         // Sections are mutually exclusive in the same way if/else branches are. When no default
         // section exists, the switch may match nothing, so the unchanged state at the switch is
         // one of the possible paths.
-        bool hasDefaultSection = false;
         List<Dictionary<string, bool>> sectionStatuses = [];
         foreach (SwitchSectionSyntax section in switchStatement.Sections)
         {
-            if (section.Labels.Any(label => label is DefaultSwitchLabelSyntax))
-            {
-                hasDefaultSection = true;
-            }
-
             Dictionary<string, bool> sectionStatus = new(driverStartedStatus);
             this.ProcessSwitchLabels(section, sectionStatus);
             foreach (StatementSyntax sectionStatement in section.Statements)
@@ -843,7 +837,7 @@ internal sealed class DriverStartStateWalker
             sectionStatuses.Add(sectionStatus);
         }
 
-        if (!hasDefaultSection)
+        if (!AnalyzerSymbolHelpers.HasDefaultSection(switchStatement))
         {
             sectionStatuses.Add(new Dictionary<string, bool>(driverStartedStatus));
         }
