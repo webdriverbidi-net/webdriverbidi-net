@@ -1416,4 +1416,42 @@ public class BiDiDriver009CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that no fix is offered when the start is written inside the statement of the command, or in the header
+    /// of a statement, which leaves no place to move the command to.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("using (Wrap(await driver.Session.StatusAsync())) { await driver.StartAsync(url); }")]
+    [InlineData("await driver.Session.StatusAsync(); Task start = driver.StartAsync(url); await start;")]
+    [InlineData("await driver.Session.StatusAsync(); using (await WrapAsync(driver.StartAsync(url))) { Console.WriteLine(url); }")]
+    public async Task CommandInAStatementThatHoldsTheStart_OffersNoCodeFix(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(string url)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    {{statement}}
+                }
+
+                private static IDisposable Wrap(object value) => throw new NotImplementedException();
+
+                private static async Task<IDisposable> WrapAsync(Task task)
+                {
+                    await task;
+                    throw new NotImplementedException();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(testCode);
+    }
 }
