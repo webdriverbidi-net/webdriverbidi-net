@@ -289,4 +289,62 @@ public class BiDiDriver033AnalyzerTests
             new DiagnosticResult(BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("selector", "SelectParameters"),
             new DiagnosticResult(BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(2).WithArguments("id", "TaggedCommand"));
     }
+
+    /// <summary>
+    /// Tests that a property is not judged where a more derived override of it is ignored, and is judged under both
+    /// names where the override only renames it.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task EntriesNamedForOverriddenProperties_ReportOnlySentNames()
+    {
+        string testCode = """
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public class BaseParameters : CommandParameters<StatusCommandResult>
+            {
+                public override string MethodName => "custom.command";
+
+                [JsonPropertyName("ignored")]
+                public virtual string Ignored { get; set; } = string.Empty;
+
+                [JsonPropertyName("renamed")]
+                public virtual string Renamed { get; set; } = string.Empty;
+            }
+
+            public class MiddleParameters : BaseParameters
+            {
+                [JsonPropertyName("ignored")]
+                public override string Ignored { get; set; } = string.Empty;
+            }
+
+            public class DerivedParameters : MiddleParameters
+            {
+                [JsonIgnore]
+                public override string Ignored { get; set; } = string.Empty;
+
+                [JsonPropertyName("newName")]
+                public override string Renamed { get; set; } = string.Empty;
+            }
+
+            public class TestClass
+            {
+                public void TestMethod(DerivedParameters derived, MiddleParameters middle)
+                {
+                    derived.AdditionalData["ignored"] = 1;
+                    middle.AdditionalData[{|#0:"ignored"|}] = 1;
+                    derived.AdditionalData[{|#1:"renamed"|}] = 1;
+                    derived.AdditionalData[{|#2:"newName"|}] = 1;
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("ignored", "MiddleParameters"),
+            new DiagnosticResult(BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(1).WithArguments("renamed", "DerivedParameters"),
+            new DiagnosticResult(BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(2).WithArguments("newName", "DerivedParameters"));
+    }
 }
