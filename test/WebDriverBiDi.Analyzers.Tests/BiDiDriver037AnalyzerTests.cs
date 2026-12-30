@@ -565,4 +565,66 @@ public class BiDiDriver037AnalyzerTests
             new DiagnosticResult(BiDiDriver037_UnsettableDeserializedPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("First", "first", "its setter is not public", "MyResult"),
             new DiagnosticResult(BiDiDriver037_UnsettableDeserializedPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(1).WithArguments("Second", "second", "its setter is not public", "MyResult"));
     }
+
+    [Theory]
+    [InlineData("public record DerivedResult : BaseResult<int> { [JsonConstructor] public DerivedResult(string data) { this.Data = data; } }")]
+    [InlineData("public static class Results { public record Middle : BaseResult<int>; public record Derived : Middle { public Derived(string data) { this.Data = data; } } }")]
+    public async Task AbstractTypePropertySetByDerivedConstructor_ReportsNothing(string derivedTypes)
+    {
+        await VerifyAsync(CreateAbstractResultSource("Data", derivedTypes));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("public record DerivedResult : BaseResult<int>;")]
+    [InlineData("public record Unrelated(string Data);")]
+    public async Task AbstractTypePropertyNoDerivedConstructorSets_ReportsWarning(string derivedTypes)
+    {
+        await VerifyAsync(CreateAbstractResultSource("{|#0:Data|}", derivedTypes), Expect("Data", "data", "its setter is not public", "BaseResult"));
+    }
+
+    [Fact]
+    public async Task NonPublicPropertyWithConstructorParameter_ReportsWarning()
+    {
+        // The serializer throws an InvalidOperationException for a constructor parameter no public property matches.
+        string testCode = """
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record MyResult : CommandResult
+                {
+                    public MyResult(string value)
+                    {
+                        this.Value = value;
+                    }
+
+                    [JsonPropertyName("value")]
+                    internal string {|#0:Value|} { get; set; }
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, Expect("Value", "value", "the property is not public", "MyResult"));
+    }
+
+    private static string CreateAbstractResultSource(string property, string derivedTypes)
+    {
+        return $$"""
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public abstract record BaseResult<T> : CommandResult
+                {
+                    [JsonPropertyName("data")]
+                    public string {{property}} { get; internal set; } = string.Empty;
+                }
+
+                {{derivedTypes}}
+            }
+            """;
+    }
 }

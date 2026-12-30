@@ -6,6 +6,7 @@
 namespace WebDriverBiDi.Analyzers;
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -107,7 +108,17 @@ public class BiDiDriver037_UnsettableDeserializedPropertyAnalyzer : DiagnosticAn
             : setter.DeclaredAccessibility != Accessibility.Public
                 ? "its setter is not public"
                 : string.Empty;
-        if (reason.Length == 0 || IsSetByConstructor(property, symbols))
+        if (reason.Length == 0)
+        {
+            return;
+        }
+
+        // The serializer binds a constructor parameter only to a public property. An abstract type is built through a
+        // type that derives from it, whose constructor may carry the value.
+        INamedTypeSymbol type = property.ContainingType;
+        if (property.DeclaredAccessibility == Accessibility.Public
+            && (IsSetByConstructor(type, property.Name, symbols)
+                || (type.IsAbstract && GetDeclaredTypes(context.Compilation.Assembly.GlobalNamespace).Any(candidate => DerivesFrom(candidate, type) && IsSetByConstructor(candidate, property.Name, symbols)))))
         {
             return;
         }
@@ -150,9 +161,10 @@ public class BiDiDriver037_UnsettableDeserializedPropertyAnalyzer : DiagnosticAn
     }
 
     /// <summary>
-    /// Determines whether the constructor the serializer would use assigns the property itself.
+    /// Determines whether the constructor the serializer would use assigns a property itself.
     /// </summary>
-    /// <param name="property">The property.</param>
+    /// <param name="type">The type the serializer constructs.</param>
+    /// <param name="propertyName">The name of the property.</param>
     /// <param name="symbols">The types this rule matches against.</param>
     /// <returns><see langword="true"/> if a constructor parameter carries the property's value.</returns>
     /// <remarks>
@@ -161,16 +173,45 @@ public class BiDiDriver037_UnsettableDeserializedPropertyAnalyzer : DiagnosticAn
     /// which assigns nothing; failing that the type's only public constructor, which is a record's
     /// primary constructor in the shape this rule meets most often.
     /// </remarks>
-    private static bool IsSetByConstructor(IPropertySymbol property, DeserializedTypeSymbols symbols)
+    private static bool IsSetByConstructor(INamedTypeSymbol type, string propertyName, DeserializedTypeSymbols symbols)
     {
-        ImmutableArray<IMethodSymbol> constructors = property.ContainingType.InstanceConstructors;
+        ImmutableArray<IMethodSymbol> constructors = type.InstanceConstructors;
         ImmutableArray<IMethodSymbol> publicConstructors = constructors.Where(constructor => constructor.DeclaredAccessibility == Accessibility.Public).ToImmutableArray();
         IMethodSymbol? chosen = constructors.FirstOrDefault(constructor => GetAttribute(constructor, symbols.Constructor) is not null)
             ?? publicConstructors.FirstOrDefault(constructor => constructor.Parameters.Length == 0)
             ?? (publicConstructors.Length == 1 ? publicConstructors[0] : null);
 
         return chosen is not null
-            && chosen.Parameters.Any(parameter => string.Equals(parameter.Name, property.Name, StringComparison.OrdinalIgnoreCase));
+            && chosen.Parameters.Any(parameter => string.Equals(parameter.Name, propertyName, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static IEnumerable<INamedTypeSymbol> GetDeclaredTypes(INamespaceOrTypeSymbol container)
+    {
+        foreach (INamespaceOrTypeSymbol member in container.GetMembers().OfType<INamespaceOrTypeSymbol>())
+        {
+            if (member is INamedTypeSymbol type)
+            {
+                yield return type;
+            }
+
+            foreach (INamedTypeSymbol nested in GetDeclaredTypes(member))
+            {
+                yield return nested;
+            }
+        }
+    }
+
+    private static bool DerivesFrom(INamedTypeSymbol type, INamedTypeSymbol baseType)
+    {
+        for (INamedTypeSymbol? current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, baseType))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsIgnoredWhenReading(AttributeData? ignore)
