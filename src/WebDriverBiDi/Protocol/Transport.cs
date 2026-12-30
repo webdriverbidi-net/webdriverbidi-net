@@ -973,7 +973,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             commandJson = this.SerializeCommand(command);
         }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException or WebDriverBiDiSerializationException)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException or InvalidOperationException or WebDriverBiDiSerializationException)
         {
             // A JsonException is raised for values JSON cannot represent when the library's own
             // converter writes them (a typed double of NaN, say, through FixedDoubleJsonConverter); an
@@ -981,7 +981,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // number converter, which is the path a boxed double takes out of an AdditionalData entry,
             // an AdditionalCommandProperties entry, or any other object-typed member; a
             // NotSupportedException is raised when a value's type has no serialization metadata (for
-            // example, an unregistered AdditionalData value type under AOT); and a
+            // example, an unregistered AdditionalData value type under AOT); an InvalidOperationException
+            // is raised for a type whose JSON names collide and for an unusable JsonElement, as an
+            // ObjectDisposedException when the element's document was disposed; and a
             // WebDriverBiDiSerializationException is raised when an extension-data entry, on the
             // envelope or on any object inside the parameters, would duplicate a property name that
             // object already writes. Surface all of them through the library's own serialization

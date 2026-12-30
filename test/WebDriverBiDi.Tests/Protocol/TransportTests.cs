@@ -6567,6 +6567,28 @@ public class TransportTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestSendCommandWrapsFailureToSerializeUnusableJsonElement(bool isDocumentDisposed)
+    {
+        JsonElement element = default;
+        if (isDocumentDisposed)
+        {
+            using JsonDocument document = JsonDocument.Parse("{}");
+            element = document.RootElement;
+        }
+
+        TestCommandParameters parameters = new("module.command");
+        parameters.AdditionalData["entry"] = element;
+        await using Transport transport = new(new TestWebSocketConnection());
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+
+        WebDriverBiDiSerializationException exception = await Assert.ThrowsAsync<WebDriverBiDiSerializationException>(
+            async () => await transport.SendCommandAsync(parameters, TestContext.Current.CancellationToken));
+        Assert.IsAssignableFrom<InvalidOperationException>(exception.InnerException);
+    }
+
     [Fact]
     public async Task TestSendCommandWrapsSerializationFailures()
     {
@@ -6587,10 +6609,10 @@ public class TransportTests
         // Only the exception types the JSON serializer itself raises are translated; anything
         // else coming out of an overridden SerializeCommand is the override's own problem.
         TestWebSocketConnection connection = new();
-        FailingSerializationTransport transport = new(connection, new InvalidOperationException("custom failure"));
+        FailingSerializationTransport transport = new(connection, new IOException("custom failure"));
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<IOException>(
             async () => await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken));
     }
 
