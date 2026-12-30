@@ -228,7 +228,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     /// <summary>
     /// Determines whether a driver expression names a driver this body creates and keeps to itself: a
     /// <c>new BiDiDriver(...)</c> in the event access itself, or a local initialized with one that is never handed
-    /// to other code.
+    /// to other code or given another driver.
     /// </summary>
     /// <param name="semanticModel">The semantic model for the body.</param>
     /// <param name="driverExpression">The expression the module is read from.</param>
@@ -240,8 +240,9 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
         {
             BaseObjectCreationExpressionSyntax => true,
             IdentifierNameSyntax identifier => semanticModel.GetSymbolInfo(identifier).Symbol is ILocalSymbol local
-                && local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax }
-                && !escapedVariables.Contains(local),
+                && local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax } declarator
+                && !escapedVariables.Contains(local)
+                && !AnalyzerSymbolHelpers.GetLocalScopeDescendantNodes(declarator).Any(node => AnalyzerSymbolHelpers.MayRebind(node, local, semanticModel)),
             _ => false,
         };
     }
