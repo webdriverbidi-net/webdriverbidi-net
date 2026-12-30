@@ -349,7 +349,7 @@ public class WebSocketConnection : Connection
                         {
                             // If this end did not initiate the close, send an acknowledgement of the close.
                             await this.LogAsync($"Acknowledging Close frame received from server (client state: {this.client.State})", WebDriverBiDiLogLevel.Debug).ConfigureAwait(false);
-                            await this.client.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Acknowledge Close frame", connectionCancellationToken).ConfigureAwait(false);
+                            await this.AcknowledgeRemoteCloseAsync(connectionCancellationToken).ConfigureAwait(false);
                         }
                         else
                         {
@@ -650,6 +650,28 @@ public class WebSocketConnection : Connection
             // whenever the loop was between reads, and so exited on the token without touching the socket.
             this.client.Abort();
             await this.LogAsync($"Could not send the Close frame to the remote end; the connection was closed without the close handshake: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Answers the remote end's Close frame, bounded by <see cref="Connection.ShutdownTimeout"/>.
+    /// </summary>
+    /// <param name="connectionCancellationToken">The token of the session the receive loop is reading for.</param>
+    /// <returns>The task object representing the asynchronous operation.</returns>
+    private async Task AcknowledgeRemoteCloseAsync(CancellationToken connectionCancellationToken)
+    {
+        using CancellationTokenSource timeoutTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.TimeProvider, this.ShutdownTimeout);
+        using CancellationTokenSource linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(connectionCancellationToken, timeoutTokenSource.Token);
+        try
+        {
+            await this.client.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Acknowledge Close frame", linkedTokenSource.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!connectionCancellationToken.IsCancellationRequested)
+        {
+            // A send that the remote end is not reading holds the socket. Abort it, which also ends that send, so
+            // that the disconnection is reported instead of waiting on a remote end that has already closed.
+            this.client.Abort();
+            await this.LogAsync($"Could not acknowledge the Close frame from the remote end within {this.ShutdownTimeout}; the connection was aborted", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
         }
     }
 
