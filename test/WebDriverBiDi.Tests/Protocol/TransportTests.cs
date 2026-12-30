@@ -1728,6 +1728,35 @@ public class TransportTests
     }
 
     [Fact]
+    public async Task TestDisposeWhileConnectingEndsTheAttemptWithoutWaitingForTheShutdownTimeout()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource connectReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new()
+        {
+            BypassStart = false,
+
+            // A remote end that never answers.
+            ConnectWebSocketOverride = async (uri, cancellationToken) =>
+            {
+                connectReached.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            },
+        };
+        TestTransport transport = new(connection)
+        {
+            ShutdownTimeout = TimeSpan.FromHours(1),
+        };
+
+        Task connectTask = transport.ConnectAsync("ws://localhost:5555", testCancellationToken);
+        await connectReached.Task.WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+        await transport.DisposeAsync().AsTask().WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+
+        ObjectDisposedException exception = await Assert.ThrowsAsync<ObjectDisposedException>(() => connectTask.WaitAsync(DeadlockDetectionTimeout, testCancellationToken));
+        Assert.Contains("disposed while it was connecting", exception.Message);
+    }
+
+    [Fact]
     public async Task TestDisconnectWhileConnectingClosesAConnectionThatOpensRegardless()
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;

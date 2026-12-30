@@ -146,6 +146,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private readonly EventObserver<ConnectionDisconnectedEventArgs> connectionRemoteDisconnectObserver;
     private readonly EventObserver<LogMessageEventArgs> connectionLogMessageObserver;
 
+    // Canceled when disposal begins. Separate from disconnectRequestedTokenSource so that what ended an attempt is never in doubt,
+    // and never disposed for the same reasons.
+    private readonly CancellationTokenSource disposalStartedTokenSource = new();
+
     // These are re-derived by ApplyRegisteredTypeInfoResolvers when the transport connects after a type info
     // resolver was registered, so they are not readonly.
     private int appliedTypeInfoResolverCount = 0;
@@ -705,7 +709,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     {
         this.ThrowIfDisposed();
         CancellationToken disconnectRequestedToken = Volatile.Read(ref this.disconnectRequestedTokenSource).Token;
-        using CancellationTokenSource attemptTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, disconnectRequestedToken);
+        using CancellationTokenSource attemptTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, disconnectRequestedToken, this.disposalStartedTokenSource.Token);
         try
         {
             await this.EstablishSessionAsync(connectionString, disconnectRequestedToken, attemptTokenSource.Token).ConfigureAwait(false);
@@ -718,6 +722,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         catch (OperationCanceledException ex) when (disconnectRequestedToken.IsCancellationRequested)
         {
             throw new OperationCanceledException("The transport was disconnected while it was connecting; the connect attempt did not complete.", ex);
+        }
+        catch (OperationCanceledException) when (this.disposalStartedTokenSource.IsCancellationRequested)
+        {
+            throw new ObjectDisposedException(this.GetType().FullName, "The transport was disposed while it was connecting; the connect attempt did not complete.");
         }
     }
 
@@ -1251,6 +1259,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // Account for the two potential waits, one for a concurrent attempt to connect,
         // and one for message processing to complete. Use one shutdown budget for both.
         long disposalTimestamp = this.TimeProvider.GetTimestamp();
+
+        // Ends an attempt to connect, which would otherwise hold the lock for as long as the remote end is silent.
+        this.disposalStartedTokenSource.Cancel();
 
         // The request is never withdrawn, as nothing may be sent from here on.
         await this.RequestDisconnectAsync(CancellationToken.None).ConfigureAwait(false);
@@ -1938,7 +1949,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// </summary>
     /// <param name="connectionString">The URI used to connect to the web socket.</param>
     /// <param name="disconnectRequestedToken">A token canceled when a disconnect is requested after this attempt began.</param>
-    /// <param name="cancellationToken">A token canceled when the caller cancels the attempt, or a disconnect is requested after it began.</param>
+    /// <param name="cancellationToken">A token canceled when the caller cancels the attempt, or a disconnect is requested after it began, or the transport is disposed.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     private async Task EstablishSessionAsync(string connectionString, CancellationToken disconnectRequestedToken, CancellationToken cancellationToken)
     {
