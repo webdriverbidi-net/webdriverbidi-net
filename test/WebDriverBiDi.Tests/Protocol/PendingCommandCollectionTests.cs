@@ -396,6 +396,28 @@ public class PendingCommandCollectionTests
     }
 
     [Fact]
+    public async Task TestCanClearCommandsExceptThoseSpecified()
+    {
+        Command clearedCommand = new(1, new TestCommandParameters("module.command1"));
+        Command excludedCommand = new(2, new TestCommandParameters("module.command2"));
+        using PendingCommandCollection collection = new();
+        await collection.AddPendingCommandAsync(clearedCommand, TestContext.Current.CancellationToken);
+        await collection.AddPendingCommandAsync(excludedCommand, TestContext.Current.CancellationToken);
+        await collection.CloseAsync();
+
+        collection.ClearExcept(new HashSet<long> { 2 });
+
+        Assert.True(clearedCommand.IsCanceled);
+        Assert.True(collection.TryRemoveCanceledCommand(1, out CanceledCommandInfo? canceledCommand));
+        Assert.Equal(CommandCancellationReason.ConnectionClosed, canceledCommand.Reason);
+        Assert.False(excludedCommand.IsCanceled);
+        Assert.False(collection.TryRemoveCanceledCommand(2, out _));
+        Assert.Equal(1, collection.PendingCommandCount);
+        Assert.True(collection.RemovePendingCommand(2, out Command? removedCommand));
+        Assert.Same(excludedCommand, removedCommand);
+    }
+
+    [Fact]
     public void TestIdIsStableForTheLifetimeOfTheCollection()
     {
         using PendingCommandCollection collection = new();

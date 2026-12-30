@@ -228,6 +228,19 @@ public class PendingCommandCollection : IDisposable
     /// </exception>
     public virtual void Clear()
     {
+        this.ClearExcept(new HashSet<long>());
+    }
+
+    /// <summary>
+    /// Clears the collection of the commands other than those specified, which stay pending. Each cleared
+    /// command is canceled and remembered as described in <see cref="Clear"/>.
+    /// </summary>
+    /// <param name="excludedCommandIds">The IDs of the commands to leave pending.</param>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown if the collection has not been closed to the addition of new commands.
+    /// </exception>
+    public virtual void ClearExcept(ISet<long> excludedCommandIds)
+    {
         if (this.IsAcceptingCommands)
         {
             throw new InvalidOperationException($"Cannot clear the collection while it can accept new incoming commands; close it with {nameof(this.CloseAsync)} first");
@@ -235,11 +248,13 @@ public class PendingCommandCollection : IDisposable
 
         foreach (Command pendingCommand in this.pendingCommands.Values)
         {
-            pendingCommand.Cancel();
-            this.TrackCanceledCommand(pendingCommand, CommandCancellationReason.ConnectionClosed);
+            if (!excludedCommandIds.Contains(pendingCommand.CommandId))
+            {
+                pendingCommand.Cancel();
+                this.TrackCanceledCommand(pendingCommand, CommandCancellationReason.ConnectionClosed);
+                this.pendingCommands.TryRemove(pendingCommand.CommandId, out _);
+            }
         }
-
-        this.pendingCommands.Clear();
     }
 
     /// <summary>
