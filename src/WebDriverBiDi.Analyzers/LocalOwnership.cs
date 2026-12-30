@@ -21,7 +21,7 @@ internal static class LocalOwnership
     /// <summary>
     /// Determines whether a local is disposed in its scope: by a disposal method called on it, or handed as a method
     /// group to code that takes over calling it (passed, returned, stored in a field, subscribed to an event), or by a
-    /// classic <c>using (local)</c> statement.
+    /// classic <c>using (local)</c> statement, whose resource may be <c>local as IDisposable</c>.
     /// </summary>
     /// <param name="scopeNodes">The nodes of the local's scope.</param>
     /// <param name="variableName">The local's name.</param>
@@ -38,7 +38,7 @@ internal static class LocalOwnership
             MemberAccessExpressionSyntax memberAccess => IsDisposalOf(memberAccess, memberAccess.Name, variableName, disposalMethodNames)
                 && (memberAccess.Parent is InvocationExpressionSyntax || IsMethodGroupHandedOn(memberAccess, scopeNodes)),
             MemberBindingExpressionSyntax memberBinding => IsDisposalOf(memberBinding, memberBinding.Name, variableName, disposalMethodNames),
-            UsingStatementSyntax usingStatement => usingStatement.Expression is { } resource && AnalyzerSymbolHelpers.Unwrap(resource) is IdentifierNameSyntax identifier && identifier.Identifier.ValueText == variableName,
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText == variableName && AnalyzerSymbolHelpers.PeelValueWrappers(identifier, out _).Parent is UsingStatementSyntax,
             _ => false,
         });
     }

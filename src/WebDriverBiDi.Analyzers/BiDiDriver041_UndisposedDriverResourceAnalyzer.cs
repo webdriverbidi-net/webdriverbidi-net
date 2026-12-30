@@ -71,6 +71,7 @@ public class BiDiDriver041_UndisposedDriverResourceAnalyzer : DiagnosticAnalyzer
         if (assignment.Left is IdentifierNameSyntax target
             && AnalyzerSymbolHelpers.Unwrap(assignment.Right) is BaseObjectCreationExpressionSyntax creation
             && !LocalOwnership.IsUsingResource(assignment)
+            && !AnalyzerSymbolHelpers.IsHandedToOtherCode(assignment, argument => IsOwnershipTransfer(argument, context.SemanticModel))
             && context.SemanticModel.GetSymbolInfo(target).Symbol is ILocalSymbol local
             && local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax variable)
         {
@@ -110,13 +111,19 @@ public class BiDiDriver041_UndisposedDriverResourceAnalyzer : DiagnosticAnalyzer
         SyntaxNode[] scopeNodes = AnalyzerSymbolHelpers.GetLocalScopeDescendantNodes(variable).ToArray();
         if (LocalOwnership.IsDisposed(scopeNodes, variableName, DisposalMethodNames)
             || LocalOwnership.IsDisposedThroughConfigureAwait(scopeNodes, variableName)
-            || LocalOwnership.IsHandedOff(scopeNodes, variableName, argument => !AnalyzerSymbolHelpers.IsModuleConstructionArgument(argument, context.SemanticModel))
+            || LocalOwnership.IsHandedOff(scopeNodes, variableName, argument => IsOwnershipTransfer(argument, context.SemanticModel))
             || LocalOwnership.IsReceiverOfNonLibraryMethod(scopeNodes, variableName, context.SemanticModel))
         {
             return;
         }
 
         context.ReportDiagnostic(Diagnostic.Create(Rule, location, resourceTypeName, variableName));
+    }
+
+    private static bool IsOwnershipTransfer(ArgumentSyntax argument, SemanticModel semanticModel)
+    {
+        // A module keeps the driver it is constructed with, but never disposes it.
+        return !AnalyzerSymbolHelpers.IsModuleConstructionArgument(argument, semanticModel);
     }
 
     /// <summary>

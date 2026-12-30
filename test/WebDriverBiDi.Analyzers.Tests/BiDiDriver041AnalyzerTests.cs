@@ -678,4 +678,96 @@ public class BiDiDriver041AnalyzerTests
             }
             """;
     }
+
+    /// <summary>
+    /// Tests that a driver that reaches another owner is not reported, however it is handed on.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("BiDiDriver? driver = new(); await using (driver as IAsyncDisposable) { }")]
+    [InlineData("BiDiDriver? driver = new(); await using (flag ? driver : other) { }")]
+    [InlineData("BiDiDriver? driver = new(); switch (driver) { case IAsyncDisposable disposable: await disposable.DisposeAsync(); break; }")]
+    [InlineData("BiDiDriver? driver = new(); Reference(ref driver);")]
+    [InlineData("BiDiDriver? driver; this.kept = driver = new BiDiDriver();")]
+    [InlineData("BiDiDriver? driver; return driver = new BiDiDriver();")]
+    [InlineData("BiDiDriver? driver; Use(driver = new BiDiDriver());")]
+    public async Task DriverHandedOnInAnotherForm_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private BiDiDriver? kept;
+
+                    private static void Reference(ref BiDiDriver? value) { ref BiDiDriver? alias = ref value; alias = null; }
+
+                    private static void Use(object? value) { }
+
+                    public async Task<object?> TestMethod(BiDiDriver? other, bool flag)
+                    {
+                        {{statement}}
+                        return null;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver041_UndisposedDriverResourceAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that inspecting a driver, or constructing a module with it, does not hand the driver on.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("BiDiDriver? {|#0:driver|} = new(); await Task.Yield(); switch (driver) { case null: break; default: break; }")]
+    [InlineData("BiDiDriver? driver; {|#0:driver|} = new BiDiDriver(); await Task.Yield();")]
+    [InlineData("BiDiDriver? driver; _ = new CustomModule({|#0:driver|} = new BiDiDriver()); await Task.Yield();")]
+    public async Task DriverMerelyInspectedOrGivenToModule_ReportsDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class CustomModule : Module
+                {
+                    public CustomModule(IBiDiModuleHost driver) : base(driver) { }
+                    public override string ModuleName => "custom";
+                }
+
+                public class TestClass
+                {
+                    private BiDiDriver? kept;
+
+                    private static void Reference(ref BiDiDriver? value) { ref BiDiDriver? alias = ref value; alias = null; }
+
+                    private static void Use(object? value) { }
+
+                    public async Task<object?> TestMethod(BiDiDriver? other, bool flag)
+                    {
+                        {{statement}}
+                        return null;
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver041_UndisposedDriverResourceAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("BiDiDriver", "driver");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver041_UndisposedDriverResourceAnalyzer>(testCode, expected);
+    }
 }
