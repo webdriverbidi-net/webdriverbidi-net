@@ -96,7 +96,7 @@ internal sealed class EventLogState : IReadOnlyList<KeyValuePair<string, object?
 
                 if (property.Value != null)
                 {
-                    parts.Add($"{property.Key}={property.Value}");
+                    parts.Add($"{property.Key}={FormatTemplateValue(property.Value)}");
                 }
             }
 

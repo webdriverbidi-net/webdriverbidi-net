@@ -1,6 +1,7 @@
 namespace WebDriverBiDi.Logging;
 
 using System.Diagnostics.Tracing;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
@@ -455,6 +456,25 @@ public class WebDriverBiDiEventSourceLoggerTests
         Dictionary<string, object?> state = GetState(entry);
         Assert.False(state.ContainsKey("{OriginalFormat}"));
         Assert.Equal("PayloadlessEvent", entry.Message);
+    }
+
+    [Fact]
+    public void OnEventWritten_WhenEventHasNoTemplate_FormatsValuesIndependentlyOfTheCurrentCulture()
+    {
+        TestLogger fakeLogger = new();
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+            using WebDriverBiDiEventSourceLogger eventSourceLogger = new(fakeLogger, EventLevel.Verbose);
+            WebDriverBiDiEventSource.RaiseEvent.Write("UntemplatedEvent", new { Ratio = 1.5 });
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+
+        Assert.Equal("UntemplatedEvent, Ratio=1.5", GetLastEntryForEvent(fakeLogger, "UntemplatedEvent").Message);
     }
 
     [Fact]
