@@ -2867,6 +2867,53 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TestRemoteCloseDuringBlockedSendIsReportedWhenItCannotBeAcknowledged()
+    {
+        // A send the remote end is not reading holds the socket, so the answer to the remote end's Close frame
+        // cannot be sent. Holding the write stands in for the full network buffer.
+        await using Server server = this.CreateServer();
+        await server.StartAsync();
+
+        HeldWriteStream? transportStream = null;
+        TaskCompletionSource remoteDisconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<LogMessageEventArgs> warnings = [];
+        TestTimeProvider timeProvider = new();
+        TestWebSocketConnection connection = new(timeProvider)
+        {
+            BypassStart = false,
+            BypassStop = false,
+            ConfigureClientWebSocket = socket => socket.Options.KeepAliveInterval = Timeout.InfiniteTimeSpan,
+            NetworkStreamWrapper = stream => transportStream = new HeldWriteStream(stream),
+            BypassDataSend = false,
+        };
+        connection.OnRemoteDisconnected.AddObserver(e => remoteDisconnected.TrySetResult());
+        connection.OnLogMessage.AddObserver(e =>
+        {
+            if (e.Level == WebDriverBiDiLogLevel.Warn)
+            {
+                warnings.Add(e with { });
+            }
+        });
+
+        await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
+        string registeredConnectionId = this.WaitForServerToRegisterConnection();
+        Assert.NotNull(transportStream);
+        transportStream.HoldNextWrite();
+        Task sendTask = connection.SendDataAsync("unread"u8.ToArray(), TestContext.Current.CancellationToken);
+        await transportStream.HeldWriteSent.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        await server.DisconnectAsync(registeredConnectionId);
+        await timeProvider.AdvanceUntilCompletedAsync(remoteDisconnected.Task, connection.ShutdownTimeout, TestContext.Current.CancellationToken);
+
+        Assert.False(connection.IsActive);
+        Assert.StartsWith("Could not acknowledge the Close frame", Assert.Single(warnings).Message, StringComparison.Ordinal);
+
+        transportStream.ReleaseHeldWrite();
+        await Record.ExceptionAsync(async () => await sendTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+        await connection.DisposeAsync();
+    }
+
+    [Fact]
     public async Task TestStopCompletesWhenTheCloseFrameCannotBeSent()
     {
         // The Close frame fails to send when the remote end has gone before the receive loop has noticed. The close
