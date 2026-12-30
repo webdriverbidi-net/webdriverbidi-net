@@ -43,7 +43,7 @@ public class TransportTests
         _ = await transport.SendCommandAsync(command, TestContext.Current.CancellationToken);
 
         Dictionary<string, object?> dataValue = JObject.Parse(connection.DataSent ?? "").ToParsedDictionary();
-        Assert.Equivalent(expected, dataValue);
+        Assert.Equivalent(expected, dataValue, strict: true);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public class TransportTests
         _ = await transport.SendCommandAsync(command, TestContext.Current.CancellationToken);
 
         Dictionary<string, object?> dataValue = JObject.Parse(connection.DataSent ?? "").ToParsedDictionary();
-        Assert.Equivalent(expected, dataValue);
+        Assert.Equivalent(expected, dataValue, strict: true);
     }
 
     [Fact]
@@ -2187,7 +2187,7 @@ public class TransportTests
         _ = await transport.SendCommandAsync(command, TestContext.Current.CancellationToken);
 
         Dictionary<string, object?> dataValue = JObject.Parse(connection.DataSent ?? "").ToParsedDictionary();
-        Assert.Equivalent(expected, dataValue);
+        Assert.Equivalent(expected, dataValue, strict: true);
         await transport.DisconnectAsync(TestContext.Current.CancellationToken);
 
         // Command IDs continue across the reconnect rather than restarting.
@@ -2196,7 +2196,7 @@ public class TransportTests
 
         expected["id"] = 2;
         dataValue = JObject.Parse(connection.DataSent ?? "").ToParsedDictionary();
-        Assert.Equivalent(expected, dataValue);
+        Assert.Equivalent(expected, dataValue, strict: true);
         await transport.DisconnectAsync(TestContext.Current.CancellationToken);
     }
 
@@ -2961,7 +2961,7 @@ public class TransportTests
         _ = await transport.SendCommandAsync(commandParameters, TestContext.Current.CancellationToken);
 
         Dictionary<string, object?> dataValue = JObject.Parse(connection.DataSent ?? "").ToParsedDictionary();
-        Assert.Equivalent(expected, dataValue);
+        Assert.Equivalent(expected, dataValue, strict: true);
     }
 
     [Fact]
