@@ -380,20 +380,19 @@ public class PipeConnection : Connection
 
                 // Process the received data, looking for null terminators
                 int startIndex = 0;
-                for (int i = 0; i < bytesRead; i++)
+                int length = readArray.AsSpan(0, bytesRead).IndexOf((byte)0);
+                while (length >= 0)
                 {
-                    if (readArray[i] == 0)
-                    {
-                        // Found a null terminator; the bytes accumulated since the previous one
-                        // complete a message, and the terminator itself is not part of it. A message
-                        // contained entirely in this read is copied exactly once, from the read
-                        // buffer into the accumulator's pooled memory. A zero-length message (two
-                        // adjacent terminators) leaves the accumulator empty, and notifying with an
-                        // empty accumulator delivers nothing, so no guard is needed here.
-                        messageBuffer.Append(readArray.AsSpan(startIndex, i - startIndex));
-                        await this.NotifyDataReceivedObserverAsync(messageBuffer).ConfigureAwait(false);
-                        startIndex = i + 1;
-                    }
+                    // Found a null terminator; the bytes accumulated since the previous one
+                    // complete a message, and the terminator itself is not part of it. A message
+                    // contained entirely in this read is copied exactly once, from the read
+                    // buffer into the accumulator's pooled memory. A zero-length message (two
+                    // adjacent terminators) leaves the accumulator empty, and notifying with an
+                    // empty accumulator delivers nothing, so no guard is needed here.
+                    messageBuffer.Append(readArray.AsSpan(startIndex, length));
+                    await this.NotifyDataReceivedObserverAsync(messageBuffer).ConfigureAwait(false);
+                    startIndex += length + 1;
+                    length = readArray.AsSpan(startIndex, bytesRead - startIndex).IndexOf((byte)0);
                 }
 
                 // If there's remaining data after the last null terminator (or no null found), buffer it
