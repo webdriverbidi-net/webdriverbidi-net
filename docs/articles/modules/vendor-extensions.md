@@ -65,7 +65,7 @@ To find elements by role or name, prefer the standard `AccessibilityLocator`, wh
 
 ## Debugging Scripts
 
-`DebuggingModule`, in the `WebDriverBiDi.Firefox.Debugging` namespace, pauses scripts in Firefox and inspects them. Enable the debugger first; Firefox rejects the other commands until you do. A script then pauses at each breakpoint and at each `debugger;` statement. The first line of a script is line 1.
+`DebuggingModule`, in the `WebDriverBiDi.Firefox.Debugging` namespace, pauses scripts in Firefox and inspects them. Enable the debugger first. Until you do, Firefox rejects `ListScriptsAsync` and `GetScriptSourceAsync`, and accepts a breakpoint without ever pausing at it. A script then pauses at each breakpoint and at each `debugger;` statement. The first line of a script is line 1, and its first column is column 1. `RemoveBreakpointAsync` removes a breakpoint.
 
 [!code-csharp[Debug Script](../../code/modules/VendorExtensionsSamples.cs#DebugScript)]
 
