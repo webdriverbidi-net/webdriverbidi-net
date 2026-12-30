@@ -899,7 +899,10 @@ internal static class AnalyzerSymbolHelpers
     /// read <c>driver!.StartAsync()</c> as it reads <c>driver.StartAsync()</c>. A call made through a null-conditional
     /// access happens only when the receiver is not null, which is also the only case in which a later call on it
     /// can succeed, so it is read as happening. A member binding (<c>.StartAsync</c> in <c>driver?.StartAsync</c>)
-    /// takes its receiver from the nearest enclosing conditional access whose non-null branch contains it.
+    /// takes its receiver from the nearest enclosing conditional access whose non-null branch contains it. The driver's
+    /// <c>GetModule&lt;T&gt;</c>, which is how a custom module is reached, counts as one member access, as reading a
+    /// module property does: <c>driver.GetModule&lt;CustomModule&gt;("custom").SendAsync</c> is two from
+    /// <c>driver</c>.
     /// </remarks>
     internal static IdentifierNameSyntax? GetMemberChainRoot(ExpressionSyntax expression, out int memberDepth)
     {
@@ -928,6 +931,9 @@ internal static class AnalyzerSymbolHelpers
                     break;
                 case PostfixUnaryExpressionSyntax postfix:
                     current = postfix.Operand;
+                    break;
+                case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name: GenericNameSyntax { Identifier.ValueText: "GetModule" } } or MemberBindingExpressionSyntax { Name: GenericNameSyntax { Identifier.ValueText: "GetModule" } } } getModule:
+                    current = getModule.Expression;
                     break;
                 case IdentifierNameSyntax identifier when memberDepth > 0:
                     return identifier;
@@ -1474,7 +1480,7 @@ internal static class AnalyzerSymbolHelpers
         }
 
         // The initializer has to read a member of a local driver: `driver.BrowsingContext`, or
-        // `driver!.BrowsingContext` through a wrapped receiver. A field's driver may share a tracked local's name.
+        // `driver!.BrowsingContext` through a wrapped receiver, or `driver.GetModule<CustomModule>("custom")`. A field's driver may share a tracked local's name.
         if (GetMemberChainRoot(declarator.Initializer.Value, out int memberDepth) is not IdentifierNameSyntax driverIdentifier
             || memberDepth != 1
             || semanticModel.GetSymbolInfo(driverIdentifier).Symbol is not ILocalSymbol driver

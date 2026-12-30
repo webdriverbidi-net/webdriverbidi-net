@@ -602,7 +602,7 @@ internal static class CodeFixHelpers
     /// the wrappers a receiver may carry, so <c>driver!.StartAsync</c>, <c>(driver).StartAsync</c>,
     /// <c>((IBiDiDriverLifecycleManager)driver).StartAsync</c> and <c>driver?.StartAsync</c> all root in
     /// <c>driver</c>. A member binding takes its receiver from the nearest enclosing conditional access whose
-    /// non-null branch contains it.
+    /// non-null branch contains it. A module obtained from <c>driver.GetModule&lt;T&gt;(...)</c> roots there too.
     /// </remarks>
     internal static string? GetRootIdentifierName(ExpressionSyntax expression)
     {
@@ -650,6 +650,9 @@ internal static class CodeFixHelpers
                     break;
                 case PostfixUnaryExpressionSyntax postfix:
                     current = postfix.Operand;
+                    break;
+                case InvocationExpressionSyntax getModule when getModule.Expression.ChildNodes().LastOrDefault() is GenericNameSyntax { Identifier.ValueText: "GetModule" }:
+                    current = getModule.Expression;
                     break;
                 default:
                     return (current as IdentifierNameSyntax)?.Identifier.ValueText;

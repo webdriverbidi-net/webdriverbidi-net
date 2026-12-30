@@ -1340,6 +1340,7 @@ public class BiDiDriver001CodeFixProviderTests
     [InlineData("int? count = 0; await driver.StartAsync(url); Console.WriteLine(count); driver.RegisterModule(new CustomModule(driver, count));")]
     [InlineData("Task start = driver.StartAsync(url); driver.RegisterModule(new CustomModule(driver, url)); await start;")]
     [InlineData("using CancellationTokenSource source = new(); await driver.StartAsync(url, source.Token); driver.RegisterModule(new CustomModule(driver, source));")]
+    [InlineData("using CancellationTokenSource source = new(); await driver.StartAsync(url); await driver.GetModule<SessionModule>(\"session\").StatusAsync(null, null, source.Token); driver.RegisterModule(new CustomModule(driver, source));")]
     public async Task RegistrationMovedPastReads_OffersCodeFix(string statements)
     {
         (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(CreateCustomModuleSource(statements), referenceWebDriverBiDi: true);
@@ -1356,6 +1357,7 @@ public class BiDiDriver001CodeFixProviderTests
             using System.Threading;
             using System.Threading.Tasks;
             using WebDriverBiDi;
+            using WebDriverBiDi.Session;
 
             public class TestClass
             {

@@ -1565,4 +1565,49 @@ public class BiDiDriver009CodeFixProviderTests
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
         Assert.Contains($"await driver.StartAsync(url, source.Token);\n        {statement}", fixedText.ReplaceLineEndings("\n"));
     }
+
+    /// <summary>
+    /// Tests that a command on a module obtained from the driver by name moves after the start.
+    /// </summary>
+    /// <param name="command">The command.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await driver.GetModule<CustomModule>(\"custom\").DoAsync();")]
+    [InlineData("await (driver?.GetModule<CustomModule>(\"custom\").DoAsync())!;")]
+    public async Task CommandOnModuleFromGetModule_CodeFixMovesAfterStartAsync(string command)
+    {
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(CreateGetModuleSource($"{command}\n        await driver.StartAsync(url);"), referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains($"await driver.StartAsync(url);\n        {command}", fixedText.ReplaceLineEndings("\n"));
+    }
+
+    private static string CreateGetModuleSource(string statements)
+    {
+        return $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task TestMethod(string url)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    {{statements}}
+                }
+
+                private static T GetModule<T>(string name) => default!;
+            }
+
+            public class CustomModule : Module
+            {
+                public CustomModule(IBiDiModuleHost driver) : base(driver) { }
+
+                public override string ModuleName => "custom";
+
+                public Task<StatusCommandResult> DoAsync() => this.Driver.ExecuteCommandAsync(new StatusCommandParameters());
+            }
+            """;
+    }
 }

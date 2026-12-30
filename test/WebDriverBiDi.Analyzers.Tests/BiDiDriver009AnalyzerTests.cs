@@ -5020,4 +5020,54 @@ public class BiDiDriver009AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>
+    /// Tests that a command on a module obtained from the driver by name is judged as one on a module property is.
+    /// </summary>
+    /// <param name="statements">The statements, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await {|#0:driver.GetModule<CustomModule>(\"custom\").DoAsync()|}; await driver.StartAsync(url);")]
+    [InlineData("await {|#0:driver!.GetModule<CustomModule>(\"custom\").DoAsync()|}; await driver.StartAsync(url);")]
+    [InlineData("await (driver?{|#0:.GetModule<CustomModule>(\"custom\").DoAsync()|} ?? Task.FromResult<StatusCommandResult>(null!)); await driver!.StartAsync(url);")]
+    [InlineData("CustomModule custom = driver.GetModule<CustomModule>(\"custom\"); await {|#0:custom.DoAsync()|}; await driver.StartAsync(url);")]
+    [InlineData("await driver.StartAsync(url); await driver.GetModule<CustomModule>(\"custom\").DoAsync();")]
+    [InlineData("await TestClass.GetModule<CustomModule>(\"custom\").DoAsync(); await GetModule<CustomModule>(\"custom\").DoAsync(); await driver.StartAsync(url);")]
+    public async Task CommandOnModuleFromGetModule_ReportedOnlyBeforeStart(string statements)
+    {
+        DiagnosticResult[] expected = statements.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("DoAsync")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(CreateGetModuleSource(statements), expected);
+    }
+
+    private static string CreateGetModuleSource(string statements)
+    {
+        return $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task TestMethod(string url)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    {{statements}}
+                }
+
+                private static T GetModule<T>(string name) => default!;
+            }
+
+            public class CustomModule : Module
+            {
+                public CustomModule(IBiDiModuleHost driver) : base(driver) { }
+
+                public override string ModuleName => "custom";
+
+                public Task<StatusCommandResult> DoAsync() => this.Driver.ExecuteCommandAsync(new StatusCommandParameters());
+            }
+            """;
+    }
 }
