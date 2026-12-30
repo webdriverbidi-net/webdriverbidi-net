@@ -5,8 +5,6 @@
 
 namespace WebDriverBiDi.Client.Network;
 
-using WebDriverBiDi.Network;
-
 /// <summary>
 /// Settings for a <see cref="NetworkTrafficMonitor"/>, read when monitoring starts; changes made after
 /// that do not affect the monitoring in progress.
