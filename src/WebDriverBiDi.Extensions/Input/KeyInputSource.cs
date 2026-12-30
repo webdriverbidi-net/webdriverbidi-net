@@ -29,6 +29,7 @@ public class KeyInputSource : InputSource
     /// </summary>
     /// <param name="key">The key: a single character or grapheme, such as "a" or "é", or a special key from <see cref="Keys"/>.</param>
     /// <returns>The action.</returns>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="key"/> is null or empty.</exception>
     public InputAction CreateKeyDown(string key)
     {
         return new InputAction(this.SourceId, new KeyDownAction(key));
@@ -39,6 +40,7 @@ public class KeyInputSource : InputSource
     /// </summary>
     /// <param name="key">The key: a single character or grapheme, such as "a" or "é", or a special key from <see cref="Keys"/>.</param>
     /// <returns>The action.</returns>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="key"/> is null or empty.</exception>
     public InputAction CreateKeyUp(string key)
     {
         return new InputAction(this.SourceId, new KeyUpAction(key));

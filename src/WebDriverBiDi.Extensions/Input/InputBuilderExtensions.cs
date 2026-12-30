@@ -72,12 +72,15 @@ public static class InputBuilderExtensions
         /// </summary>
         /// <param name="keys">The keys, each a single character or a special key from <see cref="Keys"/>.</param>
         /// <returns>The builder, for chaining.</returns>
+        /// <exception cref="ArgumentException">Thrown if a key is null or empty; no action is then added.</exception>
         public InputBuilder AddKeyChordAction(params string[] keys)
         {
             KeyInputSource keyboard = builder.DefaultKeyInputSource;
-            foreach (string key in keys)
+
+            // Every press is created before any is added, so a rejected key does not leave earlier ones held down.
+            foreach (InputAction press in Array.ConvertAll(keys, keyboard.CreateKeyDown))
             {
-                builder.AddAction(keyboard.CreateKeyDown(key));
+                builder.AddAction(press);
             }
 
             for (int index = keys.Length - 1; index >= 0; index--)

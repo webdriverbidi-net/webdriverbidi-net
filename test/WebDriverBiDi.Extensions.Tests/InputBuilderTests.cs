@@ -274,6 +274,16 @@ public class InputBuilderTests
     }
 
     [Fact]
+    public void ChordWithAnInvalidKeyAddsNothing()
+    {
+        InputBuilder builder = new();
+
+        Assert.Throws<ArgumentException>(() => builder.AddKeyChordAction(Keys.Control, string.Empty));
+
+        Assert.Empty(((KeySourceActions)Assert.Single(builder.Build())).Actions);
+    }
+
+    [Fact]
     public async Task ClickHelpersPressTheRequestedButton()
     {
         InputBuilder builder = new();
