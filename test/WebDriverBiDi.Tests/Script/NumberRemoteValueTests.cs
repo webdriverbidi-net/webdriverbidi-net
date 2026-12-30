@@ -1,5 +1,6 @@
 namespace WebDriverBiDi.Script;
 
+using System.Globalization;
 using System.Text.Json;
 
 public class NumberRemoteValueTests
@@ -134,7 +135,7 @@ public class NumberRemoteValueTests
         string json = $$"""
                       {
                         "type": "number",
-                        "value": {{value}}
+                        "value": {{value.ToString(CultureInfo.InvariantCulture)}}
                       }
                       """;
 
@@ -154,7 +155,7 @@ public class NumberRemoteValueTests
         string json = $$"""
                       {
                         "type": "number",
-                        "value": {{value}}
+                        "value": {{value.ToString(CultureInfo.InvariantCulture)}}
                       }
                       """;
 
