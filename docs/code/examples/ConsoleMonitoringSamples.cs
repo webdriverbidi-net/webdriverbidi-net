@@ -35,11 +35,17 @@ public static class ConsoleMonitoringSamples
             await driver.StartAsync(webSocketUrl);
             Console.WriteLine("Connected to browser");
 
-            // Set up console monitoring
+            // Set up console monitoring, and note when the last message has arrived
+            TaskCompletionSource lastMessageReceived =
+                new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             driver.Log.OnEntryAdded.AddObserver((EntryAddedEventArgs e) =>
             {
                 string timestamp = e.Timestamp.ToString("HH:mm:ss.fff");
                 Console.WriteLine($"[{timestamp}] [{e.Level}] {e.Text}");
+                if (e.Text == "Debug message")
+                {
+                    lastMessageReceived.TrySetResult();
+                }
             });
 
             // Subscribe to log events
@@ -87,8 +93,8 @@ public static class ConsoleMonitoringSamples
                     new ContextTarget(contextId),
                     false));
 
-            // Wait for logs to arrive
-            await Task.Delay(1000);
+            // Wait for the last message to arrive
+            await lastMessageReceived.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
             Console.WriteLine("\n✓ Console monitoring complete");
             Console.WriteLine("\nPress any key to exit...");

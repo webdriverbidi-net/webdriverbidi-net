@@ -522,7 +522,7 @@ public static class EventObserverSamples
         // Main code continues...
         // Application might exit before handlers finish!
 
-        // ✅ SOLUTION: Use WaitForCapturedTasksCompleteAsync to wait for events and their handlers
+        // ✅ SOLUTION: Capture the handlers' tasks and wait for them
         EventObserver<BeforeRequestSentEventArgs> goodObserver =
             driver.Network.OnBeforeRequestSent.AddObserver(
                 async (e) =>
@@ -536,8 +536,9 @@ public static class EventObserverSamples
         goodObserver.StartCapturingTasks();
         await driver.BrowsingContext.NavigateAsync(navParams);
 
-        // Waits for 5 events to occur AND all their handlers to complete
-        bool occurred = await goodObserver.WaitForCapturedTasksCompleteAsync(5, TimeSpan.FromSeconds(10));
+        // How many requests a page makes is not known in advance, so wait for the handlers of those it made.
+        // When you do know how many events to expect, use WaitForCapturedTasksCompleteAsync instead.
+        await Task.WhenAll(goodObserver.GetCapturedTasks());
         goodObserver.StopCapturingTasks();
         #endregion
     }

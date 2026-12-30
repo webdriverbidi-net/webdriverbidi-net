@@ -357,7 +357,8 @@ public static class PreloadScriptSamples
                 const originalFetch = window.fetch;
                 
                 window.fetch = async function(...args) {
-                    const url = args[0];
+                    // The first argument can be a string, a URL or a Request; always send a string
+                    const url = args[0] instanceof Request ? args[0].url : String(args[0]);
                     channel({
                         type: 'fetch',
                         url: url,
