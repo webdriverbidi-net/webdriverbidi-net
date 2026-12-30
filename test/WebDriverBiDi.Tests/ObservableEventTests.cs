@@ -478,9 +478,11 @@ public class ObservableEventTests
             handlerCompleted = true;
         });
 
-        await testEventSource.RaiseTestEventAsync("myValue");
-
+        // Checked before this thread is given up by an await, after which it could itself run a handler that
+        // had been queued to the thread pool.
+        Task notifyTask = testEventSource.RaiseTestEventAsync("myValue");
         Assert.True(handlerCompleted);
         Assert.Equal(notifyingThreadId, handlerThreadId);
+        await notifyTask;
     }
 }

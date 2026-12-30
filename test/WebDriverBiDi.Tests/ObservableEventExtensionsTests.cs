@@ -121,6 +121,22 @@ public class ObservableEventExtensionsTests
     }
 
     [Fact]
+    public async Task TestSubscriptionIsRemovedFromTheEventWhenOnNextThrows()
+    {
+        TestWebDriverBiDiEventSource testEventSource = new();
+        IObservable<TestObservableEventArgs> observable = testEventSource.TestObservableEvent.ToObservable();
+        IDisposable subscription = observable.Subscribe(new DelegateObserver<TestObservableEventArgs>(
+            onNext: _ => throw new InvalidOperationException("observer failure"),
+            onError: _ => { }));
+        Assert.Equal(1, testEventSource.TestObservableEvent.CurrentObserverCount);
+
+        await testEventSource.RaiseTestEventAsync("value");
+        await Assert.IsType<ObservableEventSubscription<TestObservableEventArgs>>(subscription).CompletionTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, testEventSource.TestObservableEvent.CurrentObserverCount);
+    }
+
+    [Fact]
     public async Task TestOnErrorNotCalledWhenOnCompletedThrows()
     {
         TestWebDriverBiDiEventSource testEventSource = new();

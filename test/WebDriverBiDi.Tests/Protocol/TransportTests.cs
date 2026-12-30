@@ -7113,6 +7113,31 @@ public class TransportTests
     }
 
     [Fact]
+    public async Task TestObserverFaultOnConnectionLossEventsIsReported()
+    {
+        TestWebSocketConnection connection = new();
+        await using Transport transport = new(connection);
+        TaskCompletionSource<EventObserverErrorInfo> errorEventFailure = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<EventObserverErrorInfo> disconnectEventFailure = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.OnEventHandlerErrorOccurred.AddObserver(e =>
+        {
+            TaskCompletionSource<EventObserverErrorInfo> failure = e.ErrorInfo.ObservableEventName == connection.OnConnectionError.EventName ? errorEventFailure : disconnectEventFailure;
+            failure.TrySetResult(e.ErrorInfo);
+        });
+        EventObserver<ConnectionErrorEventArgs> errorObserver = connection.OnConnectionError.AddObserver(e => throw new InvalidOperationException("error observer failure"));
+        EventObserver<ConnectionDisconnectedEventArgs> disconnectObserver = connection.OnRemoteDisconnected.AddObserver(e => throw new InvalidOperationException("disconnect observer failure"));
+
+        await connection.RaiseConnectionErrorEventAsync(new WebDriverBiDiConnectionException("connection error"));
+        await connection.RaiseRemoteDisconnectedEventAsync();
+
+        EventObserverErrorInfo errorInfo = await errorEventFailure.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.Equal(errorObserver.Id, errorInfo.ObserverId);
+        errorInfo = await disconnectEventFailure.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.Equal(disconnectObserver.Id, errorInfo.ObserverId);
+        Assert.Equal(connection.OnRemoteDisconnected.EventName, errorInfo.ObservableEventName);
+    }
+
+    [Fact]
     public async Task TestAsynchronousObserverFaultOnConnectionEventIsReportedForObserverAddedBeforeTransport()
     {
         // The reporter is installed by the Transport constructor, which can run after a caller has

@@ -174,6 +174,24 @@ public class EventObserverTests
     }
 
     [Fact]
+    public async Task TestWaitThatWasNeverAbleToReadDoesNotKeepTheCaptureOpen()
+    {
+        TestWebDriverBiDiEventSource testEventSource = new();
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
+        observer.StartCapturingTasks();
+        using CancellationTokenSource canceledTokenSource = new();
+        canceledTokenSource.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await observer.WaitForCapturedTasksAsync(1, Timeout.InfiniteTimeSpan, canceledTokenSource.Token));
+
+        await testEventSource.RaiseTestEventAsync("myValue");
+        Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        // The wait that was fulfilled is the only one left, so it ends the capture.
+        _ = Assert.Single(tasks);
+        Assert.False(observer.IsCapturing);
+    }
+
+    [Fact]
     public async Task TestGetCapturedTasksWithWithoutStartCaptureReturnsEmptyArray()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -202,6 +220,26 @@ public class EventObserverTests
         await testEventSource.RaiseTestEventAsync("myValue1");
         await testEventSource.RaiseTestEventAsync("myValue2");
         Task[] tasks = observer.GetCapturedTasks();
+        Assert.Equal(2, tasks.Length);
+        observer.StopCapturingTasks();
+    }
+
+    [Fact]
+    public async Task TestGetCapturedTasksCanBeCalledRepeatedlyDuringACapture()
+    {
+        TestWebDriverBiDiEventSource testEventSource = new();
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
+        observer.StartCapturingTasks();
+        await testEventSource.RaiseTestEventAsync("myValue1");
+        _ = Assert.Single(observer.GetCapturedTasks());
+
+        await testEventSource.RaiseTestEventAsync("myValue2");
+        await testEventSource.RaiseTestEventAsync("myValue3");
+
+        // Run on another thread, so that a first call that never released the capture buffer fails this test
+        // instead of blocking it.
+        Task[] tasks = await Task.Run(observer.GetCapturedTasks, TestContext.Current.CancellationToken).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
         Assert.Equal(2, tasks.Length);
         observer.StopCapturingTasks();
     }
@@ -433,6 +471,39 @@ public class EventObserverTests
         Task<bool> waitTask = observer.WaitForCapturedTasksCompleteAsync(1, timeout, TestContext.Current.CancellationToken);
         fakeTimeProvider.Advance(timeout + TimeSpan.FromMilliseconds(1));
         Assert.False(await waitTask);
+
+        InvalidOperationException fault = new("Simulated late handler failure");
+        handlerResult.SetException(fault);
+
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.Same(fault, errorInfo.Exception);
+    }
+
+    [Fact]
+    public async Task TestFaultOfHandlerStillRunningWhenTimeExpiredDuringCaptureIsReported()
+    {
+        // The clock advances past the timeout between the two times the wait reads it, so no time is left for the
+        // handler once its task has been captured.
+        TimeSpan timeout = TimeSpan.FromSeconds(1);
+        FakeTimeProvider fakeTimeProvider = new()
+        {
+            AutoAdvanceAmount = timeout + TimeSpan.FromMilliseconds(1)
+        };
+        TestWebDriverBiDiEventSource testEventSource = new(fakeTimeProvider);
+        TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reported.TrySetResult(errorInfo);
+            return Task.CompletedTask;
+        });
+        TaskCompletionSource handlerResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+            e => handlerResult.Task,
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+        await testEventSource.RaiseTestEventAsync("myValue1");
+
+        Assert.False(await observer.WaitForCapturedTasksCompleteAsync(1, timeout, TestContext.Current.CancellationToken));
 
         InvalidOperationException fault = new("Simulated late handler failure");
         handlerResult.SetException(fault);
