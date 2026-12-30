@@ -2070,4 +2070,68 @@ public class BiDiDriver017AnalyzerTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>
+    /// Tests that where nullable analysis is on, a null-forgiving operator is taken as the author's word that the list
+    /// exists.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task NullableEnabledContext_AddThroughNullForgivingOperator_NoDiagnostic()
+    {
+        string testCode = """
+            #nullable enable
+            using WebDriverBiDi.Network;
+
+            public class TestClass
+            {
+                public void TestMethod(ContinueRequestCommandParameters parameters, Header header)
+                {
+                    parameters.Headers!.Add(header);
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a null-forgiving operator on the list neither hides nor causes a report
+    /// where nullable analysis is off.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task NullableDisabledContext_AddThroughNullForgivingOperator_ReportedOnlyWhereNotAssigned()
+    {
+        string testCode = """
+            #nullable disable
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            public class TestClass
+            {
+                public void TestMethod(Header header)
+                {
+                    ContinueRequestCommandParameters parameters = new ContinueRequestCommandParameters("requestId");
+                    {|#0:parameters.Headers!|}.Add(header);
+
+                    ContinueRequestCommandParameters other = new ContinueRequestCommandParameters("requestId");
+                    other.Headers = new List<Header>();
+                    (other.Headers!).Add(header);
+
+                    ContinueRequestCommandParameters tested = new ContinueRequestCommandParameters("requestId");
+                    if (tested.Headers != null)
+                    {
+                        tested.Headers!.Add(header);
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("Header", "Headers");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode, expected);
+    }
 }
