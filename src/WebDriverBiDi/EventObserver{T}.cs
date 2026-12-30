@@ -642,7 +642,8 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             return aggregateException.InnerExceptions.Count == 1 ? aggregateException.InnerExceptions[0] : aggregateException;
         }
 
-        // A canceled task has no Exception; getting its result throws the exception that canceled it.
+        // The task has already completed, so this cannot block. A canceled task has no Exception;
+        // getting its result throws the exception that canceled it.
         try
         {
             completedTask.GetAwaiter().GetResult();
