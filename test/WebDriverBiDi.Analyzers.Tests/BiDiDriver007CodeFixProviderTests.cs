@@ -1478,7 +1478,7 @@ public class BiDiDriver007CodeFixProviderTests
         (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
 
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
-        Assert.Contains("Thread.Sleep(1);\n\n            // Nothing to wait for.\n            // done\n        }", fixedText);
+        Assert.Contains("Thread.Sleep(1);\n\n            // Nothing to wait for.\n            // done\n        }", fixedText.ReplaceLineEndings("\n"));
     }
 
     /// <summary>
@@ -1512,7 +1512,7 @@ public class BiDiDriver007CodeFixProviderTests
         (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
 
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
-        Assert.Contains("#endregion\n        }", fixedText);
+        Assert.Contains("#endregion\n        }", fixedText.ReplaceLineEndings("\n"));
     }
 
     /// <summary>

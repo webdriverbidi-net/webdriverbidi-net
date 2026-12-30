@@ -336,7 +336,7 @@ public class BiDiDriver003CodeFixProviderTests
         (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer, BiDiDriver003_TypeInfoResolverRegistrationAfterStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
 
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
-        Assert.Contains("await driver.StartAsync(url);\n        await driver.Session.StatusAsync();", fixedText);
+        Assert.Contains("await driver.StartAsync(url);\n        await driver.Session.StatusAsync();", fixedText.ReplaceLineEndings("\n"));
     }
 
     /// <summary>
@@ -369,6 +369,6 @@ public class BiDiDriver003CodeFixProviderTests
         (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer, BiDiDriver003_TypeInfoResolverRegistrationAfterStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
 
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
-        Assert.Contains("await driver.StartAsync(url);\n        Create(kind);", fixedText);
+        Assert.Contains("await driver.StartAsync(url);\n        Create(kind);", fixedText.ReplaceLineEndings("\n"));
     }
 }

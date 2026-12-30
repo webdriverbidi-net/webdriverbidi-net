@@ -1266,7 +1266,7 @@ public class BiDiDriver001CodeFixProviderTests
         (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
 
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
-        Assert.Contains("driver.RegisterModule(new FirstModule(driver, \"first\"));\n        driver.RegisterModule(new FirstModule(driver, \"second\"));\n        await driver.StartAsync(url);", fixedText);
+        Assert.Contains("driver.RegisterModule(new FirstModule(driver, \"first\"));\n        driver.RegisterModule(new FirstModule(driver, \"second\"));\n        await driver.StartAsync(url);", fixedText.ReplaceLineEndings("\n"));
     }
 
     /// <summary>
