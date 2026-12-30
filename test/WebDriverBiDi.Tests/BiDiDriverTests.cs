@@ -2604,17 +2604,19 @@ public class BiDiDriverTests
         // before the transport is marked Connected.
         Task startTask = driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
-        // A concurrent stop finds the transport not Connected and returns without changing its State,
-        // rather than treating a transport that is still connecting as one already torn down.
-        await driver.StopAsync(TestContext.Current.CancellationToken);
+        // A concurrent stop ends the start, and waits for it rather than treating a transport that is
+        // still connecting as one already torn down.
+        Task stopTask = driver.StopAsync(TestContext.Current.CancellationToken);
+        Assert.False(stopTask.IsCompleted);
 
         Assert.ThrowsAny<InvalidOperationException>(() => driver.RegisterModule(new TestProtocolModule(driver, 0, false)));
         Assert.ThrowsAny<InvalidOperationException>(() => driver.RegisterEvent<TestEventArgs>("module.event", (e) => Task.CompletedTask));
 
-        // Releasing the barrier lets the in-flight start complete normally.
         startBarrier.TrySetResult();
-        await startTask;
-        Assert.True(driver.IsStarted);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => startTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+        await stopTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.False(driver.IsStarted);
+        driver.RegisterModule(new TestProtocolModule(driver, 0, false));
     }
 
     [Fact]

@@ -1671,6 +1671,92 @@ public class TransportTests
     }
 
     [Fact]
+    public async Task TestDisconnectWhileConnectingEndsTheAttempt()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource connectReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new()
+        {
+            BypassStart = false,
+
+            // A remote end that never answers.
+            ConnectWebSocketOverride = async (uri, cancellationToken) =>
+            {
+                connectReached.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            },
+        };
+        TestTransport transport = new(connection);
+
+        Task connectTask = transport.ConnectAsync("ws://localhost:5555", testCancellationToken);
+        await connectReached.Task.WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+        await transport.DisconnectAsync(testCancellationToken).WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+        Assert.Equal(TransportState.Disconnected, transport.State);
+
+        OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connectTask.WaitAsync(DeadlockDetectionTimeout, testCancellationToken));
+        Assert.Contains("disconnected while it was connecting", exception.Message);
+
+        // The request ends only the attempts that preceded it.
+        connection.BypassStart = true;
+        await transport.ConnectAsync("ws://localhost:5555", testCancellationToken);
+        Assert.Equal(TransportState.Connected, transport.State);
+    }
+
+    [Fact]
+    public async Task TestDisconnectWhileConnectingClosesAConnectionThatOpensRegardless()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource startBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource startReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new()
+        {
+            // The barrier ignores cancellation.
+            StartBarrier = startBarrier,
+            StartBarrierReached = startReached,
+        };
+        TestTransport transport = new(connection);
+
+        Task connectTask = transport.ConnectAsync("ws://localhost:5555", testCancellationToken);
+        await startReached.Task.WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+        TrackingMemoryOwner owner = new(Encoding.UTF8.GetBytes("""{"type":"event","method":"protocol.event","params":{}}"""));
+        await connection.RaiseDataReceivedEventAsync(owner, owner.Length);
+
+        Task disconnectTask = transport.DisconnectAsync(testCancellationToken);
+        Assert.False(disconnectTask.IsCompleted);
+        startBarrier.TrySetResult();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connectTask.WaitAsync(DeadlockDetectionTimeout, testCancellationToken));
+        await disconnectTask.WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+        Assert.Equal(TransportState.Disconnected, transport.State);
+        Assert.False(connection.IsActive);
+        Assert.True(owner.IsDisposed);
+    }
+
+    [Fact]
+    public async Task TestCanceledConnectReportsTheTokenOfTheCaller()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        using CancellationTokenSource cancellationTokenSource = new();
+        TaskCompletionSource connectReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new()
+        {
+            BypassStart = false,
+            ConnectWebSocketOverride = async (uri, cancellationToken) =>
+            {
+                connectReached.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            },
+        };
+        TestTransport transport = new(connection);
+
+        Task connectTask = transport.ConnectAsync("ws://localhost:5555", cancellationTokenSource.Token);
+        await connectReached.Task.WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+        cancellationTokenSource.Cancel();
+        OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connectTask.WaitAsync(DeadlockDetectionTimeout, testCancellationToken));
+        Assert.Equal(cancellationTokenSource.Token, exception.CancellationToken);
+    }
+
+    [Fact]
     public async Task TestConnectionErrorWhileConnectingFailsTheAttempt()
     {
         // A connection error reported during the same window is recorded through the same path as a

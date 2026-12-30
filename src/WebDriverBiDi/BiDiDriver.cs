@@ -491,7 +491,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// nor <c>wss</c>. A different <see cref="Connection"/> type, such as <see cref="PipeConnection"/>,
     /// validates its own connection string and may not throw this.
     /// </exception>
-    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
+    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled, or when <see cref="StopAsync(CancellationToken)"/> is called before the driver has started.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when attempting to call this method after the driver is disposed.</exception>
     /// <remarks>
     /// Starting begins a new session and clears the errors the previous session accumulated under
@@ -525,6 +525,8 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the transport's connection is not obtained within <see cref="ITransportConfiguration.ConnectionLockTimeout"/>.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
     /// <remarks>
+    /// If the driver is still starting, that start is ended, and <see cref="StartAsync"/> throws
+    /// <see cref="OperationCanceledException"/>.
     /// Canceling <paramref name="cancellationToken"/> before the driver begins to stop leaves it started. Canceling it
     /// later cuts short the wait for messages already received to be processed: the driver still stops, and this
     /// method then throws. Errors collected during the session are not lost; a further call throws them.

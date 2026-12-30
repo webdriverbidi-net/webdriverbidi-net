@@ -116,6 +116,10 @@ public abstract class Connection : IAsyncDisposable
     private TaskCompletionSource<int>? startInProgress;
     private bool isReleaseDeferred;
 
+    // Guarded by startLock. Compared at both ends of a start's wait for the previous session, during which a stop
+    // has no session of the new start to cancel.
+    private int stopRequestCount;
+
     // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required
     private int isDisposedFlag;
 
@@ -410,6 +414,8 @@ public abstract class Connection : IAsyncDisposable
         set => Interlocked.Exchange(ref this.receiveLoopEndedFlag, value ? 1 : 0);
     }
 
+    private string StoppedWhileConnectingMessage => $"The {this.ConnectionKind} connection was stopped while it was connecting; the connection was not established.";
+
     /// <summary>
     /// Asynchronously starts communication with the remote end of this connection.
     /// </summary>
@@ -455,6 +461,12 @@ public abstract class Connection : IAsyncDisposable
             throw new WebDriverBiDiConnectionException($"The {this.ConnectionKind} connection is already connected to {this.ConnectionString}; call {nameof(this.StopAsync)} to disconnect before calling {nameof(this.StartAsync)}");
         }
 
+        int initialStopRequestCount;
+        lock (this.startLock)
+        {
+            initialStopRequestCount = this.stopRequestCount;
+        }
+
         // Honor a caller who has already given up before any work is done. Each implementation of
         // StartConnectionAsync observes the token as far as its own transport allows, which for some
         // transports is not at all, so this is the one place the check is guaranteed to happen.
@@ -472,7 +484,7 @@ public abstract class Connection : IAsyncDisposable
             throw new WebDriverBiDiConnectionException($"Cannot start the {this.ConnectionKind} connection: the receive loop from a previous session has not yet completed, most likely because it is blocked in a read that did not honor cancellation; the connection cannot be restarted until that read completes");
         }
 
-        TaskCompletionSource<int> startCompletion = this.BeginStart();
+        TaskCompletionSource<int> startCompletion = this.BeginStart(initialStopRequestCount);
         try
         {
             await this.OpenConnectionAsync(connectionString, cancellationToken).ConfigureAwait(false);
@@ -527,6 +539,11 @@ public abstract class Connection : IAsyncDisposable
         if (this.IsDisposed)
         {
             return Task.CompletedTask;
+        }
+
+        lock (this.startLock)
+        {
+            this.stopRequestCount++;
         }
 
         return this.CloseConnectionAsync(cancellationToken);
@@ -1159,14 +1176,21 @@ public abstract class Connection : IAsyncDisposable
     /// <summary>
     /// Records that a start is in progress, and readies this connection's cancellation for the new session.
     /// </summary>
+    /// <param name="initialStopRequestCount">The number of stops that had been requested when the start was called.</param>
     /// <returns>The source to pass to <see cref="EndStartAsync"/> when the start ends.</returns>
     /// <exception cref="ObjectDisposedException">Thrown when the connection has been disposed.</exception>
-    private TaskCompletionSource<int> BeginStart()
+    /// <exception cref="OperationCanceledException">Thrown when the connection has been stopped since the start was called.</exception>
+    private TaskCompletionSource<int> BeginStart(int initialStopRequestCount)
     {
         lock (this.startLock)
         {
             // Checked again, as the connection may have been disposed during the wait for the previous session.
             this.ThrowIfDisposed();
+            if (this.stopRequestCount != initialStopRequestCount)
+            {
+                throw new OperationCanceledException(this.StoppedWhileConnectingMessage);
+            }
+
             this.ResetConnectionCancellation();
             this.startInProgress = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
             return this.startInProgress;
@@ -1236,7 +1260,7 @@ public abstract class Connection : IAsyncDisposable
                 // to close. No receive loop will run for this session, so close what has just been opened.
                 this.IsReceiveLoopEnded = true;
                 await this.StopConnectionAsync(CancellationToken.None).ConfigureAwait(false);
-                throw new OperationCanceledException($"The {this.ConnectionKind} connection was stopped while it was connecting; the connection was not established.", this.ConnectionCancellationToken);
+                throw new OperationCanceledException(this.StoppedWhileConnectingMessage, this.ConnectionCancellationToken);
             }
         }
         catch (Exception ex)
