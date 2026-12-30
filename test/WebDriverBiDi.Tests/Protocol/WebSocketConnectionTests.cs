@@ -82,7 +82,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
 
         // The attempt can only end because its deadline, armed against the virtual clock, elapsed:
         // no real time passes, and an attempt that was not bounded would hang here until the
-        // five-second guard inside AdvanceUntilCompletedAsync fired.
+        // guard inside AdvanceUntilCompletedAsync fired.
         Task startTask = connection.StartAsync("ws://127.0.0.1:1", TestContext.Current.CancellationToken);
         await timeProvider.AdvanceUntilCompletedAsync(startTask, startupTimeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
         WebDriverBiDiTimeoutException exception = await Assert.ThrowsAnyAsync<WebDriverBiDiTimeoutException>(async () => await startTask);
@@ -1095,7 +1095,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
 
             // The shutdown timeout is elapsed on the virtual clock as soon as the stop arms it; a
             // stop whose wait was not bounded by ShutdownTimeout would hang here until the
-            // five-second guard inside AdvanceUntilCompletedAsync fired.
+            // guard inside AdvanceUntilCompletedAsync fired.
             Task stopTask = connection.StopAsync(TestContext.Current.CancellationToken);
             await timeProvider.AdvanceUntilCompletedAsync(stopTask, connection.ShutdownTimeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
             await stopTask;

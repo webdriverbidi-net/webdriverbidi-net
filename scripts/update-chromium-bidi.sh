@@ -46,16 +46,26 @@ work_dir=$(mktemp -d)
 trap 'rm -rf "$work_dir"' EXIT
 
 echo "Resolving the latest chromium-bidi release..."
-release=$(curl -fsSL "https://registry.npmjs.org/chromium-bidi/latest")
-tarball_url=$(jq -r '.dist.tarball' <<< "$release")
-version=$(jq -r '.version' <<< "$release")
+if ! release=$(curl -fsSL "https://registry.npmjs.org/chromium-bidi/latest"); then
+  echo "ERROR: the latest chromium-bidi release could not be read from the npm registry." >&2
+  exit 1
+fi
+
+if ! tarball_url=$(jq -r '.dist.tarball' <<< "$release") || ! version=$(jq -r '.version' <<< "$release"); then
+  echo "ERROR: the registry response was not valid JSON." >&2
+  exit 1
+fi
+
 if [ -z "$tarball_url" ] || [ "$tarball_url" = "null" ] || [ -z "$version" ] || [ "$version" = "null" ]; then
   echo "ERROR: the registry response did not contain a tarball URL and a version." >&2
   exit 1
 fi
 
 echo "Downloading $tarball_url"
-curl -fsSL "$tarball_url" | tar -xz -C "$work_dir"
+if ! curl -fsSL "$tarball_url" | tar -xz -C "$work_dir"; then
+  echo "ERROR: the package could not be downloaded and extracted." >&2
+  exit 1
+fi
 
 source_file="$work_dir/package/out/Default/gen/src/mapperTab.js"
 if [ ! -f "$source_file" ]; then

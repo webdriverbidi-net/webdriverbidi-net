@@ -98,11 +98,6 @@ public class TestTransport : Transport
     }
 
     /// <summary>
-    /// Optional callback invoked after an unhandled error is captured by the
-    /// Transport unhandled error mechanism.
-    /// Used for precise test synchronization.
-    /// </summary>
-    /// <summary>
     /// Gets or sets a gate awaited by the message-processing loop before each message is processed. Use it to
     /// hold a message in flight deterministically instead of relying on a timed delay.
     /// </summary>
@@ -113,6 +108,11 @@ public class TestTransport : Transport
     /// </summary>
     public Action? MessageProcessingStarted { get; set; }
 
+    /// <summary>
+    /// Gets or sets a callback invoked after an unhandled error is captured by the
+    /// Transport unhandled error mechanism.
+    /// Used for precise test synchronization.
+    /// </summary>
     public Action? AfterUnhandledErrorCaptured { get; set; }
 
     private TaskCompletionSource unhandledErrorCapturedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
