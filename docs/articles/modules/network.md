@@ -67,13 +67,18 @@ Fired when a network error occurs:
 
 ### AuthRequired
 
-Fired when authentication is needed:
+Fired when a server asks for authentication. To answer with credentials, block the request with an intercept for the
+`InterceptPhase.AuthRequired` phase:
 
 [!code-csharp[AuthRequired](../../code/modules/NetworkModuleSamples.cs#AuthRequired)]
 
 ## Intercepting Network Traffic
 
 Network interception allows you to block, modify, or replace network requests.
+
+An intercept blocks requests only for a session that is subscribed to the event for the intercept's phase, such as
+`network.beforeRequestSent`. A blocked request waits until it is continued, failed or answered, so a handler must
+release every request for which `IsBlocked` is `true`. The shorter samples below show only the handler or the intercept.
 
 ### Add Intercept
 

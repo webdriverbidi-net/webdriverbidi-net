@@ -9,6 +9,7 @@ namespace WebDriverBiDi.Docs.Code.EventsObservables;
 using WebDriverBiDi;
 using WebDriverBiDi.BrowsingContext;
 using WebDriverBiDi.Network;
+using WebDriverBiDi.Session;
 
 /// <summary>
 /// Snippets for event synchronization documentation. Compiled at build time to prevent API drift.
@@ -28,6 +29,9 @@ public static class EventSynchronizationSamples
             {
                 Console.WriteLine($"Loaded: {e.Url}");
             });
+
+        // The browser sends only the events that have been subscribed to
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.BrowsingContext.OnLoad.EventName));
 
         // Start capturing events
         observer.StartCapturingTasks();
@@ -65,6 +69,9 @@ public static class EventSynchronizationSamples
             {
                 Console.WriteLine($"Response: {e.Response.Url}");
             });
+
+        // The browser sends only the events that have been subscribed to
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Network.OnResponseCompleted.EventName));
 
         // Start capturing, then wait for 5 network responses
         observer.StartCapturingTasks();

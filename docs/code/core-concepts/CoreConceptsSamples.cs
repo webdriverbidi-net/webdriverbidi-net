@@ -74,6 +74,7 @@ public static class CoreConceptsSamples
         if (driver.IsStarted)
         {
             // Execute commands...
+            await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));
             await driver.BrowsingContext.NavigateAsync(navParams);
         }
 
@@ -486,6 +487,9 @@ public static class CoreConceptsSamples
             {
                 Console.WriteLine(e.Text);
             });
+
+        // The browser sends only the events that have been subscribed to
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));
 
         // Start capturing to wait for N events
         observer.StartCapturingTasks();
