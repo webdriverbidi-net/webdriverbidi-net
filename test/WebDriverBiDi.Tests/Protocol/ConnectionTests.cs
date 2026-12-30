@@ -175,23 +175,31 @@ public class ConnectionTests
     {
         // A loop that reports a connection error and then throws has already been heard; its owner is told once.
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        using TestEventListener listener = new();
         await using TestReportingConnection connection = new()
         {
-            FaultWhenStopped = new ObjectDisposedException("Simulated read on a closed channel"),
+            FaultAfterReporting = new ObjectDisposedException("Simulated read on a closed channel"),
         };
         int connectionErrorCount = 0;
         connection.OnConnectionError.AddObserver(e =>
         {
             Interlocked.Increment(ref connectionErrorCount);
-            throw new InvalidOperationException("Simulated observer failure after the error was reported");
         });
 
         await connection.StartAsync(ConnectionString, testCancellationToken);
         Task receiveLoopTask = connection.ReceiveLoopTask!;
         connection.EndReceiveLoopWithConnectionError(new IOException("Simulated read failure"));
+
+        // The connection raises this once it has decided what to do about the fault. Stopping any earlier would
+        // make the fault part of the stop, which is a different case.
+        Assert.True(listener.WaitForEvent(
+            e => e.EventName == "ConnectionError" && e.Payload![2]!.ToString()!.Contains("Simulated read on a closed channel"),
+            TestTimeouts.SafetyBound));
+
+        // The stop waits for any report about the loop, so the count is settled.
         await connection.StopAsync(testCancellationToken);
 
-        Assert.True(receiveLoopTask.IsCompleted);
+        Assert.True(receiveLoopTask.IsFaulted);
         Assert.Equal(1, connectionErrorCount);
     }
 

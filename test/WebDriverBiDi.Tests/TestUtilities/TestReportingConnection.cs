@@ -59,6 +59,11 @@ public sealed class TestReportingConnection : Connection
     public Exception? FaultWhenStopped { get; set; }
 
     /// <summary>
+    /// Gets or sets the exception the receive loop throws after it has reported a connection error.
+    /// </summary>
+    public Exception? FaultAfterReporting { get; set; }
+
+    /// <summary>
     /// Gets or sets a task that a start waits for before it opens the channel. The start ignores cancellation, as
     /// a custom connection's can.
     /// </summary>
@@ -183,6 +188,11 @@ public sealed class TestReportingConnection : Connection
                 break;
             case ReceiveLoopExitKind.ConnectionError:
                 await this.NotifyConnectionErrorObserversAsync($"Unexpected error during receive of data: {exit.Exception!.Message}", exit.Exception).ConfigureAwait(false);
+                if (this.FaultAfterReporting is not null)
+                {
+                    throw this.FaultAfterReporting;
+                }
+
                 break;
             case ReceiveLoopExitKind.UnreportedFault:
                 throw exit.Exception!;
