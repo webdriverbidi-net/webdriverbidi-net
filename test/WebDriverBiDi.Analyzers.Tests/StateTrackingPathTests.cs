@@ -14,7 +14,7 @@ using Xunit;
 /// <summary>
 /// Tests that every rule that tracks the state of a local follows the same paths through a member. In each case CHANGE is
 /// the call after which USE is a mistake: a use is reported only where every path that reaches it has made the change.
-/// RESET undoes the change, or gives the local another object.
+/// RESET undoes the change, or gives the local another object. RENEW gives it a new object in the state before the change.
 /// </summary>
 public class StateTrackingPathTests
 {
@@ -65,6 +65,7 @@ public class StateTrackingPathTests
         "CHANGE; for (; flag; USE) { }",
         "CHANGE; Action nested = () => { }; USE;",
         "{ REDECLARE; } { SETUP; CHANGE; USE; }",
+        "CHANGE; RENEW; CHANGE; USE;",
     ];
 
     /// <summary>
@@ -382,6 +383,7 @@ public class StateTrackingPathTests
         string code = body.Replace("SETUP;", state.Setup)
             .Replace("REDECLARE", state.Redeclaration)
             .Replace("LOCAL", state.Setup.StartsWith(CreateDriver) ? "driver" : "observer")
+            .Replace("RENEW;", state.Setup.Replace("BiDiDriver driver", "driver").Replace("EventObserver<EntryAddedEventArgs> observer", "observer"))
             .Replace("RESET", reset)
             .Replace("CHANGE;", $"{(state.IsChangeAwaited ? "await " : string.Empty)}{state.Change};")
             .Replace("CALL", state.Change)

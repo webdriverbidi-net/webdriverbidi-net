@@ -701,6 +701,61 @@ public class BiDiDriver042AnalyzerTests
             Expect("Envelope<int[]>", "an event payload type"));
     }
 
+    /// <summary>
+    /// Tests that nothing is reported when the project turns both analyzers off by name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AotAndTrimDisabledByName_NoDiagnostic()
+    {
+        await VerifyAsync(
+            CreatePayloadSource("driver.RegisterEvent<Envelope<int[]>>(\"custom.event\", info => Task.CompletedTask);"),
+            "is_global = true\nbuild_property.EnableAotAnalyzer = false\nbuild_property.EnableTrimAnalyzer = false\n");
+    }
+
+    /// <summary>
+    /// Tests that an attribute of another kind that names a type on a context does not register the type.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AotEnabled_TypeNamedByAnotherAttribute_ReportsWarning()
+    {
+        string testCode = """
+            using System;
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class {|#0:Payload|}
+            {
+            }
+
+            [AttributeUsage(AttributeTargets.Class)]
+            public sealed class DescribesAttribute : Attribute
+            {
+                public DescribesAttribute(Type type)
+                {
+                }
+            }
+
+            [Describes(typeof(Payload))]
+            public abstract partial class CustomContext : JsonSerializerContext
+            {
+                protected CustomContext()
+                    : base(null)
+                {
+                }
+            }
+
+            public class Registrar
+            {
+                public void Register(BiDiDriver driver) => driver.RegisterEvent<Payload>("custom.event", info => Task.CompletedTask);
+            }
+            """;
+
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("Payload", "an event payload type"));
+    }
+
     private static string CreatePayloadSource(string statement)
     {
         return $$"""

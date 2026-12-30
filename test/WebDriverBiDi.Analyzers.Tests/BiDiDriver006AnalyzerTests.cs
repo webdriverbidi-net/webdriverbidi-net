@@ -2706,4 +2706,43 @@ public class BiDiDriver006AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that disposing another observer does not count for this one.
+    /// </summary>
+    /// <param name="statement">The statement under test, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(e => { }); other.Dispose();")]
+    [InlineData("EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(e => { }); using (other) { }")]
+    [InlineData("EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(e => { }); await using (other.ConfigureAwait(false)) { }")]
+    [InlineData("EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(e => { }); other.Release();")]
+    public async Task AnotherObserverDisposed_StillReportsWarning(string statement)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            public static class Extensions
+            {
+                public static void Release(this EventObserver<EntryAddedEventArgs> observer) => observer.Dispose();
+            }
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver, EventObserver<EntryAddedEventArgs> other)
+                {
+                    {{statement}}
+                    await Task.Yield();
+                }
+            }
+            """;
+
+        DiagnosticResult[] expected = statement.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EventObserver", "observer")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(testCode, expected);
+    }
 }
