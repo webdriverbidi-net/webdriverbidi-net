@@ -530,6 +530,65 @@ public class TransportEventSourceIntegrationTests
     }
 
     [Fact]
+    public async Task TestTransportEmitsCommandErrorEventForInvalidErrorJson()
+    {
+        using TestEventListener listener = new();
+        TestWebSocketConnection connection = new();
+        await using Transport transport = new(connection);
+        await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
+        Command command = await transport.SendCommandAsync(new TestCommandParameters("session.status"), TestContext.Current.CancellationToken);
+
+        // The required "message" field is absent.
+        await connection.RaiseDataReceivedEventAsync($$"""{ "type": "error", "id": {{command.CommandId}}, "error": "unknown command" }""");
+        Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+
+        EventWrittenEventArgs errorEvent = Assert.Single(listener.GetEventsForEventName("CommandError"));
+        ReadOnlyCollection<object?>? payload = errorEvent.Payload;
+        Assert.NotNull(payload);
+        Assert.Equal("1", payload[2]);
+        Assert.Equal("session.status", payload[3]);
+        Assert.Equal("invalid error json", payload[5]);
+    }
+
+    [Theory]
+    [InlineData(100, false)]
+    [InlineData(101, true)]
+    public async Task TestTransportEmitsProtocolErrorEventForInvalidErrorJson(int messageLength, bool isTruncated)
+    {
+        using TestEventListener listener = new();
+        TestWebSocketConnection connection = new();
+        await using Transport transport = new(connection);
+        await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
+
+        // The required "message" field is absent, and the error answers no command.
+        string json = """{ "type": "error", "id": null, "error": "unknown command" }""".PadRight(messageLength);
+        await connection.RaiseDataReceivedEventAsync(json);
+
+        EventWrittenEventArgs protocolError = Assert.Single(listener.GetEventsForEventName(TestTimeouts.SafetyBound, "ProtocolError"));
+        ReadOnlyCollection<object?>? payload = protocolError.Payload;
+        Assert.NotNull(payload);
+        Assert.Equal(isTruncated ? json[..100] + "..." : json, payload[3]);
+    }
+
+    [Fact]
+    public async Task TestTransportEmitsProtocolErrorEventWhenMessageProcessingFaults()
+    {
+        using TestEventListener listener = new();
+        InvalidOperationException fault = new("simulated processing fault");
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection)
+        {
+            ReaderFault = fault,
+            DeserializeThrowCount = 1,
+        };
+        await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
+
+        await connection.RaiseDataReceivedEventAsync("{}");
+
+        Assert.True(listener.WaitForEvent(e => e.EventName == "ProtocolError" && (string?)e.Payload?[2] == fault.Message && (string?)e.Payload?[3] == "Message processing loop faulted", TestTimeouts.SafetyBound));
+    }
+
+    [Fact]
     public async Task TestTransportEmitsEventHandlerErrorEvent()
     {
         using TestEventListener listener = new();
@@ -689,6 +748,51 @@ public class TransportEventSourceIntegrationTests
         Assert.True((long)payload[5]! >= 0);
 
         await transport.DisconnectAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestMessageStatisticsCountEachKindOfMessageWhenTheSessionEnds(bool isConnectionLost)
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        using TestEventListener listener = new();
+        TestWebSocketConnection connection = new();
+        await using Transport transport = new(connection);
+        transport.RegisterEventMessage<TestEventArgs>("protocol.event");
+        TaskCompletionSource unknownMessageReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.OnUnknownMessageReceived.AddObserver(e => unknownMessageReceived.TrySetResult());
+        await transport.ConnectAsync("ws://localhost", cancellationToken);
+        Command failingCommand = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
+        Command succeedingCommand = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
+        for (int i = 0; i < 3; i++)
+        {
+            await connection.RaiseDataReceivedEventAsync("""{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""");
+        }
+
+        await connection.RaiseDataReceivedEventAsync($$"""{ "type": "error", "id": {{failingCommand.CommandId}}, "error": "unknown command", "message": "message" }""");
+        await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{succeedingCommand.CommandId}}, "result": { "value": "response value" } }""");
+
+        // Messages are processed in order, and each is counted before the next is processed, so once this one,
+        // of a kind that is not counted, is reported, all the others have been counted.
+        await connection.RaiseDataReceivedEventAsync("""{ "type": "unknown" }""");
+        await unknownMessageReceived.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        if (isConnectionLost)
+        {
+            await connection.RaiseRemoteDisconnectedEventAsync();
+        }
+        else
+        {
+            await transport.DisconnectAsync(cancellationToken);
+        }
+
+        EventWrittenEventArgs statisticsEvent = Assert.Single(listener.GetEventsForEventName("MessageStatistics"));
+        ReadOnlyCollection<object?>? payload = statisticsEvent.Payload;
+        Assert.NotNull(payload);
+        Assert.Equal(2L, payload[2]);
+        Assert.Equal(1L, payload[3]);
+        Assert.Equal(3L, payload[4]);
+        Assert.Equal(1L, payload[5]);
     }
 
     [Fact]
