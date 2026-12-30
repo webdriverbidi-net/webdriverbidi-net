@@ -60,9 +60,11 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
 
         // Moving statements into the if block can leave behind a use of something they declare (a local function, a
         // label), or a read of a variable only they assign. The rewritten document is bound, and the fix is offered
-        // only when that produces no error the original does not have.
+        // only when that produces no error the original does not have, and no comment is lost.
         Document fixedDocument = await ConvertToPatternMatchingAsync(context.Document, conversion, context.CancellationToken).ConfigureAwait(false);
-        if (await CodeFixHelpers.IntroducesCompileErrorsAsync(semanticModel, fixedDocument, context.CancellationToken).ConfigureAwait(false))
+        SyntaxNode fixedRoot = (await fixedDocument.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false))!;
+        if (CodeFixHelpers.CountCommentsAndDirectives(fixedRoot) < CodeFixHelpers.CountCommentsAndDirectives(root)
+            || await CodeFixHelpers.IntroducesCompileErrorsAsync(semanticModel, fixedDocument, context.CancellationToken).ConfigureAwait(false))
         {
             return;
         }
@@ -470,6 +472,14 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
             targetType = (TypeSyntax)asExpression.Right;
         }
 
+        // The parentheses a cast needs go with it: left around a name, they would read as a cast of what follows them,
+        // as in (success)!.RealmId.
+        ExpressionSyntax replaced = conversion;
+        while (replaced.Parent is ParenthesizedExpressionSyntax parenthesized)
+        {
+            replaced = parenthesized;
+        }
+
         StatementSyntax statement = conversion.FirstAncestorOrSelf<StatementSyntax>()!;
         LocalDeclarationStatementSyntax? directDeclaration = GetDirectlyInitializedDeclaration(conversion);
 
@@ -479,8 +489,9 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
             ? directDeclaration.Declaration.Variables[0].Identifier.Text
             : GenerateVariableName(semanticModel.GetTypeInfo(targetType, cancellationToken).Type!.Name, statement, semanticModel, cancellationToken);
 
+        // What follows a replaced conversion, a comment say, stays behind it.
         IsPatternExpressionSyntax isPattern = SyntaxFactory.IsPatternExpression(
-            operand,
+            directDeclaration is null ? operand.WithoutTrailingTrivia() : operand,
             SyntaxFactory.DeclarationPattern(
                 targetType,
                 SyntaxFactory.SingleVariableDesignation(SyntaxFactory.Identifier(variableName))));
@@ -489,7 +500,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
         {
             // An expression statement declares nothing that later statements could use, so wrapping
             // just that statement keeps every name in scope.
-            StatementSyntax newStatement = statement.ReplaceNode(conversion, SyntaxFactory.IdentifierName(variableName));
+            StatementSyntax newStatement = statement.ReplaceNode(replaced, SyntaxFactory.IdentifierName(variableName).WithTriviaFrom(replaced));
             StatementSyntax wrapped = SyntaxFactory.IfStatement(
                 isPattern,
                 SyntaxFactory.Block(SyntaxFactory.SingletonList(newStatement.WithoutLeadingTrivia().WithoutTrailingTrivia())));
@@ -521,7 +532,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
         List<StatementSyntax> ifBlockStatements = [];
         if (directDeclaration is null)
         {
-            ifBlockStatements.Add(declaration.ReplaceNode(conversion, SyntaxFactory.IdentifierName(variableName)).WithoutLeadingTrivia());
+            ifBlockStatements.Add(declaration.ReplaceNode(replaced, SyntaxFactory.IdentifierName(variableName).WithTriviaFrom(replaced)).WithoutLeadingTrivia());
         }
 
         for (int i = declarationIndex + 1; i <= lastReferencingIndex; i++)

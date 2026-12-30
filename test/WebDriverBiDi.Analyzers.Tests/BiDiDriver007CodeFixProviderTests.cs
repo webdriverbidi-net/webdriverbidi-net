@@ -1446,4 +1446,137 @@ public class BiDiDriver007CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that the comments around the final return that the fix drops stay in the handler.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CommentsAroundTheReturnTheFixDrops_AreKept()
+    {
+        string testCode = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver, Task task)
+                {
+                    driver.Log.OnEntryAdded.AddObserver(e =>
+                    {
+                        Thread.Sleep(1);
+
+                        // Nothing to wait for.
+                        return Task.CompletedTask; // done
+                    });
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("Thread.Sleep(1);\n\n            // Nothing to wait for.\n            // done\n        }", fixedText);
+    }
+
+    /// <summary>
+    /// Tests that a region or a pragma that ends at the final return the fix drops is still ended.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DirectivesAroundTheReturnTheFixDrops_AreKept()
+    {
+        string testCode = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver, Task task)
+                {
+                    driver.Log.OnEntryAdded.AddObserver(e =>
+                    {
+                        #region Work
+                        Thread.Sleep(1);
+                        #endregion
+                        return Task.CompletedTask;
+                    });
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("#endregion\n        }", fixedText);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered for a handler that returns by configuration, since only the active branch could
+    /// be rewritten.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task HandlerWithConditionalDirective_OffersNoCodeFix()
+    {
+        string testCode = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver, Task task)
+                {
+                    driver.Log.OnEntryAdded.AddObserver(e =>
+                    {
+                        Thread.Sleep(1);
+                        #if DEBUG
+                        return task;
+                        #else
+                        return Task.CompletedTask;
+                        #endif
+                    });
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered where rewriting the handler would delete a comment.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("e => /* why */ Task.FromResult(task.Wait(1))")]
+    [InlineData("e => Task.FromResult(task.Wait(1)) /* why */")]
+    [InlineData("async e => /* why */ await Task.FromResult(task.Wait(1))")]
+    [InlineData("e => { task.Wait(); return /* why */ Task.CompletedTask; }")]
+    [InlineData("e => { if (task.IsCompleted) { return task /* why */; } task.Wait(); return Task.CompletedTask; }")]
+    public async Task CommentTheFixWouldDelete_OffersNoCodeFix(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver, Task task)
+                {
+                    driver.Log.OnEntryAdded.AddObserver({{statement}});
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode);
+    }
 }

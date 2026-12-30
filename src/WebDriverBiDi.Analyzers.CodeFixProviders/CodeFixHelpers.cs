@@ -163,12 +163,24 @@ internal static class CodeFixHelpers
             Optional<object?> constantValue = semanticModel.GetConstantValue(argument.Expression, context.CancellationToken);
             return !constantValue.HasValue || constantValue.Value is int and 1;
         });
+
+        // Rewriting the handler's returns would rewrite only the configuration that is compiled now.
+        if (convertToAsync && lambda.DescendantTokens().Any(FollowsConditionalDirective))
+        {
+            return;
+        }
+
         // A returned task becomes an await, which a lock body cannot hold (CS1996).
         if (convertToAsync
             && lambda.Block is { } body
             && body.DescendantNodes(node => node is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
                 .OfType<ReturnStatementSyntax>()
                 .Any(returnStatement => returnStatement.Ancestors().TakeWhile(ancestor => ancestor != body).Any(ancestor => ancestor is LockStatementSyntax)))
+        {
+            return;
+        }
+
+        if ((convertToAsync || awaitYieldFirst) && CountCommentsAndDirectives(RewriteLambda(lambda, convertToAsync, SyntaxFactory.LineFeed, string.Empty)) < CountCommentsAndDirectives(lambda))
         {
             return;
         }
@@ -301,15 +313,19 @@ internal static class CodeFixHelpers
             string lambdaLineIndentation = GetLineIndentation(originalHandlerArgument.Expression);
             ArgumentSyntax handlerArgument = newArgumentList.Arguments[invocation.ArgumentList.Arguments.IndexOf(originalHandlerArgument)];
             AnonymousFunctionExpressionSyntax lambda = (AnonymousFunctionExpressionSyntax)GetWrittenHandler(handlerArgument);
-            AnonymousFunctionExpressionSyntax rewrittenLambda = convertToAsync
-                ? ConvertToAsyncLambda(lambda, endOfLine, lambdaLineIndentation)
-                : InsertYieldIntoAsyncLambda(lambda, endOfLine, lambdaLineIndentation);
-            newArgumentList = newArgumentList.ReplaceNode(lambda, rewrittenLambda);
+            newArgumentList = newArgumentList.ReplaceNode(lambda, RewriteLambda(lambda, convertToAsync, endOfLine, lambdaLineIndentation));
         }
 
         InvocationExpressionSyntax newInvocation = invocation.WithArgumentList(newArgumentList);
         SyntaxNode newRoot = root.ReplaceNode(invocation, newInvocation);
         return document.WithSyntaxRoot(newRoot);
+    }
+
+    private static AnonymousFunctionExpressionSyntax RewriteLambda(AnonymousFunctionExpressionSyntax lambda, bool convertToAsync, SyntaxTrivia endOfLine, string lambdaLineIndentation)
+    {
+        return convertToAsync
+            ? ConvertToAsyncLambda(lambda, endOfLine, lambdaLineIndentation)
+            : InsertYieldIntoAsyncLambda(lambda, endOfLine, lambdaLineIndentation);
     }
 
     private static AnonymousFunctionExpressionSyntax ConvertToAsyncLambda(AnonymousFunctionExpressionSyntax lambda, SyntaxTrivia endOfLine, string lambdaLineIndentation)
@@ -347,6 +363,7 @@ internal static class CodeFixHelpers
             CreateYieldStatement().WithLeadingTrivia(SyntaxFactory.Whitespace(indentation)).WithTrailingTrivia(endOfLine),
         ];
 
+        SyntaxToken closeBrace = originalBlock.CloseBraceToken;
         ReturnStatementRewriter rewriter = new(endOfLine);
         for (int index = 0; index < originalStatements.Count; index++)
         {
@@ -359,6 +376,13 @@ internal static class CodeFixHelpers
                 {
                     statements.Add(CreateAwaitStatement(finalReturn.Expression!).WithTriviaFrom(finalReturn));
                 }
+                else if (finalReturn.GetLeadingTrivia().Concat(finalReturn.GetTrailingTrivia()).Any(IsCommentOrDirective))
+                {
+                    // The comments and directives around the dropped return stay, each on a line ahead of the closing brace.
+                    closeBrace = closeBrace.WithLeadingTrivia(finalReturn.GetLeadingTrivia().Reverse().SkipWhile(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia)).Reverse()
+                        .Concat(finalReturn.GetTrailingTrivia().Where(IsCommentOrDirective).SelectMany(comment => new[] { SyntaxFactory.Whitespace(GetIndentation(finalReturn)), comment, endOfLine }))
+                        .Concat(closeBrace.LeadingTrivia));
+                }
 
                 continue;
             }
@@ -369,7 +393,7 @@ internal static class CodeFixHelpers
         return lambda
             .WithLeadingTrivia()
             .WithAsyncKeyword(asyncKeyword)
-            .WithBody(originalBlock.WithStatements(SyntaxFactory.List(statements)));
+            .WithBody(originalBlock.WithStatements(SyntaxFactory.List(statements)).WithCloseBraceToken(closeBrace));
     }
 
     private static AnonymousFunctionExpressionSyntax InsertYieldIntoAsyncLambda(AnonymousFunctionExpressionSyntax lambda, SyntaxTrivia endOfLine, string lambdaLineIndentation)
@@ -499,6 +523,21 @@ internal static class CodeFixHelpers
     internal static bool FollowsConditionalDirective(SyntaxToken token)
     {
         return token.LeadingTrivia.Any(trivia => trivia.GetStructure() is ConditionalDirectiveTriviaSyntax or ElseDirectiveTriviaSyntax or EndIfDirectiveTriviaSyntax);
+    }
+
+    /// <summary>
+    /// Counts the comments and directives in a tree, which a fix must not delete.
+    /// </summary>
+    /// <param name="root">The root of the tree.</param>
+    /// <returns>The number of comments and directives.</returns>
+    internal static int CountCommentsAndDirectives(SyntaxNode root)
+    {
+        return root.DescendantTrivia().Count(IsCommentOrDirective);
+    }
+
+    private static bool IsCommentOrDirective(SyntaxTrivia trivia)
+    {
+        return trivia.IsDirective || trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) || trivia.IsKind(SyntaxKind.MultiLineCommentTrivia);
     }
 
     /// <summary>
