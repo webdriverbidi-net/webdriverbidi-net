@@ -124,6 +124,7 @@ public class BiDiDriver045AnalyzerTests
     [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { if (flag) { await Task.Delay(1); } else { list.Add(\"x\"); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { if (flag) { await Task.Delay(1); return; } list.Add(\"x\"); }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { foreach (string s in shared) { list.Add(\"x\"); if (flag) { await Task.Delay(1); return; } } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { foreach (string s in shared) { list.Add(\"x\"); if (flag) { await Task.Delay(1); break; } } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { for (list.Add(\"x\"); flag; ) { await Task.Delay(1); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { foreach (string s in Same(list.Remove(\"x\"))) { await Task.Delay(1); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { for (Task first = Task.Delay(1); flag; ) { list.Add(\"x\"); } await Task.Delay(1); }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]

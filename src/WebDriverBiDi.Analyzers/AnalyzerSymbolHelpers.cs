@@ -630,7 +630,7 @@ internal static class AnalyzerSymbolHelpers
             return yield.Span.Contains(node.Span) || MayRunAfter(yield, node);
         }
 
-        return yield.Ancestors().Any(loop => IsLoop(loop) && IsRepeatedBy(loop, node) && !AlwaysLeaves(yield, loop));
+        return yield.Ancestors().Any(loop => IsLoop(loop) && IsRepeatedBy(loop, node) && !AlwaysLeaves(yield, loop, loop));
     }
 
     private static int GetYieldPosition(SyntaxNode yield)
@@ -1347,7 +1347,7 @@ internal static class AnalyzerSymbolHelpers
             return true;
         }
 
-        if (AlwaysLeaves(earlier, child))
+        if (AlwaysLeaves(earlier, child, later))
         {
             return false;
         }
@@ -1367,11 +1367,21 @@ internal static class AnalyzerSymbolHelpers
     }
 
     // Whether a return or a throw that holds the node, or follows it in its block or switch section, always takes
-    // execution out of an enclosing node.
-    private static bool AlwaysLeaves(SyntaxNode node, SyntaxNode container)
+    // execution out of an enclosing node. So does a break that follows it and leaves a loop or a switch statement
+    // holding the target. A continue does not: the next iteration can reach the target.
+    private static bool AlwaysLeaves(SyntaxNode node, SyntaxNode container, SyntaxNode target)
     {
         return node.AncestorsAndSelf().TakeWhile(ancestor => ancestor != container).Any(ancestor => ancestor is ReturnStatementSyntax or ThrowStatementSyntax
-            || GetStatements(ancestor.Parent!).Any(statement => statement.SpanStart > node.SpanStart && statement is ReturnStatementSyntax or ThrowStatementSyntax));
+            || GetStatements(ancestor.Parent!).Any(statement => statement.SpanStart > node.SpanStart
+                && (statement is ReturnStatementSyntax or ThrowStatementSyntax || (statement is BreakStatementSyntax && BreaksOutOf(statement, target)))));
+    }
+
+    private static bool BreaksOutOf(StatementSyntax breakStatement, SyntaxNode target)
+    {
+        return breakStatement.Ancestors()
+            .Where(ancestor => IsLoop(ancestor) || ancestor is SwitchStatementSyntax)
+            .Take(1)
+            .Any(left => left.Span.Contains(target.Span));
     }
 
     /// <summary>

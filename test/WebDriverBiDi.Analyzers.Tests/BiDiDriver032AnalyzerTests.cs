@@ -204,6 +204,7 @@ public class BiDiDriver032AnalyzerTests
     [InlineData("switch (flag) { case true: connection.OnDataReceived.AddObserver(e => { }); return; } Transport transport = new(connection);")]
     [InlineData("try { Run(); } catch (InvalidOperationException) { connection.OnDataReceived.AddObserver(e => { }); } catch (Exception) { Transport transport = new(connection); }")]
     [InlineData("connection.OnDataReceived.AddObserver(e => { }); connection = new WebSocketConnection(); Transport transport = new(connection);")]
+    [InlineData("while (true) { if (flag) { Transport transport = new(connection); break; } connection.OnDataReceived.AddObserver(e => { }); flag = true; }")]
     [InlineData("using (System.IO.MemoryStream scope = new()) { EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { }); observer.Dispose(); } Transport transport = new(connection);")]
     public async Task ObserverTheTransportCannotMeet_ReportsNothing(string statements)
     {
