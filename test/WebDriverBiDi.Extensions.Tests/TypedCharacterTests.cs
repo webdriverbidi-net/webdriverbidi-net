@@ -35,6 +35,21 @@ public class TypedCharacterTests
         { ["क", Joiner, "ष"], ["क" + Joiner, "ष"] },
         { [Man, Joiner, "a"], [Man + Joiner, "a"] },
         { [KeycapOne, "a", "\uD83D"], [KeycapOne, "a", "\uD83D"] },
+
+        // A Hangul syllable written as its letters, one whose last letter follows a precomposed syllable, and two in a row.
+        { ["\u1112", "\u1161", "\u11AB"], ["\u1112\u1161\u11AB"] },
+        { ["\uAC00", "\u11A8", "\u11A8"], ["\uAC00\u11A8\u11A8"] },
+        { ["\u1100", "\u1100", "\uAC00", "\u1161"], ["\u1100\u1100\uAC00\u1161"] },
+        { ["\uAC01", "\u1161"], ["\uAC01", "\u1161"] },
+        { ["\u1112", "\u1161", "\u1100", "\u1161"], ["\u1112\u1161", "\u1100\u1161"] },
+        { ["\u1112", "\u11AB"], ["\u1112", "\u11AB"] },
+
+        // The Thai and Lao vowel sign am, a Persian letter with a non-joiner and a vowel sign, and a halfwidth katakana.
+        { ["\u0E01", "\u0E33"], ["\u0E01\u0E33"] },
+        { ["\u0E81", "\u0EB3"], ["\u0E81\u0EB3"] },
+        { ["\u06CC", "\u200C", "\u062E"], ["\u06CC\u200C", "\u062E"] },
+        { ["\u06CC", "\u200C", "\u064E"], ["\u06CC\u200C\u064E"] },
+        { ["\uFF76", "\uFF9E", "\uFF8A", "\uFF9F"], ["\uFF76\uFF9E", "\uFF8A\uFF9F"] },
     };
 
     [Theory]
