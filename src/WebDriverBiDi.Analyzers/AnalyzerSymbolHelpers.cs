@@ -1221,24 +1221,37 @@ internal static class AnalyzerSymbolHelpers
             return null;
         }
 
-        // The initializer has to read a member of a driver-typed identifier: `driver.BrowsingContext`, or
-        // `driver!.BrowsingContext` through a wrapped receiver.
+        // The initializer has to read a member of a local driver: `driver.BrowsingContext`, or
+        // `driver!.BrowsingContext` through a wrapped receiver. A field's driver may share a tracked local's name.
         if (GetMemberChainRoot(declarator.Initializer.Value, out int memberDepth) is not IdentifierNameSyntax driverIdentifier
             || memberDepth != 1
-            || !IsCommandExecutorType(semanticModel.GetTypeInfo(driverIdentifier).Type))
+            || semanticModel.GetSymbolInfo(driverIdentifier).Symbol is not ILocalSymbol driver
+            || !IsCommandExecutorType(driver.Type))
         {
             return null;
         }
 
         // Rebinding either the alias or the driver variable separates the two.
-        string aliasName = receiver.Identifier.ValueText;
-        string driverName = driverIdentifier.Identifier.ValueText;
         bool isRebound = GetBodyDescendantNodes(body)
             .OfType<AssignmentExpressionSyntax>()
             .SelectMany(GetAssignedIdentifiers)
-            .Any(target => target.Identifier.ValueText == aliasName || target.Identifier.ValueText == driverName);
+            .Any(target => IsMentionOf(target, local, semanticModel) || IsMentionOf(target, driver, semanticModel));
 
-        return isRebound ? null : driverName;
+        return isRebound ? null : driver.Name;
+    }
+
+    /// <summary>
+    /// Determines whether an identifier names the given local, rather than another variable of the same name.
+    /// </summary>
+    /// <param name="identifier">The identifier.</param>
+    /// <param name="local">The local.</param>
+    /// <param name="semanticModel">The semantic model for the identifier.</param>
+    /// <returns><see langword="true"/> if the identifier names the local; otherwise <see langword="false"/>.</returns>
+    internal static bool IsMentionOf(IdentifierNameSyntax identifier, ISymbol local, SemanticModel semanticModel)
+    {
+        // The names are compared first because binding costs far more.
+        return identifier.Identifier.ValueText == local.Name
+            && SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(identifier).Symbol, local);
     }
 
     /// <summary>

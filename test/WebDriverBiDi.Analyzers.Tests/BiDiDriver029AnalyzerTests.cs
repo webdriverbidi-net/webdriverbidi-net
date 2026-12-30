@@ -2519,4 +2519,84 @@ public class BiDiDriver029AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a module read from a field's driver is not judged by the state of an earlier local of the same
+    /// name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CommandThroughModuleOfFieldNamedAsEarlierLocal_NoDiagnostic()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private readonly BiDiDriver driver = new();
+
+                    public async Task TestMethod(string url)
+                    {
+                        {
+                            BiDiDriver driver = new();
+                            await driver.StartAsync(url);
+                            await driver.DisposeAsync();
+                        }
+
+                        BrowsingContextModule context = driver.BrowsingContext;
+                        await context.GetTreeAsync(new GetTreeCommandParameters());
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that rebinding a driver does not hide a mistake made through a module of another driver of the same
+    /// name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CommandThroughModuleAlias_WhenEarlierLocalOfSameNameIsRebound_ReportsError()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        {
+                            BiDiDriver driver = new();
+                            driver = new BiDiDriver();
+                            await driver.StartAsync(url);
+                        }
+
+                        {
+                            BiDiDriver driver = new();
+                            await driver.DisposeAsync();
+                            BrowsingContextModule context = driver.BrowsingContext;
+                            await {|#0:context.GetTreeAsync(new GetTreeCommandParameters())|};
+                        }
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("GetTreeAsync", "driver");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode, expected);
+    }
 }
