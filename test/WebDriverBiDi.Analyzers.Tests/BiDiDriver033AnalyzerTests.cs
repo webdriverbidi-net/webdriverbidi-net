@@ -47,6 +47,9 @@ public class BiDiDriver033AnalyzerTests
                 [JsonIgnore(Condition = JsonIgnoreCondition.Always)]
                 public string AlwaysIgnored { get; set; } = string.Empty;
 
+                [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+                public string IgnoredWhenWriting { get; set; } = string.Empty;
+
                 [JsonPropertyName("nullable")]
                 [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
                 public string? Nullable { get; set; }
@@ -153,6 +156,7 @@ public class BiDiDriver033AnalyzerTests
                         custom.AdditionalData["InternalName"] = 11;
                         custom.AdditionalData["ignored"] = 12;
                         custom.AdditionalData["AlwaysIgnored"] = 12;
+                        custom.AdditionalData["IgnoredWhenWriting"] = 13;
                         parameters.AdditionalData[null!] = 16;
                         key = "timezone";
                         custom.AdditionalData["AdditionalData"] = 13;

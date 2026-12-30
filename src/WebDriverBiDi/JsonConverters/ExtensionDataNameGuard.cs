@@ -6,6 +6,7 @@
 namespace WebDriverBiDi.JsonConverters;
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
 /// <summary>
@@ -57,9 +58,9 @@ internal static class ExtensionDataNameGuard
             {
                 extensionDataProperty = property;
             }
-            else if (property.Get is not null)
+            else if (property.Get is not null && !IsIgnoredWhenWriting(property))
             {
-                // A property with no getter is never written, so it consumes no name in the payload.
+                // A property that is never written consumes no name in the payload.
                 serializedNames.Add(property.Name);
             }
         }
@@ -92,6 +93,11 @@ internal static class ExtensionDataNameGuard
 
             return extensionData;
         };
+    }
+
+    private static bool IsIgnoredWhenWriting(JsonPropertyInfo property)
+    {
+        return property.AttributeProvider?.GetCustomAttributes(typeof(JsonIgnoreAttribute), true) is [JsonIgnoreAttribute { Condition: JsonIgnoreCondition.WhenWriting }];
     }
 
     private static string? FindShadowingName<TValue>(IDictionary<string, TValue> extensionData, HashSet<string> serializedNames)

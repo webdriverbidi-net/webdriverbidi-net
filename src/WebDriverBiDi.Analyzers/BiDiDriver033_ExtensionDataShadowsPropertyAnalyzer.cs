@@ -33,6 +33,8 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
     // JsonIgnoreCondition.Always, which is also what [JsonIgnore] means when no condition is named.
     private const int JsonIgnoreConditionAlways = 1;
 
+    private const int JsonIgnoreConditionWhenWriting = 4;
+
     private static readonly LocalizableString Title = "Extension data entry reuses a serialized property name";
 
     private static readonly LocalizableString MessageFormat = "'{0}' is a property name that {1} already serializes, so sending it throws a WebDriverBiDiSerializationException instead of writing the name twice. Set the typed property instead, or give the entry a different name.";
@@ -235,7 +237,7 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
                     || property.GetMethod is null
                     || (property.GetMethod.DeclaredAccessibility != Accessibility.Public && GetAttribute(property, attributes.Include) is null)
                     || GetAttribute(property, attributes.ExtensionData) is not null
-                    || IsAlwaysIgnored(GetInheritedAttribute(property, attributes.Ignore)))
+                    || IsIgnoredWhenWriting(GetInheritedAttribute(property, attributes.Ignore)))
                 {
                     continue;
                 }
@@ -249,7 +251,7 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
         return names;
     }
 
-    private static bool IsAlwaysIgnored(AttributeData? ignore)
+    private static bool IsIgnoredWhenWriting(AttributeData? ignore)
     {
         if (ignore is null)
         {
@@ -258,7 +260,7 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
 
         // No condition named means JsonIgnoreCondition.Always; a condition such as WhenWritingNull still writes the name.
         object? condition = ignore.NamedArguments.FirstOrDefault(argument => argument.Key == "Condition").Value.Value;
-        return condition is null || (int)condition == JsonIgnoreConditionAlways;
+        return condition is null or JsonIgnoreConditionAlways or JsonIgnoreConditionWhenWriting;
     }
 
     private static bool IsLibraryCommand(ITypeSymbol type)
