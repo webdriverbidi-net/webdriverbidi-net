@@ -512,4 +512,22 @@ public class NodePropertiesTests
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NodeProperties>(json, this.options));
     }
+
+    [Theory]
+    [InlineData("""{ "sharedId": "mySharedId" }""")]
+    [InlineData("""{ "type": "window", "sharedId": "mySharedId" }""")]
+    public void TestDeserializeWithChildThatIsNotNodeThrows(string child)
+    {
+        string json = $$"""{ "nodeType": 1, "childNodeCount": 1, "children": [ {{child}} ] }""";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NodeProperties>(json, this.options));
+    }
+
+    [Theory]
+    [InlineData("""{ "sharedId": "mySharedId" }""")]
+    [InlineData("""{ "type": "window", "sharedId": "mySharedId" }""")]
+    public void TestDeserializeWithShadowRootThatIsNotNodeThrows(string shadowRoot)
+    {
+        string json = $$"""{ "nodeType": 1, "childNodeCount": 0, "shadowRoot": {{shadowRoot}} }""";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NodeProperties>(json, this.options));
+    }
 }

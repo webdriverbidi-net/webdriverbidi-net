@@ -243,6 +243,25 @@ public class BrowsingContextModuleTests
         Assert.NotNull(result);
     }
 
+    [Theory]
+    [InlineData("""{ "sharedId": "mySharedId" }""")]
+    [InlineData("""{ "type": "window", "sharedId": "mySharedId" }""")]
+    public async Task TestLocateNodesCommandWithResultThatIsNotNodeThrows(string element)
+    {
+        TestWebSocketConnection connection = new();
+        connection.OnDataSendComplete.AddObserver(async e =>
+        {
+            await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{e.SentCommandId}}, "result": { "nodes": [ {{element}} ] } }""");
+        });
+
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
+        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+
+        WebDriverBiDiSerializationException exception = await Assert.ThrowsAsync<WebDriverBiDiSerializationException>(
+            async () => await driver.BrowsingContext.LocateNodesAsync(new LocateNodesCommandParameters("myContextId", new CssLocator(".selector")), cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Contains("type", exception.ToString());
+    }
+
     [Fact]
     public async Task TestExecuteNavigateCommand()
     {
