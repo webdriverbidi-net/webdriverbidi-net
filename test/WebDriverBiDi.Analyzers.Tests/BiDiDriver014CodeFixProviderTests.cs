@@ -582,7 +582,7 @@ public class BiDiDriver014CodeFixProviderTests
         (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer, BiDiDriver014_ParameterlessConstructorWithResetPropertyCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
 
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
-        Assert.Contains("// before\n            ", fixedText);
+        Assert.Contains("// before\n            ", fixedText.ReplaceLineEndings("\n"));
         Assert.Contains(" /* after */;", fixedText);
     }
 }

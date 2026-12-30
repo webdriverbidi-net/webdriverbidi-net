@@ -1534,6 +1534,6 @@ public class BiDiDriver009CodeFixProviderTests
         (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
 
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
-        Assert.Contains($"await driver.StartAsync(url);\n        {statement}", fixedText);
+        Assert.Contains($"await driver.StartAsync(url);\n        {statement}", fixedText.ReplaceLineEndings("\n"));
     }
 }
