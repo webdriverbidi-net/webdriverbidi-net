@@ -195,9 +195,10 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
             .FirstOrDefault();
 
         // The driver may never be started after the command, which is the very thing the diagnostic reports.
-        // There is then nothing to move the command after. Nor is there when the start is written in the command's own
-        // statement, as a later argument of the same Task.WhenAll say.
-        if (startAsyncStatement is null || startAsyncStatement == commandStatement)
+        // There is then nothing to move the command after. Nor is there when the start is written inside the command's own
+        // statement, as a later argument of the same Task.WhenAll or in the body of a using statement say, in the header
+        // of a statement whose body would run ahead of the moved command, or in a declaration that is awaited later.
+        if (startAsyncStatement is not ExpressionStatementSyntax || commandStatement.Contains(startAsyncStatement))
         {
             return null;
         }
