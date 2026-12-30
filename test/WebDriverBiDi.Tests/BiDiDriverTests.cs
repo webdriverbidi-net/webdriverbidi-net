@@ -1,6 +1,7 @@
 namespace WebDriverBiDi;
 
 using System.Collections.Concurrent;
+using System.Diagnostics.Tracing;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -1812,7 +1813,7 @@ public class BiDiDriverTests
             taskCompletionSource.TrySetResult();
             return Task.CompletedTask;
         });
-        TestTransport transport = new(connection);
+        CancellationReportingTransport transport = new(connection, TimeProvider.System);
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
@@ -1824,6 +1825,99 @@ public class BiDiDriverTests
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await executeTask);
+        CancellationReport report = await transport.CommandCanceled.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.Equal(CommandCancellationReason.Canceled, report.Reason);
+        Assert.True(report.TookEffect);
+        Assert.Equal(0, driver.TransportDiagnostics.PendingCommandCount);
+    }
+
+    [Fact]
+    public async Task TestEveryBuiltInModuleIsRegisteredAndIsNotReportedAsCustom()
+    {
+        using TestEventListener listener = new();
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(new TestWebSocketConnection()));
+
+        List<Module> modules = [];
+        foreach (PropertyInfo property in typeof(BiDiDriver).GetProperties(BindingFlags.Instance | BindingFlags.Public))
+        {
+            if (typeof(Module).IsAssignableFrom(property.PropertyType))
+            {
+                modules.Add(Assert.IsAssignableFrom<Module>(property.GetValue(driver)));
+            }
+        }
+
+        Assert.Equal(typeof(BiDiDriver).Assembly.GetExportedTypes().Count(type => type.IsSubclassOf(typeof(Module))), modules.Count);
+        Assert.All(modules, module => Assert.Same(module, driver.GetModule<Module>(module.ModuleName)));
+        Assert.DoesNotContain(listener.Events, e => e.EventName is "CustomModuleRegistered" or "CustomEventRegistered");
+    }
+
+    [Fact]
+    public async Task TestCustomRegistrationsAreReportedToTheEventSource()
+    {
+        using TestEventListener listener = new();
+        TestWebSocketConnection connection = new();
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
+
+        TestProtocolModule module = new(driver);
+        driver.RegisterModule(module);
+        driver.RegisterEvent<TestEventArgs>("custom.event", info => Task.CompletedTask);
+
+        EventWrittenEventArgs moduleEvent = Assert.Single(listener.Events, e => e.EventName == "CustomModuleRegistered");
+        Assert.Equal(connection.Id, moduleEvent.Payload?[0]);
+        Assert.Equal(module.ModuleName, moduleEvent.Payload?[2]);
+        EventWrittenEventArgs registeredEvent = Assert.Single(listener.Events, e => e.EventName == "CustomEventRegistered" && (string?)e.Payload?[2] == "custom.event");
+        Assert.Equal(connection.Id, registeredEvent.Payload?[0]);
+        Assert.Equal(typeof(TestEventArgs).ToString(), registeredEvent.Payload?[3]);
+    }
+
+    [Fact]
+    public async Task TestCommandTimedOutBehindAnotherSendIsNeverSent()
+    {
+        // The first command's write holds the connection's send lock. The second times out while it waits for the
+        // lock, so once the lock is released, the next message written must be that of the third.
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan commandTimeout = TimeSpan.FromSeconds(10);
+        TestTimeProvider timeProvider = new();
+        TaskCompletionSource releaseFirstWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource thirdWritten = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConcurrentQueue<string> writtenMessages = [];
+        TestReceiveLoopWebSocketConnection connection = new();
+        connection.MessageWriteHandler = async message =>
+        {
+            writtenMessages.Enqueue(message);
+            if (message.Contains("first.command"))
+            {
+                await releaseFirstWrite.Task;
+            }
+            else if (message.Contains("third.command"))
+            {
+                thirdWritten.TrySetResult();
+            }
+        };
+        await using BiDiDriver driver = new(commandTimeout, new TestTransport(connection, timeProvider));
+        await driver.StartAsync("ws://localhost:5555", cancellationToken);
+        using CancellationTokenSource endCommandsTokenSource = new();
+        try
+        {
+            Task firstTask = driver.ExecuteCommandAsync(new TestCommandParameters("first.command"), Timeout.InfiniteTimeSpan, endCommandsTokenSource.Token);
+            Task secondTask = driver.ExecuteCommandAsync(new TestCommandParameters("second.command"), cancellationToken: cancellationToken);
+            await timeProvider.AdvanceUntilCompletedAsync(secondTask, commandTimeout + TimeSpan.FromMilliseconds(1), cancellationToken);
+            await Assert.ThrowsAsync<WebDriverBiDiTimeoutException>(async () => await secondTask);
+
+            Task thirdTask = driver.ExecuteCommandAsync(new TestCommandParameters("third.command"), Timeout.InfiniteTimeSpan, endCommandsTokenSource.Token);
+            releaseFirstWrite.SetResult();
+            await thirdWritten.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+
+            Assert.DoesNotContain(writtenMessages, message => message.Contains("second.command"));
+            endCommandsTokenSource.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await firstTask);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await thirdTask);
+        }
+        finally
+        {
+            // A send left blocked would hang the driver's disposal, whose waits are on a clock nothing advances.
+            releaseFirstWrite.TrySetResult();
+        }
     }
 
     [Fact]

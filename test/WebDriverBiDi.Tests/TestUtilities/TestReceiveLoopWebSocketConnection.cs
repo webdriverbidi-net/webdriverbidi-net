@@ -1,6 +1,7 @@
 namespace WebDriverBiDi.TestUtilities;
 
 using System.IO;
+using System.Text;
 using WebDriverBiDi.Protocol;
 
 /// <summary>
@@ -102,8 +103,19 @@ public class TestReceiveLoopWebSocketConnection : WebSocketConnection
     /// </remarks>
     public Func<CancellationToken, Task>? WriteHandler { get; set; }
 
+    /// <summary>
+    /// Gets or sets a delegate that stands in for writing a message to the socket, receiving the text of the message.
+    /// It is used in preference to <see cref="WriteHandler"/>.
+    /// </summary>
+    public Func<string, Task>? MessageWriteHandler { get; set; }
+
     protected override Task WriteWebSocketDataAsync(ReadOnlyMemory<byte> messageBuffer, CancellationToken cancellationToken = default)
     {
+        if (this.MessageWriteHandler is not null)
+        {
+            return this.MessageWriteHandler(Encoding.UTF8.GetString(messageBuffer.Span));
+        }
+
         return this.WriteHandler?.Invoke(cancellationToken) ?? Task.CompletedTask;
     }
 

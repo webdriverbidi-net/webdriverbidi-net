@@ -223,8 +223,10 @@ public class EventPrefixRegistrationTests
         Assert.Throws<ArgumentException>(() => driver.RegisterEventPrefix<TestEventArgs>("module.", info => Task.CompletedTask));
     }
 
-    [Fact]
-    public async Task TestTypeInfoIsRebuiltAfterResolverIsRegistered()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestTypeInfoIsRebuiltAfterResolverIsRegistered(bool registerThroughBuiltInModuleHost)
     {
         TestWebSocketConnection connection = new();
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
@@ -241,7 +243,16 @@ public class EventPrefixRegistrationTests
         await driver.StopAsync(TestContext.Current.CancellationToken);
 
         received = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        driver.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver());
+        IBiDiModuleHost host = driver;
+        if (registerThroughBuiltInModuleHost)
+        {
+            // No built-in module registers a resolver, and Module.Driver is protected, so reflection is the only way in.
+            PropertyInfo? hostProperty = typeof(Module).GetProperty("Driver", BindingFlags.Instance | BindingFlags.NonPublic);
+            host = Assert.IsAssignableFrom<IBiDiModuleHost>(hostProperty?.GetValue(driver.Session));
+            Assert.NotSame(driver, host);
+        }
+
+        host.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver());
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync(CreateEvent("module.event", "value"));
         JsonSerializerOptions? after = await received.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
