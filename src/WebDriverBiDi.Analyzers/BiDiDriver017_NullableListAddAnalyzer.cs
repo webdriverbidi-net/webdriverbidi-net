@@ -147,11 +147,14 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
         // The list is already known to exist when the compiler's flow analysis proves it, or, where nullable analysis
         // is off and gives no flow state, when an earlier statement of the block assigns it a list, an earlier
         // declaration's object initializer does, or a null test guards the call.
-        NullableFlowState flowState = semanticModel.GetTypeInfo(memberAccess.Expression).Nullability.FlowState;
+        // With nullable analysis on, a null-forgiving operator (parameters.Headers!) makes that state NotNull: the author
+        // says that the list exists.
+        ExpressionSyntax receiver = AnalyzerSymbolHelpers.Unwrap(memberAccess.Expression);
+        NullableFlowState flowState = semanticModel.GetTypeInfo(receiver).Nullability.FlowState;
         if (flowState == NullableFlowState.NotNull
             || (flowState == NullableFlowState.None
-                && (IsAssignedListEarlierInBlock(memberAccess.Expression, invocation)
-                    || IsGuardedByNullTest(memberAccess.Expression, invocation))))
+                && (IsAssignedListEarlierInBlock(receiver, invocation)
+                    || IsGuardedByNullTest(receiver, invocation))))
         {
             return;
         }
