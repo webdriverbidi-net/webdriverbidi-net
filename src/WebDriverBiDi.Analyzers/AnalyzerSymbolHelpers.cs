@@ -593,10 +593,65 @@ internal static class AnalyzerSymbolHelpers
         return node => !yields.Any(yield => HasYieldedBefore(yield, node));
     }
 
+    /// <summary>
+    /// Gets a predicate telling whether a node of an <c>async</c> handler's body may run after the handler has
+    /// yielded, on whichever path reaches it.
+    /// </summary>
+    /// <param name="handlerBody">The body of the <c>async</c> handler.</param>
+    /// <returns>A predicate that is <see langword="true"/> for a node that may run after an <c>await</c>.</returns>
+    /// <remarks>
+    /// Not the negation of <see cref="GetRunsBeforeFirstYield"/>: a node that follows an <c>await</c> a branch may
+    /// skip satisfies both. An <c>await</c> later in an enclosing loop counts, since the next iteration follows it, and
+    /// so does the disposal at the end of an <c>await using</c>. A <c>goto</c> is not followed.
+    /// </remarks>
+    internal static Func<SyntaxNode, bool> GetMayRunAfterYield(SyntaxNode handlerBody)
+    {
+        // The disposal of an await using declaration comes at the end of the block that holds it.
+        List<SyntaxNode> yields = handlerBody.DescendantNodesAndSelf(DoesNotBeginNestedFunction)
+            .Where(node => node is AwaitExpressionSyntax
+                || (node is CommonForEachStatementSyntax forEachStatement && forEachStatement.AwaitKeyword.IsKind(SyntaxKind.AwaitKeyword))
+                || (node is UsingStatementSyntax usingStatement && usingStatement.AwaitKeyword.IsKind(SyntaxKind.AwaitKeyword))
+                || (node is LocalDeclarationStatementSyntax declaration && declaration.AwaitKeyword.IsKind(SyntaxKind.AwaitKeyword)))
+            .Select(node => node is LocalDeclarationStatementSyntax ? node.Parent! : node)
+            .ToList();
+        return node => yields.Any(yield => MayYieldBefore(yield, node));
+    }
+
+    private static bool MayYieldBefore(SyntaxNode yield, SyntaxNode node)
+    {
+        // An await in an argument of a call is finished before the call.
+        if (node.Span.Contains(yield.Span))
+        {
+            return true;
+        }
+
+        if (node.SpanStart >= GetYieldPosition(yield))
+        {
+            return yield.Span.Contains(node.Span) || MayRunAfter(yield, node);
+        }
+
+        return yield.Ancestors().Any(loop => IsLoop(loop) && IsRepeatedBy(loop, node) && !AlwaysLeaves(yield, loop));
+    }
+
+    private static int GetYieldPosition(SyntaxNode yield)
+    {
+        return yield is CommonForEachStatementSyntax forEachStatement ? forEachStatement.Expression.Span.End : yield.Span.End;
+    }
+
+    // Whether a loop runs a node again on each iteration.
+    private static bool IsRepeatedBy(SyntaxNode loop, SyntaxNode node)
+    {
+        return loop.Span.Contains(node.Span) && loop switch
+        {
+            ForStatementSyntax forStatement => node.SpanStart > forStatement.FirstSemicolonToken.SpanStart,
+            CommonForEachStatementSyntax forEach => forEach.Statement.Span.Contains(node.Span),
+            _ => true,
+        };
+    }
+
     private static bool HasYieldedBefore(SyntaxNode yield, SyntaxNode node)
     {
-        int yieldPosition = yield is CommonForEachStatementSyntax forEachStatement ? forEachStatement.Expression.Span.End : yield.Span.End;
-        if (node.SpanStart < yieldPosition && !node.Span.Contains(yield.Span))
+        if (node.SpanStart < GetYieldPosition(yield) && !node.Span.Contains(yield.Span))
         {
             return false;
         }
@@ -1278,18 +1333,17 @@ internal static class AnalyzerSymbolHelpers
     /// <returns><see langword="false"/> when the two are on paths that exclude each other; otherwise <see langword="true"/>.</returns>
     internal static bool MayRunAfter(SyntaxNode earlier, SyntaxNode later)
     {
-        SyntaxNode child = earlier;
-        while (!child.Parent!.Span.Contains(later.Span))
-        {
-            // A return or a throw that makes the earlier call, or follows it in its block or switch section, never
-            // reaches code outside.
-            if (child is ReturnStatementSyntax or ThrowStatementSyntax
-                || GetStatements(child.Parent).Any(statement => statement.SpanStart > earlier.SpanStart && statement is ReturnStatementSyntax or ThrowStatementSyntax))
-            {
-                return false;
-            }
+        SyntaxNode child = earlier.AncestorsAndSelf().First(ancestor => ancestor.Parent!.Span.Contains(later.Span));
 
-            child = child.Parent;
+        // However a try block is left, its finally block runs.
+        if (child.Parent is TryStatementSyntax { Finally: { } finallyClause } && finallyClause.Span.Contains(later.Span))
+        {
+            return true;
+        }
+
+        if (AlwaysLeaves(earlier, child))
+        {
+            return false;
         }
 
         // The arms of a branching construct exclude each other; its condition runs before either.
@@ -1300,10 +1354,18 @@ internal static class AnalyzerSymbolHelpers
             SwitchStatementSyntax => child is not SwitchSectionSyntax,
             SwitchExpressionSyntax => child is not SwitchExpressionArmSyntax,
 
-            // Only one catch runs; the finally block runs after it.
-            TryStatementSyntax tryStatement => child is not CatchClauseSyntax || tryStatement.Finally?.Span.Contains(later.Span) == true,
+            // Only one catch runs.
+            TryStatementSyntax => child is not CatchClauseSyntax,
             _ => true,
         };
+    }
+
+    // Whether a return or a throw that holds the node, or follows it in its block or switch section, always takes
+    // execution out of an enclosing node.
+    private static bool AlwaysLeaves(SyntaxNode node, SyntaxNode container)
+    {
+        return node.AncestorsAndSelf().TakeWhile(ancestor => ancestor != container).Any(ancestor => ancestor is ReturnStatementSyntax or ThrowStatementSyntax
+            || GetStatements(ancestor.Parent!).Any(statement => statement.SpanStart > node.SpanStart && statement is ReturnStatementSyntax or ThrowStatementSyntax));
     }
 
     /// <summary>

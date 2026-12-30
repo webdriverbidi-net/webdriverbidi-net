@@ -56,7 +56,8 @@ public class BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer : Diagnosti
         "RemoveWhere", "Reverse", "Sort", "SymmetricExceptWith", "TryAdd", "TryDequeue", "TryPop", "UnionWith",
     };
 
-    // Calls that suggest the handler serializes its own work some other way than a lock statement.
+    // Calls that suggest the handler serializes its own work some other way than a lock statement. Task has a Wait and a
+    // WaitAsync too, which do not.
     private static readonly string[] SynchronizationMethodNames = ["Enter", "TryEnter", "EnterScope", "EnterWriteLock", "Wait", "WaitAsync", "WaitOne"];
 
     /// <inheritdoc/>
@@ -68,12 +69,23 @@ public class BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer : Diagnosti
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
 
-        context.RegisterSyntaxNodeAction(AnalyzeInvocation, SyntaxKind.InvocationExpression);
+        context.RegisterSyntaxNodeAction(AnalyzeFile, SyntaxKind.CompilationUnit);
     }
 
-    private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
+    private static void AnalyzeFile(SyntaxNodeAnalysisContext context)
     {
-        InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
+        // The file is read as a whole because one handler may be registered more than once, and what it does is
+        // reported once.
+        HashSet<SyntaxNode> reported = [];
+        foreach (InvocationExpressionSyntax invocation in context.Node.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
+            AnalyzeInvocation(context, invocation, reported);
+        }
+    }
+
+    private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax invocation, HashSet<SyntaxNode> reported)
+    {
         if (AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText != "AddObserver"
             || context.SemanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol methodSymbol
             || !AnalyzerSymbolHelpers.IsObservableEventMethod(methodSymbol)
@@ -93,9 +105,9 @@ public class BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer : Diagnosti
         }
 
         // The library queues an Action<T> handler to the thread pool whole. Of a Task-returning handler it detaches
-        // only the returned task, so what runs before an async handler's first await runs on the dispatching thread,
-        // one event at a time, and a handler that is not async runs there entirely.
-        Func<SyntaxNode, bool> runsOneAtATime = _ => false;
+        // only the returned task, so what an async handler runs before any await runs on the dispatching thread, one
+        // event at a time, and a handler that is not async runs there entirely.
+        Func<SyntaxNode, bool> mayOverlap = _ => true;
         if (!AnalyzerSymbolHelpers.IsBoundToActionOverload(methodSymbol))
         {
             if (!handler.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword))
@@ -103,11 +115,13 @@ public class BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer : Diagnosti
                 return;
             }
 
-            runsOneAtATime = AnalyzerSymbolHelpers.GetRunsBeforeFirstYield(handler.Body);
+            mayOverlap = AnalyzerSymbolHelpers.GetMayRunAfterYield(handler.Body);
         }
 
         List<SyntaxNode> nodes = handler.Body.DescendantNodesAndSelf(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction).ToList();
-        if (nodes.OfType<InvocationExpressionSyntax>().Any(call => AnalyzerSymbolHelpers.GetInvokedName(call) is { } name && SynchronizationMethodNames.Contains(name.Identifier.ValueText)))
+        if (nodes.OfType<InvocationExpressionSyntax>().Any(call => AnalyzerSymbolHelpers.GetInvokedName(call) is { } name
+            && SynchronizationMethodNames.Contains(name.Identifier.ValueText)
+            && context.SemanticModel.GetSymbolInfo(call).Symbol?.ContainingNamespace.ToDisplayString() != "System.Threading.Tasks"))
         {
             return;
         }
@@ -117,7 +131,8 @@ public class BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer : Diagnosti
             if (GetMutatedCollection(context.SemanticModel, node, out string operation) is { } collection
                 && IsCapturedSharedCollection(context.SemanticModel, collection, handler, out ITypeSymbol? collectionType)
                 && !node.Ancestors().TakeWhile(ancestor => ancestor != handler).Any(ancestor => ancestor is LockStatementSyntax)
-                && !runsOneAtATime(node))
+                && mayOverlap(node)
+                && reported.Add(node))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     Rule,
