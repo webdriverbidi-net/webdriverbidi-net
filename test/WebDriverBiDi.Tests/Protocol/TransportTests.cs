@@ -1,6 +1,7 @@
 namespace WebDriverBiDi.Protocol;
 
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -331,13 +332,37 @@ public class TransportTests
         TestCommandParameters commandParameters = new("module.command");
         Command command = await transport.SendCommandAsync(commandParameters, TestContext.Current.CancellationToken);
 
+        // Timing started before the command was sent, so it reports at least the time measured from here. No upper
+        // limit is asserted, so the test does not depend on how long the machine takes.
+        await WaitForElapsedTimeAsync(TimeSpan.FromMilliseconds(50));
         Assert.False(command.TryGetResult(out _));
         long firstReading = command.ElapsedMilliseconds;
-        Assert.True(firstReading >= 0);
+        Assert.True(firstReading >= 50, $"The command reported {firstReading} ms after at least 50 ms.");
 
-        // A second reading of a still-running command never goes backwards. This asserts monotonicity
-        // rather than growth, so it does not depend on how long the test takes to reach this line.
-        Assert.True(command.ElapsedMilliseconds >= firstReading);
+        await WaitForElapsedTimeAsync(TimeSpan.FromMilliseconds(50));
+        long secondReading = command.ElapsedMilliseconds;
+        Assert.True(secondReading >= firstReading + 50, $"The command reported {firstReading} ms, and then {secondReading} ms after at least another 50 ms.");
+    }
+
+    [Theory]
+    [InlineData("""{ "type": "success", "id": 1, "result": { "value": "response value" } }""")]
+    [InlineData("""{ "type": "error", "id": 1, "error": "unknown command", "message": "message" }""")]
+    [InlineData("""{ "type": "error", "id": 1, "error": "unknown command" }""")]
+    public async Task TestElapsedMillisecondsStopsWhenTheResponseArrives(string response)
+    {
+        TestWebSocketConnection connection = new();
+        await using Transport transport = new(connection);
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken);
+        await WaitForElapsedTimeAsync(TimeSpan.FromMilliseconds(50));
+
+        await connection.RaiseDataReceivedEventAsync(response);
+        Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+
+        long elapsedAtCompletion = command.ElapsedMilliseconds;
+        Assert.True(elapsedAtCompletion >= 50, $"The command reported {elapsedAtCompletion} ms after at least 50 ms.");
+        await WaitForElapsedTimeAsync(TimeSpan.FromMilliseconds(50));
+        Assert.Equal(elapsedAtCompletion, command.ElapsedMilliseconds);
     }
 
     [Fact]
@@ -1888,6 +1913,18 @@ public class TransportTests
         {
             Assert.Contains(logs, log => log.Message.Contains("Discarded 1 message(s) that arrived before the transport connected and were still buffered at disposal") && log.Level == WebDriverBiDiLogLevel.Warn);
         }
+    }
+
+    [Fact]
+    public async Task TestDisposeWithoutConnectingOrReceivingReportsNoLoss()
+    {
+        List<string> logs = [];
+        Transport transport = new(new TestWebSocketConnection());
+        transport.OnLogMessage.AddObserver(e => logs.Add(e.Message));
+
+        await transport.DisposeAsync();
+
+        Assert.DoesNotContain(logs, message => message.Contains("Discarded"));
     }
 
     [Fact]
@@ -5297,6 +5334,16 @@ public class TransportTests
         await transport.DisposeAsync();
     }
 
+    private static async Task WaitForElapsedTimeAsync(TimeSpan elapsedTime)
+    {
+        // A delay can end slightly early, so the clock that commands are timed with decides.
+        long startTimestamp = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(startTimestamp) < elapsedTime)
+        {
+            await Task.Delay(1, TestContext.Current.CancellationToken);
+        }
+    }
+
     private static async Task RunDeadlockScenarioAsync(Action<TestReceiveLoopWebSocketConnection> endReceiveLoop)
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
@@ -5572,6 +5619,58 @@ public class TransportTests
         Assert.Contains("Unknown message from connection", exception.Message);
         WebDriverBiDiException inner = Assert.IsType<WebDriverBiDiException>(exception.InnerException);
         Assert.Contains("Received unknown message from protocol connection", inner.Message);
+    }
+
+    [Fact]
+    public async Task TestEveryErrorThatTerminatesIsReported()
+    {
+        int capturedCount = 0;
+        TaskCompletionSource bothCaptured = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection)
+        {
+            UnknownMessageBehavior = TransportErrorBehavior.Terminate,
+            AfterUnhandledErrorCaptured = () =>
+            {
+                if (Interlocked.Increment(ref capturedCount) == 2)
+                {
+                    bothCaptured.TrySetResult();
+                }
+            },
+        };
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+
+        await connection.RaiseDataReceivedEventAsync("""{"someProperty":"first"}""");
+        await connection.RaiseDataReceivedEventAsync("""{"someProperty":"second"}""");
+        await bothCaptured.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        AggregateException exception = await Assert.ThrowsAsync<AggregateException>(async () => await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken));
+        Assert.Collection(
+            exception.InnerExceptions,
+            inner => Assert.Contains("first", inner.Message),
+            inner => Assert.Contains("second", inner.Message));
+    }
+
+    [Fact]
+    public async Task TestCollectedErrorsAreThrownForEachSession()
+    {
+        TaskCompletionSource captured = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection)
+        {
+            UnknownMessageBehavior = TransportErrorBehavior.Collect,
+            AfterUnhandledErrorCaptured = () => captured.TrySetResult(),
+        };
+        foreach (string session in (string[])["first", "second"])
+        {
+            captured = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+            await connection.RaiseDataReceivedEventAsync($$"""{"someProperty":"{{session}}"}""");
+            await captured.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+            AggregateException exception = await Assert.ThrowsAsync<AggregateException>(async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
+            Assert.Contains(session, Assert.Single(exception.InnerExceptions).Message);
+        }
     }
 
     [Fact]
