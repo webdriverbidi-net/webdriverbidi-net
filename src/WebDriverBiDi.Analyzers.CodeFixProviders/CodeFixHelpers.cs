@@ -812,14 +812,47 @@ internal static class CodeFixHelpers
         // A statement that stays behind but writes or declares a name the moved statements read — an assignment, an out
         // or ref argument, or an out, pattern or deconstruction variable — would leave the moved code reading the
         // variable before it is assigned (CS0165) or declared (CS0841), or reading a stale value. One that uses an
-        // object the moved statements read may change it (resolvers.Add(resolver)). Decline rather than produce that.
-        // The driver is the exception: what is done with it after the start does not change what is registered.
-        return statementsLeft.Any(statement => GetWrittenNames(statement).Any(name => referencedNames.Contains(name.ValueText))
-            || statement.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.ValueText != driverVariableName
-                && referencedNames.Contains(name.Identifier.ValueText)
-                && HoldsChangeableObject(semanticModel, name)))
+        // object the moved statements read may change it (resolvers.Add(resolver)), and one that reads a variable the
+        // moved statements write would read it too late. Decline rather than produce that. The start is passed over
+        // too, and a local it declares cannot move with the registration.
+        statementsLeft.Add(startAsyncStatement);
+        HashSet<string> writtenNames = new(statementsToMove.SelectMany(GetWrittenNames).Select(name => name.ValueText));
+        bool readsLocalOfStart = startAsyncStatement is LocalDeclarationStatementSyntax startDeclaration
+            && startDeclaration.Declaration.Variables.Any(variable => referencedNames.Contains(variable.Identifier.ValueText));
+        return readsLocalOfStart || statementsLeft.Any(statement => GetWrittenNames(statement).Any(name => referencedNames.Contains(name.ValueText))
+            || GetReferencedNames(statement).Any(name => writtenNames.Contains(name.ValueText))
+            || statement.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => referencedNames.Contains(name.Identifier.ValueText)
+                && MayChangeObject(semanticModel, name, driverVariableName)))
             ? null
             : statementsToMove;
+    }
+
+    /// <summary>
+    /// Determines whether code that mentions a name may change the object the name holds.
+    /// </summary>
+    /// <param name="semanticModel">The semantic model.</param>
+    /// <param name="name">The name, where the code mentions it.</param>
+    /// <param name="driverVariableName">The name of the driver variable.</param>
+    /// <returns><see langword="true"/> if the object may be changed; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// What is done with the driver does not count: it does not change what a moved statement registers or sends.
+    /// Neither does passing an object to an asynchronous method of the driver or its modules, which reads it:
+    /// <c>driver.StartAsync(url, source.Token)</c>. A member read from a variable is judged by that variable, so that
+    /// <c>other.Session</c> is not taken for <c>driver.Session</c>.
+    /// </remarks>
+    internal static bool MayChangeObject(SemanticModel semanticModel, IdentifierNameSyntax name, string? driverVariableName)
+    {
+        bool isMemberOfVariable = name.Parent is MemberBindingExpressionSyntax
+            || (name.Parent is MemberAccessExpressionSyntax memberAccess
+                && memberAccess.Name == name
+                && memberAccess.Expression is not (ThisExpressionSyntax or BaseExpressionSyntax)
+                && semanticModel.GetSymbolInfo(memberAccess.Expression).Symbol is not ITypeSymbol);
+        return !isMemberOfVariable
+            && name.Identifier.ValueText != driverVariableName
+            && HoldsChangeableObject(semanticModel, name)
+            && !(name.Ancestors().OfType<InvocationExpressionSyntax>().FirstOrDefault() is { } call
+                && call.Expression.GetLastToken().ValueText.EndsWith("Async", StringComparison.Ordinal)
+                && GetRootIdentifierName(call.Expression) == driverVariableName);
     }
 
     /// <summary>
@@ -827,16 +860,17 @@ internal static class CodeFixHelpers
     /// </summary>
     /// <param name="semanticModel">The semantic model.</param>
     /// <param name="name">The name.</param>
-    /// <returns><see langword="true"/> if it holds an instance of a class other than <see cref="string"/>; otherwise, including for the name of a type or a method, <see langword="false"/>.</returns>
+    /// <returns><see langword="true"/> if it holds an instance of a class other than <see cref="string"/>, or of a structure whose members can be written; otherwise, including for the name of a type or a method, <see langword="false"/>.</returns>
     private static bool HoldsChangeableObject(SemanticModel semanticModel, IdentifierNameSyntax name)
     {
         return semanticModel.GetSymbolInfo(name).Symbol is not ITypeSymbol
-            && semanticModel.GetTypeInfo(name).Type is { IsReferenceType: true, SpecialType: not SpecialType.System_String };
+            && semanticModel.GetTypeInfo(name).Type is { SpecialType: not SpecialType.System_String } type
+            && (type.IsReferenceType || type is { TypeKind: TypeKind.Struct, IsReadOnly: false, OriginalDefinition.SpecialType: SpecialType.None });
     }
 
     /// <summary>
-    /// Gets the names of the variables code assigns, passes by <c>out</c> or <c>ref</c>, or declares inside an
-    /// expression: as an <c>out</c> or pattern variable, or in a deconstruction.
+    /// Gets the names of the variables code assigns, increments or decrements, passes by <c>out</c> or <c>ref</c>, or
+    /// declares inside an expression: as an <c>out</c> or pattern variable, or in a deconstruction.
     /// </summary>
     /// <param name="scope">The code.</param>
     /// <returns>The names, as they are written. The variables of a local declaration statement are not among them.</returns>
@@ -878,6 +912,10 @@ internal static class CodeFixHelpers
         {
             AssignmentExpressionSyntax assignment => assignment.Left == target,
             ArgumentSyntax argument => argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) || argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword),
+            PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax => target.Parent.Kind() is SyntaxKind.PreIncrementExpression
+                or SyntaxKind.PreDecrementExpression
+                or SyntaxKind.PostIncrementExpression
+                or SyntaxKind.PostDecrementExpression,
             _ => false,
         };
     }
