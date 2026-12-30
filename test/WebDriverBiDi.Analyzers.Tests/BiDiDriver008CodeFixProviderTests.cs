@@ -400,7 +400,7 @@ public class BiDiDriver008CodeFixProviderTests
                     {
                         if (result is EvaluateResultSuccess success)
                         {
-                            var value = (success).RealmId;
+                            var value = success.RealmId;
                         }
                     }
                 }
@@ -981,7 +981,7 @@ public class BiDiDriver008CodeFixProviderTests
                         dynamic sink = 1;
                         if (result is EvaluateResultSuccess success)
                         {
-                            string realm = (success).RealmId;
+                            string realm = success.RealmId;
                             int alongside = 1;
                             Console.WriteLine(realm);
                             sink.Consume(alongside);
@@ -1151,7 +1151,7 @@ public class BiDiDriver008CodeFixProviderTests
                     {
                         if (result is EvaluateResultSuccess success)
                         {
-                            Console.WriteLine((success).RealmId);
+                            Console.WriteLine(success.RealmId);
                         }
                         Console.WriteLine("done");
                     }
@@ -1795,7 +1795,7 @@ public class BiDiDriver008CodeFixProviderTests
 
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(action, document);
         Assert.Contains("if (result is EvaluateResultSuccess success4)", fixedText);
-        Assert.Contains("Consume((success4).RealmId);", fixedText);
+        Assert.Contains("Consume(success4.RealmId);", fixedText);
     }
 
     /// <summary>
@@ -1980,11 +1980,11 @@ public class BiDiDriver008CodeFixProviderTests
                     {
                         if (result is EvaluateResultSuccess success)
                         {
-                            last = (success).Result;
+                            last = success.Result;
                         }
                         if (result is EvaluateResultSuccess success1)
                         {
-                            Console.WriteLine((success1).Result is { } value ? value : null);
+                            Console.WriteLine(success1.Result is { } value ? value : null);
                         }
                         if (result is EvaluateResultSuccess guarded)
                         {
@@ -2096,9 +2096,9 @@ public class BiDiDriver008CodeFixProviderTests
     /// <param name="expected">The statement expected inside the generated <c>if</c> block.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Theory]
-    [InlineData("Console.WriteLine(((EvaluateResultSuccess)result).RealmId == null ? 1 : 2);", "Console.WriteLine((success).RealmId == null ? 1 : 2);")]
-    [InlineData("Console.WriteLine(((EvaluateResultSuccess)result).RealmId?.Length);", "Console.WriteLine((success).RealmId?.Length);")]
-    [InlineData("Console.WriteLine(text + ((EvaluateResultSuccess)result).RealmId);", "Console.WriteLine(text + (success).RealmId);")]
+    [InlineData("Console.WriteLine(((EvaluateResultSuccess)result).RealmId == null ? 1 : 2);", "Console.WriteLine(success.RealmId == null ? 1 : 2);")]
+    [InlineData("Console.WriteLine(((EvaluateResultSuccess)result).RealmId?.Length);", "Console.WriteLine(success.RealmId?.Length);")]
+    [InlineData("Console.WriteLine(text + ((EvaluateResultSuccess)result).RealmId);", "Console.WriteLine(text + success.RealmId);")]
     public async Task CodeFix_ForCastBesideAConditionalConstruct_StillWraps(string statement, string expected)
     {
         string testCode = $$"""
@@ -2289,5 +2289,64 @@ public class BiDiDriver008CodeFixProviderTests
         }
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that a parenthesized cast is replaced together with its parentheses, which a null-forgiving operator
+    /// after them would turn into a cast.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <param name="expected">Text the fixed code must contain.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("Console.WriteLine(((EvaluateResultSuccess)result)!.RealmId);", "Console.WriteLine(success!.RealmId);")]
+    [InlineData("EvaluateResultSuccess value = ((EvaluateResultSuccess)result)!; Console.WriteLine(value);", "EvaluateResultSuccess value = success!;")]
+    [InlineData("Console.WriteLine((((EvaluateResultSuccess)result)).RealmId);", "Console.WriteLine(success.RealmId);")]
+    public async Task ConversionUnderNullForgivingOperator_IsReplacedWithItsParentheses(string statement, string expected)
+    {
+        string testCode = $$"""
+            using System;
+            using WebDriverBiDi.Script;
+
+            public class TestClass
+            {
+                public void TestMethod(EvaluateResult result)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains(expected, fixedText);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered where replacing the conversion would delete a comment.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("EvaluateResultSuccess success = /* why */ (EvaluateResultSuccess)result; Console.WriteLine(success);")]
+    [InlineData("EvaluateResultSuccess success /* why */ = (EvaluateResultSuccess)result; Console.WriteLine(success);")]
+    [InlineData("Console.WriteLine((/* why */ (EvaluateResultSuccess)result).RealmId);")]
+    public async Task CommentTheFixWouldDelete_OffersNoCodeFix(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using WebDriverBiDi.Script;
+
+            public class TestClass
+            {
+                public void TestMethod(EvaluateResult result)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode);
     }
 }
