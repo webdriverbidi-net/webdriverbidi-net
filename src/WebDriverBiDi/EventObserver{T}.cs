@@ -362,6 +362,12 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// </description></item>
     /// </list>
     /// <para>
+    /// When all <paramref name="count"/> handlers finish and any of them failed, this method throws the exception of
+    /// the first, in the order the events arrived, that faulted, or that was canceled if none faulted. The failure of
+    /// every other handler is reported through the observer-error pipeline. To receive every failure yourself, use
+    /// <see cref="WaitForCapturedTasksAsync"/>, which returns the tasks.
+    /// </para>
+    /// <para>
     /// If you need to distinguish between these conditions, use
     /// <see cref="WaitForCapturedTasksAsync"/> to obtain the handler tasks and then await
     /// <see cref="Task.WhenAll(Task[])"/> with your own timeout handling.
@@ -430,6 +436,14 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
                 this.ThrowIfDisposed();
                 return false;
             }
+        }
+
+        if (whenAllTask.Status != TaskStatus.RanToCompletion)
+        {
+            // The await below throws the failure of only one handler: the first that faulted or, if none did, the
+            // first canceled. The caller never receives the others, so they are given back to the observer-error pipeline.
+            int thrownTaskIndex = Array.FindIndex(tasksToWait, task => task.Status == whenAllTask.Status);
+            this.ReportUnreturnedTasks(capturedTasks.Where((_, index) => index != thrownTaskIndex));
         }
 
         // Propagate exceptions in event handlers.
