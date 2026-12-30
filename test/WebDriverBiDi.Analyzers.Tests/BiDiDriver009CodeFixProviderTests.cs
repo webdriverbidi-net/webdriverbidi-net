@@ -1454,4 +1454,86 @@ public class BiDiDriver009CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that no fix is offered when a directive stands between the command and the nested block that holds the
+    /// start.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DirectiveBetweenTheCommandAndABlockThatStarts_OffersNoCodeFix()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Script;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task Run(string url)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    await driver.Session.StatusAsync();
+            #if DEBUG
+                    Console.WriteLine();
+            #endif
+                    try
+                    {
+                        await driver.StartAsync(url);
+                    }
+                    finally
+                    {
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a statement between the command and the start that assigns a variable the command does not use, and
+    /// a command that reads a variable it declares itself, do not prevent the fix.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await driver.Session.StatusAsync();")]
+    [InlineData("bool isReady = await driver.Session.StatusAsync() is { IsReady: bool ready } && ready;")]
+    public async Task AssignmentOfAVariableTheCommandDoesNotUse_DoesNotPreventTheFix(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Script;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task Run(string url)
+                {
+                    int count;
+                    BiDiDriver driver = new BiDiDriver();
+                    {{statement}}
+                    count = 1;
+                    await driver.StartAsync(url);
+                    Console.WriteLine(count);
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains($"await driver.StartAsync(url);\n        {statement}", fixedText);
+    }
 }

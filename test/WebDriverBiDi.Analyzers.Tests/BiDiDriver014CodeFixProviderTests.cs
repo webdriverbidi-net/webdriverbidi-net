@@ -5,6 +5,9 @@
 
 namespace WebDriverBiDi.Analyzers.Tests;
 
+using Microsoft.CodeAnalysis.CodeActions;
+using Microsoft.CodeAnalysis;
+using System.Collections.Generic;
 using System;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis.Testing;
@@ -546,5 +549,40 @@ public class BiDiDriver014CodeFixProviderTests
         testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that comments directly before and after the construction stay around the reset property.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CommentsAroundTheConstruction_AreKept()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Script;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public void Run()
+                {
+                    WebDriverBiDi.Emulation.SetTimeZoneOverrideCommandParameters parameters =
+                        // before
+                        new WebDriverBiDi.Emulation.SetTimeZoneOverrideCommandParameters() /* after */;
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer, BiDiDriver014_ParameterlessConstructorWithResetPropertyCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("// before\n            ", fixedText);
+        Assert.Contains(" /* after */;", fixedText);
     }
 }

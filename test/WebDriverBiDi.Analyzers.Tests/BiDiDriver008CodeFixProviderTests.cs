@@ -2270,4 +2270,185 @@ public class BiDiDriver008CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a cast in the left operand of a short-circuiting operator, which is always evaluated, is converted.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CastInTheLeftOperandOfAnAnd_IsConverted()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Script;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public void Run(EvaluateResult result, bool flag)
+                {
+                    bool matches = ((EvaluateResultSuccess)result).RealmId == "a" && flag;
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("if (result is EvaluateResultSuccess success)", fixedText);
+        Assert.Contains("success.RealmId == \"a\" && flag;", fixedText);
+    }
+
+    /// <summary>
+    /// Tests that code for a null value of another variable does not prevent the fix of an as conversion.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AsConversionFollowedByANullTestOfAnotherVariable_IsConverted()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Script;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public void Run(EvaluateResult result, string other)
+                {
+                    EvaluateResultSuccess success = result as EvaluateResultSuccess;
+                    if (other == null)
+                    {
+                        return;
+                    }
+
+                    Console.WriteLine(success.RealmId);
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("if (result is EvaluateResultSuccess success)", fixedText);
+    }
+
+    /// <summary>
+    /// Tests that a null test after a cast, which throws rather than yielding null for the wrong type, does not
+    /// prevent the fix.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CastFollowedByANullTestOfItsVariable_IsConverted()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Script;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public void Run(EvaluateResult result)
+                {
+                    EvaluateResultSuccess success = (EvaluateResultSuccess)result;
+                    if (success == null)
+                    {
+                        return;
+                    }
+
+                    Console.WriteLine(success.RealmId);
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("if (result is EvaluateResultSuccess success)", fixedText);
+    }
+
+    /// <summary>
+    /// Tests that a comment after a declaration that moves into the block goes with it, and is not repeated after the
+    /// condition.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CommentAfterADeclarationThatMovesIntoTheBlock_IsKeptOnce()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Script;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public void Run(EvaluateResult result)
+                {
+                    string realm = ((EvaluateResultSuccess)result).RealmId; // the realm
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("RealmId; // the realm", fixedText);
+        Assert.Equal(2, fixedText.Split("// the realm").Length);
+    }
+
+    /// <summary>
+    /// Tests that the pattern variable takes no name that a nested block or a lambda later in the member declares.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("if (result != null) { string success = string.Empty; Console.WriteLine(success); }")]
+    [InlineData("Action<string> write = success => Console.WriteLine(success);")]
+    [InlineData("void Write(string success) => Console.WriteLine(success);")]
+    public async Task NameOfThePatternVariable_AvoidsNamesDeclaredLaterInTheMember(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Script;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public void Run(EvaluateResult result)
+                {
+                    Console.WriteLine(((EvaluateResultSuccess)result).RealmId);
+                    {{statement}}
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("result is EvaluateResultSuccess success1", fixedText);
+    }
 }

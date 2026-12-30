@@ -1226,4 +1226,86 @@ public class BiDiDriver001CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that the start, and not an earlier call on the driver, is what the registration moves before.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task RegistrationWithAnotherCallOnTheDriverBeforeTheStart_MovesDirectlyBeforeTheStart()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Script;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task Run(string url)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    driver.RegisterModule(new FirstModule(driver, "first"));
+                    await driver.StartAsync(url);
+                    driver.RegisterModule(new FirstModule(driver, "second"));
+                }
+
+                private class FirstModule : Module
+                {
+                    public FirstModule(IBiDiModuleHost driver, string name) : base(driver) => this.ModuleName = name;
+
+                    public override string ModuleName { get; }
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("driver.RegisterModule(new FirstModule(driver, \"first\"));\n        driver.RegisterModule(new FirstModule(driver, \"second\"));\n        await driver.StartAsync(url);", fixedText);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered when a declaration the registration depends on awaits a task held in a variable,
+    /// whose name does not show that it is asynchronous.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task RegistrationDependingOnAnAwaitedTask_OffersNoCodeFix()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Script;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task Run(string url, Task<string> pending)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    await driver.StartAsync(url);
+                    string name = await pending;
+                    driver.RegisterModule(new NamedModule(driver, name));
+                }
+
+                private class NamedModule : Module
+                {
+                    public NamedModule(IBiDiModuleHost driver, string name) : base(driver) { }
+
+                    public override string ModuleName => "named";
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode);
+    }
 }

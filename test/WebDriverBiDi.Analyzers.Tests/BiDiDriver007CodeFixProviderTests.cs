@@ -1579,4 +1579,75 @@ public class BiDiDriver007CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that an option that asks for the handler to run synchronously is replaced, and that the title says so.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("ObservableEventHandlerOptions.RunHandlerSynchronously")]
+    public async Task HandlerWithAnExplicitSynchronousOption_GetsTheAsynchronousOption(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Script;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public void Run(BiDiDriver driver)
+                {
+                    driver.Log.OnEntryAdded.AddObserver(e => { Thread.Sleep(10); }, {{statement}});
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("{ Thread.Sleep(10); }, ObservableEventHandlerOptions.RunHandlerAsynchronously)", fixedText);
+    }
+
+    /// <summary>
+    /// Tests that the title of a fix that only rewrites the handler does not say that it adds the option.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <param name="expected">Text the fixed code must contain.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("e => { Thread.Sleep(10); return Task.CompletedTask; }", "Make handler async")]
+    [InlineData("async e => { Thread.Sleep(10); await Task.Delay(1); }", "Await Task.Yield() first")]
+    public async Task HandlerThatHasTheOption_TitleDoesNotClaimToAddIt(string statement, string expected)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Script;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public void Run(BiDiDriver driver)
+                {
+                    driver.Log.OnEntryAdded.AddObserver({{statement}}, ObservableEventHandlerOptions.RunHandlerAsynchronously);
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        Assert.Equal(expected, Assert.Single(actions).Title);
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("await Task.Yield();", fixedText);
+    }
 }
