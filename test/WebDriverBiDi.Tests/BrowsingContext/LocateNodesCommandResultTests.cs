@@ -98,4 +98,15 @@ public class LocateNodesCommandResultTests
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LocateNodesCommandResult>(json, this.options));
     }
+
+    [Theory]
+    [InlineData("""{}""")]
+    [InlineData("""{ "sharedId": "mySharedId" }""")]
+    [InlineData("""{ "type": "string", "value": "myValue" }""")]
+    [InlineData("""{ "type": "window", "sharedId": "mySharedId" }""")]
+    public void TestDeserializingWithElementThatIsNotNodeThrows(string element)
+    {
+        string json = $$"""{ "nodes": [ {{element}} ] }""";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LocateNodesCommandResult>(json, this.options));
+    }
 }

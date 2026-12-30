@@ -5,6 +5,7 @@
 
 namespace WebDriverBiDi.Script;
 
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 /// <summary>
@@ -21,6 +22,32 @@ public record NodeRemoteValue : RemoteValue, IObjectReferenceRemoteValue, ITypeS
     internal NodeRemoteValue()
     {
         this.Type = RemoteValueType.Node;
+    }
+
+    /// <summary>
+    /// Gets the type of this RemoteValue, which is always <see cref="RemoteValueType.Node"/>.
+    /// </summary>
+    [JsonPropertyName("type")]
+    [JsonRequired]
+    [JsonInclude]
+    public override RemoteValueType Type
+    {
+        get
+        {
+            return base.Type;
+        }
+
+        internal set
+        {
+            // The protocol has members that hold only nodes. Those are read directly as this type, so nothing else
+            // checks the type there.
+            if (value != RemoteValueType.Node)
+            {
+                throw new JsonException($"JSON for '{nameof(NodeRemoteValue)}' type property must be 'node', but was '{value}'");
+            }
+
+            base.Type = value;
+        }
     }
 
     /// <summary>
