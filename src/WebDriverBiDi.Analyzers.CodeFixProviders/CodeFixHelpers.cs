@@ -106,7 +106,7 @@ internal static class CodeFixHelpers
     /// <param name="context">The code fix context.</param>
     /// <param name="diagnostic">The diagnostic being fixed.</param>
     /// <param name="semanticModel">The semantic model for the document.</param>
-    /// <param name="invocation">The AddObserver invocation enclosing the diagnostic.</param>
+    /// <param name="invocation">The AddObserver invocation whose handler is the lambda holding the diagnostic.</param>
     /// <remarks>
     /// <c>RunHandlerAsynchronously</c> only moves the handler's returned <c>Task</c> off the
     /// dispatching thread; it does not offload the code that runs before the handler returns.
@@ -123,11 +123,7 @@ internal static class CodeFixHelpers
     /// the thread pool, and the option is added if it is missing.</description></item>
     /// </list>
     /// No fix is offered for a handler passed as a method group, because the method declaration
-    /// itself would have to change. A method group declared in the same file is excluded already,
-    /// because the diagnostic sits inside the method body and no <c>AddObserver</c> invocation
-    /// encloses it; one declared in another file is not, because the analyzer reports such a
-    /// diagnostic at the <c>AddObserver</c> argument so that it appears where the handler was
-    /// registered. Both are rejected here by testing the argument.
+    /// itself would have to change; <see cref="FindEnclosingAddObserver"/> finds no invocation for one.
     /// </remarks>
     internal static void RegisterAddObserverHandlerFix(
         CodeFixContext context,
@@ -137,11 +133,7 @@ internal static class CodeFixHelpers
     {
         // The handler need not be written first: AddObserver(handlerOptions: …, handler: …) binds the
         // same overload, and reading Arguments[0] would inspect the option instead.
-        ArgumentSyntax lambdaArgument = GetHandlerArgument(invocation);
-        if (GetWrittenHandler(lambdaArgument) is not AnonymousFunctionExpressionSyntax lambda)
-        {
-            return;
-        }
+        AnonymousFunctionExpressionSyntax lambda = (AnonymousFunctionExpressionSyntax)GetWrittenHandler(GetHandlerArgument(invocation));
 
         IMethodSymbol addObserverMethod = (IMethodSymbol)semanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol!;
         bool boundToAction = addObserverMethod.Parameters[0].Type.Name == "Action";
@@ -244,21 +236,28 @@ internal static class CodeFixHelpers
     }
 
     /// <summary>
-    /// Finds the <c>AddObserver</c> invocation whose handler holds a node, however its receiver is written:
-    /// <c>observable.AddObserver(...)</c> or <c>observable?.AddObserver(...)</c>.
+    /// Finds the <c>AddObserver</c> invocation whose handler is the function holding a node, however its receiver is
+    /// written: <c>observable.AddObserver(...)</c> or <c>observable?.AddObserver(...)</c>.
     /// </summary>
     /// <param name="node">A node inside the handler.</param>
-    /// <returns>The invocation, or <see langword="null"/> when no <c>AddObserver</c> call encloses the node.</returns>
+    /// <returns>The invocation, or <see langword="null"/> when the function holding the node is not written as the handler of an <c>AddObserver</c> call.</returns>
     /// <remarks>
-    /// A node in the filter of an <c>AddDataCollector</c> call belongs to that filter, which takes no handler options,
-    /// even where the collector is created inside a handler.
+    /// A handler held in a local or declared as a local function may itself be inside another handler, whose
+    /// registration is not the one to change. A node in the filter of an <c>AddDataCollector</c> call belongs to that
+    /// filter, which takes no handler options.
     /// </remarks>
     internal static InvocationExpressionSyntax? FindEnclosingAddObserver(SyntaxNode node)
     {
         InvocationExpressionSyntax? registration = node.AncestorsAndSelf()
             .OfType<InvocationExpressionSyntax>()
             .FirstOrDefault(invocation => invocation.Expression.GetLastToken().ValueText is "AddObserver" or "AddDataCollector");
-        return registration?.Expression.GetLastToken().ValueText == "AddObserver" ? registration : null;
+        if (registration?.Expression.GetLastToken().ValueText != "AddObserver")
+        {
+            return null;
+        }
+
+        SyntaxNode? enclosingFunction = node.AncestorsAndSelf().FirstOrDefault(ancestor => ancestor is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax);
+        return GetWrittenHandler(GetHandlerArgument(registration)) == enclosingFunction ? registration : null;
     }
 
     private static async Task<Document> ApplyHandlerFixAsync(

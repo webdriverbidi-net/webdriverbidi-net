@@ -1650,4 +1650,39 @@ public class BiDiDriver007CodeFixProviderTests
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
         Assert.Contains("await Task.Yield();", fixedText);
     }
+
+    /// <summary>
+    /// Tests that no fix is offered for a handler that is not written at its own registration, when that registration
+    /// is inside another handler: the fix would change the outer registration.
+    /// </summary>
+    /// <param name="handler">The declaration of the inner handler.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("Func<BeforeRequestSentEventArgs, Task> inner = x => { Thread.Sleep(1); return Task.CompletedTask; };")]
+    [InlineData("Func<BeforeRequestSentEventArgs, Task> inner = async x => { Thread.Sleep(1); await Task.Delay(1); };")]
+    [InlineData("Task inner(BeforeRequestSentEventArgs x) { Thread.Sleep(1); return Task.CompletedTask; }")]
+    public async Task HandlerDeclaredInsideAnotherHandler_OffersNoCodeFix(string handler)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Network;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver)
+                {
+                    driver.Log.OnEntryAdded.AddObserver(e =>
+                    {
+                        {{handler}}
+                        driver.Network.OnBeforeRequestSent.AddObserver(inner);
+                    });
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode);
+    }
 }
