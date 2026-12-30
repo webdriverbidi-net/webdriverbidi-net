@@ -92,10 +92,23 @@ public static class WebExtensionModuleSamples
             new NavigateCommandParameters(contextId, "https://example.com")
             { Wait = ReadinessState.Complete });
 
-        // Test extension functionality
+        // Test extension functionality. A content script may run after the page has loaded, so allow it time.
         EvaluateResult result = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(
-                "document.querySelector('[data-extension-injected]') !== null",
+                """
+                new Promise((resolve) => {
+                    const deadline = Date.now() + 5000;
+                    const check = () => {
+                        const injected = document.querySelector('[data-extension-injected]') !== null;
+                        if (injected || Date.now() > deadline) {
+                            resolve(injected);
+                        } else {
+                            setTimeout(check, 50);
+                        }
+                    };
+                    check();
+                })
+                """,
                 new ContextTarget(contextId),
                 true));
 
@@ -129,12 +142,23 @@ public static class WebExtensionModuleSamples
             new NavigateCommandParameters(contextId, "https://example.com")
             { Wait = ReadinessState.Complete });
 
-        await Task.Delay(1000);
-
-        // Check if content script modified the page
+        // Wait for the content script to modify the page; it may run after the page has loaded
         EvaluateResult evalResult = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(
-                "document.body.dataset.contentScriptLoaded",
+                """
+                new Promise((resolve) => {
+                    const deadline = Date.now() + 5000;
+                    const check = () => {
+                        const loaded = document.body.dataset.contentScriptLoaded;
+                        if (loaded !== undefined || Date.now() > deadline) {
+                            resolve(loaded);
+                        } else {
+                            setTimeout(check, 50);
+                        }
+                    };
+                    check();
+                })
+                """,
                 new ContextTarget(contextId),
                 true));
 

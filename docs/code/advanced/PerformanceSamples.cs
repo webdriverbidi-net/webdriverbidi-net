@@ -140,8 +140,10 @@ public class PerformanceSamples
         await driver.BrowsingContext.NavigateAsync(navParams);
         await Task.Delay(5000);  // Always waits 5 seconds
 
-        // ✅ Fast: Wait for specific condition
-        await driver.BrowsingContext.NavigateAsync(navParams);
+        // ✅ Fast: Wait for specific condition, once the new document has been parsed
+        await driver.BrowsingContext.NavigateAsync(
+            new NavigateCommandParameters(contextId, "https://example.com")
+            { Wait = ReadinessState.Interactive });
 
         string waitScript = """
             new Promise((resolve) => {
@@ -154,7 +156,7 @@ public class PerformanceSamples
                             resolve(true);
                         }
                     });
-                    observer.observe(document.body, { childList: true, subtree: true });
+                    observer.observe(document.body, { attributes: true, childList: true, subtree: true });
                 }
             })
             """;

@@ -189,8 +189,7 @@ public static class LogModuleSamples
     /// </summary>
     public static async Task FailOnJavaScriptErrors(
         BiDiDriver driver,
-        string contextId,
-        NavigateCommandParameters navParams)
+        string contextId)
     {
         #region FailonJavaScriptErrors
         bool hasErrors = false;
@@ -208,8 +207,10 @@ public static class LogModuleSamples
             new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName);
         await driver.Session.SubscribeAsync(subscribe);
 
-        // Perform test actions...
-        await driver.BrowsingContext.NavigateAsync(navParams);
+        // Perform test actions. Without a wait, the navigation could end before the page's scripts have run.
+        await driver.BrowsingContext.NavigateAsync(
+            new NavigateCommandParameters(contextId, "https://example.com")
+            { Wait = ReadinessState.Complete });
 
         if (hasErrors)
         {
