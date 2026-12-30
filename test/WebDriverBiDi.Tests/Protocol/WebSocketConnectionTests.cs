@@ -690,6 +690,42 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TestStopEndsStartWaitingForAbandonedReceiveLoop()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource<WebSocketReceiveResult> receiveBlockSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource receiveBlockEnteredSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // The virtual clock never advances, so no wait ends by timing out.
+        TestWebSocketConnection connection = new(new TestTimeProvider())
+        {
+            BypassStart = false,
+            ConnectWebSocketOverride = (uri, cancellationToken) => Task.CompletedTask,
+
+            // A read that ignores its cancellation token.
+            ReceiveHandler = (buffer, cancellationToken, callCount) =>
+            {
+                receiveBlockEnteredSignal.TrySetResult();
+                return receiveBlockSignal.Task;
+            },
+        };
+        await connection.StartAsync("ws://localhost", testCancellationToken);
+        await receiveBlockEnteredSignal.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        await connection.StopAsync(new CancellationToken(true)).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+
+        // The start is waiting for the loop by the time it returns its task.
+        Task startTask = connection.StartAsync("ws://localhost", testCancellationToken);
+        Assert.False(startTask.IsCompleted);
+        await connection.StopAsync(new CancellationToken(true)).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        receiveBlockSignal.SetResult(new WebSocketReceiveResult(0, WebSocketMessageType.Close, true));
+
+        OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => startTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken));
+        Assert.Contains("stopped while it was connecting", exception.Message);
+        Assert.False(connection.IsActive);
+        await connection.DisposeAsync().AsTask().WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+    }
+
+    [Fact]
     public async Task TestStopWithoutStartLogsClientStateNone()
     {
         List<string> connectionLog = [];

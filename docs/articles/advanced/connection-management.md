@@ -379,6 +379,10 @@ A connection can also be lost during `StartAsync`, before the session is ever es
 
 `StartAsync` fails in that case with `WebDriverBiDiConnectionException`, carrying whatever the connection reported as its inner exception, and `OnConnectionLost` is not raised. The transport is left disconnected, so the attempt can simply be retried; nothing needs to be stopped first. This is deliberately a failure rather than a success followed by a disconnect, because a session that never started is not one a caller can use, and reporting it as started would leave `IsStarted` describing a connection that is already gone.
 
+### Stopping while connecting
+
+Calling `StopAsync` while `StartAsync` is still connecting ends the attempt: `StartAsync` throws `OperationCanceledException`, and `StopAsync` returns once the attempt has ended. The driver is left stopped, and can be started again.
+
 
 ## Error Handling
 

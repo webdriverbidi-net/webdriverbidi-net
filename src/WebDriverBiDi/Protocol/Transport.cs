@@ -182,6 +182,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     // against an attempt that has already published Connected and then go unread.
     private WebDriverBiDiConnectionException? connectionLostWhileConnecting;
 
+    // Canceled, and replaced, by each requested disconnect. A connect attempt observes the source that was here
+    // when it began, so a disconnect ends every attempt that preceded it and none that follows. Never disposed:
+    // an attempt may still be reading its token, and the source holds no timer or wait handle.
+    private CancellationTokenSource disconnectRequestedTokenSource = new();
+
     // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required.
     // Backing store for the State property; holds a TransportState value. Zero is
     // TransportState.Disconnected, matching the field's default.
@@ -666,7 +671,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <see cref="WebSocketConnection"/> throws this when the value is not a valid absolute URI, or when
     /// its scheme is neither <c>ws</c> nor <c>wss</c>.
     /// </exception>
-    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// Thrown when <paramref name="cancellationToken"/> is canceled, or when
+    /// <see cref="DisconnectAsync(CancellationToken)"/> is called before this attempt completes.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">
     /// Thrown when the transport is disposed, including when disposal begins while this attempt is waiting for
     /// the connection lock or is connecting; the attempt then fails rather than connecting a transport that is
@@ -696,194 +704,20 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     public virtual async Task ConnectAsync(string connectionString, CancellationToken cancellationToken = default)
     {
         this.ThrowIfDisposed();
-        await this.AcquireConnectionLockAsync(cancellationToken).ConfigureAwait(false);
+        CancellationToken disconnectRequestedToken = Volatile.Read(ref this.disconnectRequestedTokenSource).Token;
+        using CancellationTokenSource attemptTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, disconnectRequestedToken);
         try
         {
-            // Checked again now that the lock is held: disposal may have begun while this attempt was
-            // waiting for it, and disposal waits only for the operation holding the lock when it
-            // begins, so an attempt that proceeded now would connect a transport being disposed.
-            this.ThrowIfDisposed();
-            if (this.State != TransportState.Disconnected)
-            {
-                throw new WebDriverBiDiConnectionException($"The transport is already connected to {this.Connection.ConnectionString}; you must disconnect before connecting to another URL");
-            }
-
-            // Publish the in-flight state before any awaits so that callers observing State (for
-            // example the driver's registration guard) treat the transport as no longer idle for the
-            // entire duration of the connect attempt, not only once it completes. The finally below
-            // rolls this back to Disconnected if the attempt fails before reaching Connected.
-            // The publication is made under the connection state lock so that it cannot interleave
-            // with work another thread is performing under TryExecuteWhileDisconnected: such work
-            // either completes entirely before this transport stops being idle, or observes the
-            // transport as no longer idle and is rejected.
-            lock (this.connectionStateLock)
-            {
-                this.State = TransportState.Connecting;
-            }
-
-            WebDriverBiDiEventSource.RaiseEvent.ConnectionOpening(this.ConnectionId, string.Empty, connectionString);
-            await this.LogAsync("Transport connecting", WebDriverBiDiLogLevel.Info).ConfigureAwait(false);
-
-            // When reconnecting after disconnect, the message processing of the previous
-            // connection may not be complete, even if the queue is closed during
-            // disconnect. Wait for that processing to complete before recreating the
-            // message processing task.
-            await this.WaitForMessageProcessingCompletionAsync(this.ShutdownTimeout, "Timed out waiting for message processing of the previous connection to complete before reconnecting", cancellationToken).ConfigureAwait(false);
-
-            // Checked before the session is replaced, so a canceled attempt discards nothing of the previous one.
-            cancellationToken.ThrowIfCancellationRequested();
-            this.ApplyRegisteredTypeInfoResolvers();
-
-            // An adopted connection can deliver before the first connect. Those messages belong to no
-            // session, so discard them, draining to return their pooled buffers. Only a queue no
-            // reader ever ran over is drained; a reader the wait above gave up on owns its own.
-            if (!this.session.IsMessageQueueProcessingStarted)
-            {
-                int discardedMessageCount = this.session.DrainMessageQueue();
-                if (discardedMessageCount > 0)
-                {
-                    await this.LogAsync($"Discarded {discardedMessageCount} message(s) that arrived before the transport connected; they belong to no session and were not dispatched", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
-                }
-            }
-
-            // Replacing the session and clearing what the previous one collected happen together,
-            // under the lock that attributes errors to sessions, so an error from the previous
-            // session is either collected before the clear or discarded as belonging to an ended
-            // session, and never lands in this one.
-            //
-            // The new session has its own pending commands. The previous session's collection is disposed,
-            // which only stops commands being added to it: a reader still draining that session resolves the
-            // responses on its queue against it, and must still find the commands of its own session there.
-            TransportSession previousSession = this.session;
-            lock (this.sessionErrorLock)
-            {
-                this.session = new TransportSession(this.maxTrackedCanceledCommands, previousSession.MessageQueueProcessingTask);
-                this.ResetCollectedErrors();
-
-                // Reset the termination reason to its default so a reason carried over from a prior
-                // Terminate-triggered session is not reported by a subsequent normal shutdown.
-                this.TerminationReason = NormalShutdownReason;
-            }
-
-            // A reconnect made from a handler the previous session's reader started runs in that session's flow.
-            // What this session starts, its connection's receive loop included, must not inherit it. The
-            // caller's own flow is unaffected.
-            this.sessionId.Value = null;
-
-            previousSession.PendingCommands.Dispose();
-            Interlocked.Exchange(ref this.disconnectOwnedSignal, new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously));
-
-            // Discard any loss recorded against a previous attempt, so that this attempt is judged
-            // only by what happens to its own connection. This must precede Connection.StartAsync
-            // below, because a loss reported from the moment that call begins belongs to this attempt.
-            Interlocked.Exchange(ref this.connectionLostWhileConnecting, null);
-
-            if (!this.Connection.IsActive)
-            {
-                // Allow for the possibility of the connection to already being opened.
-                await this.Connection.StartAsync(connectionString, cancellationToken).ConfigureAwait(false);
-            }
-            else if (this.Connection.ConnectionString != connectionString)
-            {
-                // The connection string for a connection is immutable while the connection is
-                // connected. Rejecting the mismatch keeps a caller from believing a session was
-                // established with the remote end they named while it runs against a different one.
-                throw new ArgumentException($"The connection is already open to '{this.Connection.ConnectionString}'; connecting the transport cannot change the connection string of an open connection. Pass that same value to use the open connection, or stop it before connecting the transport.", nameof(connectionString));
-            }
-
-            // The connection's receive loop is live once StartAsync returns, so a loss can be reported
-            // at any moment from then on. Reading the record and publishing Connected under the lock
-            // the handler records with makes them one decision: either the loss lands first and fails
-            // the attempt, or Connected lands first and the handler tears the session down instead.
-            // Done separately, a loss arriving between them would be recorded and never read, leaving
-            // the transport connected over a connection whose receive loop has already exited.
-            //
-            // Disposal is checked at the same point. Disposal waits for this attempt only up to
-            // ShutdownTimeout, and then tears the transport down without it; the transport is marked
-            // disposed before that wait begins, so an attempt that outlived the wait always sees the
-            // mark here, and fails rather than publishing Connected over a disposed transport.
-            WebDriverBiDiConnectionException? connectionLost;
-            bool isDisposed;
-            lock (this.connectionStateLock)
-            {
-                connectionLost = Interlocked.Exchange(ref this.connectionLostWhileConnecting, null);
-                isDisposed = this.IsDisposed;
-                if (connectionLost is null && !isDisposed)
-                {
-                    this.State = TransportState.Connected;
-                }
-            }
-
-            if (isDisposed)
-            {
-                // As below, the reader is never started, so the queue is drained to return the pooled
-                // buffers of anything already received.
-                _ = this.session.DrainMessageQueue();
-                throw new ObjectDisposedException(this.GetType().FullName, "The transport was disposed while it was connecting; the connect attempt did not complete.");
-            }
-
-            if (connectionLost is not null)
-            {
-                // The reader is never started for this attempt, so anything the remote end managed to
-                // push into the queue would otherwise be abandoned holding its pooled buffer. The
-                // exception below already tells the caller no session was established.
-                _ = this.session.DrainMessageQueue();
-                throw new WebDriverBiDiConnectionException("The connection was lost while the session was being established; the remote end closed it, or the connection reported an error, before the transport finished connecting.", connectionLost);
-            }
-
-            // Delaying starting the processing loop until after establishing the connection
-            // shouldn't be an issue, as we are using a Channel for processing the data, which
-            // should buffer the data until the first read. If the underlying data structure
-            // changes, this logic may need to be refactored.
-            //
-            // The session records the loop as it schedules it, on this thread and under the connection
-            // lock, so a later connect cannot mistake this session's queue for one nothing will read and
-            // drain it out from under this reader. The reader is bound to the session here, as it is
-            // scheduled, rather than reading the field when it first runs: a reader that has not started
-            // by the time a later connect replaces the session would otherwise read the new session, and
-            // two readers would dispatch one queue's messages concurrently while this one went unread.
-            TransportSession connectedSession = this.session;
-            Task messageQueueProcessingTask = connectedSession.StartMessageQueueProcessing(() => this.ProcessSessionMessagesAsync(connectedSession));
-
-            // Defence-in-depth: ReadIncomingMessagesAsync catches per-message exceptions in
-            // its inner loop, so under normal operation this continuation never fires. The loop
-            // faults only if reporting a per-message failure itself throws, which an override of
-            // CaptureUnhandledError can do; the fault is then logged and captured on the
-            // unhandled-error pipeline rather than sitting unobserved on the task until
-            // DisconnectAsync awaits it. Accessing
-            // Task.Exception inside the continuation both observes the fault (preventing
-            // UnobservedTaskException on GC) and yields it for reporting.
-            _ = messageQueueProcessingTask.ContinueWith(
-                this.LogMessageProcessingFault,
-                state: null,
-                CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
-
-            WebDriverBiDiEventSource.RaiseEvent.ConnectionOpened(this.ConnectionId, this.CurrentSessionId, connectionString);
-            WebDriverBiDiEventSource.RaiseEvent.TransportStarted(this.ConnectionId, this.CurrentSessionId);
+            await this.EstablishSessionAsync(connectionString, disconnectRequestedToken, attemptTokenSource.Token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (this.State == TransportState.Connecting)
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
-            // The attempt raised ConnectionOpening as it published Connecting, so its failure is raised too,
-            // rather than leaving an opening with no outcome.
-            WebDriverBiDiEventSource.RaiseEvent.ConnectionError(this.ConnectionId, this.CurrentSessionId, ex.Message);
-            throw;
+            // Names the caller's token rather than the linked one, which the caller has never seen.
+            throw new OperationCanceledException(ex.Message, ex, cancellationToken);
         }
-        finally
+        catch (OperationCanceledException ex) when (disconnectRequestedToken.IsCancellationRequested)
         {
-            // If the attempt did not reach the Connected state (the body threw or was canceled after
-            // Connecting was published), roll the transport back to Disconnected so a later
-            // ConnectAsync is permitted and no observer is left seeing a stuck Connecting state. A
-            // still-Connecting state is the exact signal that the attempt did not complete; reaching
-            // Connected, or rejecting a non-idle transport before publishing Connecting, leaves the
-            // state untouched here.
-            if (this.State == TransportState.Connecting)
-            {
-                this.State = TransportState.Disconnected;
-            }
-
-            this.ReleaseConnectionLock();
+            throw new OperationCanceledException("The transport was disconnected while it was connecting; the connect attempt did not complete.", ex);
         }
     }
 
@@ -895,6 +729,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <remarks>
     /// A command that is being sent is interrupted by stopping the connection, and fails with a
     /// <see cref="WebDriverBiDiConnectionException"/>; a command waiting to be sent is refused.
+    /// <para>
+    /// A connect attempt still in progress is ended: its <see cref="ConnectAsync"/> fails with an
+    /// <see cref="OperationCanceledException"/>, and this method returns once it has.
+    /// </para>
     /// <para>
     /// Canceling <paramref name="cancellationToken"/> while this method waits for access to the connection leaves the
     /// transport connected. Canceling it once the session has begun to end cuts short the waits that remain: the
@@ -909,9 +747,17 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// </exception>
     /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the connection is not obtained within <see cref="ConnectionLockTimeout"/>.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
-    public virtual Task DisconnectAsync(CancellationToken cancellationToken = default)
+    public virtual async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
-        return this.DisconnectAsync(true, cancellationToken);
+        Interlocked.Exchange(ref this.disconnectRequestedTokenSource, new CancellationTokenSource()).Cancel();
+        if (this.State == TransportState.Connecting)
+        {
+            // The attempt holds the lock until it has ended.
+            await this.AcquireConnectionLockAsync(cancellationToken).ConfigureAwait(false);
+            this.ReleaseConnectionLock();
+        }
+
+        await this.DisconnectAsync(true, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -2082,6 +1928,218 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         lock (this.sendInterruptionLock)
         {
             this.disconnectRequestCount--;
+        }
+    }
+
+    /// <summary>
+    /// Performs the connect attempt that <see cref="ConnectAsync"/> describes.
+    /// </summary>
+    /// <param name="connectionString">The URI used to connect to the web socket.</param>
+    /// <param name="disconnectRequestedToken">A token canceled when a disconnect is requested after this attempt began.</param>
+    /// <param name="cancellationToken">A token canceled when the caller cancels the attempt, or a disconnect is requested after it began.</param>
+    /// <returns>The task object representing the asynchronous operation.</returns>
+    private async Task EstablishSessionAsync(string connectionString, CancellationToken disconnectRequestedToken, CancellationToken cancellationToken)
+    {
+        await this.AcquireConnectionLockAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // Checked again now that the lock is held: disposal may have begun while this attempt was
+            // waiting for it, and disposal waits only for the operation holding the lock when it
+            // begins, so an attempt that proceeded now would connect a transport being disposed.
+            this.ThrowIfDisposed();
+            if (this.State != TransportState.Disconnected)
+            {
+                throw new WebDriverBiDiConnectionException($"The transport is already connected to {this.Connection.ConnectionString}; you must disconnect before connecting to another URL");
+            }
+
+            // Publish the in-flight state before any awaits so that callers observing State (for
+            // example the driver's registration guard) treat the transport as no longer idle for the
+            // entire duration of the connect attempt, not only once it completes. The finally below
+            // rolls this back to Disconnected if the attempt fails before reaching Connected.
+            // The publication is made under the connection state lock so that it cannot interleave
+            // with work another thread is performing under TryExecuteWhileDisconnected: such work
+            // either completes entirely before this transport stops being idle, or observes the
+            // transport as no longer idle and is rejected.
+            lock (this.connectionStateLock)
+            {
+                this.State = TransportState.Connecting;
+            }
+
+            WebDriverBiDiEventSource.RaiseEvent.ConnectionOpening(this.ConnectionId, string.Empty, connectionString);
+            await this.LogAsync("Transport connecting", WebDriverBiDiLogLevel.Info).ConfigureAwait(false);
+
+            // When reconnecting after disconnect, the message processing of the previous
+            // connection may not be complete, even if the queue is closed during
+            // disconnect. Wait for that processing to complete before recreating the
+            // message processing task.
+            await this.WaitForMessageProcessingCompletionAsync(this.ShutdownTimeout, "Timed out waiting for message processing of the previous connection to complete before reconnecting", cancellationToken).ConfigureAwait(false);
+
+            // Checked before the session is replaced, so a canceled attempt discards nothing of the previous one.
+            cancellationToken.ThrowIfCancellationRequested();
+            this.ApplyRegisteredTypeInfoResolvers();
+
+            // An adopted connection can deliver before the first connect. Those messages belong to no
+            // session, so discard them, draining to return their pooled buffers. Only a queue no
+            // reader ever ran over is drained; a reader the wait above gave up on owns its own.
+            if (!this.session.IsMessageQueueProcessingStarted)
+            {
+                int discardedMessageCount = this.session.DrainMessageQueue();
+                if (discardedMessageCount > 0)
+                {
+                    await this.LogAsync($"Discarded {discardedMessageCount} message(s) that arrived before the transport connected; they belong to no session and were not dispatched", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+                }
+            }
+
+            // Replacing the session and clearing what the previous one collected happen together,
+            // under the lock that attributes errors to sessions, so an error from the previous
+            // session is either collected before the clear or discarded as belonging to an ended
+            // session, and never lands in this one.
+            //
+            // The new session has its own pending commands. The previous session's collection is disposed,
+            // which only stops commands being added to it: a reader still draining that session resolves the
+            // responses on its queue against it, and must still find the commands of its own session there.
+            TransportSession previousSession = this.session;
+            lock (this.sessionErrorLock)
+            {
+                this.session = new TransportSession(this.maxTrackedCanceledCommands, previousSession.MessageQueueProcessingTask);
+                this.ResetCollectedErrors();
+
+                // Reset the termination reason to its default so a reason carried over from a prior
+                // Terminate-triggered session is not reported by a subsequent normal shutdown.
+                this.TerminationReason = NormalShutdownReason;
+            }
+
+            // A reconnect made from a handler the previous session's reader started runs in that session's flow.
+            // What this session starts, its connection's receive loop included, must not inherit it. The
+            // caller's own flow is unaffected.
+            this.sessionId.Value = null;
+
+            previousSession.PendingCommands.Dispose();
+            Interlocked.Exchange(ref this.disconnectOwnedSignal, new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously));
+
+            // Discard any loss recorded against a previous attempt, so that this attempt is judged
+            // only by what happens to its own connection. This must precede Connection.StartAsync
+            // below, because a loss reported from the moment that call begins belongs to this attempt.
+            Interlocked.Exchange(ref this.connectionLostWhileConnecting, null);
+
+            if (!this.Connection.IsActive)
+            {
+                // Allow for the possibility of the connection to already being opened.
+                await this.Connection.StartAsync(connectionString, cancellationToken).ConfigureAwait(false);
+            }
+            else if (this.Connection.ConnectionString != connectionString)
+            {
+                // The connection string for a connection is immutable while the connection is
+                // connected. Rejecting the mismatch keeps a caller from believing a session was
+                // established with the remote end they named while it runs against a different one.
+                throw new ArgumentException($"The connection is already open to '{this.Connection.ConnectionString}'; connecting the transport cannot change the connection string of an open connection. Pass that same value to use the open connection, or stop it before connecting the transport.", nameof(connectionString));
+            }
+
+            // The connection's receive loop is live once StartAsync returns, so a loss can be reported
+            // at any moment from then on. Reading the record and publishing Connected under the lock
+            // the handler records with makes them one decision: either the loss lands first and fails
+            // the attempt, or Connected lands first and the handler tears the session down instead.
+            // Done separately, a loss arriving between them would be recorded and never read, leaving
+            // the transport connected over a connection whose receive loop has already exited.
+            //
+            // Disposal is checked at the same point. Disposal waits for this attempt only up to
+            // ShutdownTimeout, and then tears the transport down without it; the transport is marked
+            // disposed before that wait begins, so an attempt that outlived the wait always sees the
+            // mark here, and fails rather than publishing Connected over a disposed transport.
+            //
+            // A requested disconnect is checked here too. One requested later finds the transport connected, and
+            // disconnects it.
+            WebDriverBiDiConnectionException? connectionLost;
+            bool isDisposed;
+            bool isDisconnectRequested;
+            lock (this.connectionStateLock)
+            {
+                connectionLost = Interlocked.Exchange(ref this.connectionLostWhileConnecting, null);
+                isDisposed = this.IsDisposed;
+                isDisconnectRequested = disconnectRequestedToken.IsCancellationRequested;
+                if (connectionLost is null && !isDisposed && !isDisconnectRequested)
+                {
+                    this.State = TransportState.Connected;
+                }
+            }
+
+            if (isDisposed)
+            {
+                // As below, the reader is never started, so the queue is drained to return the pooled
+                // buffers of anything already received.
+                _ = this.session.DrainMessageQueue();
+                throw new ObjectDisposedException(this.GetType().FullName, "The transport was disposed while it was connecting; the connect attempt did not complete.");
+            }
+
+            if (connectionLost is not null)
+            {
+                // The reader is never started for this attempt, so anything the remote end managed to
+                // push into the queue would otherwise be abandoned holding its pooled buffer. The
+                // exception below already tells the caller no session was established.
+                _ = this.session.DrainMessageQueue();
+                throw new WebDriverBiDiConnectionException("The connection was lost while the session was being established; the remote end closed it, or the connection reported an error, before the transport finished connecting.", connectionLost);
+            }
+
+            if (isDisconnectRequested)
+            {
+                await this.Connection.StopAsync(CancellationToken.None).ConfigureAwait(false);
+                _ = this.session.DrainMessageQueue();
+                throw new OperationCanceledException(disconnectRequestedToken);
+            }
+
+            // Delaying starting the processing loop until after establishing the connection
+            // shouldn't be an issue, as we are using a Channel for processing the data, which
+            // should buffer the data until the first read. If the underlying data structure
+            // changes, this logic may need to be refactored.
+            //
+            // The session records the loop as it schedules it, on this thread and under the connection
+            // lock, so a later connect cannot mistake this session's queue for one nothing will read and
+            // drain it out from under this reader. The reader is bound to the session here, as it is
+            // scheduled, rather than reading the field when it first runs: a reader that has not started
+            // by the time a later connect replaces the session would otherwise read the new session, and
+            // two readers would dispatch one queue's messages concurrently while this one went unread.
+            TransportSession connectedSession = this.session;
+            Task messageQueueProcessingTask = connectedSession.StartMessageQueueProcessing(() => this.ProcessSessionMessagesAsync(connectedSession));
+
+            // Defence-in-depth: ReadIncomingMessagesAsync catches per-message exceptions in
+            // its inner loop, so under normal operation this continuation never fires. The loop
+            // faults only if reporting a per-message failure itself throws, which an override of
+            // CaptureUnhandledError can do; the fault is then logged and captured on the
+            // unhandled-error pipeline rather than sitting unobserved on the task until
+            // DisconnectAsync awaits it. Accessing
+            // Task.Exception inside the continuation both observes the fault (preventing
+            // UnobservedTaskException on GC) and yields it for reporting.
+            _ = messageQueueProcessingTask.ContinueWith(
+                this.LogMessageProcessingFault,
+                state: null,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+
+            WebDriverBiDiEventSource.RaiseEvent.ConnectionOpened(this.ConnectionId, this.CurrentSessionId, connectionString);
+            WebDriverBiDiEventSource.RaiseEvent.TransportStarted(this.ConnectionId, this.CurrentSessionId);
+        }
+        catch (Exception ex) when (this.State == TransportState.Connecting)
+        {
+            // The attempt raised ConnectionOpening as it published Connecting, so its failure is raised too,
+            // rather than leaving an opening with no outcome.
+            WebDriverBiDiEventSource.RaiseEvent.ConnectionError(this.ConnectionId, this.CurrentSessionId, ex.Message);
+            throw;
+        }
+        finally
+        {
+            // If the attempt did not reach the Connected state (the body threw or was canceled after
+            // Connecting was published), roll the transport back to Disconnected so a later
+            // ConnectAsync is permitted and no observer is left seeing a stuck Connecting state. A
+            // still-Connecting state is the exact signal that the attempt did not complete; reaching
+            // Connected, or rejecting a non-idle transport before publishing Connecting, leaves the
+            // state untouched here.
+            if (this.State == TransportState.Connecting)
+            {
+                this.State = TransportState.Disconnected;
+            }
+
+            this.ReleaseConnectionLock();
         }
     }
 
