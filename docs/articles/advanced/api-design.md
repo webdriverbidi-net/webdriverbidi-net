@@ -62,7 +62,7 @@ The static property returns a typed *value* to assign to a specific property on 
 
 [!code-csharp[Property Level Sentinel](../../code/api-design/AdditionalDataSamples.cs#PropertyLevelSentinel)]
 
-Assigning C# `null` to either property omits it from the JSON payload entirely, leaving the current value on the remote end unchanged. The sentinel is the only way to emit an explicit JSON `null` for these fields.
+Assigning C# `null` to either property omits it from the JSON payload entirely, leaving the current value of existing browsing contexts unchanged. A command that names user contexts also replaces the settings stored for new browsing contexts in them, so an omitted property discards the value stored for it. The sentinel is the only way to emit an explicit JSON `null` for these fields.
 
 BIDI014 does **not** apply to property-level sentinel classes. The command still needs its scope: set exactly one of `BrowsingContextId` and `UserContextIds`, or the remote end rejects it as an invalid argument. A command-level reset needs its scope too, as the `BrowsingContextIds` list in the sample above shows.
 

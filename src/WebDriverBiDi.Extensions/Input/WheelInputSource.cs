@@ -31,7 +31,7 @@ public class WheelInputSource : InputSource
     /// <param name="y">The vertical position of the pointer during the scroll, measured in CSS pixels from the origin.</param>
     /// <param name="deltaX">The total horizontal distance to scroll, measured in CSS pixels.</param>
     /// <param name="deltaY">The total vertical distance to scroll, measured in CSS pixels.</param>
-    /// <param name="origin">Optional origin point for the wheel scroll. Defaults to <see langword="null"/>, which implies the origin is the browser view port.</param>
+    /// <param name="origin">Optional origin point for the wheel scroll. Defaults to <see langword="null"/>, which implies the origin is the browser view port. The remote end rejects <see cref="Origin.Pointer"/> for a scroll.</param>
     /// <param name="duration">Optional duration for the wheel scroll. Defaults to <see langword="null"/>, which implies a zero duration.</param>
     /// <returns>The <see cref="InputAction"/> representing the action.</returns>
     public InputAction CreateScroll(long x, long y, long deltaX, long deltaY, Origin? origin = null, TimeSpan? duration = null)

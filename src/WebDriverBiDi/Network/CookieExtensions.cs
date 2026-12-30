@@ -15,6 +15,12 @@ public static class CookieExtensions
     /// </summary>
     /// <param name="cookie">The cookie to convert.</param>
     /// <returns>The <see cref="SetCookieHeader"/> representing the cookie.</returns>
+    /// <remarks>
+    /// The header always names the cookie's domain, and a <see cref="Cookie"/> does not say whether it was set
+    /// with one. A cookie that was sent only to the host that set it is therefore also sent to that host's
+    /// subdomains once it is set from the header. Set <see cref="SetCookieHeader.Domain"/> to
+    /// <see langword="null"/> to keep it to the host.
+    /// </remarks>
     public static SetCookieHeader ToSetCookieHeader(this Cookie cookie)
     {
         return new SetCookieHeader(cookie.Name, cookie.Value)
