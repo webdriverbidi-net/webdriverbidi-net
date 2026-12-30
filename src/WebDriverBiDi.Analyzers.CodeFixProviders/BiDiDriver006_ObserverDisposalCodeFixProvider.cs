@@ -60,6 +60,18 @@ public class BiDiDriver006_ObserverDisposalCodeFixProvider : CodeFixProvider
             return;
         }
 
+        // The keyword applies to every variable of the declaration, and one that is not reported, because the code returns
+        // or stores its handle say, has to stay undisposed.
+        SeparatedSyntaxList<VariableDeclaratorSyntax> variables = declaration.Declaration.Variables;
+        if (variables.Count > 1)
+        {
+            ImmutableArray<Diagnostic> reported = await CodeFixHelpers.GetAnalyzerDiagnosticsAsync(context.Document, new BiDiDriver006_ObserverDisposalAnalyzer(), context.CancellationToken).ConfigureAwait(false);
+            if (!variables.All(variable => reported.Any(other => other.Location.SourceSpan == variable.Identifier.Span)))
+            {
+                return;
+            }
+        }
+
         // A goto may not jump across a using declaration in its block, in either direction (CS8648, CS8649), which
         // only binding the rewritten document shows.
         Document fixedDocument = AddUsingDeclaration(context.Document, root, declaration);
