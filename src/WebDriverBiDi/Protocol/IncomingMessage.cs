@@ -333,8 +333,8 @@ public class IncomingMessage : IDisposable
         };
     }
 
-    // Parsing accepts text that is not valid Unicode, such as an escaped lone surrogate, and reading it as a
-    // string throws. A property that cannot be read is treated as missing, so the message is reported as unknown.
+    // Parsing accepts text that System.Text.Json then refuses to decode: invalid UTF-8, and a property name holding an
+    // unpaired surrogate. A property that cannot be read is treated as missing, so the message is reported as unknown.
     private bool TryGetEnvelopeProperty(string propertyName, out JsonElement value)
     {
         try
@@ -358,8 +358,7 @@ public class IncomingMessage : IDisposable
 
         try
         {
-            // The element is a JSON string, for which GetString never returns null.
-            value = element.GetString()!;
+            value = JsonStringDecoder.GetString(element);
             return true;
         }
         catch (InvalidOperationException)

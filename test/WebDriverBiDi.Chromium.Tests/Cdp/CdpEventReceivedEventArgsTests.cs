@@ -184,16 +184,31 @@ public class CdpEventReceivedEventArgsTests
         Assert.Same(copy.CdpParameters, eventArgs.CdpParameters);
     }
 
-    [Theory]
-    [InlineData("""{ "text": "\ud800" }""")]
-    [InlineData("""{ "\ud800": "text" }""")]
-    public void TestInvalidUnicodeCanBeReadOnlyAsJson(string payload)
+    [Fact]
+    public void TestUnpairedSurrogatesAreKept()
     {
-        string json = $$"""{ "event": "Domain.event", "params": {{payload}} }""";
+        string json = """{ "event": "Domain.event", "params": { "\ud800": "a\udc00" } }""";
+        CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        KeyValuePair<string, object?> entry = Assert.Single(eventArgs.CdpParameters);
+        Assert.Equal("\ud800", entry.Key);
+        Assert.Equal("a\udc00", entry.Value);
+    }
+
+    [Theory]
+    [InlineData("""{ "text": "?" }""")]
+    [InlineData("""{ "?": "text" }""")]
+    [InlineData("""{ "text": "\ud800?" }""")]
+    [InlineData("""{ "\ud800?": "text" }""")]
+    public void TestInvalidUtf8CanBeReadOnlyAsJson(string payload)
+    {
+        // The question mark stands for a byte that is never valid in UTF-8.
+        byte[] payloadBytes = Encoding.UTF8.GetBytes(payload).Select(value => value == (byte)'?' ? (byte)0xFF : value).ToArray();
+        byte[] json = [.. """{ "event": "Domain.event", "params": """u8, .. payloadBytes, .. """ }"""u8];
         CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
         Assert.NotNull(eventArgs);
         Assert.Throws<WebDriverBiDiSerializationException>(() => eventArgs.CdpParameters);
-        Assert.Equal(payload, Encoding.UTF8.GetString(eventArgs.CdpParametersJson.ToArray()));
+        Assert.Equal(payloadBytes, eventArgs.CdpParametersJson.ToArray());
     }
 
     [Fact]
@@ -215,11 +230,12 @@ public class CdpEventReceivedEventArgsTests
 
     [Theory]
     [InlineData("""{ "text": "value" }""")]
-    [InlineData("""{ "text": "\ud800" }""")]
+    [InlineData("""{ "text": "?" }""")]
     public void TestToStringDoesNotDecodeParameters(string payload)
     {
         // Decoding the second payload throws, and printing a received event, as logging it does, must not.
-        string json = $$"""{ "event": "Domain.event", "params": {{payload}}, "session": "mySession" }""";
+        // The question mark stands for a byte that is never valid in UTF-8.
+        byte[] json = Encoding.UTF8.GetBytes($$"""{ "event": "Domain.event", "params": {{payload}}, "session": "mySession" }""").Select(value => value == (byte)'?' ? (byte)0xFF : value).ToArray();
         CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
         Assert.NotNull(eventArgs);
         string printed = eventArgs.ToString();

@@ -117,6 +117,33 @@ public class DriverIntegrationTests
     [Theory]
     [InlineData(TestBrowser.Firefox)]
     [InlineData(TestBrowser.Chrome)]
+    public async Task TestCanExchangeUnpairedSurrogates(TestBrowser browser)
+    {
+        BrowserTestHelper.EnsureBrowserAvailable(browser);
+
+        await using BrowserLauncher launcher = await this.CreateBrowserLauncher(browser);
+        await using BiDiDriver driver = await this.StartBiDiDriverSession(launcher);
+        string browsingContextId = await this.GetBrowsingContext(driver);
+
+        // The browser checks the string it receives, and returns half of a character of its own.
+        CallFunctionCommandParameters callFunctionParams = new("text => text === 'a' + '\\u{1F600}'[0] + 'b' ? '\\u{1F600}'[1] : 'received ' + escape(text)", true, new ContextTarget(browsingContextId));
+        callFunctionParams.Arguments.Add(LocalValue.String("a\ud83db"));
+        EvaluateResult scriptResult = await driver.Script.CallFunctionAsync(callFunctionParams, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal("\ude00", Assert.IsType<EvaluateResultSuccess>(scriptResult).Result.As<StringRemoteValue>().Value);
+
+        TaskCompletionSource<EntryAddedEventArgs> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using EventObserver<EntryAddedEventArgs> logObserver = driver.Log.OnEntryAdded.AddObserver(e => received.TrySetResult(e));
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName), cancellationToken: TestContext.Current.CancellationToken);
+        await driver.Script.EvaluateAsync(new EvaluateCommandParameters("console.log('\\u{1F600}'[0])", new ContextTarget(browsingContextId), true), cancellationToken: TestContext.Current.CancellationToken);
+        EntryAddedEventArgs entry = await received.Task.WaitAsync(IntegrationTestTimeout, TestContext.Current.CancellationToken);
+        Assert.Equal("\ud83d", entry.Text);
+
+        await driver.Browser.CloseAsync(cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData(TestBrowser.Firefox)]
+    [InlineData(TestBrowser.Chrome)]
     public async Task TestCanClickLink(TestBrowser browser)
     {
         // Ensure the browser is available before running each test

@@ -8,6 +8,7 @@ namespace WebDriverBiDi.JsonConverters;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using WebDriverBiDi.Internal;
 
 /// <summary>
 /// Converts an enumerated type to and from JSON strings.
@@ -33,7 +34,7 @@ public class EnumValueJsonConverter<[DynamicallyAccessedMembers(DynamicallyAcces
 
         // We can rely on the string not being null because we know the
         // token type is explicitly a string type.
-        string stringValue = reader.GetString()!;
+        string stringValue = JsonStringDecoder.GetString(ref reader)!;
         try
         {
             return StringEnumValueConverter<T>.Shared.GetValue(stringValue);

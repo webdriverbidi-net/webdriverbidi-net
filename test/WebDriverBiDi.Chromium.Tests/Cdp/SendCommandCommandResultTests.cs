@@ -137,16 +137,31 @@ public class SendCommandCommandResultTests
         Assert.Same(copy.Result, result.Result);
     }
 
-    [Theory]
-    [InlineData("""{ "text": "\ud800" }""")]
-    [InlineData("""{ "\ud800": "text" }""")]
-    public void TestInvalidUnicodeCanBeReadOnlyAsJson(string payload)
+    [Fact]
+    public void TestUnpairedSurrogatesAreKept()
     {
-        string json = $$"""{ "result": {{payload}} }""";
+        string json = """{ "result": { "\ud800": "a\udc00" } }""";
+        SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        KeyValuePair<string, object?> entry = Assert.Single(result.Result);
+        Assert.Equal("\ud800", entry.Key);
+        Assert.Equal("a\udc00", entry.Value);
+    }
+
+    [Theory]
+    [InlineData("""{ "text": "?" }""")]
+    [InlineData("""{ "?": "text" }""")]
+    [InlineData("""{ "text": "\ud800?" }""")]
+    [InlineData("""{ "\ud800?": "text" }""")]
+    public void TestInvalidUtf8CanBeReadOnlyAsJson(string payload)
+    {
+        // The question mark stands for a byte that is never valid in UTF-8.
+        byte[] payloadBytes = Encoding.UTF8.GetBytes(payload).Select(value => value == (byte)'?' ? (byte)0xFF : value).ToArray();
+        byte[] json = [.. """{ "result": """u8, .. payloadBytes, .. """ }"""u8];
         SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
         Assert.NotNull(result);
         Assert.Throws<WebDriverBiDiSerializationException>(() => result.Result);
-        Assert.Equal(payload, Encoding.UTF8.GetString(result.ResultJson.ToArray()));
+        Assert.Equal(payloadBytes, result.ResultJson.ToArray());
     }
 
     [Fact]
@@ -160,11 +175,12 @@ public class SendCommandCommandResultTests
 
     [Theory]
     [InlineData("""{ "text": "value" }""")]
-    [InlineData("""{ "text": "\ud800" }""")]
+    [InlineData("""{ "text": "?" }""")]
     public void TestToStringDoesNotDecodeResult(string payload)
     {
         // Decoding the second payload throws, and printing a result, as logging it does, must not.
-        string json = $$"""{ "result": {{payload}}, "session": "mySession" }""";
+        // The question mark stands for a byte that is never valid in UTF-8.
+        byte[] json = Encoding.UTF8.GetBytes($$"""{ "result": {{payload}}, "session": "mySession" }""").Select(value => value == (byte)'?' ? (byte)0xFF : value).ToArray();
         SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
         Assert.NotNull(result);
         string printed = result.ToString();

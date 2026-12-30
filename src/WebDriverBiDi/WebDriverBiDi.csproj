@@ -11,6 +11,8 @@
          uninitialized, which the reflection-based convention tests cannot detect. -->
     <WarningsAsErrors>$(WarningsAsErrors);CS8618</WarningsAsErrors>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- JavaScriptEncoder, from which SurrogatePreservingJavaScriptEncoder derives, declares members with pointers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SignAssembly>true</SignAssembly>
     <AssemblyOriginatorKeyFile>../../WebDriverBiDi.snk</AssemblyOriginatorKeyFile>
     <IsAotCompatible Condition="'$(TargetFramework)' != 'netstandard2.0'">true</IsAotCompatible>

@@ -109,7 +109,7 @@ internal static class JsonConverterUtilities
         Dictionary<string, object?> processedObject = [];
         foreach (JsonProperty objectProperty in objectElement.EnumerateObject())
         {
-            processedObject[objectProperty.Name] = ProcessJsonElement(objectProperty.Value);
+            processedObject[JsonStringDecoder.GetName(objectProperty)] = ProcessJsonElement(objectProperty.Value);
         }
 
         return new ReceivedDataDictionary(processedObject);
@@ -174,7 +174,7 @@ internal static class JsonConverterUtilities
         }
         else
         {
-            return valueElement.ToString();
+            return JsonStringDecoder.GetString(valueElement);
         }
     }
 }

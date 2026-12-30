@@ -222,6 +222,17 @@ try
         throw new InvalidOperationException($"Expected 'Hello, World!' but got: '{greeting}'");
     }
 
+    // Exchange a string holding half of a surrogate pair, which the library's own string converter and encoder handle.
+    CallFunctionCommandParameters surrogateParams = new("(text) => text", true, new ContextTarget(contextId));
+    surrogateParams.Arguments.Add(LocalValue.String("a\ud800b"));
+    EvaluateResult surrogateResult = await driver.Script.CallFunctionAsync(surrogateParams);
+    if (surrogateResult is not EvaluateResultSuccess surrogateSuccess || surrogateSuccess.Result.As<StringRemoteValue>().Value != "a\ud800b")
+    {
+        throw new InvalidOperationException("A string holding an unpaired surrogate was not returned unchanged");
+    }
+
+    Console.WriteLine("Unpaired surrogate round-tripped.");
+
     // A custom command routed through the registered resolver: session.status re-declared
     // with consumer-defined parameter and result types.
     AotStatusCommandResult status = await driver.ExecuteCommandAsync(new AotStatusCommandParameters());

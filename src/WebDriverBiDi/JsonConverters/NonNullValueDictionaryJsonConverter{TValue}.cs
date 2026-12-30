@@ -57,7 +57,7 @@ public class NonNullValueDictionaryJsonConverter<TValue> : JsonConverter<Diction
         while (reader.TokenType != JsonTokenType.EndObject)
         {
             // The reader is positioned on a property name here, which is never null.
-            string propertyName = reader.GetString()!;
+            string propertyName = JsonStringDecoder.GetString(ref reader)!;
             reader.Read();
             if (reader.TokenType == JsonTokenType.Null)
             {

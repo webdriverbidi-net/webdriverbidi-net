@@ -107,7 +107,7 @@ public class RemoteValueDictionaryJsonConverter : JsonConverter<RemoteValueDicti
         {
             // The token type is already guaranteed to be a string, and
             // therefore cannot be null.
-            return reader.GetString()!;
+            return JsonStringDecoder.GetString(ref reader)!;
         }
 
         if (reader.TokenType == JsonTokenType.StartObject)
