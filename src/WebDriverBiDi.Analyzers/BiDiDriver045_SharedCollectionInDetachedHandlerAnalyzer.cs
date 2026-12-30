@@ -57,8 +57,8 @@ public class BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer : Diagnosti
     };
 
     // Calls that suggest the handler serializes its own work some other way than a lock statement. Task has a Wait and a
-    // WaitAsync too, which do not.
-    private static readonly string[] SynchronizationMethodNames = ["Enter", "TryEnter", "EnterScope", "EnterWriteLock", "Wait", "WaitAsync", "WaitOne"];
+    // WaitAsync too, which do not. The async lock types of other libraries use Lock, LockAsync and EnterAsync.
+    private static readonly string[] SynchronizationMethodNames = ["Enter", "EnterAsync", "TryEnter", "EnterScope", "EnterWriteLock", "Lock", "LockAsync", "Wait", "WaitAsync", "WaitOne"];
 
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
