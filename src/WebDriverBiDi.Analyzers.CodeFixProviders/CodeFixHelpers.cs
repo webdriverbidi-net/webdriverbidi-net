@@ -689,6 +689,7 @@ internal static class CodeFixHelpers
     /// <param name="registrationInvocation">The flagged registration call.</param>
     /// <param name="title">The title of the code action.</param>
     /// <param name="equivalenceKey">The equivalence key of the code action.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     /// <remarks>
     /// <para>
     /// The fix rearranges the top-level statements of a block-bodied method. The analyzers also fire in
@@ -705,7 +706,7 @@ internal static class CodeFixHelpers
     /// no fix is offered in those cases.
     /// </para>
     /// </remarks>
-    internal static void RegisterMoveBeforeStartAsyncFix(
+    internal static async Task RegisterMoveBeforeStartAsyncFixAsync(
         CodeFixContext context,
         Diagnostic diagnostic,
         InvocationExpressionSyntax registrationInvocation,
@@ -733,8 +734,9 @@ internal static class CodeFixHelpers
             return;
         }
 
+        SemanticModel semanticModel = (await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
         StatementSyntax registrationStatement = registrationInvocation.FirstAncestorOrSelf<StatementSyntax>()!;
-        List<StatementSyntax>? statementsToMove = CollectStatementsToMove(registrationStatement, startAsyncStatement);
+        List<StatementSyntax>? statementsToMove = CollectStatementsToMove(semanticModel, registrationStatement, startAsyncStatement, driverVariableName);
         if (statementsToMove is null)
         {
             return;
@@ -748,7 +750,7 @@ internal static class CodeFixHelpers
             diagnostic);
     }
 
-    private static List<StatementSyntax>? CollectStatementsToMove(StatementSyntax registrationStatement, StatementSyntax startAsyncStatement)
+    private static List<StatementSyntax>? CollectStatementsToMove(SemanticModel semanticModel, StatementSyntax registrationStatement, StatementSyntax startAsyncStatement, string driverVariableName)
     {
         // The fix rearranges the statements of a single block, so it is offered only when the
         // registration is a statement of the very block that holds the start. Anything nested inside an
@@ -776,6 +778,7 @@ internal static class CodeFixHelpers
         }
 
         List<StatementSyntax> statementsToMove = [registrationStatement];
+        List<StatementSyntax> statementsLeft = [];
 
         // Walk the statements between the start and the registration backwards, pulling in every
         // local declaration that a statement already being moved refers to by name, so that a
@@ -801,17 +804,35 @@ internal static class CodeFixHelpers
                 statementsToMove.Insert(0, declaration);
                 referencedNames.UnionWith(GetReferencedNames(declaration).Select(name => name.ValueText));
             }
-            else if (GetWrittenNames(candidate).Any(name => referencedNames.Contains(name.ValueText)))
+            else
             {
-                // A statement that stays behind but writes or declares a name the moved statements read — an
-                // assignment, an out or ref argument, or an out, pattern or deconstruction variable — would leave
-                // the moved code reading the variable before it is assigned (CS0165) or declared (CS0841), or
-                // reading a stale value. Decline rather than produce that.
-                return null;
+                statementsLeft.Add(candidate);
             }
         }
 
-        return statementsToMove;
+        // A statement that stays behind but writes or declares a name the moved statements read — an assignment, an out
+        // or ref argument, or an out, pattern or deconstruction variable — would leave the moved code reading the
+        // variable before it is assigned (CS0165) or declared (CS0841), or reading a stale value. One that uses an
+        // object the moved statements read may change it (resolvers.Add(resolver)). Decline rather than produce that.
+        // The driver is the exception: what is done with it after the start does not change what is registered.
+        return statementsLeft.Any(statement => GetWrittenNames(statement).Any(name => referencedNames.Contains(name.ValueText))
+            || statement.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.ValueText != driverVariableName
+                && referencedNames.Contains(name.Identifier.ValueText)
+                && HoldsChangeableObject(semanticModel, name)))
+            ? null
+            : statementsToMove;
+    }
+
+    /// <summary>
+    /// Determines whether a name is that of a variable or member that holds an object code using it may change.
+    /// </summary>
+    /// <param name="semanticModel">The semantic model.</param>
+    /// <param name="name">The name.</param>
+    /// <returns><see langword="true"/> if it holds an instance of a class other than <see cref="string"/>; otherwise, including for the name of a type or a method, <see langword="false"/>.</returns>
+    private static bool HoldsChangeableObject(SemanticModel semanticModel, IdentifierNameSyntax name)
+    {
+        return semanticModel.GetSymbolInfo(name).Symbol is not ITypeSymbol
+            && semanticModel.GetTypeInfo(name).Type is { IsReferenceType: true, SpecialType: not SpecialType.System_String };
     }
 
     /// <summary>

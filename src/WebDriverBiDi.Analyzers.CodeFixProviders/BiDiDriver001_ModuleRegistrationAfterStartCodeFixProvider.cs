@@ -40,6 +40,6 @@ public class BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider : CodeFix
             .First();
 
         // The shared fix moves the RegisterModule statement, and any local declarations it depends on, above the StartAsync statement on the same driver.
-        CodeFixHelpers.RegisterMoveBeforeStartAsyncFix(context, diagnostic, invocation, "Move RegisterModule() before StartAsync()", "MoveRegisterModule");
+        await CodeFixHelpers.RegisterMoveBeforeStartAsyncFixAsync(context, diagnostic, invocation, "Move RegisterModule() before StartAsync()", "MoveRegisterModule").ConfigureAwait(false);
     }
 }

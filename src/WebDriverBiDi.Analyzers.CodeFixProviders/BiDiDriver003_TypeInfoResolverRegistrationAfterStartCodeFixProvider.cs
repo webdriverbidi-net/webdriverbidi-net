@@ -40,6 +40,6 @@ public class BiDiDriver003_TypeInfoResolverRegistrationAfterStartCodeFixProvider
             .First();
 
         // The shared fix moves the RegisterTypeInfoResolver statement, and any local declarations it depends on, above the StartAsync statement on the same driver.
-        CodeFixHelpers.RegisterMoveBeforeStartAsyncFix(context, diagnostic, invocation, "Move RegisterTypeInfoResolver before StartAsync", "MoveRegisterTypeInfoResolverBeforeStartAsync");
+        await CodeFixHelpers.RegisterMoveBeforeStartAsyncFixAsync(context, diagnostic, invocation, "Move RegisterTypeInfoResolver before StartAsync", "MoveRegisterTypeInfoResolverBeforeStartAsync").ConfigureAwait(false);
     }
 }

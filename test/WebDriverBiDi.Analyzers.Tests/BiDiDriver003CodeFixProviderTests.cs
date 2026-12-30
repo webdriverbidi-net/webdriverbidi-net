@@ -5,6 +5,8 @@
 
 namespace WebDriverBiDi.Analyzers.Tests;
 
+using Microsoft.CodeAnalysis.CodeActions;
+using Microsoft.CodeAnalysis;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis.CSharp.Testing;
 using Microsoft.CodeAnalysis.Testing;
@@ -266,5 +268,107 @@ public class BiDiDriver003CodeFixProviderTests
             """;
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer, BiDiDriver003_TypeInfoResolverRegistrationAfterStartCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that no fix is offered when a statement that stays after the start uses a variable the registration
+    /// reads, since it may be what fills it.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await driver.StartAsync(url); List<IJsonTypeInfoResolver> resolvers = new(); resolvers.Add(new DefaultJsonTypeInfoResolver()); driver.RegisterTypeInfoResolver(resolvers[0]);")]
+    [InlineData("List<IJsonTypeInfoResolver> resolvers = new(); await driver.StartAsync(url); resolvers.Add(new DefaultJsonTypeInfoResolver()); driver.RegisterTypeInfoResolver(resolvers[0]);")]
+    [InlineData("await driver.StartAsync(url); List<IJsonTypeInfoResolver> resolvers = new(); IJsonTypeInfoResolver combined = Combine(resolvers); resolvers.Add(new DefaultJsonTypeInfoResolver()); driver.RegisterTypeInfoResolver(combined);")]
+    [InlineData("await driver.StartAsync(url); this.resolvers.Add(new DefaultJsonTypeInfoResolver()); driver.RegisterTypeInfoResolver(this.resolvers[0]);")]
+    public async Task RegistrationUsingAVariableFilledAfterTheStart_OffersNoCodeFix(string statement)
+    {
+        string testCode = $$"""
+            using System.Collections.Generic;
+            using System.Text.Json.Serialization.Metadata;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(string url)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    {{statement}}
+                }
+
+                private readonly List<IJsonTypeInfoResolver> resolvers = new();
+
+                private static IJsonTypeInfoResolver Combine(List<IJsonTypeInfoResolver> resolvers) => resolvers[0];
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer, BiDiDriver003_TypeInfoResolverRegistrationAfterStartCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a statement between the start and the registration that uses only the driver, and names the
+    /// registration also mentions but that are no variables, does not prevent the fix.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task StatementBetweenTheStartAndTheRegistrationThatSharesNoVariable_IsLeftInPlace()
+    {
+        string testCode = """
+            using System.Collections.Generic;
+            using System.Text.Json.Serialization.Metadata;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(string url)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    await driver.StartAsync(url);
+                    await driver.Session.StatusAsync();
+                    DefaultJsonTypeInfoResolver unrelated = new DefaultJsonTypeInfoResolver();
+                    driver.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver());
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer, BiDiDriver003_TypeInfoResolverRegistrationAfterStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("await driver.StartAsync(url);\n        await driver.Session.StatusAsync();", fixedText);
+    }
+
+    /// <summary>
+    /// Tests that a statement between the start and the registration that uses a method and a number the registration
+    /// also uses does not prevent the fix, since it cannot change either.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task StatementAfterTheStartThatSharesOnlyANumberAndAMethodWithTheRegistration_IsLeftInPlace()
+    {
+        string testCode = """
+            using System.Text.Json.Serialization.Metadata;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(string url, int kind)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    await driver.StartAsync(url);
+                    Create(kind);
+                    driver.RegisterTypeInfoResolver(Create(kind));
+                }
+
+                private static IJsonTypeInfoResolver Create(int kind) => new DefaultJsonTypeInfoResolver();
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer, BiDiDriver003_TypeInfoResolverRegistrationAfterStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("await driver.StartAsync(url);\n        Create(kind);", fixedText);
     }
 }
