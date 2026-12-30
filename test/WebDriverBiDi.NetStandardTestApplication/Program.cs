@@ -5,7 +5,10 @@
 
 using System.Reflection;
 using System.Runtime.Versioning;
+using System.Text;
+using System.Text.Json;
 using WebDriverBiDi;
+using WebDriverBiDi.JsonConverters;
 using WebDriverBiDi.Log;
 using WebDriverBiDi.Session;
 
@@ -42,6 +45,27 @@ if (frameworkName is null || !frameworkName.StartsWith(".NETStandard,Version=v2.
 BiDiDriver? driver = null;
 try
 {
+    // Exercise the netstandard2.0-only arm of FixedDoubleJsonConverter, which formats with "G17". Each value
+    // must parse back to exactly the same double, and must read as a JSON float.
+    FixedDoubleJsonConverter doubleConverter = new();
+    foreach (double value in new[] { Math.PI / 2, 0.1, 1.0 / 3.0, double.MaxValue, double.Epsilon, 5.0, -5.0 })
+    {
+        using MemoryStream stream = new();
+        using (Utf8JsonWriter writer = new(stream))
+        {
+            doubleConverter.Write(writer, value, JsonSerializerOptions.Default);
+        }
+
+        string json = Encoding.UTF8.GetString(stream.ToArray());
+        double parsed = JsonSerializer.Deserialize<double>(json);
+        if (BitConverter.DoubleToInt64Bits(parsed) != BitConverter.DoubleToInt64Bits(value) || json.IndexOfAny(['.', 'E']) < 0)
+        {
+            throw new InvalidOperationException($"Expected {value:R} to be written as a JSON float with the same value, but was '{json}'.");
+        }
+    }
+
+    Console.WriteLine("Doubles were written without losing precision.");
+
     driver = new BiDiDriver(TimeSpan.FromSeconds(10));
 
     // Exercises EventObserver<T>'s netstandard2.0-specific CancellationTokenSource/TimeProvider

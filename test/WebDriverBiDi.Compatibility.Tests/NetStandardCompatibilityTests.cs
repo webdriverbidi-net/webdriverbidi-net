@@ -129,6 +129,9 @@ public class NetStandardCompatibilityTests : IClassFixture<NetStandardCompatibil
 
         Assert.Contains(".NETStandard,Version=v2.0", runResult.StandardOutputConsoleContent);
 
+        // Prove the double formatting ran, exercising FixedDoubleJsonConverter's netstandard2.0 path.
+        Assert.Contains("Doubles were written without losing precision.", runResult.StandardOutputConsoleContent);
+
         // Prove the numeric extension-data validation actually ran (rather than being silently
         // skipped), exercising JsonConverterUtilities' netstandard2.0 numeric conversion path.
         Assert.Contains("Numeric extension data converted as expected.", runResult.StandardOutputConsoleContent);
