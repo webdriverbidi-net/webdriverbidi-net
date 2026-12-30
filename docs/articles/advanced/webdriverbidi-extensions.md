@@ -77,6 +77,8 @@ Typed text is split into user-perceived characters, so an emoji (including a fam
 
 [!code-csharp[Scroll into View](../../code/advanced/ExtensionsSamples.cs#InputScrollIntoView)]
 
+At the time of writing, Chrome and Firefox do not support this action, and reject the whole action sequence with an `invalid argument` error.
+
 ## See Also
 
 - [Input Module](../modules/input.md): the protocol commands these conveniences send

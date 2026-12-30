@@ -127,7 +127,8 @@ To restore the viewport to its default dimensions, use `SetViewportCommandParame
 
 ## Content Security Policy Bypass
 
-Use `SetBypassCSPAsync` to bypass Content Security Policy (CSP) for specific browsing contexts. This is useful when testing pages that enforce strict CSP rules or when loading resources that would otherwise be blocked.
+Use `SetBypassCSPAsync` to bypass Content Security Policy (CSP) for specific browsing contexts. This is useful when testing pages that enforce strict CSP rules or when loading resources that would otherwise be blocked. At the time of writing, Firefox does not support this command,
+and answers it with an `unknown command` error.
 
 ### Enable CSP Bypass
 
