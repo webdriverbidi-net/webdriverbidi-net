@@ -659,4 +659,40 @@ public class BiDiDriver013AnalyzerTests
             testCode,
             new DiagnosticResult(BiDiDriver013_LongRunningOperationWithoutCancellationTokenAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("ReloadAsync"));
     }
+
+    /// <summary>
+    /// Tests that a method of a consumer's own type is not reported for having the name of a long-running operation.
+    /// </summary>
+    /// <param name="statement">The statement under test, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await {|#0:driver.StartAsync(\"ws://localhost\")|};")]
+    [InlineData("await navigator.StartAsync(\"ws://localhost\");")]
+    public async Task MethodOfAnotherTypeWithTheNameOfALongRunningOperation_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class Navigator
+            {
+                public Task StartAsync(string url, CancellationToken token = default) => Task.CompletedTask;
+            }
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver, Navigator navigator)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        DiagnosticResult[] expected = statement.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver013_LongRunningOperationWithoutCancellationTokenAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("StartAsync")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver013_LongRunningOperationWithoutCancellationTokenAnalyzer>(testCode, expected);
+    }
 }

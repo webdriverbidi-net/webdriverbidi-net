@@ -2214,4 +2214,49 @@ public class BiDiDriver016AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that only the members of the synchronization primitives that wait are reported.
+    /// </summary>
+    /// <param name="statement">The statement under test, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { {|#0:semaphore.Wait()|}; await Task.Yield(); });")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { await Task.Yield(); {|#0:semaphore.Wait()|}; });")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { semaphore.Release(); await Task.Yield(); });")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { Monitor.Pulse(gate); await Task.Yield(); });")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { handle.Dispose(); await Task.Yield(); });")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { manual.Set(); await Task.Yield(); });")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { countdown.Signal(); await Task.Yield(); });")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { context.Post(state => { }, null); await Task.Yield(); });")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { _ = Task.WhenAll(); await Task.Yield(); });")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { task.Wait(); await Task.Yield(); });")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { bool taken = false; spin.Enter(ref taken); await Task.Yield(); });")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { bool taken = false; spin.TryEnter(TimeSpan.FromSeconds(1), ref taken); await Task.Yield(); });")]
+    public async Task SynchronizationMemberThatDoesNotWait_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                private readonly object gate = new();
+                private SpinLock spin;
+
+                public void TestMethod(BiDiDriver driver, SemaphoreSlim semaphore, WaitHandle handle, ManualResetEventSlim manual, CountdownEvent countdown, SynchronizationContext context, Task task)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        DiagnosticResult[] expected = statement.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("SemaphoreSlim.Wait")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer>(testCode, expected);
+    }
 }
