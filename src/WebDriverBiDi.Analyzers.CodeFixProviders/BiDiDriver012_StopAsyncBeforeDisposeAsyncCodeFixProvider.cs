@@ -47,7 +47,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
             // the inserted `await` is always legal.
             SyntaxNode reportedNode = root.FindNode(diagnosticSpan);
             ExpressionSyntax receiver = reportedNode is VariableDeclaratorSyntax declarator
-                ? SyntaxFactory.IdentifierName(declarator.Identifier.ValueText)
+                ? SyntaxFactory.IdentifierName(declarator.Identifier.WithoutTrivia())
                 : (ExpressionSyntax)reportedNode;
             SemanticModel scopeSemanticModel = (await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
             if (!CanInsertStopAsyncIntoScope(scopeSemanticModel, reportedNode, receiver))
