@@ -120,8 +120,7 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
             // this returns is already known to be an EventObserver, so the local's own type needs no
             // separate test. This shape test comes first so that the escape walks are forced only by
             // a declaration that is actually an observer.
-            if (variable.Initializer?.Value is not InvocationExpressionSyntax initializer
-                || AnalyzerSymbolHelpers.GetEventSubscriptionHandle(semanticModel, initializer) is not { MethodName: "AddObserver" })
+            if (variable.Initializer is null || !IsNewObserver(variable.Initializer.Value, semanticModel))
             {
                 continue;
             }
@@ -201,7 +200,7 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
             }
             else if (descendant is AssignmentExpressionSyntax assignment)
             {
-                TrackObserverReassignment(assignment, capturingState);
+                TrackObserverReassignment(assignment, context.SemanticModel, capturingState);
             }
             else if (descendant is SingleVariableDesignationSyntax designation)
             {
@@ -476,7 +475,7 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
         return forStatement.ChildNodes().Where(child => child != forStatement.Statement && !forStatement.Incrementors.Contains(child));
     }
 
-    private static void TrackObserverReassignment(AssignmentExpressionSyntax assignment, Dictionary<string, bool> capturingState)
+    private static void TrackObserverReassignment(AssignmentExpressionSyntax assignment, SemanticModel semanticModel, Dictionary<string, bool> capturingState)
     {
         // Rebinding the variable makes it name a different observer, so the session the old one had no
         // longer belongs to the name. A plain assignment from AddObserver binds it to a freshly created
@@ -488,15 +487,19 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
         {
             if (capturingState.ContainsKey(target.Identifier.ValueText))
             {
-                capturingState[target.Identifier.ValueText] = !IsFreshObserver(assignment);
+                capturingState[target.Identifier.ValueText] = !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) || !IsNewObserver(assignment.Right, semanticModel);
             }
         }
     }
 
-    private static bool IsFreshObserver(AssignmentExpressionSyntax assignment)
+    /// <summary>
+    /// Determines whether a value is an observer the library's <c>AddObserver</c> has just created, which certainly has
+    /// no capture session. A consumer's method of that name may have opened one.
+    /// </summary>
+    private static bool IsNewObserver(ExpressionSyntax value, SemanticModel semanticModel)
     {
-        return assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
-            && AnalyzerSymbolHelpers.PeelExpressionWrappers(assignment.Right) is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AddObserver" } };
+        return AnalyzerSymbolHelpers.Unwrap(value) is InvocationExpressionSyntax invocation
+            && AnalyzerSymbolHelpers.GetEventSubscriptionHandle(semanticModel, invocation) is { MethodName: "AddObserver" };
     }
 
     private static void CheckInvocation(

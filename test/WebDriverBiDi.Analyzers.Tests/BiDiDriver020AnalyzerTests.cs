@@ -2763,4 +2763,83 @@ public class BiDiDriver020AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that an observer assigned from a consumer's method named AddObserver, which may have opened a session,
+    /// is not taken for a new one.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task WaitOnObserverFromOwnAddObserverMethod_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class Page
+                {
+                    private readonly BiDiDriver driver = new();
+
+                    public EventObserver<EntryAddedEventArgs> AddObserver()
+                    {
+                        EventObserver<EntryAddedEventArgs> observer = this.driver.Log.OnEntryAdded.AddObserver(args => { });
+                        observer.StartCapturingTasks();
+                        return observer;
+                    }
+                }
+
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, Page page)
+                    {
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => { });
+                        observer = page.AddObserver();
+                        await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(1));
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that an observer AddObserver returns is new, however the call is wrapped.
+    /// </summary>
+    /// <param name="declaration">The declaration under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("EventObserver<EntryAddedEventArgs> observer = (driver.Log.OnEntryAdded.AddObserver(args => { }))!;")]
+    [InlineData("EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => { }); observer.StartCapturingTasks(); observer = (driver.Log.OnEntryAdded.AddObserver(args => { }))!;")]
+    public async Task WaitOnObserverFromWrappedAddObserver_ReportsError(string declaration)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        {{declaration}}
+                        await {|#0:observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(1))|};
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("WaitForCapturedTasksAsync", "observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode, expected);
+    }
 }
