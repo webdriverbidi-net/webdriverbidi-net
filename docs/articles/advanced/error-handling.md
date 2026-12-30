@@ -363,7 +363,7 @@ By default (`RunHandlerSynchronously`), event handlers run synchronously on the 
 
 ### Exception Handling in Event Handlers
 
-Event handler exceptions are subject to the `TransportErrorBehavior` setting. Unhandled exceptions depend on the mode (Terminate/Collect/Ignore). Handle exceptions within the handler for best results:
+Event handler exceptions are subject to the `TransportErrorBehavior` setting. That includes an `OperationCanceledException` that ends a handler, such as the timeout of an `HttpClient` request. Unhandled exceptions depend on the mode (Terminate/Collect/Ignore). Handle exceptions within the handler for best results:
 
 [!code-csharp[Exception Handling in Event Handlers](../../code/error-handling/ErrorHandlingSamples.cs#ExceptionHandlinginEventHandlers)]
 
