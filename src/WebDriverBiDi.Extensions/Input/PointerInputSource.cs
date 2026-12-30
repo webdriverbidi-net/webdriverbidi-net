@@ -60,9 +60,9 @@ public class PointerInputSource : InputSource
     }
 
     /// <summary>
-    /// Creates a pointer up action for simulating the press of a pointer button.
+    /// Creates a pointer up action for simulating the release of a pointer button.
     /// </summary>
-    /// <param name="button">The button to simulate the press of. Defaults to the "left" (primary) button.</param>
+    /// <param name="button">The button to simulate the release of. Defaults to the "left" (primary) button.</param>
     /// <returns>The <see cref="InputAction"/> representing the action.</returns>
     /// <exception cref="ArgumentException">
     /// Thrown if the pointer type is a touch pointer, and the button is other than the "left" button.

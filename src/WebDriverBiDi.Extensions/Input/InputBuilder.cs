@@ -79,7 +79,8 @@ public class InputBuilder
     }
 
     /// <summary>
-    /// Creates an input source that performs only pauses, for timing the other sources' actions.
+    /// Creates an input source that has no device. It performs pauses, for timing the other sources' actions, and scrolls
+    /// elements into view.
     /// </summary>
     /// <returns>The input source.</returns>
     public NoneInputSource CreateNoneInputSource()
