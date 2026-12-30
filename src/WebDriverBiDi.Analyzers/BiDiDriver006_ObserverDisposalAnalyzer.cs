@@ -90,6 +90,7 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
             // writes to carries no using keyword for IsInUsingStatement to find.
             if (assignment.Left is not IdentifierNameSyntax assignedName
                 || LocalOwnership.IsUsingResource(assignment)
+                || AnalyzerSymbolHelpers.IsHandedToOtherCode(assignment)
                 || AnalyzerSymbolHelpers.Unwrap(assignment.Right) is not InvocationExpressionSyntax assignedInvocation
                 || AnalyzerSymbolHelpers.GetEventSubscriptionHandle(context.SemanticModel, assignedInvocation) is not { } assignedHandle
                 || context.SemanticModel.GetSymbolInfo(assignedName).Symbol is not ILocalSymbol assignedLocal
@@ -157,10 +158,20 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
 
     private static bool IsIdHandedOn(IEnumerable<SyntaxNode> scopeNodes, string variableName)
     {
-        return scopeNodes.OfType<MemberAccessExpressionSyntax>().Any(memberAccess =>
-            memberAccess.Name.Identifier.ValueText == "Id"
-            && AnalyzerSymbolHelpers.GetMemberChainRoot(memberAccess, out int memberDepth)?.Identifier.ValueText == variableName
-            && memberDepth == 1
-            && AnalyzerSymbolHelpers.IsHandedToOtherCode(memberAccess));
+        return scopeNodes.Any(node => node switch
+        {
+            MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Id" } memberAccess => IsReadFrom(memberAccess, variableName)
+                && AnalyzerSymbolHelpers.IsHandedToOtherCode(memberAccess),
+
+            // observer?.Id, whose value is that of the conditional access around it.
+            MemberBindingExpressionSyntax { Name.Identifier.ValueText: "Id", Parent: ConditionalAccessExpressionSyntax conditionalAccess } memberBinding => IsReadFrom(memberBinding, variableName)
+                && AnalyzerSymbolHelpers.IsHandedToOtherCode(conditionalAccess),
+            _ => false,
+        });
+    }
+
+    private static bool IsReadFrom(ExpressionSyntax member, string variableName)
+    {
+        return AnalyzerSymbolHelpers.GetMemberChainRoot(member, out int memberDepth)?.Identifier.ValueText == variableName && memberDepth == 1;
     }
 }

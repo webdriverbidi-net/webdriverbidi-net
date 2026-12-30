@@ -1593,8 +1593,13 @@ internal static class AnalyzerSymbolHelpers
             // What is called through the other type or name is not followed: (local as IDisposable)?.Dispose().
             MemberAccessExpressionSyntax or ConditionalAccessExpressionSyntax => isRenamed,
 
-            // Given another name by a pattern: local is IDisposable disposable.
-            IsPatternExpressionSyntax patternMatch => patternMatch.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any(),
+            // Given another name by a pattern: local is IDisposable disposable, or a case or an arm of a switch on it.
+            IsPatternExpressionSyntax patternMatch => DeclaresVariable(patternMatch.Pattern),
+            SwitchStatementSyntax switchStatement => switchStatement.Sections.SelectMany(section => section.Labels).Any(DeclaresVariable),
+            SwitchExpressionSyntax switchExpression => switchExpression.Arms.Any(arm => DeclaresVariable(arm.Pattern)),
+
+            // Given another name by a reference: ref IDisposable alias = ref local;
+            RefExpressionSyntax => true,
 
             // Returned to the caller: return observer; or yield return observer;
             ReturnStatementSyntax or YieldStatementSyntax => true,
@@ -1617,6 +1622,11 @@ internal static class AnalyzerSymbolHelpers
 
             _ => false,
         };
+    }
+
+    private static bool DeclaresVariable(SyntaxNode pattern)
+    {
+        return pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any();
     }
 
     /// <summary>

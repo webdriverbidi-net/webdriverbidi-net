@@ -2592,4 +2592,92 @@ public class BiDiDriver006AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that an observer, or its id, that reaches another owner is not reported, however it is handed on.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("EventObserver<EntryAddedEventArgs>? observer = driver.Log.OnEntryAdded.AddObserver(args => { }); using (observer as IDisposable) { }")]
+    [InlineData("EventObserver<EntryAddedEventArgs>? observer = driver.Log.OnEntryAdded.AddObserver(args => { }); using (flag ? observer : other) { }")]
+    [InlineData("EventObserver<EntryAddedEventArgs>? observer = driver.Log.OnEntryAdded.AddObserver(args => { }); using (observer ?? other) { }")]
+    [InlineData("EventObserver<EntryAddedEventArgs>? observer = driver.Log.OnEntryAdded.AddObserver(args => { }); switch (observer) { case IDisposable disposable: disposable.Dispose(); break; }")]
+    [InlineData("EventObserver<EntryAddedEventArgs>? observer = driver.Log.OnEntryAdded.AddObserver(args => { }); _ = observer switch { IDisposable disposable => disposable, _ => null };")]
+    [InlineData("EventObserver<EntryAddedEventArgs>? observer = driver.Log.OnEntryAdded.AddObserver(args => { }); ref EventObserver<EntryAddedEventArgs>? alias = ref observer; alias?.Dispose();")]
+    [InlineData("EventObserver<EntryAddedEventArgs>? observer = driver.Log.OnEntryAdded.AddObserver(args => { }); if (observer?.Id is string id) { driver.Log.OnEntryAdded.RemoveObserver(id); }")]
+    [InlineData("EventObserver<EntryAddedEventArgs>? observer = driver.Log.OnEntryAdded.AddObserver(args => { }); Use(observer?.Id);")]
+    [InlineData("EventObserver<EntryAddedEventArgs>? observer; this.kept = observer = driver.Log.OnEntryAdded.AddObserver(args => { });")]
+    [InlineData("EventObserver<EntryAddedEventArgs>? observer; return observer = driver.Log.OnEntryAdded.AddObserver(args => { });")]
+    [InlineData("EventObserver<EntryAddedEventArgs>? observer; Use(observer = driver.Log.OnEntryAdded.AddObserver(args => { }));")]
+    public async Task ObserverHandedOnInAnotherForm_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private EventObserver<EntryAddedEventArgs>? kept;
+
+                    private static void Use(object? value) { }
+
+                    public object? TestMethod(BiDiDriver driver, EventObserver<EntryAddedEventArgs>? other, bool flag)
+                    {
+                        {{statement}}
+                        return null;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that inspecting an observer or its id does not hand the observer on.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("EventObserver<EntryAddedEventArgs>? {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(args => { }); switch (observer) { case null: break; default: break; }")]
+    [InlineData("EventObserver<EntryAddedEventArgs>? {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(args => { }); _ = observer switch { null => 1, _ => 2 };")]
+    [InlineData("EventObserver<EntryAddedEventArgs>? {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(args => { }); if (observer?.Id == null) { }")]
+    [InlineData("EventObserver<EntryAddedEventArgs>? {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(args => { }); _ = other?.Id;")]
+    [InlineData("EventObserver<EntryAddedEventArgs>? {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(args => { }); int length = observer?.Id.Length ?? 0;")]
+    public async Task ObserverMerelyInspected_ReportsDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private EventObserver<EntryAddedEventArgs>? kept;
+
+                    private static void Use(object? value) { }
+
+                    public object? TestMethod(BiDiDriver driver, EventObserver<EntryAddedEventArgs>? other, bool flag)
+                    {
+                        {{statement}}
+                        return null;
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("EventObserver", "observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(testCode, expected);
+    }
 }
