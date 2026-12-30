@@ -24,7 +24,8 @@ project ships several artifacts:
 * `WebDriverBiDi.Logging`, which provides structured logging support for users
 * `WebDriverBiDi.Extensions`, which provides convenience extension methods for users
 
-Each is scored and reported separately (see [Output](#output)). The main library
+Each is scored and reported separately, except that the two vendor-specific libraries
+share one scorecard and one section (see [Output](#output)). The main library
 and the vendor-specific libraries are the product; the others support it, and their
 findings are secondary. Make suggestions and a plan for addressing the issues you
 find, but do not make any actual changes to the source code. Pay special attention
@@ -202,6 +203,11 @@ and so compares equal whatever those fields' types do. Do **not** report referen
 otherwise non-structural equality on a received record, and do not recommend overriding `Equals` or
 `GetHashCode`, implementing `IEquatable<T>`, or converting such a record to a class, unless you can cite a
 call site in `src`, `docs/code` or `test` whose behavior is wrong because of it.
+* `StartOptionsCommandParameters.SamplingInterval` in `WebDriverBiDi.Firefox` is a `double`, although
+Firefox's CDDL (`remote/webdriver-bidi/cddl/Profiler.cddl`) declares `interval` as `js-uint`. This is
+deliberate. Firefox's implementation accepts any number that is not negative (`assert.positiveNumber` in
+`remote/webdriver-bidi/modules/root/moz/profiler.sys.mjs`), and passes it to a profiler interface that
+takes a `double`, so the CDDL is assumed to be in error. Do **not** report the difference.
 * This project is not a replacement for higher-level automation libraries like
 Selenium, Puppeteer, or Playwright. Therefore, there is no need for a migration
 guide In the project documentation. Please do not suggest one.
@@ -296,6 +302,7 @@ does not reveal a real absence, withdraw the item.
 run the project's coverage tool and cite the lcov output as evidence. Reading
 test files, counting test methods, and grepping for feature names reveals what
 tests exist, not what code they execute. The `WebDriverBiDi`,
+`WebDriverBiDi.Firefox`, `WebDriverBiDi.Chromium`, `WebDriverBiDi.Extensions`,
 `WebDriverBiDi.Logging`, and `WebDriverBiDi.Analyzers` (with
 `WebDriverBiDi.Analyzers.CodeFixProviders`) projects maintain 100% line, branch,
 and method coverage in **both** the Debug and Release configurations, so a
@@ -540,7 +547,8 @@ recommend after verification.
 If you are asked to make changes to this library, keep the following concepts
 in mind:
 * The unit tests for the primary `WebDriverBiDi` library, the
-`WebDriverBiDi.Logging` structured-logging integration, and the
+`WebDriverBiDi.Firefox` and `WebDriverBiDi.Chromium` vendor-specific libraries,
+the `WebDriverBiDi.Extensions` library, the `WebDriverBiDi.Logging` structured-logging integration, and the
 `WebDriverBiDi.Analyzers` project (together with its
 `WebDriverBiDi.Analyzers.CodeFixProviders`) currently provide 100% code coverage
 for lines, branches, and methods, under **both** the Debug and Release build
@@ -563,14 +571,14 @@ Code coverage is generated using the `--coverlet` command line argument, **not**
 
 ### Shippable artifacts
 
-The analysis covers all shippable artifacts, and every finding belongs to exactly one of them:
+The analysis covers all shippable artifacts, and every finding belongs to exactly one of them. The two
+vendor-specific libraries count as one artifact, and each of their findings names the package it concerns:
 
 | Artifact | Source | Tests | Documentation |
 |---|---|---|---|
 | **Main library** | `src/WebDriverBiDi` | `test/WebDriverBiDi.Tests`, and the integration, compatibility, AOT, netstandard, named-pipe and benchmark projects that exercise it | `docs/` and `docs/code/`, except the pages listed for the other artifacts; `src/WebDriverBiDi/README.md` |
-| **Firefox vendor-specific library** | `src/WebDriverBiDi.Firefox` | `test/WebDriverBiDi.Firefox.Tests` | `docs/articles/modules/vendor-extensions.md`; `src/WebDriverBiDi.Firefox/README.md` |
-| **Chromium vendor-specific library** | `src/WebDriverBiDi.Chromium` | `test/WebDriverBiDi.Chromium.Tests` | `docs/articles/modules/vendor-extensions.md`; `src/WebDriverBiDi.Chromium/README.md` |
-| **Extensoins** | `src/WebDriverBiDi.Extensions` | `test/WebDriverBiDi.Extensions.Tests` | `docs/articles/advanced/webdriverbidi-extensions.md`; `src/WebDriverBiDi.Extensions/README.md` |
+| **Vendor-specific libraries** | `src/WebDriverBiDi.Firefox` and `src/WebDriverBiDi.Chromium` | `test/WebDriverBiDi.Firefox.Tests` and `test/WebDriverBiDi.Chromium.Tests` | `docs/articles/modules/vendor-extensions.md`; `src/WebDriverBiDi.Firefox/README.md`; `src/WebDriverBiDi.Chromium/README.md` |
+| **Extensions library** | `src/WebDriverBiDi.Extensions` | `test/WebDriverBiDi.Extensions.Tests` | `docs/articles/advanced/webdriverbidi-extensions.md`; `src/WebDriverBiDi.Extensions/README.md` |
 | **Analyzers** | `src/WebDriverBiDi.Analyzers` and `src/WebDriverBiDi.Analyzers.CodeFixProviders` | `test/WebDriverBiDi.Analyzers.Tests` | `docs/articles/advanced/analyzers.md`; `src/WebDriverBiDi.Analyzers/README.md` |
 | **Logging library** | `src/WebDriverBiDi.Logging` | `test/WebDriverBiDi.Logging.Tests` | `docs/articles/advanced/webdriverbidi-logging.md`; `src/WebDriverBiDi.Logging/README.md`; the sections of other pages whose subject is the logging package |
 
@@ -606,6 +614,7 @@ Read each category in terms of the artifact it scores. For the analyzers, API de
 meets (diagnostic IDs, severities, messages, help links, code fixes, and `.editorconfig` configuration);
 concurrency is the analyzers' correctness under Roslyn's concurrent execution; and performance is the cost they add
 to a consumer's IDE and build. For the logging library, API design is its registration and configuration surface.
+The vendor-specific libraries share one score per category.
 
 Do not combine the scorecards into an overall score, and do not weight one artifact's scores by another's.
 A combined number lets findings in one artifact hide or dilute findings in another.
@@ -654,20 +663,24 @@ recommendations that survive the structural-refactoring bar above.
 ### Report structure
 
 Write the report in this order, so that a reader meets the main library's findings before anything else:
-1. **Scorecards.** One table per artifact, in the order main library, logging library, analyzers, each giving the
-   six category scores with a one-line basis. No combined table or overall score.
+1. **Scorecards.** One table per artifact, in the order main library, vendor-specific libraries, logging library,
+   extensions library, analyzers, each giving the six category scores with a one-line basis. No combined table or
+   overall score.
 2. **What the project is and how it works.** A summary of the shipped artifacts, the main library first and in the
    most depth.
 3. **Main library.** Its verified findings by category, then its Action Plan.
-4. **Logging library.** Its verified findings by category, then its Action Plan.
-5. **Analyzers.** Its verified findings by category, then its Action Plan, then the proposed new analyzers.
-6. **Non-issues and observations**, grouped by artifact in the same order.
-7. **Verification log** (the commands run and their results) and the **limitations** of the analysis.
+4. **Vendor-specific libraries.** One section for both packages: their verified findings by category, each naming
+   its package, then one Action Plan.
+5. **Logging library.** Its verified findings by category, then its Action Plan.
+6. **Extensions library.** Its verified findings by category, then its Action Plan.
+7. **Analyzers.** Its verified findings by category, then its Action Plan, then the proposed new analyzers.
+8. **Non-issues and observations**, grouped by artifact in the same order.
+9. **Verification log** (the commands run and their results) and the **limitations** of the analysis.
 
 Prefix each finding's ID with its artifact, so that an ID is unambiguous wherever it is quoted: `LIB-` for the
-main library, `LOG-` for the logging library, and `ANA-` for the analyzers, followed by the category and a number
-(`LIB-CQ-1`, `ANA-PERF-1`, `LOG-DOC-2`). An artifact or category with no findings says so in one sentence rather
-than being omitted.
+main library, `VND-` for the vendor-specific libraries, `LOG-` for the logging library, `EXT-` for the extensions
+library, and `ANA-` for the analyzers, followed by the category and a number (`LIB-CQ-1`, `ANA-PERF-1`,
+`LOG-DOC-2`). An artifact or category with no findings says so in one sentence rather than being omitted.
 
 Keep each analyzer finding in proportion to its importance. State the defect, a reproduction, the fix and the
 evidence; do not reproduce the analyzer's implementation or restate its documented behavior at length. Where
@@ -689,7 +702,7 @@ mutable, or missing a feature, without reading its declaration first. A
 recommendation made without reading the declaration is a false positive.
 
 For each action item in the action plan, include:
-- **Artifact:** [main library, vendor-specific library, logging library, extensions, or analyzers, per the ownership rules above]
+- **Artifact:** [main library, vendor-specific libraries (naming the package), logging library, extensions library, or analyzers, per the ownership rules above]
 - **Recommendation:** [what to do]
 - **Evidence:** [file path and line range, or grep output, showing current state]
 - **Verification:** [one-sentence confirmation that you read the declaration before recommending]
