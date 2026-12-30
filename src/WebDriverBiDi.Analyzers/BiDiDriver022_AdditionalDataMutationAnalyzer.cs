@@ -34,9 +34,9 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
 
     private static readonly LocalizableString Title = "Extension data mutation is not AOT-safe";
 
-    private static readonly LocalizableString MessageFormat = "Writing to '{0}.{1}' stores a value that native AOT or IL trimming can serialize only if its runtime type is registered. The library registers string, bool, int, long, uint, ulong, double, decimal, DateTime, List<object?> and Dictionary<string, object?>; register a context for any other type with BiDiDriver.RegisterTypeInfoResolver.";
+    private static readonly LocalizableString MessageFormat = "Writing to '{0}.{1}' stores a value of a type that no serializer context is known to cover, so sending it may fail under native AOT or IL trimming. Name the type in a [JsonSerializable] attribute on a JsonSerializerContext in this project, and register that context with BiDiDriver.RegisterTypeInfoResolver.";
 
-    private static readonly LocalizableString Description = "Values stored in one of the library's [JsonExtensionData] dictionaries are serialized by their runtime type, which under native AOT or trimming must have metadata from a registered context. The library's own context registers string, bool, int, long, uint, ulong, double, decimal, DateTime, object, List<object?> and Dictionary<string, object?>, so a value of one of those types needs nothing; for any other type, register a JsonTypeInfoResolver that includes it via BiDiDriver.RegisterTypeInfoResolver before sending the command.";
+    private static readonly LocalizableString Description = "Values stored in one of the library's [JsonExtensionData] dictionaries are serialized by their runtime type, which under native AOT or trimming must have metadata from a registered context. The library's own context covers string, bool, int, long, uint, ulong, double, decimal, DateTime, List<object?>, Dictionary<string, object?> and the types its protocol types use, so a value of one of those types needs nothing. For any other type, name it in a [JsonSerializable] attribute on a JsonSerializerContext, and register that context with BiDiDriver.RegisterTypeInfoResolver before starting the driver.";
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
@@ -67,15 +67,74 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
 
         context.RegisterCompilationStartAction(compilationStart =>
         {
-            // A symbol absent from the compilation is null here, and then simply matches no attribute.
-            INamedTypeSymbol? extensionDataAttribute = compilationStart.Compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonExtensionDataAttribute");
+            // With reflection available, the serializer handles a value of any type.
+            if (!SerializableTypeReader.IsReflectionUnavailable(compilationStart.Options))
+            {
+                return;
+            }
 
-            // Covers dict[key] = value.
-            compilationStart.RegisterSyntaxNodeAction(nodeContext => AnalyzeAssignment(nodeContext, extensionDataAttribute), SyntaxKind.SimpleAssignmentExpression);
+            // A symbol absent from the compilation is null here, and then simply matches no attribute.
+            Compilation compilation = compilationStart.Compilation;
+            INamedTypeSymbol? extensionDataAttribute = compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonExtensionDataAttribute");
+
+            // Deferred, because only a write to one of the dictionaries ever asks for the types.
+            Lazy<HashSet<ITypeSymbol>> coveredTypes = new(() => GetCoveredTypes(compilation));
+
+            // Covers dict[key] = value and dict[key] ??= value.
+            compilationStart.RegisterSyntaxNodeAction(nodeContext => AnalyzeAssignment(nodeContext, extensionDataAttribute, coveredTypes), SyntaxKind.SimpleAssignmentExpression, SyntaxKind.CoalesceAssignmentExpression);
 
             // Covers dict.Add(...) / dict.TryAdd(...) etc.
-            compilationStart.RegisterSyntaxNodeAction(nodeContext => AnalyzeInvocation(nodeContext, extensionDataAttribute), SyntaxKind.InvocationExpression);
+            compilationStart.RegisterSyntaxNodeAction(nodeContext => AnalyzeInvocation(nodeContext, extensionDataAttribute, coveredTypes), SyntaxKind.InvocationExpression);
         });
+    }
+
+    /// <summary>
+    /// Gets the types that the library's own context, or a context the project declares, gives metadata for.
+    /// </summary>
+    /// <param name="compilation">The compilation, which references the library.</param>
+    /// <returns>The types.</returns>
+    private static HashSet<ITypeSymbol> GetCoveredTypes(Compilation compilation)
+    {
+        SerializableTypeReader reader = new(compilation);
+
+        // The library's own types hold these in members internal to it, which are not imported from a referenced
+        // assembly.
+        INamedTypeSymbol stringType = compilation.GetSpecialType(SpecialType.System_String);
+        INamedTypeSymbol jsonElementType = compilation.GetTypeByMetadataName("System.Text.Json.JsonElement")!;
+        INamedTypeSymbol dictionaryType = compilation.GetTypeByMetadataName("System.Collections.Generic.Dictionary`2")!;
+        List<ITypeSymbol> registeredTypes = [dictionaryType.Construct(stringType, stringType), dictionaryType.Construct(stringType, jsonElementType)];
+        INamedTypeSymbol libraryContext = compilation.GetTypeByMetadataName("WebDriverBiDi.JsonConverters.WebDriverBiDiJsonSerializerContext")!;
+        registeredTypes.AddRange(reader.GetRegisteredTypes(libraryContext));
+
+        Stack<INamespaceOrTypeSymbol> pending = new([compilation.Assembly.GlobalNamespace]);
+        while (pending.Count > 0)
+        {
+            foreach (INamespaceOrTypeSymbol member in pending.Pop().GetMembers().OfType<INamespaceOrTypeSymbol>())
+            {
+                pending.Push(member);
+                if (member is INamedTypeSymbol type && reader.IsSerializerContext(type))
+                {
+                    registeredTypes.AddRange(reader.GetRegisteredTypes(type));
+                }
+            }
+        }
+
+        HashSet<ITypeSymbol> coveredTypes = reader.GetReachableTypes(
+            registeredTypes,
+            type => SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly)
+                || SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, libraryContext.ContainingAssembly));
+
+        // Likewise, for a list property that is optional or read-only, a library type serializes an internal List<T>.
+        INamedTypeSymbol listType = compilation.GetTypeByMetadataName("System.Collections.Generic.List`1")!;
+        coveredTypes.UnionWith(coveredTypes
+            .Where(type => SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, libraryContext.ContainingAssembly))
+            .SelectMany(type => type.GetMembers().OfType<IPropertySymbol>())
+            .Select(property => property.Type)
+            .OfType<INamedTypeSymbol>()
+            .Where(type => type.Name is "List" or "IList" or "IReadOnlyList")
+            .Select(type => listType.Construct(type.TypeArguments[0]))
+            .ToList());
+        return coveredTypes;
     }
 
     private static IPropertySymbol? GetExtensionDataProperty(SyntaxNodeAnalysisContext context, ExpressionSyntax expression, INamedTypeSymbol? extensionDataAttribute)
@@ -155,7 +214,7 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
         return property.ContainingType.Name;
     }
 
-    private static void AnalyzeAssignment(SyntaxNodeAnalysisContext context, INamedTypeSymbol? extensionDataAttribute)
+    private static void AnalyzeAssignment(SyntaxNodeAnalysisContext context, INamedTypeSymbol? extensionDataAttribute, Lazy<HashSet<ITypeSymbol>> coveredTypes)
     {
         AssignmentExpressionSyntax assignment = (AssignmentExpressionSyntax)context.Node;
 
@@ -163,7 +222,7 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
         if (assignment.Left is ElementAccessExpressionSyntax elementAccess)
         {
             if (GetExtensionDataProperty(context, elementAccess.Expression, extensionDataAttribute) is { } indexedProperty
-                && NeedsRegistration(context, assignment.Right))
+                && NeedsRegistration(context, assignment.Right, coveredTypes))
             {
                 context.ReportDiagnostic(Diagnostic.Create(Rule, assignment.GetLocation(), ReceiverTypeName(context, elementAccess.Expression), indexedProperty.Name));
             }
@@ -194,7 +253,7 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
                     _ => null,
                 };
 
-                if (NeedsRegistration(context, value))
+                if (NeedsRegistration(context, value, coveredTypes))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(Rule, element.GetLocation(), typeName, initializedProperty.Name));
                 }
@@ -215,7 +274,7 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
         return context.SemanticModel.GetTypeInfo(initialized).Type!.Name;
     }
 
-    private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context, INamedTypeSymbol? extensionDataAttribute)
+    private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context, INamedTypeSymbol? extensionDataAttribute, Lazy<HashSet<ITypeSymbol>> coveredTypes)
     {
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
 
@@ -236,7 +295,7 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
         ExpressionSyntax? value = context.SemanticModel.GetSymbolInfo(invocation).Symbol is IMethodSymbol method
             ? AnalyzerSymbolHelpers.GetArgumentForParameter(invocation, method, "value")?.Expression
             : null;
-        if (!NeedsRegistration(context, value))
+        if (!NeedsRegistration(context, value, coveredTypes))
         {
             return;
         }
@@ -246,16 +305,17 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Determines whether a value written to an extension-data dictionary may have a runtime type the library's own
-    /// context does not register.
+    /// Determines whether a value written to an extension-data dictionary may have a runtime type that no known
+    /// context covers.
     /// </summary>
     /// <param name="context">The analysis context.</param>
     /// <param name="value">The value written, or <see langword="null"/> when the write's value cannot be read.</param>
-    /// <returns><see langword="true"/> unless the value is null or its compile-time type is one the library registers.</returns>
+    /// <param name="coveredTypes">The types that the library's context and the project's own give metadata for.</param>
+    /// <returns><see langword="true"/> unless the value is null or its compile-time type is a covered one.</returns>
     /// <remarks>
     /// A value typed <see cref="object"/> may hold anything at run time, so it is still reported.
     /// </remarks>
-    private static bool NeedsRegistration(SyntaxNodeAnalysisContext context, ExpressionSyntax? value)
+    private static bool NeedsRegistration(SyntaxNodeAnalysisContext context, ExpressionSyntax? value, Lazy<HashSet<ITypeSymbol>> coveredTypes)
     {
         if (value is null)
         {
@@ -274,28 +334,6 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
             type = nullable.TypeArguments[0];
         }
 
-        return type is null || !IsRegisteredByLibrary(type);
-    }
-
-    private static bool IsRegisteredByLibrary(ITypeSymbol type)
-    {
-        switch (type.SpecialType)
-        {
-            case SpecialType.System_String:
-            case SpecialType.System_Boolean:
-            case SpecialType.System_Int32:
-            case SpecialType.System_Int64:
-            case SpecialType.System_UInt32:
-            case SpecialType.System_UInt64:
-            case SpecialType.System_Double:
-            case SpecialType.System_Decimal:
-            case SpecialType.System_DateTime:
-                return true;
-        }
-
-        // List<object?> and Dictionary<string, object?>.
-        return type is INamedTypeSymbol { ContainingNamespace: { Name: "Generic", ContainingNamespace: { Name: "Collections", ContainingNamespace.Name: "System" } } } collection
-            && ((collection.Name == "List" && IsNullableObject(collection.TypeArguments[0]))
-                || IsDictionaryStringObject(collection));
+        return type is null || type.SpecialType == SpecialType.System_Object || !coveredTypes.Value.Contains(type);
     }
 }
