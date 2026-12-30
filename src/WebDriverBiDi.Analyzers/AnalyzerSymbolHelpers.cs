@@ -1255,63 +1255,77 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Collects the names of variables that the given body hands to other code, so that a rule which
+    /// Collects the local variables that the given body hands to other code, so that a rule which
     /// tracks a variable's state across a single member can stop tracking them.
     /// </summary>
     /// <param name="body">The member body being analyzed.</param>
+    /// <param name="semanticModel">The semantic model for the body.</param>
     /// <param name="includeArguments">
     /// Whether passing a variable as an argument counts as handing it on. A rule that judges each call it is passed to
     /// on its own terms (the command that sends it, say) passes <see langword="false"/>.
     /// </param>
-    /// <returns>The set of names whose state cannot be known from this member alone.</returns>
+    /// <returns>The locals whose state cannot be known from this member alone.</returns>
     /// <remarks>
     /// A variable passed to a method, returned, stored elsewhere, or used to initialize another
     /// variable can be operated on by code the analyzer cannot see, so its state after that point is
-    /// unknown. Rules that walk a member textually collect these names up front rather than at the
+    /// unknown. Rules that walk a member textually collect these variables up front rather than at the
     /// point of escape, because the other code may run before or after the tracked call textually.
     /// Being on the left of an assignment is not an escape: that rebinds the name rather than handing
     /// the object out, and a rule that tracks assignments handles it directly.
     /// </remarks>
-    internal static HashSet<string> FindVariablesHandedToOtherCode(SyntaxNode body, bool includeArguments = true)
+    internal static HashSet<ISymbol?> FindVariablesHandedToOtherCode(SyntaxNode body, SemanticModel semanticModel, bool includeArguments = true)
     {
-        HashSet<string> escapedNames = [];
+        HashSet<ISymbol?> escapedVariables = new(SymbolEqualityComparer.Default);
         foreach (IdentifierNameSyntax identifier in GetBodyDescendantNodes(body).OfType<IdentifierNameSyntax>())
         {
             if (IsHandedToOtherCode(identifier, includeArguments))
             {
-                escapedNames.Add(identifier.Identifier.ValueText);
+                escapedVariables.UnionWith(GetNamedLocals([identifier], semanticModel));
             }
         }
 
-        return escapedNames;
+        return escapedVariables;
     }
 
     /// <summary>
-    /// Collects the names of observer variables that the given body hands to other code or gives another name:
+    /// Gets the locals that identifiers name. A set of variables holds these rather than names, so that a variable in
+    /// one scope says nothing about a variable of the same name in another.
+    /// </summary>
+    /// <param name="identifiers">The identifiers.</param>
+    /// <param name="semanticModel">The semantic model for the identifiers.</param>
+    /// <returns>The locals among what the identifiers name.</returns>
+    internal static IEnumerable<ILocalSymbol> GetNamedLocals(IEnumerable<IdentifierNameSyntax> identifiers, SemanticModel semanticModel)
+    {
+        return identifiers.Select(identifier => semanticModel.GetSymbolInfo(identifier).Symbol).OfType<ILocalSymbol>();
+    }
+
+    /// <summary>
+    /// Collects the local observer variables that the given body hands to other code or gives another name:
     /// every variable mentioned where <see cref="IsHandedOffOrAliased"/> finds it, and an observer that receives a
     /// method the library does not declare on it (a consumer's extension method), or whose capture method is taken
     /// as a method group.
     /// </summary>
     /// <param name="body">The member body being analyzed.</param>
-    /// <returns>The set of names whose capture session cannot be known from this member alone.</returns>
+    /// <param name="semanticModel">The semantic model for the body.</param>
+    /// <returns>The locals whose capture session cannot be known from this member alone.</returns>
     /// <remarks>
-    /// The test is by name, so that it needs no bind: a method named as none of the observer's own members is one the
+    /// The method is judged by name, so that it needs no bind: one named as none of the observer's own members is one the
     /// library does not declare on it.
     /// </remarks>
-    internal static HashSet<string> FindObserversHandedToOtherCode(SyntaxNode body)
+    internal static HashSet<ISymbol?> FindObserversHandedToOtherCode(SyntaxNode body, SemanticModel semanticModel)
     {
-        HashSet<string> escapedNames = [];
+        HashSet<ISymbol?> escapedVariables = new(SymbolEqualityComparer.Default);
         foreach (IdentifierNameSyntax identifier in GetBodyDescendantNodes(body).OfType<IdentifierNameSyntax>())
         {
             SyntaxNode mention = PeelExpressionWrappers(identifier);
             if (IsObserverHandedOn(mention))
             {
-                escapedNames.Add(identifier.Identifier.ValueText);
-                escapedNames.UnionWith(GetLocalsGivenValueOf(mention));
+                escapedVariables.UnionWith(GetNamedLocals([identifier], semanticModel));
+                escapedVariables.UnionWith(GetLocalsGivenValueOf(mention, semanticModel));
             }
         }
 
-        return escapedNames;
+        return escapedVariables;
     }
 
     private static bool IsObserverHandedOn(SyntaxNode mention)
@@ -1385,16 +1399,17 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Gets the names of the locals a mention's value is given to where it stands: the local a declaration
+    /// Gets the locals a mention's value is given to where it stands: the local a declaration
     /// initializes with it, or the targets of an assignment, directly or through <c>as</c> or <c>??</c>.
     /// </summary>
     /// <param name="mention">The mention of a variable, with the wrappers <see cref="PeelExpressionWrappers"/> peels.</param>
-    /// <returns>The names of the locals that become other names for the same object.</returns>
+    /// <param name="semanticModel">The semantic model for the mention.</param>
+    /// <returns>The locals that become other names for the same object.</returns>
     /// <remarks>
     /// An alias is no easier to follow than the variable it aliases: what is done through either name happens to
     /// both, so a rule that stops tracking the one stops tracking the other.
     /// </remarks>
-    internal static IEnumerable<string> GetLocalsGivenValueOf(SyntaxNode mention)
+    internal static IEnumerable<ISymbol?> GetLocalsGivenValueOf(SyntaxNode mention, SemanticModel semanticModel)
     {
         SyntaxNode value = mention;
         while (value.Parent is BinaryExpressionSyntax binary && (binary.IsKind(SyntaxKind.AsExpression) || binary.IsKind(SyntaxKind.CoalesceExpression)))
@@ -1404,8 +1419,8 @@ internal static class AnalyzerSymbolHelpers
 
         return value.Parent switch
         {
-            EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator } => [declarator.Identifier.ValueText],
-            AssignmentExpressionSyntax assignment when assignment.Right == value => GetAssignedIdentifiers(assignment).Select(target => target.Identifier.ValueText),
+            EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator } => [semanticModel.GetDeclaredSymbol(declarator)],
+            AssignmentExpressionSyntax assignment when assignment.Right == value => GetNamedLocals(GetAssignedIdentifiers(assignment), semanticModel),
             _ => [],
         };
     }
@@ -1559,21 +1574,22 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Collects the names of variables that a nested function (a lambda, an anonymous method, or a local
+    /// Collects the local variables that a nested function (a lambda, an anonymous method, or a local
     /// function) assigns to, or calls one of the given methods on.
     /// </summary>
     /// <param name="body">The member body being analyzed.</param>
+    /// <param name="semanticModel">The semantic model for the body.</param>
     /// <param name="methodNames">The names of the methods that change the state being tracked.</param>
-    /// <returns>The set of names whose state a nested function can change.</returns>
+    /// <returns>The locals whose state a nested function can change.</returns>
     /// <remarks>
     /// A nested function runs when its delegate is invoked, not where it is written, so a call or a rebinding
     /// inside one changes the variable's state at a point a textual walk cannot place. Only those count:
     /// treating every capture as unknown would stop a rule reporting a genuine problem elsewhere in the same
     /// member.
     /// </remarks>
-    internal static HashSet<string> FindVariablesChangedInsideNestedFunctions(SyntaxNode body, string[] methodNames)
+    internal static HashSet<ISymbol?> FindVariablesChangedInsideNestedFunctions(SyntaxNode body, SemanticModel semanticModel, string[] methodNames)
     {
-        HashSet<string> changedNames = [];
+        HashSet<ISymbol?> changedVariables = new(SymbolEqualityComparer.Default);
         foreach (SyntaxNode node in GetBodyDescendantNodes(body))
         {
             // The receiver may be wrapped: observer!.StartCapturingTasks() or observer?.StartCapturingTasks().
@@ -1589,11 +1605,11 @@ internal static class AnalyzerSymbolHelpers
             // the walk.
             if (changed.Any() && node.Ancestors().TakeWhile(ancestor => ancestor != body).Any(ancestor => !DoesNotBeginNestedFunction(ancestor)))
             {
-                changedNames.UnionWith(changed.Select(identifier => identifier.Identifier.ValueText));
+                changedVariables.UnionWith(GetNamedLocals(changed, semanticModel));
             }
         }
 
-        return changedNames;
+        return changedVariables;
     }
 
     /// <summary>

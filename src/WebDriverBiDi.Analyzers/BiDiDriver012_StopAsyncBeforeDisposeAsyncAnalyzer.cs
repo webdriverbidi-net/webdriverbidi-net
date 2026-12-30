@@ -110,21 +110,21 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
         {
             // Get the variable on which DisposeAsync is called. GetDisposeAsyncInvocations only
             // yields invocations whose expression is a member access, so the cast is safe.
-            string? driverVariableName = GetDriverVariableName((MemberAccessExpressionSyntax)disposeAsyncCall.Expression);
-            if (driverVariableName == null)
+            ISymbol? driverVariable = GetReceiverVariable(((MemberAccessExpressionSyntax)disposeAsyncCall.Expression).Expression, context.SemanticModel);
+            if (driverVariable is null)
             {
                 continue;
             }
 
             // Check if StopAsync was called on the same variable before DisposeAsync
-            bool hasStopAsyncBefore = HasStopAsyncBefore(context.Node, driverVariableName, disposeAsyncCall);
+            bool hasStopAsyncBefore = HasStopAsyncBefore(context.Node, driverVariable, disposeAsyncCall, context.SemanticModel);
 
             if (!hasStopAsyncBefore)
             {
                 hasCollectBehaviorAssignment ??= HasCollectBehaviorAssignment(context.Node, context.SemanticModel);
                 Diagnostic diagnostic = hasCollectBehaviorAssignment.Value
-                    ? Diagnostic.Create(CollectModeRule, disposeAsyncCall.GetLocation(), driverVariableName)
-                    : Diagnostic.Create(Rule, disposeAsyncCall.GetLocation(), driverVariableName);
+                    ? Diagnostic.Create(CollectModeRule, disposeAsyncCall.GetLocation(), driverVariable.Name)
+                    : Diagnostic.Create(Rule, disposeAsyncCall.GetLocation(), driverVariable.Name);
                 context.ReportDiagnostic(diagnostic);
             }
         }
@@ -134,7 +134,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
         // in that scope runs before the implicit disposal and counts as "before".
         foreach (AwaitUsingDriver driver in GetAwaitUsingDrivers(context.Node, context.SemanticModel))
         {
-            if (!ContainsStopAsync(driver.Scope, driver.VariableName))
+            if (!ContainsStopAsync(driver.Scope, driver.Variable, context.SemanticModel))
             {
                 hasCollectBehaviorAssignment ??= HasCollectBehaviorAssignment(context.Node, context.SemanticModel);
                 ImmutableDictionary<string, string?> properties = ImmutableDictionary<string, string?>.Empty.Add(FormPropertyName, AwaitUsingFormValue);
@@ -191,7 +191,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
 
             foreach (VariableDeclaratorSyntax declarator in declaration.Declaration.Variables)
             {
-                yield return new AwaitUsingDriver(declarator.Identifier.GetLocation(), declarator.Identifier.ValueText, scope);
+                yield return new AwaitUsingDriver(declarator.Identifier.GetLocation(), declarator.Identifier.ValueText, semanticModel.GetDeclaredSymbol(declarator), scope);
             }
         }
 
@@ -208,33 +208,34 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
                 {
                     foreach (VariableDeclaratorSyntax declarator in usingStatement.Declaration.Variables)
                     {
-                        yield return new AwaitUsingDriver(declarator.Identifier.GetLocation(), declarator.Identifier.ValueText, [usingStatement.Statement]);
+                        yield return new AwaitUsingDriver(declarator.Identifier.GetLocation(), declarator.Identifier.ValueText, semanticModel.GetDeclaredSymbol(declarator), [usingStatement.Statement]);
                     }
                 }
             }
             else if (usingStatement.Expression is { } expression
-                && GetReceiverName(expression) is string receiverName
+                && GetReceiverVariable(expression, semanticModel) is { } receiver
                 && IsLifecycleManagerType(semanticModel.GetTypeInfo(expression).Type))
             {
-                yield return new AwaitUsingDriver(expression.GetLocation(), receiverName, [usingStatement.Statement]);
+                yield return new AwaitUsingDriver(expression.GetLocation(), receiver.Name, receiver, [usingStatement.Statement]);
             }
         }
     }
 
-    private static bool ContainsStopAsync(IEnumerable<StatementSyntax> statements, string variableName)
+    private static bool ContainsStopAsync(IEnumerable<StatementSyntax> statements, ISymbol? variable, SemanticModel semanticModel)
     {
         return statements.Any(s => s.DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
-            .Any(invocation => IsStopAsyncOn(invocation, variableName)));
+            .Any(invocation => IsStopAsyncOn(invocation, variable, semanticModel)));
     }
 
     /// <summary>
-    /// Determines whether an invocation is <c>StopAsync()</c> on the named driver.
+    /// Determines whether an invocation is <c>StopAsync()</c> on the given driver.
     /// </summary>
     /// <param name="invocation">The invocation.</param>
-    /// <param name="variableName">The driver's name, as <see cref="GetReceiverName"/> reports it.</param>
+    /// <param name="variable">The variable holding the driver.</param>
+    /// <param name="semanticModel">The semantic model for the invocation.</param>
     /// <returns><see langword="true"/> if the invocation stops the driver; otherwise <see langword="false"/>.</returns>
-    private static bool IsStopAsyncOn(InvocationExpressionSyntax invocation, string variableName)
+    private static bool IsStopAsyncOn(InvocationExpressionSyntax invocation, ISymbol? variable, SemanticModel semanticModel)
     {
         ExpressionSyntax? receiver = invocation.Expression switch
         {
@@ -245,26 +246,27 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             _ => null,
         };
 
-        return receiver is not null && MayBeDriver(receiver, variableName);
+        return receiver is not null && MayBeDriver(receiver, variable, semanticModel);
     }
 
     /// <summary>
-    /// Determines whether a receiver is the named driver, or an expression that may choose it
+    /// Determines whether a receiver is the given driver, or an expression that may choose it
     /// (<c>(useFirst ? driver : other).StopAsync()</c>).
     /// </summary>
     /// <param name="receiver">The receiver expression.</param>
-    /// <param name="variableName">The driver's name, as <see cref="GetReceiverName"/> reports it.</param>
+    /// <param name="variable">The variable holding the driver.</param>
+    /// <param name="semanticModel">The semantic model for the invocation.</param>
     /// <returns><see langword="true"/> if the receiver may be the driver; otherwise <see langword="false"/>.</returns>
-    private static bool MayBeDriver(ExpressionSyntax receiver, string variableName)
+    private static bool MayBeDriver(ExpressionSyntax receiver, ISymbol? variable, SemanticModel semanticModel)
     {
         return AnalyzerSymbolHelpers.Unwrap(receiver) switch
         {
-            ConditionalExpressionSyntax conditional => MayBeDriver(conditional.WhenTrue, variableName) || MayBeDriver(conditional.WhenFalse, variableName),
-            SwitchExpressionSyntax switchExpression => switchExpression.Arms.Any(arm => MayBeDriver(arm.Expression, variableName)),
+            ConditionalExpressionSyntax conditional => MayBeDriver(conditional.WhenTrue, variable, semanticModel) || MayBeDriver(conditional.WhenFalse, variable, semanticModel),
+            SwitchExpressionSyntax switchExpression => switchExpression.Arms.Any(arm => MayBeDriver(arm.Expression, variable, semanticModel)),
 
             // driver ?? other, or driver as IBiDiDriverLifecycleManager, whose right operand is a type.
-            BinaryExpressionSyntax binary => MayBeDriver(binary.Left, variableName) || MayBeDriver(binary.Right, variableName),
-            _ => GetReceiverName(receiver) == variableName,
+            BinaryExpressionSyntax binary => MayBeDriver(binary.Left, variable, semanticModel) || MayBeDriver(binary.Right, variable, semanticModel),
+            _ => SymbolEqualityComparer.Default.Equals(GetReceiverVariable(receiver, semanticModel), variable),
         };
     }
 
@@ -280,19 +282,20 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
     }
 
     /// <summary>
-    /// Gets the name a driver receiver is held under: <c>driver</c> for both <c>driver</c> and
+    /// Gets the variable a driver receiver names: the same one for <c>driver</c> and
     /// <c>this.driver</c>, so a field that is stopped and disposed through <c>this.</c> (the spelling
     /// StyleCop's SA1101 enforces) is correlated the same way a local is. A null-forgiving operator, parentheses or a
     /// cast (<c>this.driver!</c>, <c>((IBiDiDriverLifecycleManager)driver)</c>) names the same driver.
     /// </summary>
     /// <param name="receiver">The receiver expression.</param>
-    /// <returns>The name, or <see langword="null"/> when the receiver is neither a simple identifier nor a <c>this.</c> member.</returns>
-    private static string? GetReceiverName(ExpressionSyntax receiver)
+    /// <param name="semanticModel">The semantic model for the receiver.</param>
+    /// <returns>The variable, or <see langword="null"/> when the receiver is neither a simple identifier nor a <c>this.</c> member.</returns>
+    private static ISymbol? GetReceiverVariable(ExpressionSyntax receiver, SemanticModel semanticModel)
     {
         return AnalyzerSymbolHelpers.Unwrap(receiver) switch
         {
-            IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
-            MemberAccessExpressionSyntax memberAccess when AnalyzerSymbolHelpers.Unwrap(memberAccess.Expression) is ThisExpressionSyntax => memberAccess.Name.Identifier.ValueText,
+            IdentifierNameSyntax identifier => semanticModel.GetSymbolInfo(identifier).Symbol,
+            MemberAccessExpressionSyntax memberAccess when AnalyzerSymbolHelpers.Unwrap(memberAccess.Expression) is ThisExpressionSyntax => semanticModel.GetSymbolInfo(memberAccess).Symbol,
             _ => null,
         };
     }
@@ -363,15 +366,11 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
         return invocations;
     }
 
-    private static string? GetDriverVariableName(MemberAccessExpressionSyntax memberAccess)
-    {
-        return GetReceiverName(memberAccess.Expression);
-    }
-
     private static bool HasStopAsyncBefore(
         SyntaxNode node,
-        string variableName,
-        InvocationExpressionSyntax disposeAsyncCall)
+        ISymbol variable,
+        InvocationExpressionSyntax disposeAsyncCall,
+        SemanticModel semanticModel)
     {
         // A StopAsync earlier in any enclosing statement list runs first. A switch section is a statement
         // list without a block, so it counts in its own right.
@@ -390,14 +389,14 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
                 return false;
             }
 
-            if (ancestor is BlockSyntax or SwitchSectionSyntax && HasStopAsyncBeforeInBlock(ancestor, variableName, disposeAsyncCall))
+            if (ancestor is BlockSyntax or SwitchSectionSyntax && HasStopAsyncBeforeInBlock(ancestor, variable, disposeAsyncCall, semanticModel))
             {
                 return true;
             }
 
             if (ancestor is FinallyClauseSyntax finallyClause &&
                 finallyClause.Parent is TryStatementSyntax tryStatement &&
-                ContainsStopAsyncForVariable(tryStatement.Block, variableName))
+                ContainsStopAsyncForVariable(tryStatement.Block, variable, semanticModel))
             {
                 return true;
             }
@@ -405,27 +404,28 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
 
         // Fall back to checking at the member level (method, constructor, or top-level program).
         IEnumerable<StatementSyntax>? statements = AnalyzerSymbolHelpers.GetTopLevelStatements(node);
-        return HasStopAsyncBeforeInStatements(statements, variableName, disposeAsyncCall);
+        return HasStopAsyncBeforeInStatements(statements, variable, disposeAsyncCall, semanticModel);
     }
 
-    private static bool ContainsStopAsyncForVariable(SyntaxNode scope, string variableName)
+    private static bool ContainsStopAsyncForVariable(SyntaxNode scope, ISymbol variable, SemanticModel semanticModel)
     {
         return scope.DescendantNodes(descendIntoChildren: AnalyzerSymbolHelpers.DoesNotBeginNestedFunction)
             .OfType<InvocationExpressionSyntax>()
-            .Any(invocation => IsStopAsyncOn(invocation, variableName));
+            .Any(invocation => IsStopAsyncOn(invocation, variable, semanticModel));
     }
 
-    private static bool HasStopAsyncBeforeInBlock(SyntaxNode block, string variableName, InvocationExpressionSyntax disposeAsyncCall)
+    private static bool HasStopAsyncBeforeInBlock(SyntaxNode block, ISymbol variable, InvocationExpressionSyntax disposeAsyncCall, SemanticModel semanticModel)
     {
         IEnumerable<StatementSyntax> statements = AnalyzerSymbolHelpers.GetStatements(block);
 
-        return HasStopAsyncBeforeInStatements(statements, variableName, disposeAsyncCall);
+        return HasStopAsyncBeforeInStatements(statements, variable, disposeAsyncCall, semanticModel);
     }
 
     private static bool HasStopAsyncBeforeInStatements(
         IEnumerable<StatementSyntax> statements,
-        string variableName,
-        InvocationExpressionSyntax disposeAsyncCall)
+        ISymbol variable,
+        InvocationExpressionSyntax disposeAsyncCall,
+        SemanticModel semanticModel)
     {
         // Find the statement containing the DisposeAsync call
         StatementSyntax? disposeStatement = statements.FirstOrDefault(s => s.Contains(disposeAsyncCall));
@@ -435,7 +435,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
         }
 
         // Look for StopAsync calls on the same variable in all statements before DisposeAsync.
-        return ContainsStopAsync(statements.TakeWhile(s => s != disposeStatement), variableName);
+        return ContainsStopAsync(statements.TakeWhile(s => s != disposeStatement), variable, semanticModel);
     }
 
     /// <summary>
@@ -443,16 +443,19 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
     /// </summary>
     private sealed class AwaitUsingDriver
     {
-        public AwaitUsingDriver(Location location, string variableName, IEnumerable<StatementSyntax> scope)
+        public AwaitUsingDriver(Location location, string variableName, ISymbol? variable, IEnumerable<StatementSyntax> scope)
         {
             this.Location = location;
             this.VariableName = variableName;
+            this.Variable = variable;
             this.Scope = scope;
         }
 
         public Location Location { get; }
 
         public string VariableName { get; }
+
+        public ISymbol? Variable { get; }
 
         public IEnumerable<StatementSyntax> Scope { get; }
     }

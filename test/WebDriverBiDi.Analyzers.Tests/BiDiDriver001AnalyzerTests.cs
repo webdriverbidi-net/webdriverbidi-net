@@ -6,6 +6,7 @@
 namespace WebDriverBiDi.Analyzers.Tests;
 
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp.Testing;
 using Microsoft.CodeAnalysis.Testing;
@@ -2924,5 +2925,56 @@ public class BiDiDriver001AnalyzerTests
             """;
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that handing a variable to other code does not hide a mistake made with another variable of the same
+    /// name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task RegisterAfterStart_WhenEarlierVariableOfSameNameIsHandedOn_ReportsError()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver other, string url)
+                    {
+                        {
+                            BiDiDriver driver = new();
+                            await UseAsync(driver);
+                        }
+
+                        {
+                            BiDiDriver driver = new();
+                            await driver.StartAsync(url);
+                            {|#0:driver.RegisterModule(new CustomModule(driver))|};
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+
+                public class CustomModule : Module
+                {
+                    public CustomModule(IBiDiModuleHost driver) : base(driver) { }
+                    public override string ModuleName => "custom";
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver001_ModuleRegistrationAfterStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("new CustomModule(driver)");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer>(testCode, expected);
     }
 }

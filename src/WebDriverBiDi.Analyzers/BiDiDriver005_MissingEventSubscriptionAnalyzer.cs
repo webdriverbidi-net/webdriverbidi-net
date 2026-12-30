@@ -77,7 +77,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     {
         // Find all AddObserver calls on module events of a driver this body creates
         System.Collections.Generic.List<SubscriptionCall> subscriptionCalls = [];
-        System.Collections.Generic.HashSet<string>? escapedNames = null;
+        System.Collections.Generic.HashSet<ISymbol?>? escapedVariables = null;
 
         // GetBodyDescendantNodes covers block bodies, expression bodies, and top-level programs alike.
         foreach (InvocationExpressionSyntax invocation in AnalyzerSymbolHelpers.GetBodyDescendantNodes(context.Node).OfType<InvocationExpressionSyntax>())
@@ -93,10 +93,10 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
             // passed to a helper. Reporting for those would warn about a subscription that exists. A driver handed to
             // a module's constructor (driver.RegisterModule(new CustomModule(driver))) is not handed on in that sense:
             // the module keeps it in order to send commands through it, and subscribes nothing.
-            escapedNames ??= FindDriversThatMayBeSubscribedElsewhere(context.Node, context.SemanticModel);
-            if (IsDriverCreatedInBody(context.SemanticModel, subscription.DriverExpression, escapedNames))
+            escapedVariables ??= FindDriversThatMayBeSubscribedElsewhere(context.Node, context.SemanticModel);
+            if (IsDriverCreatedInBody(context.SemanticModel, subscription.DriverExpression, escapedVariables))
             {
-                subscriptionCalls.Add(new SubscriptionCall(invocation, subscription.EventName, subscription.MethodName, (subscription.DriverExpression as IdentifierNameSyntax)?.Identifier.ValueText));
+                subscriptionCalls.Add(new SubscriptionCall(invocation, subscription.EventName, subscription.MethodName, subscription.DriverExpression is IdentifierNameSyntax identifier ? context.SemanticModel.GetSymbolInfo(identifier).Symbol : null));
             }
         }
 
@@ -119,7 +119,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
             // Only a subscription sent through the observed driver, or through one this pass cannot tell apart from
             // it, makes the remote end send that driver the event.
             System.Collections.Generic.List<RemoteSubscription> driverSubscriptions = remoteSubscriptions
-                .Where(subscription => subscription.DriverName is null || subscription.DriverName == call.DriverName)
+                .Where(subscription => subscription.Driver is null || SymbolEqualityComparer.Default.Equals(subscription.Driver, call.Driver))
                 .ToList();
             if (!driverSubscriptions.Any(subscription => EventSubscriptionReader.IsEventSubscribed(call.EventName, subscription.EventNames)))
             {
@@ -155,20 +155,20 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Collects the names of driver variables whose subscriptions this body cannot see: those handed to other code,
+    /// Collects the driver variables whose subscriptions this body cannot see: those handed to other code,
     /// and those whose session module is handed to other code, which can subscribe through it.
     /// </summary>
     /// <param name="body">The member body being analyzed.</param>
     /// <param name="semanticModel">The semantic model for the body.</param>
-    /// <returns>The names of the drivers that may be subscribed elsewhere.</returns>
+    /// <returns>The drivers that may be subscribed elsewhere.</returns>
     /// <remarks>
     /// Only the session module is followed. It is the module that subscribes, and every other module is handed to
     /// other code without giving that code any way to subscribe. A session module held in a local
     /// (<c>SessionModule session = driver.Session;</c>) escapes when that local does.
     /// </remarks>
-    private static System.Collections.Generic.HashSet<string> FindDriversThatMayBeSubscribedElsewhere(SyntaxNode body, SemanticModel semanticModel)
+    private static System.Collections.Generic.HashSet<ISymbol?> FindDriversThatMayBeSubscribedElsewhere(SyntaxNode body, SemanticModel semanticModel)
     {
-        System.Collections.Generic.HashSet<string> escapedNames = DriverStartStateWalker.FindDriversWithUnknownStartedState(body, semanticModel);
+        System.Collections.Generic.HashSet<ISymbol?> escapedVariables = DriverStartStateWalker.FindDriversWithUnknownStartedState(body, semanticModel);
         foreach (SyntaxNode node in AnalyzerSymbolHelpers.GetBodyDescendantNodes(body))
         {
             // A consumer's extension member may subscribe through the module: driver.Session.SubscribeToLogAsync().
@@ -177,7 +177,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
                 && AnalyzerSymbolHelpers.IsLibraryTypeNamed(semanticModel.GetTypeInfo(EventSubscriptionReader.GetReceiver((ExpressionSyntax)node)!).Type, "SessionModule")
                 && AnalyzerSymbolHelpers.GetMemberChainRoot((ExpressionSyntax)node, out _) is { } root)
             {
-                escapedNames.Add(root.Identifier.ValueText);
+                escapedVariables.UnionWith(AnalyzerSymbolHelpers.GetNamedLocals([root], semanticModel));
                 continue;
             }
 
@@ -212,17 +212,17 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            // The names collected for drivers hold every other local handed on too, or given an extension method's call.
+            // The variables collected for drivers hold every other local handed on too, or given an extension method's call.
             bool sessionEscapes = AnalyzerSymbolHelpers.PeelExpressionWrappers(sessionRead).Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax alias }
-                ? escapedNames.Contains(alias.Identifier.ValueText)
+                ? escapedVariables.Contains(semanticModel.GetDeclaredSymbol(alias))
                 : AnalyzerSymbolHelpers.IsHandedToOtherCode(sessionRead);
             if (sessionEscapes)
             {
-                escapedNames.Add(driverIdentifier.Identifier.ValueText);
+                escapedVariables.UnionWith(AnalyzerSymbolHelpers.GetNamedLocals([driverIdentifier], semanticModel));
             }
         }
 
-        return escapedNames;
+        return escapedVariables;
     }
 
     /// <summary>
@@ -232,16 +232,16 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     /// </summary>
     /// <param name="semanticModel">The semantic model for the body.</param>
     /// <param name="driverExpression">The expression the module is read from.</param>
-    /// <param name="escapedNames">The names of the variables this body hands to other code.</param>
+    /// <param name="escapedVariables">The variables this body hands to other code.</param>
     /// <returns><see langword="true"/> if the body creates the driver and keeps it; otherwise <see langword="false"/>.</returns>
-    private static bool IsDriverCreatedInBody(SemanticModel semanticModel, ExpressionSyntax driverExpression, System.Collections.Generic.HashSet<string> escapedNames)
+    private static bool IsDriverCreatedInBody(SemanticModel semanticModel, ExpressionSyntax driverExpression, System.Collections.Generic.HashSet<ISymbol?> escapedVariables)
     {
         return driverExpression switch
         {
             BaseObjectCreationExpressionSyntax => true,
             IdentifierNameSyntax identifier => semanticModel.GetSymbolInfo(identifier).Symbol is ILocalSymbol local
                 && local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax }
-                && !escapedNames.Contains(identifier.Identifier.ValueText),
+                && !escapedVariables.Contains(local),
             _ => false,
         };
     }
@@ -281,29 +281,29 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
                 return false;
             }
 
-            remoteSubscriptions.Add(new RemoteSubscription(GetSubscribingDriverName(context.SemanticModel, invocation), subscribedEvents, GetAmendableEventsArgument(context, objectCreation)));
+            remoteSubscriptions.Add(new RemoteSubscription(GetSubscribingDriver(context.SemanticModel, invocation), subscribedEvents, GetAmendableEventsArgument(context, objectCreation)));
         }
 
         return true;
     }
 
     /// <summary>
-    /// Gets the name of the driver a subscription is sent through, when it is a local this body creates.
+    /// Gets the driver a subscription is sent through, when it is a local this body creates.
     /// </summary>
     /// <param name="semanticModel">The semantic model for the body.</param>
     /// <param name="subscription">The <c>SubscribeAsync</c> or <c>ExecuteCommandAsync</c> call.</param>
-    /// <returns>The local's name, or <see langword="null"/> when the call cannot be tied to one such driver.</returns>
+    /// <returns>The local, or <see langword="null"/> when the call cannot be tied to one such driver.</returns>
     /// <remarks>
     /// A subscription sent through anything else (a session module held in a local, a driver that is another name for
     /// a created one) may be for any driver, and counts for all of them.
     /// </remarks>
-    private static string? GetSubscribingDriverName(SemanticModel semanticModel, InvocationExpressionSyntax subscription)
+    private static ISymbol? GetSubscribingDriver(SemanticModel semanticModel, InvocationExpressionSyntax subscription)
     {
         return AnalyzerSymbolHelpers.GetMemberChainRoot(subscription.Expression, out _) is { } root
             && semanticModel.GetSymbolInfo(root).Symbol is ILocalSymbol local
             && AnalyzerSymbolHelpers.IsCommandExecutorType(local.Type)
             && local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax }
-            ? root.Identifier.ValueText
+            ? local
             : null;
     }
 
@@ -335,12 +335,12 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     /// </summary>
     private sealed class SubscriptionCall
     {
-        public SubscriptionCall(InvocationExpressionSyntax invocation, string eventName, string methodName, string? driverName)
+        public SubscriptionCall(InvocationExpressionSyntax invocation, string eventName, string methodName, ISymbol? driver)
         {
             this.Invocation = invocation;
             this.EventName = eventName;
             this.MethodName = methodName;
-            this.DriverName = driverName;
+            this.Driver = driver;
         }
 
         public InvocationExpressionSyntax Invocation { get; }
@@ -350,7 +350,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
         public string MethodName { get; }
 
         // Null for a driver constructed in the event access itself, which nothing else can name.
-        public string? DriverName { get; }
+        public ISymbol? Driver { get; }
     }
 
     /// <summary>
@@ -358,15 +358,15 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     /// </summary>
     private sealed class RemoteSubscription
     {
-        public RemoteSubscription(string? driverName, System.Collections.Generic.HashSet<string> eventNames, ExpressionSyntax? amendableEventsArgument)
+        public RemoteSubscription(ISymbol? driver, System.Collections.Generic.HashSet<string> eventNames, ExpressionSyntax? amendableEventsArgument)
         {
-            this.DriverName = driverName;
+            this.Driver = driver;
             this.EventNames = eventNames;
             this.AmendableEventsArgument = amendableEventsArgument;
         }
 
         // Null when the subscription cannot be tied to one driver this body creates.
-        public string? DriverName { get; }
+        public ISymbol? Driver { get; }
 
         public System.Collections.Generic.HashSet<string> EventNames { get; }
 

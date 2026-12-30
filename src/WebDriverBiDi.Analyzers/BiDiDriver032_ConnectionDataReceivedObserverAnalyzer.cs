@@ -106,7 +106,7 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
             // Only a transport that can hold the connection while the observer does conflicts with it. A connection the
             // body reassigns may not be the one either was given.
             if (GetObserverAddingInvocation(eventAccess) is { } invocation
-                && !IsReassigned(context.Node, connectionIdentifier.Identifier.ValueText)
+                && !IsReassigned(context.Node, connection, semanticModel)
                 && transportCreations.Any(creation => !AreMutuallyExclusive(invocation, creation) && !IsReleasedBefore(invocation, creation)))
             {
                 context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), GetInvokedName(invocation), connectionIdentifier.Identifier.ValueText));
@@ -189,12 +189,12 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
             : null;
     }
 
-    private static bool IsReassigned(SyntaxNode body, string connectionName)
+    private static bool IsReassigned(SyntaxNode body, ISymbol connection, SemanticModel semanticModel)
     {
         return AnalyzerSymbolHelpers.GetBodyDescendantNodes(body)
             .OfType<AssignmentExpressionSyntax>()
             .SelectMany(AnalyzerSymbolHelpers.GetAssignedIdentifiers)
-            .Any(target => target.Identifier.ValueText == connectionName);
+            .Any(target => AnalyzerSymbolHelpers.IsMentionOf(target, connection, semanticModel));
     }
 
     /// <summary>

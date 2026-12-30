@@ -72,22 +72,22 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
 
         // For each local EventObserver<T> variable, record the location of the most recent
         // StartCapturing call that has not been satisfied by a read yet.
-        Dictionary<string, Location?> pendingStartCapturingTasks = [];
+        Dictionary<ISymbol, Location?> pendingStartCapturingTasks = new(SymbolEqualityComparer.Default);
 
         // Track whether any read was seen after the most recent StartCapturingTasks.
-        Dictionary<string, bool> hasRead = [];
+        Dictionary<ISymbol, bool> hasRead = new(SymbolEqualityComparer.Default);
 
         // Track whether a read appears inside a nested function (a lambda, an anonymous method, or
         // a local function). Such a read runs when the delegate is invoked, which the textual walk
         // cannot place, so it is not ordered against the StartCapturingTasks calls; it does mean
         // the session is read, so it satisfies every StartCapturingTasks in the member.
-        Dictionary<string, bool> hasDeferredRead = [];
+        Dictionary<ISymbol, bool> hasDeferredRead = new(SymbolEqualityComparer.Default);
 
         // An observer this member hands to other code may be read by that code, which this rule
         // cannot see, so it is never tracked and never reported on. A nested function needs no such
         // treatment here: a read inside one is recorded as deferred below. The walk covers the whole
         // body and only an observer declaration asks for its result, so it is deferred until one does.
-        Lazy<HashSet<string>> escapedNames = new(() => AnalyzerSymbolHelpers.FindObserversHandedToOtherCode(context.Node));
+        Lazy<HashSet<ISymbol?>> escapedVariables = new(() => AnalyzerSymbolHelpers.FindObserversHandedToOtherCode(context.Node, semanticModel));
 
         foreach (StatementSyntax statement in AnalyzerSymbolHelpers.GetTopLevelStatements(context.Node))
         {
@@ -106,11 +106,11 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                         // have no symbol.
                         if (semanticModel.GetDeclaredSymbol(variable) is ILocalSymbol localSymbol
                             && AnalyzerSymbolHelpers.IsLibraryTypeNamed(localSymbol.Type, "EventObserver")
-                            && !escapedNames.Value.Contains(variable.Identifier.ValueText))
+                            && !escapedVariables.Value.Contains(localSymbol))
                         {
-                            pendingStartCapturingTasks[variable.Identifier.ValueText] = null;
-                            hasRead[variable.Identifier.ValueText] = false;
-                            hasDeferredRead[variable.Identifier.ValueText] = false;
+                            pendingStartCapturingTasks[localSymbol] = null;
+                            hasRead[localSymbol] = false;
+                            hasDeferredRead[localSymbol] = false;
                         }
                     }
 
@@ -124,18 +124,13 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
 
                 // The receiver may be wrapped: observer!.GetCapturedTasks() or observer?.GetCapturedTasks().
                 IdentifierNameSyntax? receiverIdentifier = AnalyzerSymbolHelpers.GetDirectReceiver(invocation);
-                if (receiverIdentifier is null || !pendingStartCapturingTasks.ContainsKey(receiverIdentifier.Identifier.ValueText))
+                if (receiverIdentifier is null
+                    || pendingStartCapturingTasks.Count == 0
+                    || semanticModel.GetSymbolInfo(receiverIdentifier).Symbol is not { } receiver
+                    || !pendingStartCapturingTasks.ContainsKey(receiver))
                 {
                     continue;
                 }
-
-                // State is keyed by name, and once a local's scope ends the name can bind to a field.
-                if (semanticModel.GetSymbolInfo(receiverIdentifier).Symbol is not ILocalSymbol)
-                {
-                    continue;
-                }
-
-                string receiverName = receiverIdentifier.Identifier.ValueText;
 
                 // A call inside a nested function runs when the delegate is invoked, not at its
                 // textual position. A StartCapturingTasks there cannot be judged against the
@@ -150,8 +145,8 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                 switch (methodName)
                 {
                     case "StartCapturingTasks" when !insideNestedFunction:
-                        pendingStartCapturingTasks[receiverName] = invocation.GetLocation();
-                        hasRead[receiverName] = IsReadInEnclosingLoop(invocation, statement, receiverName);
+                        pendingStartCapturingTasks[receiver] = invocation.GetLocation();
+                        hasRead[receiver] = IsReadInEnclosingLoop(invocation, statement, receiver.Name);
                         break;
 
                     case "WaitForCapturedTasksAsync":
@@ -159,11 +154,11 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                     case "GetCapturedTasks":
                         if (insideNestedFunction)
                         {
-                            hasDeferredRead[receiverName] = true;
+                            hasDeferredRead[receiver] = true;
                         }
                         else
                         {
-                            hasRead[receiverName] = true;
+                            hasRead[receiver] = true;
                         }
 
                         break;
@@ -172,13 +167,13 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
         }
 
         // Report a warning for any observer whose last StartCapturingTasks call had no subsequent read.
-        foreach (KeyValuePair<string, Location?> kvp in pendingStartCapturingTasks)
+        foreach (KeyValuePair<ISymbol, Location?> kvp in pendingStartCapturingTasks)
         {
-            string variableName = kvp.Key;
+            ISymbol variable = kvp.Key;
             Location? startLocation = kvp.Value;
-            if (startLocation is not null && !hasRead[variableName] && !hasDeferredRead[variableName])
+            if (startLocation is not null && !hasRead[variable] && !hasDeferredRead[variable])
             {
-                context.ReportDiagnostic(Diagnostic.Create(Rule, startLocation, variableName));
+                context.ReportDiagnostic(Diagnostic.Create(Rule, startLocation, variable.Name));
             }
         }
     }

@@ -67,7 +67,7 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
         SemanticModel semanticModel = context.SemanticModel;
 
         // Track variables created with parameterless constructor and whether properties are set
-        Dictionary<string, VariableState> trackedVariables = [];
+        List<VariableState> trackedVariables = [];
 
         // Walk through all statements in the method, constructor, or top-level program.
         foreach (StatementSyntax statement in AnalyzerSymbolHelpers.GetAllStatements(context.Node))
@@ -95,26 +95,24 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
             // collection, or used to initialize another variable — may likewise be configured by code this rule
             // cannot see: a factory method returning a bare parameters object for its caller to fill in, say.
             // Arguments were judged above, callee by callee, so they are left out here.
-            foreach (string handedOnName in AnalyzerSymbolHelpers.FindVariablesHandedToOtherCode(context.Node, includeArguments: false))
+            HashSet<ISymbol?> handedOnVariables = AnalyzerSymbolHelpers.FindVariablesHandedToOtherCode(context.Node, semanticModel, includeArguments: false);
+            foreach (VariableState state in trackedVariables)
             {
-                if (trackedVariables.TryGetValue(handedOnName, out VariableState? handedOnState))
-                {
-                    handedOnState.HasPropertyAssignment = true;
-                }
+                state.HasPropertyAssignment |= handedOnVariables.Contains(state.Variable);
             }
         }
 
         // Report diagnostics for variables that were never assigned properties
-        foreach (KeyValuePair<string, VariableState> kvp in trackedVariables)
+        foreach (VariableState state in trackedVariables)
         {
-            if (!kvp.Value.HasPropertyAssignment && kvp.Value.ResetPropertyName != null)
+            if (!state.HasPropertyAssignment && state.ResetPropertyName != null)
             {
                 Diagnostic diagnostic = Diagnostic.Create(
                     Rule,
-                    kvp.Value.ConstructorLocation,
-                    CreateDiagnosticProperties(kvp.Value.TypeName, kvp.Value.ResetPropertyName, kvp.Value.DeclaringTypeName, kvp.Value.DeclaringTypeFullName),
-                    kvp.Value.TypeName,
-                    kvp.Value.ResetPropertyName);
+                    state.ConstructorLocation,
+                    CreateDiagnosticProperties(state.TypeName, state.ResetPropertyName, state.DeclaringTypeName, state.DeclaringTypeFullName),
+                    state.TypeName,
+                    state.ResetPropertyName);
 
                 context.ReportDiagnostic(diagnostic);
             }
@@ -188,14 +186,14 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
     private static void MarkVariablesPassedOutsideLibrary(
         SyntaxNode node,
         SemanticModel semanticModel,
-        Dictionary<string, VariableState> trackedVariables)
+        List<VariableState> trackedVariables)
     {
         foreach (IdentifierNameSyntax identifier in AnalyzerSymbolHelpers.GetBodyDescendantNodes(node).OfType<IdentifierNameSyntax>())
         {
             // The object may be passed under a wrapper: Configure(parameters!), Configure((parameters, 1)). An
             // indexer argument (dictionary[parameters]) has a bracketed argument list and hands the object to
             // nothing that could configure it.
-            if (!trackedVariables.TryGetValue(identifier.Identifier.ValueText, out VariableState? state)
+            if (GetTrackedState(identifier, semanticModel, trackedVariables) is not { } state
                 || AnalyzerSymbolHelpers.PeelValueWrappers(identifier, out _).Parent is not ArgumentSyntax { Parent: ArgumentListSyntax argumentList })
             {
                 continue;
@@ -208,6 +206,13 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
                 state.HasPropertyAssignment = true;
             }
         }
+    }
+
+    private static VariableState? GetTrackedState(IdentifierNameSyntax identifier, SemanticModel semanticModel, List<VariableState> trackedVariables)
+    {
+        // The names are compared first because binding costs far more.
+        return trackedVariables.FirstOrDefault(state => state.Name == identifier.Identifier.ValueText
+            && SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(identifier).Symbol, state.Variable));
     }
 
     private static ImmutableDictionary<string, string?> CreateDiagnosticProperties(string typeName, string resetPropertyName, string declaringTypeName, string declaringTypeFullName)
@@ -224,7 +229,7 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
         LocalDeclarationStatementSyntax localDecl,
         SyntaxNodeAnalysisContext context,
         SemanticModel semanticModel,
-        Dictionary<string, VariableState> trackedVariables)
+        List<VariableState> trackedVariables)
     {
         foreach (VariableDeclaratorSyntax variable in localDecl.Declaration.Variables)
         {
@@ -259,15 +264,17 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
             bool hasObjectInitializer = objectCreation.Initializer != null && objectCreation.Initializer.Expressions.Count > 0;
 
             // Track this variable
-            trackedVariables[variable.Identifier.ValueText] = new VariableState
+            trackedVariables.Add(new VariableState
             {
+                Variable = semanticModel.GetDeclaredSymbol(variable),
+                Name = variable.Identifier.ValueText,
                 TypeName = type.Name,
                 ResetPropertyName = resetProperty.PropertyName,
                 DeclaringTypeName = resetProperty.DeclaringTypeName,
                 DeclaringTypeFullName = resetProperty.DeclaringTypeFullName,
                 ConstructorLocation = objectCreation.GetLocation(),
                 HasPropertyAssignment = hasObjectInitializer,
-            };
+            });
         }
     }
 
@@ -280,11 +287,11 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
     /// <param name="body">The member body.</param>
     /// <param name="semanticModel">The semantic model for the body.</param>
     /// <param name="trackedVariables">The tracked variables.</param>
-    private static void MarkVariablesConfiguredThroughMembers(SyntaxNode body, SemanticModel semanticModel, Dictionary<string, VariableState> trackedVariables)
+    private static void MarkVariablesConfiguredThroughMembers(SyntaxNode body, SemanticModel semanticModel, List<VariableState> trackedVariables)
     {
         foreach (IdentifierNameSyntax mention in AnalyzerSymbolHelpers.GetBodyDescendantNodes(body).OfType<IdentifierNameSyntax>())
         {
-            if (!trackedVariables.TryGetValue(mention.Identifier.ValueText, out VariableState? state) || state.HasPropertyAssignment)
+            if (GetTrackedState(mention, semanticModel, trackedVariables) is not { HasPropertyAssignment: false } state)
             {
                 continue;
             }
@@ -436,6 +443,10 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer : D
 
     private class VariableState
     {
+        public ISymbol? Variable { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
         public string TypeName { get; set; } = string.Empty;
 
         public string? ResetPropertyName { get; set; }

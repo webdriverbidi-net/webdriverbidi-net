@@ -1804,4 +1804,49 @@ public class BiDiDriver012AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that stopping one driver does not count for another variable of the same name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DisposeAsync_WhenEarlierVariableOfSameNameIsStopped_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver other, string url)
+                    {
+                        {
+                            BiDiDriver driver = new();
+                            await driver.StopAsync();
+                            await driver.DisposeAsync();
+                        }
+
+                        {
+                            BiDiDriver driver = new();
+                            await driver.StartAsync(url);
+                            await {|#0:driver.DisposeAsync()|};
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Info)
+            .WithLocation(0)
+            .WithArguments("driver");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+    }
 }

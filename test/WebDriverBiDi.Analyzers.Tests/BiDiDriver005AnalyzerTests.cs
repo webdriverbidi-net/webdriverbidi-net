@@ -4310,4 +4310,95 @@ public class BiDiDriver005AnalyzerTests
             }
             """;
     }
+
+    /// <summary>
+    /// Tests that handing a variable to other code does not hide a mistake made with another variable of the same
+    /// name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AddObserver_WhenEarlierVariableOfSameNameIsHandedOn_ReportsWarning()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver other, string url)
+                    {
+                        {
+                            BiDiDriver driver = new();
+                            await UseAsync(driver);
+                        }
+
+                        {
+                            BiDiDriver driver = new();
+                            {|#0:driver.Log.OnEntryAdded.AddObserver(args => { })|};
+                            await driver.StartAsync(url);
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("log.entryAdded");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
+    /// Tests that a subscription sent through a driver does not count for another driver of the same name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AddObserver_WhenVariableOfSameNameIsSubscribed_ReportsWarning()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver other, string url)
+                    {
+                        {
+                            BiDiDriver driver = new();
+                            await driver.StartAsync(url);
+                            await driver.Session.SubscribeAsync(new SubscribeCommandParameters("log.entryAdded"));
+                        }
+
+                        {
+                            BiDiDriver driver = new();
+                            {|#0:driver.Log.OnEntryAdded.AddObserver(args => { })|};
+                            await driver.StartAsync(url);
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("log.entryAdded");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode, expected);
+    }
 }

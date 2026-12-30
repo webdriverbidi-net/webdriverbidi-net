@@ -76,12 +76,12 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
         // A driver that this method hands to something else may be started by that other code, which
         // this rule cannot see. Its started state is therefore unknown from the outset, so it is never
-        // tracked and never reported on. Collecting the escaping names up front, rather than at the
+        // tracked and never reported on. Collecting the escaping variables up front, rather than at the
         // point of escape, is what the Error severity of this rule demands: the helper that starts the
         // driver may be called before or after the command textually, and a wrong Error on correct
         // code is worse than a missed report. Collecting them walks the whole body and binds its invocations,
         // so it is deferred until the body is found to create a driver, which most bodies do not.
-        Lazy<HashSet<string>> escapedNames = new(() => DriverStartStateWalker.FindDriversWithUnknownStartedState(context.Node, semanticModel), LazyThreadSafetyMode.None);
+        Lazy<HashSet<ISymbol?>> escapedVariables = new(() => DriverStartStateWalker.FindDriversWithUnknownStartedState(context.Node, semanticModel), LazyThreadSafetyMode.None);
 
         StateWalkTracker tracker = new(context.Node);
 
@@ -92,7 +92,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         {
             // ProcessNode registers driver declarations and checks driver method calls,
             // wherever in the statement's subtree they appear.
-            ProcessNode(statement, context, reportDiagnostics: ReportEverything, semanticModel, driverStartedStatus, escapedNames, tracker);
+            ProcessNode(statement, context, reportDiagnostics: ReportEverything, semanticModel, driverStartedStatus, escapedVariables, tracker);
         }
     }
 
@@ -100,7 +100,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         VariableDeclarationSyntax declaration,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
-        Lazy<HashSet<string>> escapedNames,
+        Lazy<HashSet<ISymbol?>> escapedVariables,
         StateWalkTracker tracker)
     {
         foreach (VariableDeclaratorSyntax variable in declaration.Variables)
@@ -126,7 +126,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             }
 
             ITypeSymbol? typeInfo = semanticModel.GetTypeInfo(variable.Initializer.Value).Type;
-            if (AnalyzerSymbolHelpers.IsCommandExecutorType(typeInfo) && !escapedNames.Value.Contains(variable.Identifier.ValueText) && !tracker.ContainsGoto)
+            if (AnalyzerSymbolHelpers.IsCommandExecutorType(typeInfo) && !escapedVariables.Value.Contains(semanticModel.GetDeclaredSymbol(variable)) && !tracker.ContainsGoto)
             {
                 driverStartedStatus[variable.Identifier.ValueText] = false;
             }
@@ -207,7 +207,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
-        Lazy<HashSet<string>> escapedNames,
+        Lazy<HashSet<ISymbol?>> escapedVariables,
         StateWalkTracker tracker)
     {
         // Walk the node's descendants in document order, checking each invocation against the
@@ -234,48 +234,48 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         {
             if (descendant is IfStatementSyntax ifStatement)
             {
-                ProcessIfStatement(ifStatement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+                ProcessIfStatement(ifStatement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is SwitchStatementSyntax switchStatement)
             {
-                ProcessSwitchStatement(switchStatement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+                ProcessSwitchStatement(switchStatement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is TryStatementSyntax tryStatement)
             {
-                ProcessTryStatement(tryStatement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+                ProcessTryStatement(tryStatement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is ForStatementSyntax forStatement)
             {
-                ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Condition, forStatement.Incrementors, forStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+                ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Condition, forStatement.Incrementors, forStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is CommonForEachStatementSyntax forEachStatement)
             {
                 AnalyzerSymbolHelpers.ForgetForEachVariables(forEachStatement, driverStartedStatus);
-                ProcessLoop([forEachStatement.Expression], null, [], forEachStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+                ProcessLoop([forEachStatement.Expression], null, [], forEachStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is WhileStatementSyntax whileStatement)
             {
-                ProcessLoop([whileStatement.Condition], whileStatement.Condition, [], whileStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+                ProcessLoop([whileStatement.Condition], whileStatement.Condition, [], whileStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is DoStatementSyntax doStatement)
             {
-                ProcessLoop([], doStatement.Condition, [doStatement.Condition], doStatement.Statement, bodyAlwaysRuns: true, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+                ProcessLoop([], doStatement.Condition, [doStatement.Condition], doStatement.Statement, bodyAlwaysRuns: true, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is ConditionalExpressionSyntax conditional)
             {
-                ProcessConditionalExpression(conditional, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+                ProcessConditionalExpression(conditional, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is SwitchExpressionSyntax switchExpression)
             {
-                ProcessSwitchExpression(switchExpression, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+                ProcessSwitchExpression(switchExpression, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is BinaryExpressionSyntax shortCircuit && AnalyzerSymbolHelpers.IsShortCircuitOperation(shortCircuit))
             {
-                ProcessShortCircuit(shortCircuit, shortCircuit.Left, shortCircuit.Right, null, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+                ProcessShortCircuit(shortCircuit, shortCircuit.Left, shortCircuit.Right, null, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is AssignmentExpressionSyntax coalesceAssignment && AnalyzerSymbolHelpers.IsShortCircuitOperation(coalesceAssignment))
             {
-                ProcessShortCircuit(coalesceAssignment, coalesceAssignment.Left, coalesceAssignment.Right, coalesceAssignment, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+                ProcessShortCircuit(coalesceAssignment, coalesceAssignment.Left, coalesceAssignment.Right, coalesceAssignment, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is VariableDeclarationSyntax declaration)
             {
@@ -284,7 +284,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
                 // using (T x = ...) statement, or a for initializer, including inside nested
                 // blocks such as try statements. The pre-order walk visits the declaration
                 // before any later use of the variable.
-                AnalyzeLocalDeclaration(declaration, semanticModel, driverStartedStatus, escapedNames, tracker);
+                AnalyzeLocalDeclaration(declaration, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is AssignmentExpressionSyntax assignment)
             {
@@ -312,11 +312,11 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
-        Lazy<HashSet<string>> escapedNames,
+        Lazy<HashSet<ISymbol?>> escapedVariables,
         StateWalkTracker tracker)
     {
         // Invocations in the condition execute unconditionally, before either branch.
-        ProcessNode(ifStatement.Condition, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+        ProcessNode(ifStatement.Condition, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
 
         // The branches are mutually exclusive, so each arm is walked against its own copy of
         // the state at the branch point: a StopAsync in one arm must not poison a command in
@@ -331,11 +331,11 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         DriverStartStateWalker.SeedGuardedPath(ifStatement.Condition, true, thenBranchStatus);
         DriverStartStateWalker.SeedGuardedPath(ifStatement.Condition, false, elseBranchStatus);
 
-        ProcessNode(ifStatement.Statement, context, reportDiagnostics, semanticModel, thenBranchStatus, escapedNames, tracker);
+        ProcessNode(ifStatement.Statement, context, reportDiagnostics, semanticModel, thenBranchStatus, escapedVariables, tracker);
 
         if (ifStatement.Else is not null)
         {
-            ProcessNode(ifStatement.Else.Statement, context, reportDiagnostics, semanticModel, elseBranchStatus, escapedNames, tracker);
+            ProcessNode(ifStatement.Else.Statement, context, reportDiagnostics, semanticModel, elseBranchStatus, escapedVariables, tracker);
         }
 
         // After the branch, a driver counts as not started only when every path through the
@@ -355,12 +355,12 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
-        Lazy<HashSet<string>> escapedNames,
+        Lazy<HashSet<ISymbol?>> escapedVariables,
         StateWalkTracker tracker)
     {
         Dictionary<string, bool> entryStatus = new(driverStartedStatus);
         Dictionary<string, bool> tryStatus = new(driverStartedStatus);
-        ProcessNode(tryStatement.Block, context, reportDiagnostics, semanticModel, tryStatus, escapedNames, tracker);
+        ProcessNode(tryStatement.Block, context, reportDiagnostics, semanticModel, tryStatus, escapedVariables, tracker);
 
         // A catch clause (or a finally block) may begin executing after any prefix of the try block
         // has run, so inside one a driver counts as started when *any* partial execution of the try
@@ -398,11 +398,11 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             Dictionary<string, bool> catchStatus = new(mightBeStartedStatus);
             if (catchClause.Filter is not null)
             {
-                ProcessNode(catchClause.Filter.FilterExpression, context, reportDiagnostics, semanticModel, catchStatus, escapedNames, tracker);
+                ProcessNode(catchClause.Filter.FilterExpression, context, reportDiagnostics, semanticModel, catchStatus, escapedVariables, tracker);
                 DriverStartStateWalker.SeedGuardedPath(catchClause.Filter.FilterExpression, true, catchStatus);
             }
 
-            ProcessNode(catchClause.Block, context, reportDiagnostics, semanticModel, catchStatus, escapedNames, tracker);
+            ProcessNode(catchClause.Block, context, reportDiagnostics, semanticModel, catchStatus, escapedVariables, tracker);
             completionStatuses.Add(catchStatus);
         }
 
@@ -425,13 +425,13 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
                 finallyEntryStatus[driverName] = driverStartedStatus[driverName] || mightBeStartedStatus[driverName];
             }
 
-            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, semanticModel, finallyEntryStatus, escapedNames, tracker);
-            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, semanticModel, driverStartedStatus, escapedNames, tracker);
+            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, semanticModel, finallyEntryStatus, escapedVariables, tracker);
+            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, semanticModel, driverStartedStatus, escapedVariables, tracker);
 
             // A break or a continue that leaves the statement runs the finally block on its way.
             foreach (Dictionary<string, bool> jumpStatus in tracker.GetStatesOfJumpsLeaving(tryStatement))
             {
-                ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, semanticModel, jumpStatus, escapedNames, tracker);
+                ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, semanticModel, jumpStatus, escapedVariables, tracker);
             }
         }
     }
@@ -442,20 +442,20 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
-        Lazy<HashSet<string>> escapedNames,
+        Lazy<HashSet<ISymbol?>> escapedVariables,
         StateWalkTracker tracker)
     {
         // The condition is evaluated before either arm, and exactly one arm is evaluated after it: the shape of an
         // if statement with an else clause, forked and merged the same way: a driver counts as started after it when either arm may have started it.
-        ProcessNode(conditional.Condition, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+        ProcessNode(conditional.Condition, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
 
         Dictionary<string, bool> whenTrueStatus = new(driverStartedStatus);
         DriverStartStateWalker.SeedGuardedPath(conditional.Condition, true, whenTrueStatus);
-        ProcessNode(conditional.WhenTrue, context, reportDiagnostics, semanticModel, whenTrueStatus, escapedNames, tracker);
+        ProcessNode(conditional.WhenTrue, context, reportDiagnostics, semanticModel, whenTrueStatus, escapedVariables, tracker);
 
         Dictionary<string, bool> whenFalseStatus = new(driverStartedStatus);
         DriverStartStateWalker.SeedGuardedPath(conditional.Condition, false, whenFalseStatus);
-        ProcessNode(conditional.WhenFalse, context, reportDiagnostics, semanticModel, whenFalseStatus, escapedNames, tracker);
+        ProcessNode(conditional.WhenFalse, context, reportDiagnostics, semanticModel, whenFalseStatus, escapedVariables, tracker);
 
         foreach (string driverName in DropDriversUntrackedOnAnyPath(driverStartedStatus, [whenTrueStatus, whenFalseStatus]))
         {
@@ -469,27 +469,27 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
-        Lazy<HashSet<string>> escapedNames,
+        Lazy<HashSet<ISymbol?>> escapedVariables,
         StateWalkTracker tracker)
     {
         // The governing expression is evaluated before any arm, and the arms are mutually exclusive. Matching no arm
         // throws rather than continuing after the expression, so the arms are the only paths out; with no arms at
         // all nothing after the expression is reached, and the state is left alone.
-        ProcessNode(switchExpression.GoverningExpression, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+        ProcessNode(switchExpression.GoverningExpression, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
         DriverStartStateWalker.ForgetDriversReadByCondition(switchExpression.GoverningExpression, driverStartedStatus);
 
         List<Dictionary<string, bool>> armStatuses = [];
         foreach (SwitchExpressionArmSyntax arm in switchExpression.Arms)
         {
             Dictionary<string, bool> armStatus = new(driverStartedStatus);
-            ProcessNode(arm.Pattern, context, reportDiagnostics, semanticModel, armStatus, escapedNames, tracker);
+            ProcessNode(arm.Pattern, context, reportDiagnostics, semanticModel, armStatus, escapedVariables, tracker);
             if (arm.WhenClause is not null)
             {
-                ProcessNode(arm.WhenClause.Condition, context, reportDiagnostics, semanticModel, armStatus, escapedNames, tracker);
+                ProcessNode(arm.WhenClause.Condition, context, reportDiagnostics, semanticModel, armStatus, escapedVariables, tracker);
                 DriverStartStateWalker.SeedGuardedPath(arm.WhenClause.Condition, true, armStatus);
             }
 
-            ProcessNode(arm.Expression, context, reportDiagnostics, semanticModel, armStatus, escapedNames, tracker);
+            ProcessNode(arm.Expression, context, reportDiagnostics, semanticModel, armStatus, escapedVariables, tracker);
             armStatuses.Add(armStatus);
         }
 
@@ -511,17 +511,17 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
-        Lazy<HashSet<string>> escapedNames,
+        Lazy<HashSet<ISymbol?>> escapedVariables,
         StateWalkTracker tracker)
     {
         // The left operand is always evaluated, and the right one only when the left does not settle the result
         // (&&, ||) or is null (??, ??=). The right operand is therefore walked as a path that may not run, as the
         // branch of an if statement without an else is, and a ??= assigns only on that path.
-        ProcessNode(left, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+        ProcessNode(left, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
 
         Dictionary<string, bool> rightStatus = new(driverStartedStatus);
         DriverStartStateWalker.SeedShortCircuitRightOperand(operation, left, rightStatus);
-        ProcessNode(right, context, reportDiagnostics, semanticModel, rightStatus, escapedNames, tracker);
+        ProcessNode(right, context, reportDiagnostics, semanticModel, rightStatus, escapedVariables, tracker);
         if (coalesceAssignment is not null)
         {
             TrackDriverAssignment(coalesceAssignment, semanticModel, rightStatus);
@@ -543,7 +543,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
-        Lazy<HashSet<string>> escapedNames,
+        Lazy<HashSet<ISymbol?>> escapedVariables,
         StateWalkTracker tracker)
     {
         // A for loop's declaration or initializers, a foreach loop's collection expression, and the loop
@@ -554,14 +554,14 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         // condition, or leaving through it, settles what the condition tests.
         foreach (SyntaxNode node in preamble)
         {
-            ProcessNode(node, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+            ProcessNode(node, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
         }
 
         // With nothing tracked coming in, a driver the body declares is declared afresh on every iteration, so one walk
         // finds everything the two below would.
         if (driverStartedStatus.Count == 0)
         {
-            WalkLoopIteration(afterBody, body, context, reportDiagnostics, semanticModel, [], escapedNames, tracker);
+            WalkLoopIteration(afterBody, body, context, reportDiagnostics, semanticModel, [], escapedVariables, tracker);
             tracker.TakeBreakStates(body.Parent!);
             return;
         }
@@ -585,7 +585,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         // A command that runs on every iteration runs on the first, from the state on entry, and if it throws there no
         // later iteration is reached, so it is judged against that state alone.
         Dictionary<string, bool> iterationStatus = new(entryStatus);
-        WalkLoopIteration(afterBody, body, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, iterationStatus, escapedNames, tracker);
+        WalkLoopIteration(afterBody, body, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, iterationStatus, escapedVariables, tracker);
 
         // Any other command may first run on a later iteration, entered from the end of an earlier one, so what that
         // walk leaves joins the state on entry for the walk that reports them.
@@ -600,7 +600,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             bodyStatus[driverName] = bodyStatus[driverName] || iterationStatus[driverName];
         }
 
-        WalkLoopIteration(afterBody, body, context, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, bodyStatus, escapedNames, tracker);
+        WalkLoopIteration(afterBody, body, context, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, bodyStatus, escapedVariables, tracker);
 
         foreach (string driverName in DropDriversUntrackedOnAnyPath(driverStartedStatus, [bodyStatus]))
         {
@@ -624,10 +624,10 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> iterationStatus,
-        Lazy<HashSet<string>> escapedNames,
+        Lazy<HashSet<ISymbol?>> escapedVariables,
         StateWalkTracker tracker)
     {
-        ProcessNode(body, context, reportDiagnostics, semanticModel, iterationStatus, escapedNames, tracker);
+        ProcessNode(body, context, reportDiagnostics, semanticModel, iterationStatus, escapedVariables, tracker);
 
         // A continue goes on from the end of the body: to a for loop's incrementors, or a do…while loop's condition.
         List<Dictionary<string, bool>> continueStatuses = tracker.TakeContinueStates(body.Parent!);
@@ -638,7 +638,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
         foreach (SyntaxNode node in afterBody)
         {
-            ProcessNode(node, context, reportDiagnostics, semanticModel, iterationStatus, escapedNames, tracker);
+            ProcessNode(node, context, reportDiagnostics, semanticModel, iterationStatus, escapedVariables, tracker);
         }
     }
 
@@ -659,11 +659,11 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus,
-        Lazy<HashSet<string>> escapedNames,
+        Lazy<HashSet<ISymbol?>> escapedVariables,
         StateWalkTracker tracker)
     {
         // The governing expression executes unconditionally, before any section.
-        ProcessNode(switchStatement.Expression, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedNames, tracker);
+        ProcessNode(switchStatement.Expression, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
         DriverStartStateWalker.ForgetDriversReadByCondition(switchStatement.Expression, driverStartedStatus);
 
         // Sections are mutually exclusive in the same way if/else branches are.
@@ -675,7 +675,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             // A label's pattern may declare a variable, and its when clause runs code and may read IsStarted.
             foreach (SwitchLabelSyntax label in section.Labels)
             {
-                ProcessNode(label, context, reportDiagnostics, semanticModel, sectionStatus, escapedNames, tracker);
+                ProcessNode(label, context, reportDiagnostics, semanticModel, sectionStatus, escapedVariables, tracker);
                 if (label is CasePatternSwitchLabelSyntax { WhenClause: { } whenClause })
                 {
                     DriverStartStateWalker.ForgetDriversReadByCondition(whenClause.Condition, sectionStatus);
@@ -684,7 +684,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
             foreach (StatementSyntax sectionStatement in section.Statements)
             {
-                ProcessNode(sectionStatement, context, reportDiagnostics, semanticModel, sectionStatus, escapedNames, tracker);
+                ProcessNode(sectionStatement, context, reportDiagnostics, semanticModel, sectionStatus, escapedVariables, tracker);
             }
 
             sectionStatuses.Add(sectionStatus);
