@@ -735,7 +735,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// </para>
     /// <para>
     /// Canceling <paramref name="cancellationToken"/> while this method waits for access to the connection leaves the
-    /// transport connected. Canceling it once the session has begun to end cuts short the waits that remain: the
+    /// transport connected, unless a command is being sent: that send has then been interrupted, so the session ends
+    /// all the same. Canceling the token once the session has begun to end cuts short the waits that remain: the
     /// session still ends, messages already received go on being processed in the background, and this method then
     /// throws <see cref="OperationCanceledException"/>. Collected errors are not lost; a further call throws them.
     /// </para>
@@ -1114,7 +1115,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// converter needs the payload type as a compile-time argument and building it for a runtime
     /// <see cref="Type"/> would need reflection, which native AOT cannot keep. Envelopes registered
     /// this way are therefore read more leniently than those registered through
-    /// <see cref="RegisterEventMessage{T}"/>: a missing <c>method</c> or a null <c>params</c> is
+    /// <see cref="RegisterEventMessage{T}"/>: a missing or null <c>params</c> is
     /// accepted here, and surfaces later as a protocol error rather than as a deserialization
     /// failure. Register through <see cref="RegisterEventMessage{T}"/> wherever the payload type is
     /// known at compile time.

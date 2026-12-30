@@ -149,8 +149,8 @@ public abstract class Connection : IAsyncDisposable
     /// would be requested on a source nothing is watching.
     /// <para>
     /// The connection starts with a reporter for failures of observers of its events that records each
-    /// failure as the <see cref="WebDriverBiDiEventSource.EventHandlerError"/> event; see
-    /// <see cref="SetObserverErrorReporter"/>. A failing observer therefore never fails a connection
+    /// failure as the <see cref="WebDriverBiDiEventSource.EventHandlerError"/> event. A <see cref="Transport"/>
+    /// replaces it with its own. A failing observer therefore never fails a connection
     /// operation, even for a connection used without a <see cref="Transport"/>.
     /// </para>
     /// </remarks>
@@ -842,8 +842,10 @@ public abstract class Connection : IAsyncDisposable
     /// </summary>
     /// <returns>A task that represents the asynchronous dispose operation.</returns>
     /// <remarks>
-    /// This is called once, from <see cref="DisposeAsync"/>, after an active connection has been
-    /// stopped. An implementation releases only the resources it owns itself; the resources the base
+    /// This is called once, after the connection has been stopped, whether or not it was ever started. It is
+    /// called by <see cref="DisposeAsync"/> or, if a start was still in progress when the disposal stopped waiting
+    /// for it, as that start ends. The receive loop has ended by then, unless it did not do so within
+    /// <see cref="ShutdownTimeout"/>. An implementation releases only the resources it owns itself; the resources the base
     /// class owns are released by <see cref="DisposeAsync"/>, which also records that the connection
     /// has been disposed.
     /// </remarks>
@@ -1023,7 +1025,7 @@ public abstract class Connection : IAsyncDisposable
     /// </para>
     /// <para>
     /// A failing observer of <see cref="OnLogMessage"/> or of <see cref="OnConnectionError"/> is reported through
-    /// the connection's observer-error reporter (see <see cref="SetObserverErrorReporter"/>) rather than thrown, so
+    /// the connection's observer-error reporter rather than thrown, so
     /// it neither prevents the observers of <see cref="OnConnectionError"/> from being notified nor fails the
     /// receive loop.
     /// </para>
@@ -1132,10 +1134,8 @@ public abstract class Connection : IAsyncDisposable
     /// <para>
     /// This method attaches a continuation to the task on which the receive loop runs. The
     /// receive loop runs on a fire-and-forget task, and shutdown paths are not guaranteed
-    /// to await it: <see cref="StopAsync(CancellationToken)"/> abandons the loop when it does
-    /// not finish within <see cref="ShutdownTimeout"/>, and disposal skips
-    /// <see cref="StopAsync(CancellationToken)"/> entirely when the connection is already
-    /// inactive. An abandoned task that faults would otherwise sit unobserved until the
+    /// to await it: <see cref="StopAsync(CancellationToken)"/> and <see cref="DisposeAsync"/> both abandon
+    /// the loop when it does not finish within <see cref="ShutdownTimeout"/>. An abandoned task that faults would otherwise sit unobserved until the
     /// finalizer raises <see cref="TaskScheduler.UnobservedTaskException"/>, which surfaces
     /// as a failure in whatever code happens to be running when the garbage collector runs.
     /// </para>

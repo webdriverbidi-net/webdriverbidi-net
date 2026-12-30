@@ -21,7 +21,7 @@ public record PrefetchStatusUpdatedEventArgs : WebDriverBiDiEventArgs
     }
 
     /// <summary>
-    /// Gets the ID of the browsing context for which the prefetch status is updated.
+    /// Gets the ID of the top-level browsing context for which the prefetch status is updated.
     /// </summary>
     [JsonPropertyName("context")]
     [JsonRequired]

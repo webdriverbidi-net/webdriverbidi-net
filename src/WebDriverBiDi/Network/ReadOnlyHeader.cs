@@ -8,7 +8,7 @@ namespace WebDriverBiDi.Network;
 using System.Text.Json.Serialization;
 
 /// <summary>
-/// A read-only header from a request.
+/// A read-only header of a request or a response.
 /// </summary>
 public record ReadOnlyHeader
 {

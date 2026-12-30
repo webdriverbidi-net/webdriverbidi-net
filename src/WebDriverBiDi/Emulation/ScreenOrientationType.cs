@@ -15,25 +15,25 @@ using WebDriverBiDi.JsonConverters;
 public enum ScreenOrientationType
 {
     /// <summary>
-    /// The emulated screen orientation is of a screen whose primary orientation is portrait.
+    /// The screen is in its primary portrait orientation.
     /// </summary>
     [StringEnumValue("portrait-primary")]
     PortraitPrimary,
 
     /// <summary>
-    /// The emulated screen orientation is of a screen whose secondary orientation is portrait.
+    /// The screen is in its secondary portrait orientation, upside down compared with the primary one.
     /// </summary>
     [StringEnumValue("portrait-secondary")]
     PortraitSecondary,
 
     /// <summary>
-    /// The emulated screen orientation is of a screen whose primary orientation is landscape.
+    /// The screen is in its primary landscape orientation.
     /// </summary>
     [StringEnumValue("landscape-primary")]
     LandscapePrimary,
 
     /// <summary>
-    /// The emulated screen orientation is of a screen whose secondary orientation is landscape.
+    /// The screen is in its secondary landscape orientation, upside down compared with the primary one.
     /// </summary>
     [StringEnumValue("landscape-secondary")]
     LandscapeSecondary,

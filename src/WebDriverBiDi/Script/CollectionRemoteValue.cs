@@ -53,7 +53,7 @@ public record CollectionRemoteValue : RemoteValue, IObjectReferenceRemoteValue, 
     /// Converts this remote value to a local value for use as an argument for script execution on the remote end.
     /// </summary>
     /// <returns>A LocalValue representing the list-like value.</returns>
-    /// <exception cref="WebDriverBiDiException">Thrown when the Value property is null.</exception>
+    /// <exception cref="WebDriverBiDiException">Thrown when the Value property is null, or when a value it contains, at any depth, cannot be converted.</exception>
     public override LocalValue ToLocalValue()
     {
         if (this.Value is null)

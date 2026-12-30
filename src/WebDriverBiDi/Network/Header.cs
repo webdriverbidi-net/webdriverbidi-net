@@ -8,7 +8,7 @@ namespace WebDriverBiDi.Network;
 using System.Text.Json.Serialization;
 
 /// <summary>
-/// A header from a request.
+/// A header of a request or a response.
 /// </summary>
 public partial class Header
 {
