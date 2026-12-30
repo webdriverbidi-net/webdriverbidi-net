@@ -271,11 +271,11 @@ public static class AnalyzerTestHelpers
     /// reference set.
     /// </para>
     /// <para>
-    /// The cost of resolving by path is that this artifact is refreshed only by an explicit build of the
-    /// library project: a <c>net11.0</c> test project's project reference builds only the library's
-    /// <c>net11.0</c> output. A stale artifact used to bind silently, so a test referencing a
-    /// newly-added library type failed with <c>CS0246</c> pointing at the test source rather than at the
-    /// real cause. It is now detected and reported: the artifact is compared against the newest source
+    /// A <c>net11.0</c> test project's project reference builds only the library's <c>net11.0</c> output, so
+    /// this project has a target of its own that builds the <c>net10.0</c> one. A run without a build can
+    /// still find the artifact missing or stale, and a test referencing a newly-added library type would then
+    /// fail with <c>CS0246</c> pointing at the test source rather than at the
+    /// real cause. That is detected and reported: the artifact is compared against the newest source
     /// file in the library project, which answers "was this rebuilt since the source last changed?"
     /// directly, rather than against the loaded assembly's timestamp, which a copy during the test
     /// project's own build would make newer even when everything is current.
@@ -294,24 +294,20 @@ public static class AnalyzerTestHelpers
         string repositoryRoot = FindRepositoryRoot();
         string librarySourceDirectory = Path.Combine(repositoryRoot, "src", assemblyName);
         string net100AssemblyPath = Path.Combine(librarySourceDirectory, "bin", configuration, "net10.0", $"{assemblyName}.dll");
-        if (!File.Exists(net100AssemblyPath))
-        {
-            // Nothing to go stale; the loaded assembly is the only thing available.
-            return Path.Combine(testDirectory, $"{assemblyName}.dll");
-        }
 
+        // The write time of a file that does not exist is a date in 1601, which is older than any source.
         DateTime artifactWriteTime = File.GetLastWriteTimeUtc(net100AssemblyPath);
         DateTime newestSourceWriteTime = NewestSourceWriteTime(librarySourceDirectory);
         if (artifactWriteTime < newestSourceWriteTime)
         {
             throw new InvalidOperationException(
-                $"The {assemblyName} {configuration} net10.0 assembly is older than the library's sources, so these tests "
+                $"The {assemblyName} {configuration} net10.0 assembly is missing, or older than the library's sources, so these tests "
                 + $"would compile against an out-of-date library and fail in ways that point at the test source rather "
-                + $"than at the stale reference.{Environment.NewLine}"
+                + $"than at the reference.{Environment.NewLine}"
                 + $"  assembly: {net100AssemblyPath} ({artifactWriteTime:u}){Environment.NewLine}"
                 + $"  newest source: {newestSourceWriteTime:u}{Environment.NewLine}"
                 + $"Build the library project for this configuration and re-run:{Environment.NewLine}"
-                + $"  dotnet build src/WebDriverBiDi/WebDriverBiDi.csproj -c {configuration}");
+                + $"  dotnet build src/{assemblyName}/{assemblyName}.csproj -c {configuration}");
         }
 
         return net100AssemblyPath;
