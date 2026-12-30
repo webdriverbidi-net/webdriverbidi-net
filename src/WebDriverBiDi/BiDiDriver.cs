@@ -498,8 +498,8 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <see cref="TransportErrorBehavior.Collect"/>. Those errors are thrown only by
     /// <see cref="StopAsync(CancellationToken)"/>. After a remote disconnect the driver is already stopped
     /// (<see cref="IsStarted"/> is <see langword="false"/>), so this method proceeds; to observe the errors
-    /// collected up to the disconnect, call <see cref="StopAsync(CancellationToken)"/> (which returns promptly and
-    /// throws them) before starting again. Starting directly discards them.
+    /// collected by the session that was lost, call <see cref="StopAsync(CancellationToken)"/>, which throws them,
+    /// before starting again. Starting directly discards them.
     /// </remarks>
     public virtual async Task StartAsync(string connectionString, CancellationToken cancellationToken = default)
     {
@@ -530,6 +530,10 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// Canceling <paramref name="cancellationToken"/> before the driver begins to stop leaves it started. Canceling it
     /// later cuts short the wait for messages already received to be processed: the driver still stops, and this
     /// method then throws. Errors collected during the session are not lost; a further call throws them.
+    /// If the session has already ended, because the connection was lost or an earlier call was canceled, this method
+    /// waits, for at most <see cref="ITransportConfiguration.ShutdownTimeout"/>, for the messages already received to be
+    /// processed, and then throws the errors collected. Called from an observer that is handling one of those messages,
+    /// or the loss itself, it does not wait, and throws the errors collected so far.
     /// </remarks>
     public virtual Task StopAsync(CancellationToken cancellationToken = default)
     {

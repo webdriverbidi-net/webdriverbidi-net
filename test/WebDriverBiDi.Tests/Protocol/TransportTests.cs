@@ -4464,6 +4464,218 @@ public class TransportTests
         await transport.DisconnectAsync(TestContext.Current.CancellationToken);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestDisconnectAfterConnectionLossThrowsErrorsOfMessagesStillBeingProcessed(bool isLostWhileDisconnectWaitsForLock)
+    {
+        // The reader goes on processing what was received before the loss, and what it collects then belongs to the
+        // session as well. The handler is held until the disconnect either waits for the reader or returns early.
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource handling = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection)
+        {
+            EventHandlerExceptionBehavior = TransportErrorBehavior.Collect,
+        };
+        Task waiting = ObserveWaitForReader(transport);
+        AddFailingHandler(transport, handling, release.Task);
+        await transport.ConnectAsync("ws://localhost", cancellationToken);
+        await RaiseUnknownMessagesAsync(connection, 3);
+        await handling.Task.WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+
+        if (isLostWhileDisconnectWaitsForLock)
+        {
+            transport.BeforeAcquireLockCallback = async () =>
+            {
+                transport.BeforeAcquireLockCallback = null;
+                await connection.RaiseRemoteDisconnectedEventAsync();
+            };
+        }
+        else
+        {
+            await connection.RaiseRemoteDisconnectedEventAsync();
+        }
+
+        Task disconnectTask = transport.DisconnectAsync(cancellationToken);
+        await Task.WhenAny(waiting, disconnectTask).WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+        release.TrySetResult();
+
+        AggregateException exception = await Assert.ThrowsAsync<AggregateException>(async () => await disconnectTask.WaitAsync(DeadlockDetectionTimeout, cancellationToken));
+        Assert.Equal(["failure 1", "failure 2", "failure 3"], exception.InnerExceptions.Select(e => e.Message));
+    }
+
+    [Fact]
+    public async Task TestDisconnectFromConnectionLostObserverDoesNotWaitForItsOwnReader()
+    {
+        // The reader is waiting for the observer, so with no shutdown timeout a wait for the reader would never end.
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource<Exception?> disconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new();
+        Transport transport = new(connection)
+        {
+            ShutdownTimeout = Timeout.InfiniteTimeSpan,
+            EventHandlerExceptionBehavior = TransportErrorBehavior.Collect,
+        };
+        AddFailingHandler(transport, new TaskCompletionSource(), Task.CompletedTask);
+        transport.OnConnectionLost.AddObserver(async _ => disconnected.TrySetResult(await Record.ExceptionAsync(async () => await transport.DisconnectAsync(cancellationToken))));
+        await transport.ConnectAsync("ws://localhost", cancellationToken);
+        await RaiseUnknownMessagesAsync(connection, 1);
+
+        await connection.RaiseRemoteDisconnectedEventAsync();
+        Exception? exception = await disconnected.Task.WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+
+        Assert.Equal("failure 1", Assert.Single(Assert.IsType<AggregateException>(exception).InnerExceptions).Message);
+        await transport.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task TestDisconnectAfterConnectionLossStopsWaitingForAStuckHandlerAtShutdownTimeout()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource handling = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConcurrentQueue<string> logMessages = new();
+        TestTimeProvider timeProvider = new();
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection, timeProvider)
+        {
+            ShutdownTimeout = TimeSpan.FromSeconds(10),
+        };
+        transport.OnLogMessage.AddObserver(e => logMessages.Enqueue(e.Message));
+        AddFailingHandler(transport, handling, release.Task);
+        await transport.ConnectAsync("ws://localhost", cancellationToken);
+        await RaiseUnknownMessagesAsync(connection, 1);
+        await handling.Task.WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+        await connection.RaiseRemoteDisconnectedEventAsync();
+
+        Task disconnectTask = transport.DisconnectAsync(cancellationToken);
+        await timeProvider.AdvanceUntilCompletedAsync(disconnectTask, transport.ShutdownTimeout + TimeSpan.FromMilliseconds(1), cancellationToken);
+        await disconnectTask;
+        release.TrySetResult();
+
+        Assert.Contains("Timed out waiting for message processing to complete after the session ended", logMessages);
+    }
+
+    [Fact]
+    public async Task TestCancelingDisconnectAfterConnectionLossLeavesCollectedErrorsForALaterDisconnect()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource handling = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection)
+        {
+            EventHandlerExceptionBehavior = TransportErrorBehavior.Collect,
+        };
+        Task waiting = ObserveWaitForReader(transport);
+        AddFailingHandler(transport, handling, release.Task);
+        await transport.ConnectAsync("ws://localhost", cancellationToken);
+        await RaiseUnknownMessagesAsync(connection, 2);
+        await handling.Task.WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+        await connection.RaiseRemoteDisconnectedEventAsync();
+
+        using CancellationTokenSource callerTokenSource = new();
+        Task canceledDisconnectTask = transport.DisconnectAsync(callerTokenSource.Token);
+        await Task.WhenAny(waiting, canceledDisconnectTask).WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+        callerTokenSource.Cancel();
+        OperationCanceledException canceledException = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await canceledDisconnectTask.WaitAsync(DeadlockDetectionTimeout, cancellationToken));
+        Assert.Equal(callerTokenSource.Token, canceledException.CancellationToken);
+
+        release.TrySetResult();
+        AggregateException exception = await Assert.ThrowsAsync<AggregateException>(async () => await transport.DisconnectAsync(cancellationToken));
+        Assert.Equal(["failure 1", "failure 2"], exception.InnerExceptions.Select(e => e.Message));
+    }
+
+    [Fact]
+    public async Task TestDisconnectWaitingAfterConnectionLossDoesNotClaimErrorsOfAReconnectedSession()
+    {
+        // The reconnect gives up on the lost session's reader at once, while the disconnect goes on waiting for it.
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource handling = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource newSessionFailed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection)
+        {
+            ShutdownTimeout = Timeout.InfiniteTimeSpan,
+            EventHandlerExceptionBehavior = TransportErrorBehavior.Collect,
+        };
+        Task waiting = ObserveWaitForReader(transport);
+        int messageCount = 0;
+        transport.OnUnknownMessageReceived.AddObserver(async _ =>
+        {
+            if (Interlocked.Increment(ref messageCount) == 1)
+            {
+                handling.TrySetResult();
+                await release.Task;
+                return;
+            }
+
+            throw new WebDriverBiDiException("new session failure");
+        });
+        await transport.ConnectAsync("ws://localhost", cancellationToken);
+        await RaiseUnknownMessagesAsync(connection, 1);
+        await handling.Task.WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+        await connection.RaiseRemoteDisconnectedEventAsync();
+
+        Task firstDisconnectTask = transport.DisconnectAsync(cancellationToken);
+        await Task.WhenAny(waiting, firstDisconnectTask).WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+        transport.ShutdownTimeout = TimeSpan.Zero;
+        await transport.ConnectAsync("ws://localhost", cancellationToken);
+        transport.ShutdownTimeout = DeadlockDetectionTimeout;
+        transport.AfterUnhandledErrorCaptured = () => newSessionFailed.TrySetResult();
+        await RaiseUnknownMessagesAsync(connection, 1);
+        await newSessionFailed.Task.WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+
+        release.TrySetResult();
+        await firstDisconnectTask.WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+        AggregateException exception = await Assert.ThrowsAsync<AggregateException>(async () => await transport.DisconnectAsync(cancellationToken));
+        Assert.Equal("new session failure", Assert.Single(exception.InnerExceptions).Message);
+    }
+
+    [Fact]
+    public async Task TestCommandAfterTerminalErrorAndConnectionLossFailsWithoutWaitingForAStuckHandler()
+    {
+        // The command disconnects the transport before it throws the terminal error, but claims no collected errors, so
+        // it has no reason to wait for the reader. With no shutdown timeout, such a wait would never end.
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource handling = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int messageCount = 0;
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection)
+        {
+            ShutdownTimeout = Timeout.InfiniteTimeSpan,
+            EventHandlerExceptionBehavior = TransportErrorBehavior.Terminate,
+        };
+        transport.OnUnknownMessageReceived.AddObserver(async _ =>
+        {
+            if (Interlocked.Increment(ref messageCount) == 1)
+            {
+                throw new WebDriverBiDiException("terminal failure");
+            }
+
+            handling.TrySetResult();
+            await release.Task;
+        });
+        await transport.ConnectAsync("ws://localhost", cancellationToken);
+        await RaiseUnknownMessagesAsync(connection, 2);
+        await handling.Task.WaitAsync(DeadlockDetectionTimeout, cancellationToken);
+        await connection.RaiseRemoteDisconnectedEventAsync();
+
+        try
+        {
+            WebDriverBiDiException exception = await Assert.ThrowsAsync<WebDriverBiDiException>(async () => await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken).WaitAsync(DeadlockDetectionTimeout, cancellationToken));
+            Assert.Equal("terminal failure", exception.InnerException?.Message);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
     [Fact]
     public async Task TestExceptionInErrorEventHandlerIsIgnoredByDefault()
     {
@@ -5421,6 +5633,42 @@ public class TransportTests
         await transport.DisposeAsync();
     }
 
+    // Completes when the transport begins to wait for a session's reader.
+    private static Task ObserveWaitForReader(Transport transport)
+    {
+        TaskCompletionSource waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.LogLevel = WebDriverBiDiLogLevel.Debug;
+        transport.OnLogMessage.AddObserver(e =>
+        {
+            if (e.Message.StartsWith("Waiting for message processing of the previous session", StringComparison.Ordinal))
+            {
+                waiting.TrySetResult();
+            }
+        });
+        return waiting.Task;
+    }
+
+    // Fails for every unknown message, numbering the failures. The first waits to be released.
+    private static void AddFailingHandler(Transport transport, TaskCompletionSource handling, Task release)
+    {
+        int messageCount = 0;
+        transport.OnUnknownMessageReceived.AddObserver(async _ =>
+        {
+            int messageNumber = Interlocked.Increment(ref messageCount);
+            handling.TrySetResult();
+            await release;
+            throw new WebDriverBiDiException($"failure {messageNumber}");
+        });
+    }
+
+    private static async Task RaiseUnknownMessagesAsync(TestWebSocketConnection connection, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            await connection.RaiseDataReceivedEventAsync("""{ "type": "invalid" }""");
+        }
+    }
+
     private static async Task WaitForElapsedTimeAsync(TimeSpan elapsedTime)
     {
         // A delay can end slightly early, so the clock that commands are timed with decides.
@@ -6205,7 +6453,8 @@ public class TransportTests
             Assert.Contains("Transport disconnected", logMessages);
             Assert.DoesNotContain(logMessages, message => message.StartsWith("Timed out", StringComparison.Ordinal));
 
-            // The canceled disconnect did not claim the collected error.
+            // The canceled disconnect did not claim the collected error. A further one waits for the handler too.
+            releaseHandler.TrySetResult();
             AggregateException exception = await Assert.ThrowsAsync<AggregateException>(() => transport.DisconnectAsync(testCancellationToken));
             Assert.Contains("Collected failure", exception.ToString());
         }

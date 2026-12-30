@@ -690,8 +690,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <see cref="TransportErrorBehavior.Collect"/>. Those errors are thrown only by
     /// <see cref="DisconnectAsync(CancellationToken)"/>. After a remote disconnect the transport is already in the
     /// <see cref="TransportState.Disconnected"/> state, so this method proceeds; to observe the errors
-    /// collected up to the disconnect, call <see cref="DisconnectAsync(CancellationToken)"/> (which returns promptly and
-    /// throws them) before reconnecting. Reconnecting directly discards them.
+    /// collected by the session that was lost, call <see cref="DisconnectAsync(CancellationToken)"/>, which throws them,
+    /// before reconnecting. Reconnecting directly discards them.
     /// </para>
     /// <para>
     /// A <see cref="Connection"/> that is already open is adopted rather than opened again, so a caller
@@ -740,6 +740,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <para>
     /// A connect attempt still in progress is ended: its <see cref="ConnectAsync"/> fails with an
     /// <see cref="OperationCanceledException"/>, and this method returns once it has.
+    /// </para>
+    /// <para>
+    /// If the session has already ended, because the connection was lost or an earlier call was canceled, this method
+    /// waits, for at most <see cref="ShutdownTimeout"/>, for the messages already received to be processed, and then
+    /// throws the errors collected. Called from an observer that is handling one of those messages, or the loss
+    /// itself, it does not wait, and throws the errors collected so far.
     /// </para>
     /// <para>
     /// Canceling <paramref name="cancellationToken"/> while this method waits for access to the connection leaves the
@@ -1217,7 +1223,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // for that session.
         if (this.State != TransportState.Connected)
         {
-            this.ThrowIfCollectedExceptionsClaimed(throwCollectedExceptions);
+            await this.SurfaceCollectedExceptionsAsync(throwCollectedExceptions, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -1322,7 +1328,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // not wait for message processing. A disconnect that never finished has not
             // closed it, and its reader would otherwise wait for messages forever.
             this.session.CloseMessageQueue();
-            await this.WaitForMessageProcessingCompletionAsync(TimeoutUtilities.GetRemainingTimeout(this.ShutdownTimeout, this.TimeProvider.GetElapsedTime(disposalTimestamp)), "Timed out waiting for message processing to complete during disposal", CancellationToken.None).ConfigureAwait(false);
+            await this.WaitForMessageProcessingCompletionAsync(this.session.MessageQueueProcessingTask, TimeoutUtilities.GetRemainingTimeout(this.ShutdownTimeout, this.TimeProvider.GetElapsedTime(disposalTimestamp)), "Timed out waiting for message processing to complete during disposal", CancellationToken.None).ConfigureAwait(false);
         }
 
         // Whichever way the session ended, nothing can answer a command still pending, so end its wait here.
@@ -1614,9 +1620,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
-    /// Waits, bounded by <see cref="ShutdownTimeout"/>, for the current session's message-processing task to
-    /// finish, logging a warning and returning if it does not. Canceling the token ends the wait without a warning.
+    /// Waits, for a limited time, for a session's message-processing task to finish, logging a warning and
+    /// returning if it does not. Canceling the token ends the wait without a warning.
     /// </summary>
+    /// <param name="messageQueueProcessingTask">The <see cref="TransportSession.MessageQueueProcessingTask"/> of the session.</param>
     /// <param name="timeout">How long to wait before giving up, or <see cref="Timeout.InfiniteTimeSpan"/> to wait indefinitely.</param>
     /// <param name="timeoutLogMessage">The warning to log if the task does not finish within the timeout.</param>
     /// <param name="cancellationToken">A token that ends the wait early.</param>
@@ -1629,16 +1636,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <see cref="TransportSession.MessageQueueProcessingTask"/>), so a reader that outlived an earlier wait
     /// is waited for again rather than forgotten after a failed connect.
     /// </remarks>
-    private async Task WaitForMessageProcessingCompletionAsync(TimeSpan timeout, string timeoutLogMessage, CancellationToken cancellationToken)
+    private async Task WaitForMessageProcessingCompletionAsync(Task messageQueueProcessingTask, TimeSpan timeout, string timeoutLogMessage, CancellationToken cancellationToken)
     {
-        Task messageQueueProcessingTask = this.session.MessageQueueProcessingTask;
         if (messageQueueProcessingTask.IsCompleted)
         {
             return;
         }
 
         // Logged only when there is something to wait for, so a Debug-level observer can see that a
-        // reconnect or a disposal is blocked on the previous session's reader, and for how long at most.
+        // disconnect, a reconnect or a disposal is blocked on the previous session's reader, and for how long at most.
         if (this.IsLogLevelEnabled(WebDriverBiDiLogLevel.Debug))
         {
             await this.LogAsync($"Waiting for message processing of the previous session to complete (timeout: {timeout})", WebDriverBiDiLogLevel.Debug).ConfigureAwait(false);
@@ -1794,7 +1800,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // If another thread has already disconnected, we can safely return.
         if (!this.TryEndConnectedState())
         {
-            this.ThrowIfCollectedExceptionsClaimed(throwCollectedExceptions);
+            await this.SurfaceCollectedExceptionsAsync(throwCollectedExceptions, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -1859,7 +1865,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
             // The collected errors are left unclaimed, so a later disconnect can still throw them.
             cancellationToken.ThrowIfCancellationRequested();
-            this.ThrowIfCollectedExceptionsClaimed(throwCollectedExceptions);
+            if (throwCollectedExceptions)
+            {
+                this.ClaimAndThrowCollectedExceptions();
+            }
         }
         finally
         {
@@ -1988,7 +1997,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // connection may not be complete, even if the queue is closed during
             // disconnect. Wait for that processing to complete before recreating the
             // message processing task.
-            await this.WaitForMessageProcessingCompletionAsync(this.ShutdownTimeout, "Timed out waiting for message processing of the previous connection to complete before reconnecting", cancellationToken).ConfigureAwait(false);
+            await this.WaitForMessageProcessingCompletionAsync(this.session.MessageQueueProcessingTask, this.ShutdownTimeout, "Timed out waiting for message processing of the previous connection to complete before reconnecting", cancellationToken).ConfigureAwait(false);
 
             // Checked before the session is replaced, so a canceled attempt discards nothing of the previous one.
             cancellationToken.ThrowIfCancellationRequested();
@@ -2660,12 +2669,49 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         return new AggregateException(message, exceptions);
     }
 
-    private void ThrowIfCollectedExceptionsClaimed(bool throwCollectedExceptions)
+    /// <summary>
+    /// Throws the errors collected by a session that has already ended, once its reader has finished: after a
+    /// connection loss or a canceled disconnect, the reader goes on processing the messages already received.
+    /// </summary>
+    /// <param name="throwCollectedExceptions"><see langword="true"/> to throw any collected exceptions; <see langword="false"/> to do nothing.</param>
+    /// <param name="cancellationToken">A token that ends the wait early, leaving the collected errors unclaimed.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    private async Task SurfaceCollectedExceptionsAsync(bool throwCollectedExceptions, CancellationToken cancellationToken)
+    {
+        if (!throwCollectedExceptions)
+        {
+            return;
+        }
+
+        // In the flow of the session's own reader, the reader may be waiting for the caller.
+        TransportSession endedSession = this.session;
+        if (endedSession.IsMessageQueueProcessingStarted && this.sessionId.Value != endedSession.Id)
+        {
+            Task messageQueueProcessingTask = endedSession.MessageQueueProcessingTask;
+            await this.WaitForMessageProcessingCompletionAsync(messageQueueProcessingTask, this.ShutdownTimeout, "Timed out waiting for message processing to complete after the session ended", cancellationToken).ConfigureAwait(false);
+            if (!messageQueueProcessingTask.IsCompleted)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+        }
+
+        // A reconnect during the wait has discarded the ended session's errors. Any collected now belong to the
+        // new session.
+        lock (this.sessionErrorLock)
+        {
+            if (this.session == endedSession)
+            {
+                this.ClaimAndThrowCollectedExceptions();
+            }
+        }
+    }
+
+    private void ClaimAndThrowCollectedExceptions()
     {
         // Throws the collected Collect-mode exceptions for the current session, if any are
         // pending and this call successfully claims them via ClaimCollectedErrors.
         // Claiming is reset for each new session by ResetCollectedErrors.
-        if (throwCollectedExceptions && this.UnhandledErrors.TryGetExceptions(TransportErrorBehavior.Collect, out IList<Exception> collectedExceptions) && this.ClaimCollectedErrors())
+        if (this.UnhandledErrors.TryGetExceptions(TransportErrorBehavior.Collect, out IList<Exception> collectedExceptions) && this.ClaimCollectedErrors())
         {
             throw this.CreateTerminationException(collectedExceptions, TransportErrorBehavior.Collect);
         }
