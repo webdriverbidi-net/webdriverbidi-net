@@ -585,4 +585,30 @@ public class BiDiDriver014CodeFixProviderTests
         Assert.Contains("// before\n            ", fixedText.ReplaceLineEndings("\n"));
         Assert.Contains(" /* after */;", fixedText);
     }
+
+    /// <summary>
+    /// Tests that no fix is offered where it would delete a comment written inside the construction.
+    /// </summary>
+    /// <param name="construction">The construction.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("new SetTimeZoneOverrideCommandParameters(/* keep */)")]
+    [InlineData("new SetTimeZoneOverrideCommandParameters() { /* none */ }")]
+    [InlineData("new(/* keep */)")]
+    public async Task CommentInsideTheConstruction_OffersNoCodeFix(string construction)
+    {
+        string testCode = $$"""
+            using WebDriverBiDi.Emulation;
+
+            public class TestClass
+            {
+                public void Run()
+                {
+                    SetTimeZoneOverrideCommandParameters parameters = {{construction}};
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer, BiDiDriver014_ParameterlessConstructorWithResetPropertyCodeFixProvider>(testCode);
+    }
 }

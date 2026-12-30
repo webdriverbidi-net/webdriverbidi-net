@@ -8,7 +8,6 @@ namespace WebDriverBiDi.Analyzers;
 using System.Collections.Immutable;
 using System.Composition;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
@@ -51,26 +50,28 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyCodeFixProvi
         string declaringTypeName = diagnostic.Properties["DeclaringTypeName"]!;
         string declaringTypeFullName = diagnostic.Properties[BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DeclaringTypeFullNamePropertyName]!;
 
+        // A comment inside the construction has no place in the property access.
+        MemberAccessExpressionSyntax resetPropertyAccess = CreateResetPropertyAccess(objectCreation, typeName, declaringTypeName, declaringTypeFullName, resetPropertyName);
+        if (CodeFixHelpers.CountCommentsAndDirectives(resetPropertyAccess) < CodeFixHelpers.CountCommentsAndDirectives(objectCreation))
+        {
+            return;
+        }
+
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: $"Use '{declaringTypeName}.{resetPropertyName}' instead",
-                createChangedDocument: c => ReplaceWithResetPropertyAsync(
-                    context.Document, objectCreation, typeName, declaringTypeName, declaringTypeFullName, resetPropertyName, c),
+                createChangedDocument: _ => Task.FromResult(context.Document.WithSyntaxRoot(root.ReplaceNode(objectCreation, resetPropertyAccess))),
                 equivalenceKey: "UseResetProperty"),
             diagnostic);
     }
 
-    private static async Task<Document> ReplaceWithResetPropertyAsync(
-        Document document,
+    private static MemberAccessExpressionSyntax CreateResetPropertyAccess(
         BaseObjectCreationExpressionSyntax objectCreation,
         string typeName,
         string declaringTypeName,
         string declaringTypeFullName,
-        string resetPropertyName,
-        CancellationToken cancellationToken)
+        string resetPropertyName)
     {
-        SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
-
         // Create the replacement: DeclaringTypeName.ResetPropertyName. An explicit `new T()` whose
         // type also declares the reset property already names something that binds here, so reuse that
         // syntax as written (a qualified or aliased name stays as it was). Otherwise the receiver has
@@ -88,14 +89,10 @@ public class BiDiDriver014_ParameterlessConstructorWithResetPropertyCodeFixProvi
             resetPropertyReceiver,
             SyntaxFactory.IdentifierName(resetPropertyName));
 
-        // Preserve the trivia from the original expression
-        resetPropertyAccess = resetPropertyAccess
+        // Preserve the trivia from the original expression. The reset property returns the constructed type, so the
+        // declaration that receives it needs no change.
+        return resetPropertyAccess
             .WithLeadingTrivia(objectCreation.GetLeadingTrivia())
             .WithTrailingTrivia(objectCreation.GetTrailingTrivia());
-
-        // The reset property returns the constructed type, so the declaration that receives it needs no change.
-        SyntaxNode newRoot = root.ReplaceNode(objectCreation, resetPropertyAccess);
-
-        return document.WithSyntaxRoot(newRoot);
     }
 }
