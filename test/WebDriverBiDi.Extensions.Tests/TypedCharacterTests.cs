@@ -43,6 +43,9 @@ public class TypedCharacterTests
     [InlineData("a\r\nb", new[] { "a", Keys.Enter, "b" })]
     [InlineData("\r\n\r\n\n\r", new[] { Keys.Enter, Keys.Enter, Keys.Enter, Keys.Enter })]
     [InlineData("a\tb", new[] { "a", Keys.Tab, "b" })]
+    [InlineData("a\n" + MediumSkinTone, new[] { "a", Keys.Enter, MediumSkinTone })]
+    [InlineData("\t" + Joiner, new[] { Keys.Tab, Joiner })]
+    [InlineData("\r" + "\U000E0067", new[] { Keys.Enter, "\U000E0067" })]
     public void LineBreaksAndTabsAreTypedAsEnterAndTab(string text, string[] expected)
     {
         Assert.Equal(expected, GetTypedKeys(text));
