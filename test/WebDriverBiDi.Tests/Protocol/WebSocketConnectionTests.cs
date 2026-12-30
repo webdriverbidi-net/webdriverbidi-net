@@ -1218,7 +1218,6 @@ public class WebSocketConnectionTests : IAsyncDisposable
             $"Opening WebSocket connection to ws://127.0.0.1:{server.Port}",
             "WebSocket connection opened",
             "Closing WebSocket connection",
-            "Unexpected error during receive of data: The remote party closed the WebSocket connection without completing the close handshake.",
             "Ending processing loop in state Aborted",
             "Client state is Aborted",
             "WebSocket connection closed"
@@ -1241,32 +1240,48 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TestRemoteEndDroppingConnectionDuringLocalCloseIsNotReportedAsError()
+    {
+        await using Server server = this.CreateServer();
+        await server.StartAsync();
+
+        Exception? connectionError = null;
+        await using WebSocketConnection connection = new()
+        {
+            ShutdownTimeout = TestTimeouts.SafetyBound,
+        };
+        connection.OnConnectionError.AddObserver(e => connectionError = e.Exception);
+
+        await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
+        this.WaitForServerToRegisterConnection();
+        server.IgnoreCloseConnectionRequest(this.connectionId, true);
+
+        // The stop waits for the receive loop, so an error would have been reported by the time it returns.
+        await connection.StopAsync(TestContext.Current.CancellationToken);
+
+        Assert.Null(connectionError);
+    }
+
+    [Fact]
     public async Task TestConnectionRaisesErrorEventOnWebSocketException()
     {
         await using Server server = this.CreateServer();
         await server.StartAsync();
 
-        ConnectionErrorEventArgs? receivedErrorArgs = null;
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using WebSocketConnection connection = new()
+        WebSocketException readFailure = new("Simulated read failure");
+        TaskCompletionSource<ConnectionErrorEventArgs> errorTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using TestWebSocketConnection connection = new()
         {
-            ShutdownTimeout = TestTimeouts.SafetyBound,
+            BypassStart = false,
+            BypassStop = false,
+            ReceiveHandler = (buffer, cancellationToken, callCount) => Task.FromException<WebSocketReceiveResult>(readFailure),
         };
-        connection.OnConnectionError.AddObserver(e =>
-        {
-            receivedErrorArgs = e;
-            taskCompletionSource.TrySetResult();
-            return Task.CompletedTask;
-        });
+        connection.OnConnectionError.AddObserver(e => errorTaskCompletionSource.TrySetResult(e with { }));
 
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
-        this.WaitForServerToRegisterConnection();
-        server.IgnoreCloseConnectionRequest(this.connectionId, true);
-        await connection.StopAsync(TestContext.Current.CancellationToken);
 
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-        Assert.NotNull(receivedErrorArgs);
-        Assert.IsType<WebSocketException>(receivedErrorArgs.Exception);
+        ConnectionErrorEventArgs errorArgs = await errorTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.Same(readFailure, errorArgs.Exception);
     }
 
     [Fact]
