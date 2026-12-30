@@ -141,7 +141,7 @@ public static class Registrar
 // Command Parameters
 public class WaitForElementCommandParameters : CommandParameters<EvaluateResult>
 {
-    public override string MethodName => "script.evaluate";  // Use existing protocol command
+    public override string MethodName => "script.callFunction";  // Use existing protocol command
 
     public WaitForElementCommandParameters(string contextId, string selector, int timeoutMs)
     {
@@ -149,11 +149,12 @@ public class WaitForElementCommandParameters : CommandParameters<EvaluateResult>
         this.Selector = selector;
         this.TimeoutMs = timeoutMs;
 
-        // Build JavaScript that waits for element
-        this.Expression = $$"""
-            new Promise((resolve) => {
+        // A function that waits for the element. The selector and the timeout are passed as arguments:
+        // pasted into the script, a selector containing a quote would break it.
+        this.FunctionDeclaration = """
+            (selector, timeoutMs) => new Promise((resolve) => {
                 const checkElement = () => {
-                    const element = document.querySelector('{{selector}}');
+                    const element = document.querySelector(selector);
                     if (element) {
                         resolve({ found: true, tagName: element.tagName });
                     } else {
@@ -161,16 +162,20 @@ public class WaitForElementCommandParameters : CommandParameters<EvaluateResult>
                     }
                 };
                 checkElement();
-                setTimeout(() => resolve({ found: false }), {{timeoutMs}});
+                setTimeout(() => resolve({ found: false }), timeoutMs);
             })
             """;
+        this.Arguments = [LocalValue.String(selector), LocalValue.Number(timeoutMs)];
 
         this.Target = new ContextTarget(contextId);
         this.AwaitPromise = true;
     }
 
-    [JsonPropertyName("expression")]
-    public string Expression { get; }
+    [JsonPropertyName("functionDeclaration")]
+    public string FunctionDeclaration { get; }
+
+    [JsonPropertyName("arguments")]
+    public List<LocalValue> Arguments { get; }
 
     [JsonPropertyName("target")]
     public ContextTarget Target { get; }
@@ -235,10 +240,11 @@ public class PageUtilitiesModule : Module
 
     public async Task<string?> GetElementTextAsync(string contextId, string selector)
     {
-        EvaluateCommandParameters parameters = new EvaluateCommandParameters(
-            $"document.querySelector('{selector}')?.textContent",
-            new ContextTarget(contextId),
-            true);
+        CallFunctionCommandParameters parameters = new CallFunctionCommandParameters(
+            "(selector) => document.querySelector(selector)?.textContent",
+            true,
+            new ContextTarget(contextId));
+        parameters.Arguments.Add(LocalValue.String(selector));
 
         EvaluateResult result = await this.Driver.ExecuteCommandAsync<EvaluateResult>(parameters);
 
@@ -253,21 +259,22 @@ public class PageUtilitiesModule : Module
 
     public async Task<bool> IsElementVisibleAsync(string contextId, string selector)
     {
-        string script = $$"""
-            (() => {
-                const element = document.querySelector('{{selector}}');
+        string function = """
+            (selector) => {
+                const element = document.querySelector(selector);
                 if (!element) return false;
                 const style = window.getComputedStyle(element);
                 return style.display !== 'none' && 
                         style.visibility !== 'hidden' && 
                         element.offsetParent !== null;
-            })()
+            }
             """;
 
-        EvaluateCommandParameters parameters = new EvaluateCommandParameters(
-            script,
-            new ContextTarget(contextId),
-            true);
+        CallFunctionCommandParameters parameters = new CallFunctionCommandParameters(
+            function,
+            true,
+            new ContextTarget(contextId));
+        parameters.Arguments.Add(LocalValue.String(selector));
 
         EvaluateResult result = await this.Driver.ExecuteCommandAsync<EvaluateResult>(parameters);
 
@@ -454,34 +461,38 @@ public class TestUtilitiesModule : Module
 
     public async Task HighlightElementAsync(string contextId, string selector)
     {
-        string script = $$"""
-            (() => {
-                const element = document.querySelector('{{selector}}');
+        string function = """
+            (selector) => {
+                const element = document.querySelector(selector);
                 if (element) {
                     element.style.border = '3px solid red';
                     element.style.backgroundColor = 'yellow';
                     return true;
                 }
                 return false;
-            })()
+            }
             """;
 
-        await this.Driver.ExecuteCommandAsync<EvaluateResult>(
-            new EvaluateCommandParameters(script, new ContextTarget(contextId), false));
+        CallFunctionCommandParameters parameters =
+            new CallFunctionCommandParameters(function, false, new ContextTarget(contextId));
+        parameters.Arguments.Add(LocalValue.String(selector));
+        await this.Driver.ExecuteCommandAsync<EvaluateResult>(parameters);
     }
 
     public async Task InjectCSSAsync(string contextId, string css)
     {
-        string script = $$"""
-            (() => {
+        string function = """
+            (css) => {
                 const style = document.createElement('style');
-                style.textContent = `{{css}}`;
+                style.textContent = css;
                 document.head.appendChild(style);
-            })()
+            }
             """;
 
-        await this.Driver.ExecuteCommandAsync<EvaluateResult>(
-            new EvaluateCommandParameters(script, new ContextTarget(contextId), false));
+        CallFunctionCommandParameters parameters =
+            new CallFunctionCommandParameters(function, false, new ContextTarget(contextId));
+        parameters.Arguments.Add(LocalValue.String(css));
+        await this.Driver.ExecuteCommandAsync<EvaluateResult>(parameters);
     }
 }
 #endregion
@@ -599,10 +610,11 @@ public class Waiter
     {
         try
         {
-            EvaluateCommandParameters parameters = new EvaluateCommandParameters(
-                $"document.querySelector('{selector}')?.textContent",
-                new ContextTarget(contextId),
-                true);
+            CallFunctionCommandParameters parameters = new CallFunctionCommandParameters(
+                "(selector) => document.querySelector(selector)?.textContent",
+                true,
+                new ContextTarget(contextId));
+            parameters.Arguments.Add(LocalValue.String(selector));
 
             EvaluateResult result = await this.Driver.ExecuteCommandAsync<EvaluateResult>(parameters);
 
