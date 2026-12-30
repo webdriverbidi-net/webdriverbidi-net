@@ -47,8 +47,7 @@ public class BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider : Co
             return;
         }
 
-
         SemanticModel semanticModel = (await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
-        CodeFixHelpers.RegisterAddObserverHandlerFix(context, diagnostic, semanticModel, addObserverInvocation);
+        await CodeFixHelpers.RegisterAddObserverHandlerFixAsync(context, diagnostic, semanticModel, addObserverInvocation).ConfigureAwait(false);
     }
 }

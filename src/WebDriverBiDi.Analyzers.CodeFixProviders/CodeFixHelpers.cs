@@ -107,6 +107,7 @@ internal static class CodeFixHelpers
     /// <param name="diagnostic">The diagnostic being fixed.</param>
     /// <param name="semanticModel">The semantic model for the document.</param>
     /// <param name="invocation">The AddObserver invocation whose handler is the lambda holding the diagnostic.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     /// <remarks>
     /// <c>RunHandlerAsynchronously</c> only moves the handler's returned <c>Task</c> off the
     /// dispatching thread; it does not offload the code that runs before the handler returns.
@@ -125,7 +126,7 @@ internal static class CodeFixHelpers
     /// No fix is offered for a handler passed as a method group, because the method declaration
     /// itself would have to change; <see cref="FindEnclosingAddObserver"/> finds no invocation for one.
     /// </remarks>
-    internal static void RegisterAddObserverHandlerFix(
+    internal static async Task RegisterAddObserverHandlerFixAsync(
         CodeFixContext context,
         Diagnostic diagnostic,
         SemanticModel semanticModel,
@@ -162,17 +163,15 @@ internal static class CodeFixHelpers
             return;
         }
 
-        // A returned task becomes an await, which a lock body cannot hold (CS1996).
-        if (convertToAsync
-            && lambda.Block is { } body
-            && body.DescendantNodes(node => node is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
-                .OfType<ReturnStatementSyntax>()
-                .Any(returnStatement => returnStatement.Ancestors().TakeWhile(ancestor => ancestor != body).Any(ancestor => ancestor is LockStatementSyntax)))
+        if ((convertToAsync || awaitYieldFirst) && CountCommentsAndDirectives(RewriteLambda(lambda, convertToAsync, SyntaxFactory.LineFeed, string.Empty)) < CountCommentsAndDirectives(lambda))
         {
             return;
         }
 
-        if ((convertToAsync || awaitYieldFirst) && CountCommentsAndDirectives(RewriteLambda(lambda, convertToAsync, SyntaxFactory.LineFeed, string.Empty)) < CountCommentsAndDirectives(lambda))
+        // A returned task becomes an await, which a lock body cannot hold (CS1996), and which cannot await a returned
+        // null (CS4001) or default (CS8716).
+        Document fixedDocument = await ApplyHandlerFixAsync(context.Document, invocation, convertToAsync, awaitYieldFirst, optionPresent, context.CancellationToken).ConfigureAwait(false);
+        if (await IntroducesCompileErrorsAsync(semanticModel, fixedDocument, context.CancellationToken).ConfigureAwait(false))
         {
             return;
         }
@@ -186,7 +185,7 @@ internal static class CodeFixHelpers
         context.RegisterCodeFix(
             CodeAction.Create(
                 title,
-                createChangedDocument: cancellationToken => ApplyHandlerFixAsync(context.Document, invocation, convertToAsync, awaitYieldFirst, optionPresent, cancellationToken),
+                createChangedDocument: _ => Task.FromResult(fixedDocument),
                 equivalenceKey: title),
             diagnostic);
     }
@@ -341,7 +340,7 @@ internal static class CodeFixHelpers
             string braceIndentation = lambdaLineIndentation;
             string statementIndentation = braceIndentation + "    ";
             BlockSyntax expressionBlock = CreateBlock(
-                [CreateYieldStatement(), CreateAwaitStatement(expressionBody)],
+                [CreateYieldStatement(), expressionBody is ThrowExpressionSyntax throwExpression ? CreateThrowStatement(throwExpression) : CreateAwaitStatement(expressionBody)],
                 braceIndentation,
                 statementIndentation,
                 endOfLine);
@@ -403,7 +402,7 @@ internal static class CodeFixHelpers
             // Task.Yield() and then evaluates the expression as a statement. The lambda is already async, so the
             // expression is kept as written rather than awaited again.
             BlockSyntax expressionBlock = CreateBlock(
-                [CreateYieldStatement(), SyntaxFactory.ExpressionStatement(expressionBody.WithoutTrivia())],
+                [CreateYieldStatement(), expressionBody is ThrowExpressionSyntax throwExpression ? CreateThrowStatement(throwExpression) : SyntaxFactory.ExpressionStatement(expressionBody.WithoutTrivia())],
                 lambdaLineIndentation,
                 lambdaLineIndentation + "    ",
                 endOfLine);
@@ -972,6 +971,13 @@ internal static class CodeFixHelpers
         return CreateAwaitStatement(
             SyntaxFactory.InvocationExpression(
                 SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, taskType, SyntaxFactory.IdentifierName("Yield"))));
+    }
+
+    // A throw expression cannot be a statement of its own (CS8115).
+    private static ThrowStatementSyntax CreateThrowStatement(ThrowExpressionSyntax throwExpression)
+    {
+        return SyntaxFactory.ThrowStatement(throwExpression.Expression.WithoutTrivia())
+            .WithThrowKeyword(SyntaxFactory.Token(SyntaxKind.ThrowKeyword).WithTrailingTrivia(SyntaxFactory.Space));
     }
 
     private static ExpressionStatementSyntax CreateAwaitStatement(ExpressionSyntax expression)
