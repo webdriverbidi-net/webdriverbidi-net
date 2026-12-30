@@ -756,6 +756,66 @@ public class BiDiDriver042AnalyzerTests
         await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("Payload", "an event payload type"));
     }
 
+    /// <summary>
+    /// Tests that the type of a field the serializer can write needs no attribute of its own.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AotEnabled_TypesReachedThroughFields_ReportsOnlyThoseNotSerialized()
+    {
+        string testCode = """
+            using System;
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class PublicPart { }
+
+            public class IncludedPart { }
+
+            public class {|#0:PrivatePart|} { }
+
+            public class {|#1:StaticPart|} { }
+
+            public class Payload
+            {
+                public static StaticPart Shared = new();
+
+                public PublicPart Part = new();
+
+                [JsonInclude]
+                internal IncludedPart Included = new();
+
+                [NonSerialized]
+                private PrivatePart hidden = new();
+            }
+
+            [JsonSourceGenerationOptions(IncludeFields = true)]
+            [JsonSerializable(typeof(Payload))]
+            public abstract partial class CustomContext : JsonSerializerContext
+            {
+                protected CustomContext()
+                    : base(null)
+                {
+                }
+            }
+
+            public class Registrar
+            {
+                public void Register(BiDiDriver driver)
+                {
+                    driver.RegisterEvent<Payload>("custom.payload", info => Task.CompletedTask);
+                    driver.RegisterEvent<PublicPart>("custom.public", info => Task.CompletedTask);
+                    driver.RegisterEvent<IncludedPart>("custom.included", info => Task.CompletedTask);
+                    driver.RegisterEvent<PrivatePart>("custom.private", info => Task.CompletedTask);
+                    driver.RegisterEvent<StaticPart>("custom.static", info => Task.CompletedTask);
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("PrivatePart", "an event payload type"), Expect("StaticPart", "an event payload type", 1));
+    }
+
     private static string CreatePayloadSource(string statement)
     {
         return $$"""
