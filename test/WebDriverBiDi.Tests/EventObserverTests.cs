@@ -943,6 +943,70 @@ public class EventObserverTests
         Assert.All(reportedErrors, errorInfo => Assert.Equal(observer.Id, errorInfo.ObserverId));
     }
 
+    [Theory]
+    [InlineData("fault,fault", "fault 0", new[] { "fault 1" })]
+    [InlineData("cancel,cancel", "cancel 0", new[] { "cancel 1" })]
+    [InlineData("cancel,fault,fault", "fault 1", new[] { "cancel 0", "fault 2" })]
+    [InlineData("fault,cancel,success,fault", "fault 0", new[] { "cancel 1", "fault 3" })]
+    public async Task TestWaitForCapturedTasksCompleteAsyncThrowsFirstFailureInArrivalOrderWhenHandlersFinishInReverse(string outcomes, string expectedThrown, string[] expectedReported)
+    {
+        // The handlers finish while the wait is in progress, the last to arrive first, so the first to fail is not the
+        // one the method throws. Each cancellation has a token of its own, to tell them apart.
+        string[] outcomeNames = outcomes.Split(',');
+        TaskCompletionSource[] handlers = [.. outcomeNames.Select(_ => new TaskCompletionSource())];
+        CancellationTokenSource[] cancellationTokenSources = [.. outcomeNames.Select(_ => new CancellationTokenSource())];
+        string Describe(Exception exception) => exception is OperationCanceledException canceled
+            ? $"cancel {Array.FindIndex(cancellationTokenSources, source => source.Token == canceled.CancellationToken)}"
+            : exception.Message;
+
+        ConcurrentQueue<string> reportedErrors = [];
+        TaskCompletionSource allReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebDriverBiDiEventSource testEventSource = new();
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reportedErrors.Enqueue(Describe(errorInfo.Exception));
+            if (reportedErrors.Count == expectedReported.Length)
+            {
+                allReported.TrySetResult();
+            }
+
+            return Task.CompletedTask;
+        });
+
+        int invocationCount = -1;
+        using EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+            _ => handlers[Interlocked.Increment(ref invocationCount)].Task,
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+        for (int i = 0; i < handlers.Length; i++)
+        {
+            await testEventSource.RaiseTestEventAsync($"event {i}");
+        }
+
+        Task<bool> waitTask = observer.WaitForCapturedTasksCompleteAsync((uint)handlers.Length, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        for (int i = handlers.Length - 1; i >= 0; i--)
+        {
+            switch (outcomeNames[i])
+            {
+                case "fault":
+                    handlers[i].SetException(new WebDriverBiDiException($"fault {i}"));
+                    break;
+                case "cancel":
+                    handlers[i].SetCanceled(cancellationTokenSources[i].Token);
+                    break;
+                default:
+                    handlers[i].SetResult();
+                    break;
+            }
+        }
+
+        Exception thrown = await Assert.ThrowsAnyAsync<Exception>(async () => await waitTask);
+        await allReported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expectedThrown, Describe(thrown));
+        Assert.Equal(expectedReported, reportedErrors);
+    }
+
     [Fact]
     public async Task TestWaitForCapturedTasksAsyncWithZeroTimeoutReturnsTasksAlreadyCaptured()
     {
