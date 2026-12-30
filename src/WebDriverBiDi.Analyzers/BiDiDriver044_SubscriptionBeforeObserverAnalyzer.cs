@@ -201,14 +201,13 @@ public class BiDiDriver044_SubscriptionBeforeObserverAnalyzer : DiagnosticAnalyz
     /// <param name="context">The analysis context.</param>
     /// <param name="remote">The remote subscription.</param>
     /// <param name="local">The local subscription written after it.</param>
-    /// <returns><see langword="true"/> if the variable is assigned between the calls; otherwise <see langword="false"/>.</returns>
+    /// <returns><see langword="true"/> if the variable may be given a value between the calls; otherwise <see langword="false"/>.</returns>
     private static bool IsReboundBetween(SyntaxNodeAnalysisContext context, RemoteSubscription remote, LocalSubscription local)
     {
         return AnalyzerSymbolHelpers.GetBodyDescendantNodes(context.Node)
-            .OfType<AssignmentExpressionSyntax>()
-            .Any(assignment => assignment.SpanStart > remote.Invocation.SpanStart
-                && assignment.SpanStart < local.Subscription.Invocation.SpanStart
-                && SymbolEqualityComparer.Default.Equals(context.SemanticModel.GetSymbolInfo(assignment.Left).Symbol, remote.Driver));
+            .Any(node => node.SpanStart > remote.Invocation.SpanStart
+                && node.SpanStart < local.Subscription.Invocation.SpanStart
+                && AnalyzerSymbolHelpers.MayRebind(node, remote.Driver, context.SemanticModel));
     }
 
     /// <summary>

@@ -280,7 +280,8 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
             return true;
         }
 
-        if (value.IsKind(SyntaxKind.NullLiteralExpression))
+        // null, null!, (object?)null and default alike.
+        if (context.SemanticModel.GetConstantValue(AnalyzerSymbolHelpers.Unwrap(value)) is { HasValue: true, Value: null })
         {
             return false;
         }

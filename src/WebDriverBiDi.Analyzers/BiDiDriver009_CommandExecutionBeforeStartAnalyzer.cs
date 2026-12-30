@@ -126,7 +126,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             }
 
             ITypeSymbol? typeInfo = semanticModel.GetTypeInfo(variable.Initializer.Value).Type;
-            if (AnalyzerSymbolHelpers.IsCommandExecutorType(typeInfo) && !escapedVariables.Value.Contains(semanticModel.GetDeclaredSymbol(variable)) && !tracker.ContainsGoto)
+            if (AnalyzerSymbolHelpers.IsCommandExecutorType(typeInfo) && !AnalyzerSymbolHelpers.MayStartItself(typeInfo) && !escapedVariables.Value.Contains(semanticModel.GetDeclaredSymbol(variable)) && !tracker.ContainsGoto)
             {
                 driverStartedStatus[variable.Identifier.ValueText] = false;
             }
@@ -191,8 +191,11 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             return;
         }
 
-        // A driver handed a Transport is started by connecting that transport, which this walk never sees.
-        if (assignment.Right is BaseObjectCreationExpressionSyntax && !AnalyzerSymbolHelpers.IsDriverConstructedFromTransport(semanticModel, assignment.Right))
+        // A driver handed a Transport is started by connecting that transport, which this walk never sees, and a
+        // consumer's own driver type may start itself.
+        if (assignment.Right is BaseObjectCreationExpressionSyntax
+            && !AnalyzerSymbolHelpers.IsDriverConstructedFromTransport(semanticModel, assignment.Right)
+            && !AnalyzerSymbolHelpers.MayStartItself(semanticModel.GetTypeInfo(assignment.Right).Type))
         {
             driverStartedStatus[identifier.Identifier.ValueText] = false;
             return;

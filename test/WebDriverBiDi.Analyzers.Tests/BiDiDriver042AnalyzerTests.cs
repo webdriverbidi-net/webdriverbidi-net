@@ -660,4 +660,75 @@ public class BiDiDriver042AnalyzerTests
             Expect("UnnamedParameters", "a command parameters type"),
             Expect("UnreachedParameters", "a command parameters type", 1));
     }
+
+    /// <summary>
+    /// Tests that an event payload type is judged only when an attribute could name it, and only when the library's
+    /// own registration method reads it.
+    /// </summary>
+    /// <param name="payloadType">The payload type argument.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("Envelope<T>")]
+    [InlineData("Envelope<T[]>")]
+    [InlineData("Envelope<Envelope<T>>")]
+    [InlineData("Payload")]
+    public async Task AotEnabled_OpenPayloadType_NoDiagnostic(string payloadType)
+    {
+        await VerifyAsync(CreatePayloadSource($"driver.RegisterEvent<{payloadType}>(\"custom.event\", info => Task.CompletedTask);"), "is_global = true\nbuild_property.EnableAotAnalyzer = true\n");
+    }
+
+    /// <summary>
+    /// Tests that a payload type passed to a consumer's own method, which only shares the library method's name, is
+    /// not judged.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AotEnabled_PayloadOfConsumersOwnOverload_NoDiagnostic()
+    {
+        await VerifyAsync(CreatePayloadSource("driver.RegisterEvent<Envelope<int[]>>(1);"), "is_global = true\nbuild_property.EnableAotAnalyzer = true\n");
+    }
+
+    /// <summary>
+    /// Tests that a constructed generic payload type, which an attribute can name, is reported.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AotEnabled_ConstructedPayloadType_ReportsWarning()
+    {
+        await VerifyAsync(
+            CreatePayloadSource("driver.RegisterEvent<Envelope<int[]>>(\"custom.event\", info => Task.CompletedTask);"),
+            "is_global = true\nbuild_property.EnableAotAnalyzer = true\n",
+            Expect("Envelope<int[]>", "an event payload type"));
+    }
+
+    private static string CreatePayloadSource(string statement)
+    {
+        return $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class {|#0:Envelope|}<T>
+            {
+            }
+
+            public class CustomDriver : BiDiDriver
+            {
+                public void RegisterEvent<T>(int number)
+                {
+                }
+            }
+
+            public class Registrar<T>
+            {
+                public void Register(CustomDriver driver)
+                {
+                    {{statement}}
+                }
+
+                public class Payload
+                {
+                }
+            }
+            """;
+    }
 }

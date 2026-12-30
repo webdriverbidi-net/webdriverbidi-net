@@ -215,7 +215,7 @@ internal static class EventSubscriptionReader
     /// <summary>
     /// Determines whether an invocation sends a subscription: <c>Session.SubscribeAsync</c>, whose
     /// argument can only be subscription parameters, or the driver's <c>ExecuteCommandAsync</c> given a
-    /// <c>SubscribeCommandParameters</c> argument.
+    /// <c>SubscribeCommandParameters</c> argument or asked for a <c>SubscribeCommandResult</c>.
     /// </summary>
     /// <param name="context">The analysis context.</param>
     /// <param name="memberName">The invoked member's name, already known to be one of the two.</param>
@@ -229,12 +229,12 @@ internal static class EventSubscriptionReader
             return IsSessionModule(methodSymbol.ContainingType);
         }
 
-        // ExecuteCommandAsync sends whatever parameters it is given, so only the argument's type says
-        // whether this call is a subscription. The library's own type is required, as for the session
-        // module, so a user's type of the same name is not mistaken for it.
+        // ExecuteCommandAsync sends whatever parameters it is given, so only the argument's type, or, for an argument
+        // typed as a base class, the result the call asks for, says whether this call is a subscription. The library's
+        // own types are required, as for the session module, so a user's type of the same name is not mistaken for one.
         return AnalyzerSymbolHelpers.IsCommandExecutorType(methodSymbol.ContainingType)
-            && context.SemanticModel.GetTypeInfo(parametersArgument).Type is INamedTypeSymbol { Name: "SubscribeCommandParameters" } parametersType
-            && AnalyzerSymbolHelpers.IsInWebDriverBiDiNamespace(parametersType);
+            && (AnalyzerSymbolHelpers.IsLibraryTypeNamed(context.SemanticModel.GetTypeInfo(parametersArgument).Type, "SubscribeCommandParameters")
+                || methodSymbol.TypeArguments.Any(resultType => AnalyzerSymbolHelpers.IsLibraryTypeNamed(resultType, "SubscribeCommandResult")));
     }
 
     /// <summary>

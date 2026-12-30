@@ -4401,4 +4401,35 @@ public class BiDiDriver005AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a subscription sent with parameters typed as their base class makes the set of subscribed events
+    /// unknowable.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("CommandParameters<SubscribeCommandResult> parameters = new SubscribeCommandParameters(\"log.entryAdded\"); await driver.ExecuteCommandAsync(parameters);")]
+    [InlineData("CommandParameters parameters = new SubscribeCommandParameters(\"log.entryAdded\"); await driver.ExecuteCommandAsync<SubscribeCommandResult>(parameters);")]
+    public async Task EventSubscribedThroughBaseTypedParameters_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task TestMethod()
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    await driver.StartAsync("ws://localhost:9222");
+                    driver.Log.OnEntryAdded.AddObserver(e => { });
+                    {{statement}}
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode);
+    }
 }

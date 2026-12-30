@@ -215,10 +215,12 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer : DiagnosticA
 
         // A call made through a null-conditional receiver (driver?.BrowsingContext.NavigateAsync(p))
         // is the WhenNotNull part of a conditional access; the value that is kept or discarded is
-        // that of the conditional access as a whole.
-        if (parent is IConditionalAccessOperation)
+        // that of the conditional access as a whole. A call that is the receiver instead
+        // (driver.StopAsync()?.Wait()) hands its task to that part, as a chained member call does.
+        if (parent is IConditionalAccessOperation conditionalAccess)
         {
-            return IsResultDiscarded(parent);
+            return (operation == conditionalAccess.WhenNotNull || YieldsAwaitable(conditionalAccess.WhenNotNull))
+                && IsResultDiscarded(parent);
         }
 
         // Follow a chained member call only when it still yields an awaitable wrapper of the
@@ -227,15 +229,20 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer : DiagnosticA
         // itself discarded. A chained call that consumes the task — such as the void-returning
         // .Wait(), which blocks until completion and propagates exceptions — is not
         // fire-and-forget and must end the chain without a diagnostic.
-        if (parent is IInvocationOperation parentInvocation)
+        if (parent is IInvocationOperation)
         {
-            return parentInvocation.TargetMethod.ReturnType.Name is "Task" or "ValueTask" or "ConfiguredTaskAwaitable" or "ConfiguredValueTaskAwaitable"
-                && IsResultDiscarded(parent);
+            return YieldsAwaitable(parent) && IsResultDiscarded(parent);
         }
 
         // The result is discarded when the (outer) expression stands alone as a statement. Every other
         // context — await, assignment, argument, array/collection element, conditional, return —
         // consumes the value.
         return parent is IExpressionStatementOperation;
+    }
+
+    private static bool YieldsAwaitable(IOperation operation)
+    {
+        return operation is IInvocationOperation invocation
+            && invocation.TargetMethod.ReturnType.Name is "Task" or "ValueTask" or "ConfiguredTaskAwaitable" or "ConfiguredValueTaskAwaitable";
     }
 }

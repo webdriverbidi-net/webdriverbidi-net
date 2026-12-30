@@ -116,6 +116,10 @@ public class BiDiDriver044AnalyzerTests
     [InlineData("await holder.field.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); driver.Log.OnEntryAdded.AddObserver(e => { });")]
     [InlineData("await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); var observers = from each in new[] { driver } select each.Log.OnEntryAdded.AddObserver(e => { });")]
     [InlineData("await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); driver = other; driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); (driver, _) = (other, 1); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); Replace(ref driver); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); Replace(ref driver!); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); ref BiDiDriver alias = ref driver; alias = other; driver.Log.OnEntryAdded.AddObserver(e => { });")]
     [InlineData("await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); driver.Log.OnEntryAdded.ToString();")]
     public async Task OrderNotProvablyWrong_NoDiagnostic(string statements)
     {
@@ -210,6 +214,8 @@ public class BiDiDriver044AnalyzerTests
                     public BiDiDriver Property { get; } = new BiDiDriver();
 
                     public static BiDiDriver Create() => new BiDiDriver();
+
+                    public static void Replace(ref BiDiDriver driver) => driver = Create();
 
                     public async Task TestMethod(BiDiDriver driver, BiDiDriver other, TestClass holder, bool flag, int which, string eventName)
                     {

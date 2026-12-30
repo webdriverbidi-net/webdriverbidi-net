@@ -223,17 +223,24 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
     private static void CollectEventPayloadType(IInvocationOperation invocation, Compilation compilation, ConcurrentDictionary<INamedTypeSymbol, string> requiredTypes)
     {
         // The first type argument is the payload the transport deserializes: the event args type itself, or the data
-        // a converter turns into event args. Every library method of these names is generic, but a consumer's own
-        // overload on a derived driver or module host need not be, and has no payload to judge.
+        // a converter turns into event args. Every library method of these names is generic. A consumer's own overload
+        // on a derived driver or module host is not judged, and neither is a type no attribute can name (Envelope<T>).
         IMethodSymbol method = invocation.TargetMethod;
         if (EventRegistrationMethodNames.Contains(method.Name)
-            && method.TypeArguments.Length > 0
-            && (AnalyzerSymbolHelpers.IsLibraryTypeNamed(method.ContainingType, "Module") || AnalyzerSymbolHelpers.HasTypeOrBaseOrInterface(method.ContainingType, "IBiDiModuleHost"))
+            && AnalyzerSymbolHelpers.IsLibraryOperation(method)
             && method.TypeArguments[0] is INamedTypeSymbol payloadType
-            && IsDeclaredIn(payloadType, compilation))
+            && IsDeclaredIn(payloadType, compilation)
+            && !ContainsTypeParameter(payloadType))
         {
             requiredTypes.TryAdd(payloadType, "an event payload type");
         }
+    }
+
+    private static bool ContainsTypeParameter(ITypeSymbol type)
+    {
+        return type is ITypeParameterSymbol
+            || (type is IArrayTypeSymbol array && ContainsTypeParameter(array.ElementType))
+            || (type is INamedTypeSymbol named && (named.TypeArguments.Any(ContainsTypeParameter) || (named.ContainingType is not null && ContainsTypeParameter(named.ContainingType))));
     }
 
     private static bool DerivesFrom(INamedTypeSymbol type, INamedTypeSymbol baseType)
