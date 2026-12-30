@@ -476,20 +476,6 @@ public class BrowsingContextModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnContextCreated.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("default", e.UserContextId);
-            Assert.Equal("openerContext", e.OriginalOpenerId);
-            Assert.Equal("https://example.com", e.Url);
-            Assert.NotNull(e.Children);
-            Assert.Empty(e.Children);
-            Assert.Null(e.ParentId);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = """
                            {
                              "type": "event",
@@ -505,8 +491,15 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        ContextCreatedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnContextCreated, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("default", eventArgs.UserContextId);
+        Assert.Equal("openerContext", eventArgs.OriginalOpenerId);
+        Assert.Equal("https://example.com", eventArgs.Url);
+        Assert.NotNull(eventArgs.Children);
+        Assert.Empty(eventArgs.Children);
+        Assert.Null(eventArgs.ParentId);
     }
 
     [Fact]
@@ -518,19 +511,6 @@ public class BrowsingContextModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnContextCreated.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("default", e.UserContextId);
-            Assert.Equal("openerContext", e.OriginalOpenerId);
-            Assert.Equal("https://example.com", e.Url);
-            Assert.Null(e.Children);
-            Assert.Null(e.ParentId);
-
-            taskCompletionSource.TrySetResult();
-        });
 
         string eventJson = """
                            {
@@ -547,8 +527,14 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        ContextCreatedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnContextCreated, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("default", eventArgs.UserContextId);
+        Assert.Equal("openerContext", eventArgs.OriginalOpenerId);
+        Assert.Equal("https://example.com", eventArgs.Url);
+        Assert.Null(eventArgs.Children);
+        Assert.Null(eventArgs.ParentId);
     }
 
     [Fact]
@@ -558,18 +544,6 @@ public class BrowsingContextModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnContextDestroyed.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("https://example.com", e.Url);
-            Assert.NotNull(e.Children);
-            Assert.Empty(e.Children);
-            Assert.Null(e.ParentId);
-
-            taskCompletionSource.TrySetResult();
-        });
 
         string eventJson = """
                            {
@@ -585,8 +559,13 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        ContextDestroyedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnContextDestroyed, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("https://example.com", eventArgs.Url);
+        Assert.NotNull(eventArgs.Children);
+        Assert.Empty(eventArgs.Children);
+        Assert.Null(eventArgs.ParentId);
     }
 
     [Fact]
@@ -597,19 +576,7 @@ public class BrowsingContextModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        module.OnDomContentLoaded.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("https://example.com", e.Url);
-            Assert.Equal("myNavigationId", e.NavigationId);
-            Assert.Equal((ulong)((ulong)(epochTimestamp)), e.EpochTimestamp);
-            Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), e.Timestamp);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = $$"""
                            {
                              "type": "event",
@@ -622,8 +589,13 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        NavigationEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnDomContentLoaded, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("https://example.com", eventArgs.Url);
+        Assert.Equal("myNavigationId", eventArgs.NavigationId);
+        Assert.Equal((ulong)((ulong)(epochTimestamp)), eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
     }
 
     [Fact]
@@ -634,21 +606,7 @@ public class BrowsingContextModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        module.OnDownloadWillBegin.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("https://example.com", e.Url);
-            Assert.Equal("myNavigationId", e.NavigationId);
-            Assert.Equal((ulong)((ulong)(epochTimestamp)), e.EpochTimestamp);
-            Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), e.Timestamp);
-            Assert.Equal("myDownloadId", e.DownloadId);
-            Assert.Equal("myFile.file", e.SuggestedFileName);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = $$"""
                            {
                              "type": "event",
@@ -663,8 +621,15 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        DownloadWillBeginEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnDownloadWillBegin, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("https://example.com", eventArgs.Url);
+        Assert.Equal("myNavigationId", eventArgs.NavigationId);
+        Assert.Equal((ulong)((ulong)(epochTimestamp)), eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
+        Assert.Equal("myDownloadId", eventArgs.DownloadId);
+        Assert.Equal("myFile.file", eventArgs.SuggestedFileName);
     }
 
     [Fact]
@@ -675,24 +640,7 @@ public class BrowsingContextModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        module.OnDownloadEnd.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("https://example.com", e.Url);
-            Assert.Equal("myNavigationId", e.NavigationId);
-            Assert.Equal((ulong)((ulong)(epochTimestamp)), e.EpochTimestamp);
-            Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), e.Timestamp);
-            Assert.Equal(DownloadEndStatus.Complete, e.Status);
-            Assert.Equal("myDownloadId", e.DownloadId);
-            DownloadCompleteEventArgs completeEventArgs = Assert.IsType<DownloadCompleteEventArgs>(e);
-            Assert.Equal("myFile.file", completeEventArgs.FilePath);
-            Assert.Empty(e.AdditionalData);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = $$"""
                            {
                              "type": "event",
@@ -708,8 +656,18 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        DownloadEndEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnDownloadEnd, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("https://example.com", eventArgs.Url);
+        Assert.Equal("myNavigationId", eventArgs.NavigationId);
+        Assert.Equal((ulong)((ulong)(epochTimestamp)), eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
+        Assert.Equal(DownloadEndStatus.Complete, eventArgs.Status);
+        Assert.Equal("myDownloadId", eventArgs.DownloadId);
+        DownloadCompleteEventArgs completeEventArgs = Assert.IsType<DownloadCompleteEventArgs>(eventArgs);
+        Assert.Equal("myFile.file", completeEventArgs.FilePath);
+        Assert.Empty(eventArgs.AdditionalData);
     }
 
     [Fact]
@@ -719,12 +677,6 @@ public class BrowsingContextModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
-
-        TaskCompletionSource<DownloadEndEventArgs> eventReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnDownloadEnd.AddObserver(e =>
-        {
-            eventReceived.TrySetResult(e);
-        });
 
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string eventJson = $$"""
@@ -741,8 +693,7 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        DownloadEndEventArgs eventArgs = await eventReceived.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        DownloadEndEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnDownloadEnd, eventJson, TestContext.Current.CancellationToken);
 
         Assert.IsType<DownloadCanceledEventArgs>(eventArgs);
         Assert.Equal(DownloadEndStatus.Canceled, eventArgs.Status);
@@ -762,12 +713,6 @@ public class BrowsingContextModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
-        TaskCompletionSource<DownloadEndEventArgs> eventReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnDownloadEnd.AddObserver(e =>
-        {
-            eventReceived.TrySetResult(e);
-        });
-
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string eventJson = $$"""
                            {
@@ -784,8 +729,7 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        DownloadEndEventArgs eventArgs = await eventReceived.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        DownloadEndEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnDownloadEnd, eventJson, TestContext.Current.CancellationToken);
 
         Assert.IsType<DownloadCanceledEventArgs>(eventArgs);
         Assert.Single(eventArgs.AdditionalData);
@@ -800,19 +744,7 @@ public class BrowsingContextModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        module.OnFragmentNavigated.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("https://example.com", e.Url);
-            Assert.Equal("myNavigationId", e.NavigationId);
-            Assert.Equal((ulong)((ulong)(epochTimestamp)), e.EpochTimestamp);
-            Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), e.Timestamp);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = $$"""
                            {
                              "type": "event",
@@ -825,8 +757,13 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        NavigationEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnFragmentNavigated, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("https://example.com", eventArgs.Url);
+        Assert.Equal("myNavigationId", eventArgs.NavigationId);
+        Assert.Equal((ulong)((ulong)(epochTimestamp)), eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
     }
 
     [Fact]
@@ -837,19 +774,7 @@ public class BrowsingContextModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        module.OnLoad.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("https://example.com", e.Url);
-            Assert.Equal("myNavigationId", e.NavigationId);
-            Assert.Equal((ulong)((ulong)(epochTimestamp)), e.EpochTimestamp);
-            Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), e.Timestamp);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = $$"""
                            {
                              "type": "event",
@@ -862,8 +787,13 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        NavigationEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnLoad, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("https://example.com", eventArgs.Url);
+        Assert.Equal("myNavigationId", eventArgs.NavigationId);
+        Assert.Equal((ulong)((ulong)(epochTimestamp)), eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
     }
 
     [Fact]
@@ -874,19 +804,7 @@ public class BrowsingContextModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        module.OnNavigationAborted.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("https://example.com", e.Url);
-            Assert.Equal("myNavigationId", e.NavigationId);
-            Assert.Equal((ulong)((ulong)(epochTimestamp)), e.EpochTimestamp);
-            Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), e.Timestamp);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = $$"""
                            {
                              "type": "event",
@@ -899,8 +817,13 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        NavigationEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnNavigationAborted, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("https://example.com", eventArgs.Url);
+        Assert.Equal("myNavigationId", eventArgs.NavigationId);
+        Assert.Equal((ulong)((ulong)(epochTimestamp)), eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
     }
 
     [Fact]
@@ -911,19 +834,7 @@ public class BrowsingContextModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        module.OnNavigationCommitted.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("https://example.com", e.Url);
-            Assert.Equal("myNavigationId", e.NavigationId);
-            Assert.Equal((ulong)((ulong)(epochTimestamp)), e.EpochTimestamp);
-            Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), e.Timestamp);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = $$"""
                            {
                              "type": "event",
@@ -936,8 +847,13 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        NavigationEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnNavigationCommitted, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("https://example.com", eventArgs.Url);
+        Assert.Equal("myNavigationId", eventArgs.NavigationId);
+        Assert.Equal((ulong)((ulong)(epochTimestamp)), eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
     }
 
     [Fact]
@@ -948,19 +864,7 @@ public class BrowsingContextModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        module.OnNavigationFailed.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("https://example.com", e.Url);
-            Assert.Equal("myNavigationId", e.NavigationId);
-            Assert.Equal((ulong)((ulong)(epochTimestamp)), e.EpochTimestamp);
-            Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), e.Timestamp);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = $$"""
                            {
                              "type": "event",
@@ -973,8 +877,13 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        NavigationEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnNavigationFailed, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("https://example.com", eventArgs.Url);
+        Assert.Equal("myNavigationId", eventArgs.NavigationId);
+        Assert.Equal((ulong)((ulong)(epochTimestamp)), eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
     }
 
     [Fact]
@@ -985,19 +894,7 @@ public class BrowsingContextModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        module.OnNavigationStarted.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("https://example.com", e.Url);
-            Assert.Equal("myNavigationId", e.NavigationId);
-            Assert.Equal((ulong)((ulong)(epochTimestamp)), e.EpochTimestamp);
-            Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), e.Timestamp);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = $$"""
                            {
                              "type": "event",
@@ -1010,8 +907,13 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        NavigationEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnNavigationStarted, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("https://example.com", eventArgs.Url);
+        Assert.Equal("myNavigationId", eventArgs.NavigationId);
+        Assert.Equal((ulong)((ulong)(epochTimestamp)), eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.UnixEpoch.AddMilliseconds(epochTimestamp), eventArgs.Timestamp);
     }
 
     [Fact]
@@ -1021,15 +923,6 @@ public class BrowsingContextModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnHistoryUpdated.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("https://example.com", e.Url);
-
-            taskCompletionSource.TrySetResult();
-        });
 
         string eventJson = """
                            {
@@ -1042,8 +935,10 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        HistoryUpdatedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnHistoryUpdated, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("https://example.com", eventArgs.Url);
     }
 
     [Fact]
@@ -1053,17 +948,6 @@ public class BrowsingContextModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnUserPromptClosed.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal(UserPromptType.Confirm, e.PromptType);
-            Assert.True(e.IsAccepted);
-            Assert.Equal("my prompt text", e.UserText);
-
-            taskCompletionSource.TrySetResult();
-        });
 
         string eventJson = """
                            {
@@ -1077,8 +961,12 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        UserPromptClosedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnUserPromptClosed, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal(UserPromptType.Confirm, eventArgs.PromptType);
+        Assert.True(eventArgs.IsAccepted);
+        Assert.Equal("my prompt text", eventArgs.UserText);
     }
 
     [Fact]
@@ -1088,16 +976,6 @@ public class BrowsingContextModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         BrowsingContextModule module = driver.BrowsingContext;
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnUserPromptOpened.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal(UserPromptType.Confirm, e.PromptType);
-            Assert.Equal("my message text", e.Message);
-
-            taskCompletionSource.TrySetResult();
-        });
 
         string eventJson = """
                            {
@@ -1111,7 +989,10 @@ public class BrowsingContextModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        UserPromptOpenedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnUserPromptOpened, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal(UserPromptType.Confirm, eventArgs.PromptType);
+        Assert.Equal("my message text", eventArgs.Message);
     }
 }

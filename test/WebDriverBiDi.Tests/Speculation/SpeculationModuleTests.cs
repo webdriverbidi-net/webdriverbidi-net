@@ -12,15 +12,6 @@ public class SpeculationModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         SpeculationModule module = driver.Speculation;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnPrefetchStatusUpdated.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.Equal("https://example.com/index.html", e.Url);
-            Assert.Equal(PreloadingStatus.Pending, e.Status);
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = """
                            {
                              "type": "event",
@@ -32,7 +23,10 @@ public class SpeculationModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        PrefetchStatusUpdatedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnPrefetchStatusUpdated, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.Equal("https://example.com/index.html", eventArgs.Url);
+        Assert.Equal(PreloadingStatus.Pending, eventArgs.Status);
     }
 }

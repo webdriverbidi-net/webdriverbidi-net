@@ -320,18 +320,6 @@ public class ScriptModuleTests
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnRealmCreated.AddObserver(e =>
-        {
-            Assert.Equal("myRealm", e.RealmId);
-            Assert.Equal("myOrigin", e.Origin);
-            Assert.Equal(RealmType.Window, e.Type);
-            Assert.Equal("myContext", e.As<WindowRealmInfo>().BrowsingContextId);
-
-            taskCompletionSource.TrySetResult();
-            return Task.CompletedTask;
-        });
-
         string eventJson = """
                            {
                              "type": "event",
@@ -344,8 +332,12 @@ public class ScriptModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        RealmCreatedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnRealmCreated, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myRealm", eventArgs.RealmId);
+        Assert.Equal("myOrigin", eventArgs.Origin);
+        Assert.Equal(RealmType.Window, eventArgs.Type);
+        Assert.Equal("myContext", eventArgs.As<WindowRealmInfo>().BrowsingContextId);
     }
 
     [Fact]
@@ -355,17 +347,6 @@ public class ScriptModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnRealmCreated.AddObserver(e =>
-        {
-            Assert.Equal("myRealm", e.RealmId);
-            Assert.Equal("myOrigin", e.Origin);
-            Assert.Equal(RealmType.Worker, e.Type);
-
-            taskCompletionSource.TrySetResult();
-            return Task.CompletedTask;
-        });
 
         string eventJson = """
                            {
@@ -378,8 +359,11 @@ public class ScriptModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        RealmCreatedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnRealmCreated, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myRealm", eventArgs.RealmId);
+        Assert.Equal("myOrigin", eventArgs.Origin);
+        Assert.Equal(RealmType.Worker, eventArgs.Type);
     }
 
     [Fact]
@@ -390,14 +374,6 @@ public class ScriptModuleTests
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnRealmDestroyed.AddObserver(e =>
-        {
-            Assert.Equal("myRealm", e.RealmId);
-            taskCompletionSource.TrySetResult();
-            return Task.CompletedTask;
-        });
-
         string eventJson = """
                            {
                              "type": "event",
@@ -407,8 +383,9 @@ public class ScriptModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        RealmDestroyedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnRealmDestroyed, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myRealm", eventArgs.RealmId);
     }
 
     [Fact]
@@ -418,20 +395,6 @@ public class ScriptModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         ScriptModule module = driver.Script;
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnMessage.AddObserver(e =>
-        {
-            Assert.Equal("myChannel", e.ChannelId);
-            Assert.NotNull(e.Data);
-            Assert.Equal(RemoteValueType.String, e.Data.Type);
-            Assert.Equal("myChannelValue", e.Data.As<StringRemoteValue>().Value);
-            Assert.NotNull(e.Source);
-            Assert.Equal("myRealm", e.Source.RealmId);
-
-            taskCompletionSource.TrySetResult();
-            return Task.CompletedTask;
-        });
 
         string eventJson = """
                            {
@@ -449,8 +412,14 @@ public class ScriptModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        MessageEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnMessage, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myChannel", eventArgs.ChannelId);
+        Assert.NotNull(eventArgs.Data);
+        Assert.Equal(RemoteValueType.String, eventArgs.Data.Type);
+        Assert.Equal("myChannelValue", eventArgs.Data.As<StringRemoteValue>().Value);
+        Assert.NotNull(eventArgs.Source);
+        Assert.Equal("myRealm", eventArgs.Source.RealmId);
     }
 
     [Fact]

@@ -89,16 +89,6 @@ public class InputModuleTests
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         InputModule module = driver.Input;
 
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnFileDialogOpened.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.True(e.IsMultiple);
-            Assert.Null(e.Element);
-
-            taskCompletionSource.TrySetResult();
-        });
-
         string eventJson = $$"""
                            {
                              "type": "event",
@@ -109,8 +99,11 @@ public class InputModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        FileDialogOpenedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnFileDialogOpened, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.True(eventArgs.IsMultiple);
+        Assert.Null(eventArgs.Element);
     }
 
     [Fact]
@@ -120,17 +113,6 @@ public class InputModuleTests
         await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new(connection));
         await driver.StartAsync("ws://localhost", cancellationToken: TestContext.Current.CancellationToken);
         InputModule module = driver.Input;
-
-        TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnFileDialogOpened.AddObserver(e =>
-        {
-            Assert.Equal("myContext", e.BrowsingContextId);
-            Assert.True(e.IsMultiple);
-            Assert.NotNull(e.Element);
-            Assert.Equal("mySharedId", e.Element.SharedId);
-
-            taskCompletionSource.TrySetResult();
-        });
 
         string eventJson = $$"""
                            {
@@ -151,7 +133,11 @@ public class InputModuleTests
                              }
                            }
                            """;
-        await connection.RaiseDataReceivedEventAsync(eventJson);
-        await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        FileDialogOpenedEventArgs eventArgs = await connection.ReceiveEventAsync(driver, module.OnFileDialogOpened, eventJson, TestContext.Current.CancellationToken);
+
+        Assert.Equal("myContext", eventArgs.BrowsingContextId);
+        Assert.True(eventArgs.IsMultiple);
+        Assert.NotNull(eventArgs.Element);
+        Assert.Equal("mySharedId", eventArgs.Element.SharedId);
     }
 }
