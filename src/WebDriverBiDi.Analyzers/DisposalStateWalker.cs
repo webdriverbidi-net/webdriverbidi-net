@@ -21,8 +21,9 @@ using Microsoft.CodeAnalysis.Diagnostics;
 /// <remarks>
 /// Branches, loops, switches, try statements and using statements each walk against their own copy of
 /// the state, so a call is reported only when disposal has happened on every path that reaches it.
-/// BIDI029 tracks a <c>BiDiDriver</c> this way and BIDI038 an <c>EventObserver&lt;T&gt;</c>; the two
-/// differ only in the rules they supply.
+/// BIDI029 tracks a <c>BiDiDriver</c> this way, BIDI038 an <c>EventObserver&lt;T&gt;</c>, BIDI039 an
+/// <c>EventDataCollector&lt;T&gt;</c>, and BIDI040 a <c>Transport</c> or a <c>Connection</c>; they differ only
+/// in the rules they supply.
 /// </remarks>
 internal static class DisposalStateWalker
 {
