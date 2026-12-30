@@ -1039,4 +1039,35 @@ public class BiDiDriver021AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode, expected0, expected1);
     }
+
+    /// <summary>
+    /// Tests that a read before the session is opened counts only in a loop, where it runs again.
+    /// </summary>
+    /// <param name="statement">The statement under test, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("if (flag) { observer.GetCapturedTasks(); {|#0:observer.StartCapturingTasks()|}; }")]
+    [InlineData("while (flag) { observer.GetCapturedTasks(); observer.StartCapturingTasks(); }")]
+    public async Task ReadBeforeTheSessionIsOpened_ReportedOutsideALoop(string statement)
+    {
+        string testCode = $$"""
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver, bool flag)
+                {
+                    using EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                    {{statement}}
+                }
+            }
+            """;
+
+        DiagnosticResult[] expected = statement.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("observer")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode, expected);
+    }
 }

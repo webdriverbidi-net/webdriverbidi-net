@@ -2721,4 +2721,41 @@ public class BiDiDriver029AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a nested function that reads the driver, without disposing or replacing it, does not stop the rule.
+    /// </summary>
+    /// <param name="statement">The statement under test, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("Action nested = () => Console.WriteLine(driver.IsStarted); await driver.DisposeAsync(); await {|#0:driver.StartAsync(\"ws://localhost\")|};")]
+    [InlineData("Func<Task> nested = () => driver.Session.StatusAsync(); await driver.DisposeAsync(); await {|#0:driver.StartAsync(\"ws://localhost\")|};")]
+    [InlineData("Action nested = () => other = driver; await driver.DisposeAsync(); await {|#0:driver.StartAsync(\"ws://localhost\")|};")]
+    [InlineData("Action nested = () => Console.WriteLine(driver); await driver.DisposeAsync(); await {|#0:driver.StartAsync(\"ws://localhost\")|};")]
+    [InlineData("Func<Func<ValueTask>> nested = () => driver.DisposeAsync; await driver.DisposeAsync(); await {|#0:driver.StartAsync(\"ws://localhost\")|};")]
+    [InlineData("Func<ValueTask> nested = () => driver.DisposeAsync(); await driver.DisposeAsync(); await driver.StartAsync(\"ws://localhost\");")]
+    [InlineData("Action nested = () => driver = other; await driver.DisposeAsync(); await driver.StartAsync(\"ws://localhost\");")]
+    public async Task DriverReadInANestedFunction_StillReported(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver other)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    {{statement}}
+                }
+            }
+            """;
+
+        DiagnosticResult[] expected = statement.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "driver")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode, expected);
+    }
 }
