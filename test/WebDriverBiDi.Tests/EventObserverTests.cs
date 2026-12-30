@@ -1379,12 +1379,12 @@ public class EventObserverTests
 
         // Raise only 1 event, then start a waiter that needs 3.
         await testEventSource.RaiseTestEventAsync("value1");
-        Task<Task[]> waitTask = observer.WaitForCapturedTasksAsync(3, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Task<Task[]> waitTask = observer.WaitForCapturedTasksAsync(3, Timeout.InfiniteTimeSpan, TestContext.Current.CancellationToken);
 
-        // Stop the capture session from another thread — waiter should unblock.
+        // Only stopping the capture session can end the wait, which has no timeout.
         observer.StopCapturingTasks();
 
-        Task[] tasks = await waitTask;
+        Task[] tasks = await waitTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         _ = Assert.Single(tasks);
     }
 
@@ -2232,8 +2232,8 @@ public class EventObserverTests
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
 
-        // The wait would otherwise run for its full ten-second timeout; disposal must end it promptly.
-        Task<Task[]> waitTask = observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        // Only disposal can end the wait, which has no timeout.
+        Task<Task[]> waitTask = observer.WaitForCapturedTasksAsync(1, Timeout.InfiniteTimeSpan, TestContext.Current.CancellationToken);
         observer.Dispose();
 
         await Assert.ThrowsAsync<ObjectDisposedException>(async () => await waitTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
@@ -2247,7 +2247,7 @@ public class EventObserverTests
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
 
-        Task<bool> waitTask = observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Task<bool> waitTask = observer.WaitForCapturedTasksCompleteAsync(1, Timeout.InfiniteTimeSpan, TestContext.Current.CancellationToken);
         await observer.DisposeAsync();
 
         await Assert.ThrowsAsync<ObjectDisposedException>(async () => await waitTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
