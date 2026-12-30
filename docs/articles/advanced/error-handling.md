@@ -391,7 +391,7 @@ When multiple handlers are registered, they all execute in sequence. With synchr
 | File I/O | RunHandlerAsynchronously | Don't block transport on disk operations |
 | Network requests | RunHandlerAsynchronously | Don't block transport on network |
 | Database queries | RunHandlerAsynchronously | Don't block transport on DB operations |
-| CPU-intensive work | RunHandlerAsynchronously | Don't block transport thread |
+| CPU-intensive work | RunHandlerAsynchronously, with the work in `Task.Run` or an `Action<T>` handler | An `async` handler runs on the transport thread until its first incomplete `await`, so the option alone does not move the work |
 | Logging to console | RunHandlerSynchronously | Quick operation, synchronous is fine |
 | Updating counters/state | RunHandlerSynchronously | Quick operation, synchronous is fine |
 

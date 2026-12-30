@@ -89,7 +89,7 @@ Common permission descriptor names:
 - `"clipboard-write"` - Clipboard write access
 - `"persistent-storage"` - Persistent storage quota
 
-**Note**: Available permissions vary by browser and version.
+**Note**: Available permissions vary by browser and version. Firefox rejects `"background-sync"`, `"clipboard-read"` and `"clipboard-write"`.
 
 Some permissions define descriptor members beyond the name — for example, `"midi"` supports a `sysex` member and `"camera"` supports `panTiltZoom`. Add such members via `PermissionDescriptor.AdditionalData` (for example, `descriptor.AdditionalData["sysex"] = true`) and they are serialized as additional members of the descriptor object.
 
@@ -98,7 +98,7 @@ Some permissions define descriptor members beyond the name — for example, `"mi
 | Browser | Support Level |
 |---------|---------------|
 | Chrome/Edge | ✅ Full support |
-| Firefox | ✅ Full support |
+| Firefox | ✅ Supported, except for the permission names listed above |
 | Safari | ⚠️ Limited support |
 
 ## Best Practices

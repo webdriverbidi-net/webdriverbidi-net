@@ -106,9 +106,9 @@ public static class ArchitectureSamples
         NavigateCommandResult result = await driver.BrowsingContext.NavigateAsync(navParams);
 
         // What actually happens:
-        // 1. NavigateAsync creates a Command object
-        // 2. Command is serialized to JSON
-        // 3. JSON sent via WebSocket
+        // 1. NavigateAsync passes the parameters to the driver's transport
+        // 2. Transport creates a Command object and serializes it to JSON
+        // 3. Transport sends the JSON over its connection
         // 4. Method awaits response
         // 5. Browser processes navigation
         // 6. Browser sends response JSON

@@ -140,7 +140,7 @@ ready for interaction, with its browser launcher and command-line tool, is devel
 | `test/WebDriverBiDi.AotTestApplication` | Smoke test for JSON serialization under ahead-of-time (AOT) compilation |
 | `test/WebDriverBiDi.NetStandardTestApplication` | Console app pinned to the netstandard2.0 build; driven by the compatibility tests |
 | `test/WebDriverBiDi.FakeBrowser` | Stand-in browser executable launched by the compatibility tests through the `WebDriverBiDi.Client` launcher |
-| `test/WebDriverBiDi.NamedPipeTestApplication` | Named-pipe test server used by the pipe connection unit tests |
+| `test/WebDriverBiDi.NamedPipeTestApplication` | Child process that the pipe connection unit tests exchange messages with over anonymous pipes |
 | `test/WebDriverBiDi.TestUtilities` | Helpers shared between test projects (not itself a test project) |
 | `test/WebDriverBiDi.ProtocolTestUtilities` | Helpers shared between the test projects that use the main library, such as a scripted connection (not itself a test project) |
 | `test/WebDriverBiDi.Benchmarks` | Performance benchmarks; see its [README](test/WebDriverBiDi.Benchmarks/README.md) |

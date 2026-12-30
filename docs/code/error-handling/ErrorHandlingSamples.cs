@@ -714,7 +714,7 @@ public class ErrorHandlingSamples
         driver.Log.OnEntryAdded.AddObserver(
             async (e) =>
             {
-                // This runs on a Task pool thread
+                // This starts on the transport thread, which is free again at the first incomplete await
                 await Task.Delay(1000);  // Doesn't block transport thread
                 await ProcessLogEntryAsync(e);
             },
