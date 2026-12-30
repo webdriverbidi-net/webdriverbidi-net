@@ -159,6 +159,17 @@ public class SentinelNullJsonConverterTests
         Assert.Equal("{}", json);
     }
 
+    [Fact]
+    public void TestZeroIsNotASentinelValue()
+    {
+        // Zero is a valid value of the properties these check, such as the number of bits per color component, so
+        // it must be sent rather than turned into a reset.
+        Assert.False(new NegativeLongSentinelChecker().IsSentinelValue(0));
+        Assert.False(new NegativeDoubleSentinelChecker().IsSentinelValue(0));
+        Assert.True(new NegativeLongSentinelChecker().IsSentinelValue(-1));
+        Assert.True(new NegativeDoubleSentinelChecker().IsSentinelValue(-0.5));
+    }
+
     private class TestClass
     {
         [JsonConverter(typeof(SentinelNullJsonConverter<Viewport, ViewportSentinelChecker>))]

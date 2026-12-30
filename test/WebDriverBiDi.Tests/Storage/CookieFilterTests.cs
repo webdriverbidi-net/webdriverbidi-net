@@ -256,6 +256,28 @@ public class CookieFilterTests
     }
 
     [Fact]
+    public void TestExpiresCanBeTheUnixEpoch()
+    {
+        CookieFilter properties = new()
+        {
+            Expires = DateTime.UnixEpoch,
+        };
+        Assert.Equal(DateTime.UnixEpoch, properties.Expires);
+    }
+
+    [Fact]
+    public void TestExpiresCanBeRemoved()
+    {
+        CookieFilter properties = new()
+        {
+            Expires = DateTime.UnixEpoch.AddDays(1),
+        };
+        properties.Expires = null;
+        Assert.Null(properties.Expires);
+        Assert.DoesNotContain("expiry", JsonSerializer.Serialize(properties));
+    }
+
+    [Fact]
     public void TestCanSerializeCookieFilterWithExpirationDate()
     {
         DateTime now = DateTime.UtcNow;

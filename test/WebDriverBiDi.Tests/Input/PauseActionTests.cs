@@ -59,4 +59,15 @@ public class PauseActionTests
         properties.Duration = TimeSpan.FromMilliseconds(1);
         Assert.Equal(TimeSpan.FromMilliseconds(1), properties.Duration);
     }
+
+    [Fact]
+    public void TestCanSerializeZeroDuration()
+    {
+        PauseAction properties = new()
+        {
+            Duration = TimeSpan.Zero,
+        };
+        JObject serialized = JObject.Parse(JsonSerializer.Serialize(properties));
+        Assert.Equal(0L, serialized["duration"]!.Value<long>());
+    }
 }

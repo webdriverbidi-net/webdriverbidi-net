@@ -137,7 +137,7 @@ public class RegExpRemoteValueTests
     }
 
     [Fact]
-    public void TestDeserializingObjectReferenceRemoteValueWithInvalidHandleTypeThrows()
+    public void TestDeserializingRegExpRemoteValueWithInvalidHandleTypeThrows()
     {
         string json = """
                       {
@@ -151,11 +151,11 @@ public class RegExpRemoteValueTests
                       }
                       """;
 
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ObjectReferenceRemoteValue>(json));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<RegExpRemoteValue>(json));
     }
 
     [Fact]
-    public void TestDeserializingObjectReferenceRemoteValueWithInvalidInternalIdTypeThrows()
+    public void TestDeserializingRegExpRemoteValueWithInvalidInternalIdTypeThrows()
     {
         string json = """
                       {
@@ -169,7 +169,7 @@ public class RegExpRemoteValueTests
                       }
                       """;
 
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ObjectReferenceRemoteValue>(json));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<RegExpRemoteValue>(json));
     }
 
     [Fact]

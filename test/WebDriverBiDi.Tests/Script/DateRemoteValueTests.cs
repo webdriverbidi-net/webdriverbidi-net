@@ -161,7 +161,7 @@ public class DateRemoteValueTests
     }
 
     [Fact]
-    public void TestDeserializingObjectReferenceRemoteValueWithInvalidHandleTypeThrows()
+    public void TestDeserializingDateRemoteValueWithInvalidHandleTypeThrows()
     {
         string json = """
                       {
@@ -172,11 +172,11 @@ public class DateRemoteValueTests
                       }
                       """;
 
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ObjectReferenceRemoteValue>(json));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DateRemoteValue>(json));
     }
 
     [Fact]
-    public void TestDeserializingObjectReferenceRemoteValueWithInvalidInternalIdTypeThrows()
+    public void TestDeserializingDateRemoteValueWithInvalidInternalIdTypeThrows()
     {
         string json = """
                       {
@@ -187,7 +187,7 @@ public class DateRemoteValueTests
                       }
                       """;
 
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ObjectReferenceRemoteValue>(json));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DateRemoteValue>(json));
     }
 
     [Fact]

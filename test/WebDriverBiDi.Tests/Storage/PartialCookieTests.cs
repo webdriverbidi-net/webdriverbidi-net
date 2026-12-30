@@ -502,6 +502,28 @@ public class PartialCookieTests
     }
 
     [Fact]
+    public void TestExpiresCanBeTheUnixEpoch()
+    {
+        PartialCookie properties = new("myCookieName", BytesValue.FromString("myCookieValue"), "myCookieDomain")
+        {
+            Expires = DateTime.UnixEpoch,
+        };
+        Assert.Equal(DateTime.UnixEpoch, properties.Expires);
+    }
+
+    [Fact]
+    public void TestExpiresCanBeRemoved()
+    {
+        PartialCookie properties = new("myCookieName", BytesValue.FromString("myCookieValue"), "myCookieDomain")
+        {
+            Expires = DateTime.UnixEpoch.AddDays(1),
+        };
+        properties.Expires = null;
+        Assert.Null(properties.Expires);
+        Assert.DoesNotContain("expiry", JsonSerializer.Serialize(properties));
+    }
+
+    [Fact]
     public void TestCanSerializePartialCookieWithExpirationDate()
     {
         DateTime now = DateTime.UtcNow;
