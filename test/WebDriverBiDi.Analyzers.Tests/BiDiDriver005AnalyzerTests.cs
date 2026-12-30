@@ -4467,4 +4467,39 @@ public class BiDiDriver005AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a driver variable that may hold a driver created elsewhere, which may be subscribed there, is not
+    /// judged.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("driver = Create();")]
+    [InlineData("(driver, _) = (Create(), 1);")]
+    [InlineData("Replace(ref driver);")]
+    [InlineData("Replace(ref driver!);")]
+    public async Task DriverVariableGivenAnotherDriver_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public void TestMethod()
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    {{statement}}
+                    driver.Log.OnEntryAdded.AddObserver(e => { });
+                }
+
+                private static BiDiDriver Create() => new BiDiDriver();
+
+                private static void Replace(ref BiDiDriver driver) => driver = Create();
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode);
+    }
 }
