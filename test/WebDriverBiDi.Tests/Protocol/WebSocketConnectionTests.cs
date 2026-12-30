@@ -925,6 +925,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
         // open a new session that delivers data.
         await using Server server = this.CreateServer();
         await server.StartAsync();
+        TaskCompletionSource clientDisconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.OnClientDisconnected.AddObserver(_ => clientDisconnected.TrySetResult());
 
         int remainingFailures = 1;
         bool? isActiveWhenErrorRaised = null;
@@ -960,6 +962,9 @@ public class WebSocketConnectionTests : IAsyncDisposable
         // inactive before anyone is told about the failure, not merely by the time StopAsync runs.
         Assert.False(isActiveWhenErrorRaised);
         Assert.False(connection.IsActive);
+
+        // The remote end learns that the connection has gone without waiting for it to be stopped.
+        await clientDisconnected.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         await connection.StopAsync(TestContext.Current.CancellationToken);
         await connection.StartAsync(connectionString, TestContext.Current.CancellationToken);
@@ -2956,6 +2961,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
         // is best-effort: the stop logs the failure and completes, rather than throwing the socket's exception.
         await using Server server = this.CreateServer();
         await server.StartAsync();
+        TaskCompletionSource clientDisconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.OnClientDisconnected.AddObserver(_ => clientDisconnected.TrySetResult());
 
         List<LogMessageEventArgs> warnings = [];
         TestWebSocketConnection connection = new()
@@ -2964,6 +2971,13 @@ public class WebSocketConnectionTests : IAsyncDisposable
             BypassStop = false,
             BypassDataSend = false,
             CloseFrameFailure = new WebSocketException("Simulated close frame failure"),
+
+            // Ends when the stop cancels it, without a read of the socket whose cancellation would close it.
+            ReceiveHandler = async (buffer, cancellationToken, callCount) =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                return new(0, WebSocketMessageType.Text, true);
+            },
         };
         connection.OnLogMessage.AddObserver(e =>
         {
@@ -2986,6 +3000,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
             Assert.Contains(warnings, warning => warning.Message.StartsWith("Could not send the Close frame", StringComparison.Ordinal) && warning.Message.Contains("Simulated close frame failure"));
         }
 
+        // The socket is closed by the stop itself, rather than left open until the connection is disposed.
+        await clientDisconnected.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await connection.DisposeAsync();
     }
 

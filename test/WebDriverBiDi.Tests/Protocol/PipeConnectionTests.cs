@@ -801,6 +801,24 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    public async Task TestDisposeClosesThePipeToTheRemoteEnd()
+    {
+        using TestPipeServer testPipeServer = new();
+        PipeConnection connection = new(testPipeServer);
+        testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
+        await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
+
+        await connection.DisposeAsync();
+
+        // The remote end reports the end of the pipe as text on its standard output.
+        const string endOfPipe = "<end of pipe>";
+        using CancellationTokenSource readCancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        readCancellation.CancelAfter(TestTimeouts.SafetyBound);
+        Assert.Equal(endOfPipe, await testPipeServer.ReadSentDataAsync(endOfPipe.Length, readCancellation.Token));
+        testPipeServer.Stop();
+    }
+
+    [Fact]
     public async Task TestCanDisposeAsyncWithoutStopping()
     {
         using TestPipeServer testPipeServer = new();

@@ -36,6 +36,7 @@ _ = Task.Run(async () =>
             if (bytesRead == 0)
             {
                 // The pipe is at end of file; reading it again returns immediately and spins.
+                Console.Write("<end of pipe>");
                 break;
             }
 
