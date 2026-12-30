@@ -268,7 +268,8 @@ internal static class AnalyzerSymbolHelpers
 
     private static AnonymousFunctionExpressionSyntax? GetLambdaHeldInLocal(ILocalSymbol local)
     {
-        if (local.DeclaringSyntaxReferences[0].GetSyntax() is not VariableDeclaratorSyntax { Initializer.Value: AnonymousFunctionExpressionSyntax anonymousFunction } declarator)
+        if (local.DeclaringSyntaxReferences[0].GetSyntax() is not VariableDeclaratorSyntax { Initializer: { } initializer } declarator
+            || UnwrapHandler(initializer.Value) is not AnonymousFunctionExpressionSyntax anonymousFunction)
         {
             return null;
         }
@@ -923,6 +924,41 @@ internal static class AnalyzerSymbolHelpers
                     return expression;
             }
         }
+    }
+
+    /// <summary>
+    /// Gets the handler an expression passes as a delegate, inside the wrappers <see cref="Unwrap"/> removes and any
+    /// delegate construction: <c>e =&gt; { }</c> for <c>new Action&lt;EntryAddedEventArgs&gt;(e =&gt; { })</c>.
+    /// </summary>
+    /// <param name="expression">An expression whose type is a delegate.</param>
+    /// <returns>The innermost expression.</returns>
+    internal static ExpressionSyntax UnwrapHandler(ExpressionSyntax expression)
+    {
+        ExpressionSyntax handler = Unwrap(expression);
+        while (handler is BaseObjectCreationExpressionSyntax { ArgumentList.Arguments: { Count: 1 } arguments })
+        {
+            handler = Unwrap(arguments[0].Expression);
+        }
+
+        return handler;
+    }
+
+    /// <summary>
+    /// Gets the expression inside the parentheses and null-forgiving operators it is written under, which leave its type
+    /// as it is; a cast, which does not, is kept.
+    /// </summary>
+    /// <param name="expression">The expression.</param>
+    /// <returns>The innermost expression, or <paramref name="expression"/> itself when it is not wrapped.</returns>
+    internal static ExpressionSyntax UnwrapKeepingType(ExpressionSyntax expression)
+    {
+        while (expression is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax)
+        {
+            expression = expression is ParenthesizedExpressionSyntax parenthesized
+                ? parenthesized.Expression
+                : ((PostfixUnaryExpressionSyntax)expression).Operand;
+        }
+
+        return expression;
     }
 
     /// <summary>

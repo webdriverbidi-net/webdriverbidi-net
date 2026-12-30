@@ -130,10 +130,10 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
     {
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
 
-        // owner.AdditionalData.Add("name", value) or owner.AdditionalData.TryAdd("name", value)
-        if (invocation.Expression is not MemberAccessExpressionSyntax call
-            || !EntryAddingMethodNames.Contains(call.Name.Identifier.ValueText)
-            || GetExtensionDataOwnerType(context.SemanticModel, call.Expression, attributes) is not { } ownerType
+        // owner.AdditionalData.Add("name", value) or owner.AdditionalData?.TryAdd("name", value)
+        if (EventSubscriptionReader.GetReceiver(invocation.Expression) is not { } dictionary
+            || !EntryAddingMethodNames.Contains(AnalyzerSymbolHelpers.GetInvokedName(invocation)!.Identifier.ValueText)
+            || GetExtensionDataOwnerType(context.SemanticModel, dictionary, attributes) is not { } ownerType
             || context.SemanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method
             || AnalyzerSymbolHelpers.GetArgumentForParameter(invocation, method, "key") is not { } keyArgument)
         {
@@ -158,12 +158,7 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
     /// </remarks>
     private static ITypeSymbol? GetExtensionDataOwnerType(SemanticModel semanticModel, ExpressionSyntax expression, JsonAttributes attributes)
     {
-        ExpressionSyntax dictionary = expression;
-        while (dictionary is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax)
-        {
-            dictionary = dictionary is ParenthesizedExpressionSyntax parenthesized ? parenthesized.Expression : ((PostfixUnaryExpressionSyntax)dictionary).Operand;
-        }
-
+        ExpressionSyntax dictionary = AnalyzerSymbolHelpers.UnwrapKeepingType(expression);
         if (dictionary is not (MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or IdentifierNameSyntax)
             || !IsLibraryExtensionData(semanticModel, dictionary, attributes))
         {

@@ -133,17 +133,7 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
 
             foreach (ArgumentSyntax argument in arguments.Arguments)
             {
-                ExpressionSyntax value = argument.Expression;
-                while (value is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax or CastExpressionSyntax)
-                {
-                    value = value switch
-                    {
-                        ParenthesizedExpressionSyntax parenthesized => parenthesized.Expression,
-                        PostfixUnaryExpressionSyntax postfix => postfix.Operand,
-                        _ => ((CastExpressionSyntax)value).Expression,
-                    };
-                }
-
+                ExpressionSyntax value = AnalyzerSymbolHelpers.Unwrap(argument.Expression);
                 ISymbol? symbol = value is IdentifierNameSyntax identifier ? semanticModel.GetSymbolInfo(identifier).Symbol : null;
                 if (symbol is ILocalSymbol or IParameterSymbol)
                 {
@@ -169,24 +159,38 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
     /// <returns>The call, or <see langword="null"/> when the event is read for some other purpose.</returns>
     private static InvocationExpressionSyntax? GetObserverAddingInvocation(ExpressionSyntax eventAccess)
     {
-        // The event read is always the receiver of a member access that is its parent, never that access's name.
-        if (eventAccess.Parent is not MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax invocation } call
-            || !ObserverAddingMethodNames.Contains(call.Name.Identifier.ValueText))
+        if (GetCallOn(eventAccess) is not { } invocation || !ObserverAddingMethodNames.Contains(GetInvokedName(invocation)))
         {
             return null;
         }
 
-        if (call.Name.Identifier.ValueText != "ToObservable")
+        if (GetInvokedName(invocation) != "ToObservable")
         {
             return invocation;
         }
 
         // An observable adds an observer only when something subscribes to it.
-        return invocation.Parent is MemberAccessExpressionSyntax subscribeAccess
-            && subscribeAccess.Name.Identifier.ValueText == "Subscribe"
-            && subscribeAccess.Parent is InvocationExpressionSyntax subscription
-            ? subscription
-            : null;
+        return GetCallOn(invocation) is { } subscription && GetInvokedName(subscription) == "Subscribe" ? subscription : null;
+    }
+
+    /// <summary>
+    /// Gets the call made on an expression, <c>receiver.Method()</c> or <c>receiver?.Method()</c>, through the
+    /// parentheses and null-forgiving operators around the receiver.
+    /// </summary>
+    /// <param name="receiver">The expression, which is not itself the name of a member access.</param>
+    /// <returns>The call, or <see langword="null"/> when the expression is not the receiver of one.</returns>
+    private static InvocationExpressionSyntax? GetCallOn(ExpressionSyntax receiver)
+    {
+        SyntaxNode current = receiver;
+        while (current.Parent is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax)
+        {
+            current = current.Parent;
+        }
+
+        ExpressionSyntax? member = current.Parent is ConditionalAccessExpressionSyntax conditionalAccess
+            ? AnalyzerSymbolHelpers.GetReceiverMemberBinding(conditionalAccess)
+            : current.Parent as MemberAccessExpressionSyntax;
+        return member?.Parent as InvocationExpressionSyntax;
     }
 
     private static bool IsReassigned(SyntaxNode body, ISymbol connection, SemanticModel semanticModel)
@@ -256,6 +260,7 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
 
     private static string GetInvokedName(InvocationExpressionSyntax invocation)
     {
-        return ((MemberAccessExpressionSyntax)invocation.Expression).Name.Identifier.ValueText;
+        // Every call asked about is made on a receiver, so it names a method.
+        return AnalyzerSymbolHelpers.GetInvokedName(invocation)!.Identifier.ValueText;
     }
 }

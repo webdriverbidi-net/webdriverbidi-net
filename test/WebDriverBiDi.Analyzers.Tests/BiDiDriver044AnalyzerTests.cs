@@ -47,6 +47,10 @@ public class BiDiDriver044AnalyzerTests
     [InlineData("driver = other; await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; flag = true; {|#1:driver.Log.OnEntryAdded.AddObserver(e => { })|}; driver = other;", "AddObserver")]
     [InlineData("other.Log.OnEntryAdded.AddObserver(e => { }); await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; {|#1:driver.Log.OnEntryAdded.AddObserver(e => { })|};", "AddObserver")]
     [InlineData("driver.Network.OnBeforeRequestSent.AddObserver(e => { }); await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; {|#1:driver.Log.OnEntryAdded.AddObserver(e => { })|};", "AddObserver")]
+    [InlineData("await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; {|#1:driver.Log.OnEntryAdded!.AddObserver(e => { })|};", "AddObserver")]
+    [InlineData("await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; {|#1:(driver!.Log!.OnEntryAdded).AddObserver(e => { })|};", "AddObserver")]
+    [InlineData("await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; {|#1:driver.Log.OnEntryAdded.ToObservable()!.Subscribe(new Sink())|};", "Subscribe")]
+    [InlineData("await {|#0:driver.Session!.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")!)|}; {|#1:driver.Log.OnEntryAdded.AddObserver(e => { })|};", "AddObserver")]
     public async Task SubscriptionBeforeFirstObserver_ReportsWarning(string statements, string methodName)
     {
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver044_SubscriptionBeforeObserverAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)

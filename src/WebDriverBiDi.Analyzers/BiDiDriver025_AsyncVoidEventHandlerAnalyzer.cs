@@ -78,7 +78,7 @@ public class BiDiDriver025_AsyncVoidEventHandlerAnalyzer : DiagnosticAnalyzer
         // An 'async void' handler resolves to an IMethodSymbol that is async and returns void: it bound
         // to the Action<T> overload. An 'async Task' lambda or method group binds to Func<T, Task>
         // (ReturnsVoid is false) and is correct, so it is not reported.
-        ExpressionSyntax handler = AnalyzerSymbolHelpers.Unwrap(handlerArgument.Expression);
+        ExpressionSyntax handler = AnalyzerSymbolHelpers.UnwrapHandler(handlerArgument.Expression);
         if (context.SemanticModel.GetSymbolInfo(handler).Symbol is IMethodSymbol { IsAsync: true, ReturnsVoid: true } handlerMethod)
         {
             // A lambda with an explicit void return type has no name of its own.

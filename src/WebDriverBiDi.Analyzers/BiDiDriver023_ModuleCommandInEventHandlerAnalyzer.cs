@@ -149,7 +149,7 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
         }
 
         // A handler written under a cast or in parentheses is the same handler.
-        ExpressionSyntax handler = AnalyzerSymbolHelpers.Unwrap(handlerArgument.Expression);
+        ExpressionSyntax handler = AnalyzerSymbolHelpers.UnwrapHandler(handlerArgument.Expression);
         bool asyncHandler = AnalyzerSymbolHelpers.IsAsyncHandler(context, handler);
 
         SyntaxNode? handlerBody = AnalyzerSymbolHelpers.GetHandlerBody(context, handler);

@@ -26,6 +26,12 @@ public class BiDiDriver032AnalyzerTests
     [InlineData("{|#0:connection.OnDataReceived.AddDataCollector()|}; Transport transport = new((connection));", "AddDataCollector")]
     [InlineData("IDisposable subscription = {|#0:connection.OnDataReceived.ToObservable().Subscribe(new Sink())|}; Transport transport = new(connection!);", "Subscribe")]
     [InlineData("Transport transport = new((Connection)connection); connection?{|#0:.OnDataReceived.AddObserver(e => { })|};", "AddObserver")]
+    [InlineData("Transport transport = new(connection); {|#0:connection.OnDataReceived!.AddObserver(e => { })|};", "AddObserver")]
+    [InlineData("Transport transport = new(connection); connection.OnDataReceived?{|#0:.AddObserver(e => { })|};", "AddObserver")]
+    [InlineData("Transport transport = new(connection); {|#0:(connection.OnDataReceived).AddDataCollector()|};", "AddDataCollector")]
+    [InlineData("Transport transport = new(connection); connection?.OnDataReceived?{|#0:.AddObserver(e => { })|};", "AddObserver")]
+    [InlineData("Transport transport = new(connection); connection.OnDataReceived.ToObservable()?{|#0:.Subscribe(new Sink())|};", "Subscribe")]
+    [InlineData("Transport transport = new(connection); {|#0:connection.OnDataReceived.ToObservable()!.Subscribe(new Sink())|};", "Subscribe")]
     public async Task ObserverAddedToWrappedConnection_ReportsWarning(string statements, string methodName)
     {
         string testCode = $$"""

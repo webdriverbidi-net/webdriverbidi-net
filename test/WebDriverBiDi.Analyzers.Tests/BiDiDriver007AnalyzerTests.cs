@@ -4255,4 +4255,41 @@ public class BiDiDriver007AnalyzerTests
         DiagnosticResult expected = new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithArguments("Sleep()");
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode, expected.WithLocation(0), expected.WithLocation(1), expected.WithLocation(1));
     }
+
+    /// <summary>
+    /// Tests that a handler written as a delegate construction is read as the lambda it holds.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(new Action<EntryAddedEventArgs>(e => {|#0:Thread.Sleep(1)|}));")]
+    [InlineData("Action<EntryAddedEventArgs> handler = new Action<EntryAddedEventArgs>(e => {|#0:Thread.Sleep(1)|}); driver.Log.OnEntryAdded.AddObserver(handler);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(new Action<EntryAddedEventArgs>((e => {|#0:Thread.Sleep(1)|})!));")]
+    public async Task HandlerWrittenAsDelegateConstruction_ReportsWarning(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                private readonly object gate = new();
+
+                public void TestMethod(BiDiDriver driver)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("Sleep()");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode, expected);
+    }
 }

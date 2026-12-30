@@ -4432,4 +4432,39 @@ public class BiDiDriver005AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that parentheses and null-forgiving operators on the way to an event do not hide a missing subscription.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("{|#0:driver.Log.OnEntryAdded!.AddObserver(e => { })|};")]
+    [InlineData("{|#0:(driver.Log!.OnEntryAdded).AddObserver(e => { })|};")]
+    [InlineData("{|#0:driver!.Log.OnEntryAdded.AddObserver(e => { })|};")]
+    public async Task EventReadThroughWrappers_ReportsWarning(string statement)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task TestMethod()
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    await driver.StartAsync("ws://localhost:9222");
+                    {{statement}}
+                    await driver.Session.SubscribeAsync(new SubscribeCommandParameters("network"));
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("log.entryAdded");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode, expected);
+    }
 }

@@ -67,12 +67,7 @@ public class BiDiDriver036_InvalidWebSocketConnectionStringAnalyzer : Diagnostic
             return;
         }
 
-        ExpressionSyntax? receiver = invocation.Expression switch
-        {
-            MemberAccessExpressionSyntax memberAccess => memberAccess.Expression,
-            MemberBindingExpressionSyntax memberBinding => memberBinding.Ancestors().OfType<ConditionalAccessExpressionSyntax>().First(conditionalAccess => conditionalAccess.WhenNotNull.Span.Contains(memberBinding.Span)).Expression,
-            _ => null,
-        };
+        ExpressionSyntax? receiver = EventSubscriptionReader.GetReceiver(invocation.Expression);
 
         // Which driver is started decides whether the string matters at all, so it is settled before the
         // arguments are read: every other StartAsync in the compilation leaves here.
