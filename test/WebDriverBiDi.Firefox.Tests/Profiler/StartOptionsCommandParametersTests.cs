@@ -22,7 +22,7 @@ public class StartOptionsCommandParametersTests
     [Fact]
     public void TestCanSerializeParameters()
     {
-        StartOptionsCommandParameters properties = new(1000, 5);
+        StartOptionsCommandParameters properties = new(1000, 0.5);
         string json = JsonSerializer.Serialize(properties, this.options);
         JObject serialized = JObject.Parse(json);
         Assert.Equal(4, serialized.Count);
@@ -36,8 +36,8 @@ public class StartOptionsCommandParametersTests
         Assert.True(serialized.ContainsKey("interval"));
         JToken? interval = serialized["interval"];
         Assert.NotNull(interval);
-        Assert.Equal(JTokenType.Integer, interval.Type);
-        Assert.Equal(5UL, interval.Value<ulong>());
+        Assert.Equal(JTokenType.Float, interval.Type);
+        Assert.Equal(0.5, interval.Value<double>());
 
         Assert.True(serialized.ContainsKey("features"));
         JToken? features = serialized["features"];
@@ -69,8 +69,8 @@ public class StartOptionsCommandParametersTests
         Assert.True(serialized.ContainsKey("interval"));
         JToken? interval = serialized["interval"];
         Assert.NotNull(interval);
-        Assert.Equal(JTokenType.Integer, interval.Type);
-        Assert.Equal(5UL, interval.Value<ulong>());
+        Assert.Equal(JTokenType.Float, interval.Type);
+        Assert.Equal(5.0, interval.Value<double>());
 
         Assert.True(serialized.ContainsKey("features"));
         JToken? features = serialized["features"];
@@ -102,8 +102,8 @@ public class StartOptionsCommandParametersTests
         Assert.True(serialized.ContainsKey("interval"));
         JToken? interval = serialized["interval"];
         Assert.NotNull(interval);
-        Assert.Equal(JTokenType.Integer, interval.Type);
-        Assert.Equal(5UL, interval.Value<ulong>());
+        Assert.Equal(JTokenType.Float, interval.Type);
+        Assert.Equal(5.0, interval.Value<double>());
 
         Assert.True(serialized.ContainsKey("features"));
         JToken? features = serialized["features"];

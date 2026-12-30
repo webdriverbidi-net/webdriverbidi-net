@@ -6,6 +6,7 @@
 namespace WebDriverBiDi.Firefox.Profiler;
 
 using System.Text.Json.Serialization;
+using WebDriverBiDi.JsonConverters;
 
 /// <summary>
 /// Provides parameters for the moz:profiler.start command that start the profiler with explicit options.
@@ -16,8 +17,8 @@ public class StartOptionsCommandParameters : StartCommandParameters
     /// Initializes a new instance of the <see cref="StartOptionsCommandParameters"/> class.
     /// </summary>
     /// <param name="entryCount">The number of entries to keep in the profiler's buffer.</param>
-    /// <param name="samplingInterval">The interval between samples, in milliseconds.</param>
-    public StartOptionsCommandParameters(ulong entryCount, ulong samplingInterval)
+    /// <param name="samplingInterval">The interval between samples, in milliseconds. It can be a fraction, such as 0.5.</param>
+    public StartOptionsCommandParameters(ulong entryCount, double samplingInterval)
     {
         this.EntryCount = entryCount;
         this.SamplingInterval = samplingInterval;
@@ -30,10 +31,11 @@ public class StartOptionsCommandParameters : StartCommandParameters
     public ulong EntryCount { get; set; }
 
     /// <summary>
-    /// Gets or sets the interval between samples, in milliseconds.
+    /// Gets or sets the interval between samples, in milliseconds. It can be a fraction, such as 0.5.
     /// </summary>
     [JsonPropertyName("interval")]
-    public ulong SamplingInterval { get; set; }
+    [JsonConverter(typeof(FixedDoubleJsonConverter))]
+    public double SamplingInterval { get; set; }
 
     /// <summary>
     /// Gets the names of the profiler features to enable, such as <c>js</c>. The protocol requires the list, so it is sent even when it is empty.
