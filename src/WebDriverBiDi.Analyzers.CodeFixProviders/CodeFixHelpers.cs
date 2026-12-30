@@ -526,6 +526,19 @@ internal static class CodeFixHelpers
     }
 
     /// <summary>
+    /// Determines whether a statement declares the variable a receiver roots in, in the header of a <c>for</c> say, so
+    /// that a statement inserted before it could not name the variable.
+    /// </summary>
+    /// <param name="statement">The statement.</param>
+    /// <param name="receiver">The receiver.</param>
+    /// <returns><see langword="true"/> if the statement declares the variable; otherwise <see langword="false"/>.</returns>
+    internal static bool DeclaresRootOf(StatementSyntax statement, ExpressionSyntax receiver)
+    {
+        string? name = GetRootIdentifierName(receiver);
+        return statement.DescendantNodes().OfType<VariableDeclaratorSyntax>().Any(declarator => declarator.Identifier.ValueText == name);
+    }
+
+    /// <summary>
     /// Counts the comments and directives in a tree, which a fix must not delete.
     /// </summary>
     /// <param name="root">The root of the tree.</param>

@@ -454,4 +454,33 @@ public class BiDiDriver020CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer, BiDiDriver020_CaptureSessionNotStartedCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that no fix is offered when the statement that waits declares the observer, which nothing before it can
+    /// name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task ObserverDeclaredInTheStatementOfTheWait_OffersNoCodeFix()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver)
+                {
+                    for (EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { }); !await observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.Zero);)
+                    {
+                        await Task.Yield();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer, BiDiDriver020_CaptureSessionNotStartedCodeFixProvider>(testCode);
+    }
 }
