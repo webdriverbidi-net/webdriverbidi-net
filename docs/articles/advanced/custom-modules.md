@@ -182,6 +182,8 @@ Both of the first two have a `PropertyMissingBehavior`, which throws by default 
 
 [!code-csharp[Custom Union Type](../../code/advanced/CustomModulesSamples.cs#CustomUnionType)]
 
+A JavaScript string can hold half of a surrogate pair, such as `"😀"[0]`. The library receives and sends such strings unchanged, including in the `string` members of your own types. `Utf8JsonReader.GetString()` throws for one, so in a converter of your own, read a string with `JsonSerializer.Deserialize(ref reader, (JsonTypeInfo<string>)options.GetTypeInfo(typeof(string)))`. A `Dictionary<string, T>` member cannot receive one as a key, because System.Text.Json decodes the keys itself.
+
 ## Best Practices
 
 ### 1. Namespace Your Commands

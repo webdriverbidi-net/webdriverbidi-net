@@ -217,7 +217,7 @@ public class DiscriminatedUnionJsonConverter<[DynamicallyAccessedMembers(Dynamic
                     }
 
                     // Get the property value as a string, and break out of the loop.
-                    discriminatorValue = readerCopy.GetString()!;
+                    discriminatorValue = JsonStringDecoder.GetString(ref readerCopy)!;
                     return true;
                 }
             }

@@ -42,7 +42,7 @@ public record CdpEventReceivedEventArgs : WebDriverBiDiEventArgs
     /// than a cast.
     /// </para>
     /// </remarks>
-    /// <exception cref="WebDriverBiDiSerializationException">Thrown when the data contains a string that is not valid Unicode, which can only be read from <see cref="CdpParametersJson"/>.</exception>
+    /// <exception cref="WebDriverBiDiSerializationException">Thrown when the data contains a string that is not valid UTF-8, which can only be read from <see cref="CdpParametersJson"/>.</exception>
     [JsonIgnore]
     public ReceivedDataDictionary CdpParameters => this.SerializableCdpParameters.Value;
 
@@ -80,7 +80,7 @@ public record CdpEventReceivedEventArgs : WebDriverBiDiEventArgs
     /// <returns><see langword="true"/>, because members were printed.</returns>
     /// <remarks>
     /// <see cref="CdpParameters"/> is deliberately not printed. Reading it decodes the whole payload, only to print
-    /// the name of the dictionary type, and throws when the payload contains a string that is not valid Unicode,
+    /// the name of the dictionary type, and throws when the payload contains a string that is not valid UTF-8,
     /// which would make <see cref="object.ToString"/> throw.
     /// </remarks>
     protected override bool PrintMembers(StringBuilder builder)

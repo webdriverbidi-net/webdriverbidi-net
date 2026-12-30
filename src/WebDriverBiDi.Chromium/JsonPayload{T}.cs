@@ -53,8 +53,8 @@ internal sealed class JsonPayload<T>
         }
         catch (InvalidOperationException ex)
         {
-            // JSON can escape half of a surrogate pair, which JavaScript strings may contain and .NET will not decode.
-            throw new WebDriverBiDiSerializationException("The received data contains a string that is not valid Unicode, so it can only be read as JSON", ex);
+            // Parsing the message did not decode its strings, so this is the first to find invalid UTF-8 in one.
+            throw new WebDriverBiDiSerializationException("The received data contains a string that is not valid UTF-8, so it can only be read as JSON", ex);
         }
     }
 }

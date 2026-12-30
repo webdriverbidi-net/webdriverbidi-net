@@ -34,7 +34,7 @@ public record SendCommandCommandResult : CommandResult
     /// than a cast.
     /// </para>
     /// </remarks>
-    /// <exception cref="WebDriverBiDiSerializationException">Thrown when the data contains a string that is not valid Unicode, which can only be read from <see cref="ResultJson"/>.</exception>
+    /// <exception cref="WebDriverBiDiSerializationException">Thrown when the data contains a string that is not valid UTF-8, which can only be read from <see cref="ResultJson"/>.</exception>
     [JsonIgnore]
     public ReceivedDataDictionary Result => this.SerializableResult.Value;
 
@@ -72,7 +72,7 @@ public record SendCommandCommandResult : CommandResult
     /// <returns><see langword="true"/>, because members were printed.</returns>
     /// <remarks>
     /// <see cref="Result"/> is deliberately not printed. Reading it decodes the whole payload, only to print the name of
-    /// the dictionary type, and throws when the payload contains a string that is not valid Unicode, which would make
+    /// the dictionary type, and throws when the payload contains a string that is not valid UTF-8, which would make
     /// <see cref="object.ToString"/> throw.
     /// </remarks>
     protected override bool PrintMembers(StringBuilder builder)

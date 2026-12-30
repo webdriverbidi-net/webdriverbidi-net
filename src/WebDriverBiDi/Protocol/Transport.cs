@@ -158,6 +158,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private JsonSerializerOptions options = new()
     {
         TypeInfoResolver = AddContractModifiers(CreateTypeInfoResolver()),
+
+        // Only for a rule that applies to every value of a type the library does not own; otherwise use a JsonConverter attribute.
+        Converters = { new SurrogatePreservingStringJsonConverter() },
+        Encoder = new SurrogatePreservingJavaScriptEncoder(),
         RespectNullableAnnotations = true,
         MaxDepth = MaxJsonDepth,
     };
