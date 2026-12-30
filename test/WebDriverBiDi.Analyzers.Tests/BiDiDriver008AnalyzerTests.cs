@@ -2415,4 +2415,36 @@ public class BiDiDriver008AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a type test around a LINQ query guards a cast in the query.
+    /// </summary>
+    /// <param name="statements">The statements under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("if (result is EvaluateResultSuccess) { IEnumerable<string> ids = from url in urls select url + ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result is not EvaluateResultSuccess) { return; } List<string> ids = (from url in urls select url + ((EvaluateResultSuccess)result).RealmId).ToList();")]
+    public async Task CastInQueryInsideGuard_NoDiagnostic(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Script;
+
+            public class TestClass
+            {
+                public async Task TestMethod(EvaluateResult result, string[] urls)
+                {
+                    {{statements}}
+                    await Task.Yield();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode);
+    }
 }

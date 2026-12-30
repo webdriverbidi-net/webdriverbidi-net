@@ -4533,6 +4533,40 @@ public class BiDiDriver007AnalyzerTests
         await AnalyzerTestHelpers.VerifyAnalyzerWithReferencedProjectAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode, referencedProjectCode);
     }
 
+    /// <summary>
+    /// Tests that code in a LINQ query, which runs when the query is enumerated, is not judged where it is written.
+    /// </summary>
+    /// <param name="statements">The statements under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("IEnumerable<int> results = from task in tasks select task.Result;")]
+    [InlineData("IEnumerable<Task<int>> positive = from task in tasks where task.GetAwaiter().GetResult() > 0 select task;")]
+    public async Task BlockingOperationInQuery_NoDiagnostic(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver, List<Task<int>> tasks)
+                {
+                    driver.Log.OnEntryAdded.AddObserver(e =>
+                    {
+                        {{statements}}
+                    });
+                    await Task.Yield();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode);
+    }
+
     private static string GetTaskResultCode(string statement)
     {
         return $$"""

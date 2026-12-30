@@ -292,7 +292,7 @@ internal sealed class DriverStartStateWalker
         // stops the walk.
         return identifier.Ancestors()
             .TakeWhile(ancestor => ancestor != body)
-            .Any(ancestor => ancestor is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax);
+            .Any(ancestor => !AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(ancestor));
     }
 
     private static bool IsStartOrStop(SimpleNameSyntax name)

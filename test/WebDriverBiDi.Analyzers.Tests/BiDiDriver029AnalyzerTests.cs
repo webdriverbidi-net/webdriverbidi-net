@@ -2799,4 +2799,38 @@ public class BiDiDriver029AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a disposal or a use in a LINQ query, which runs when the query is enumerated, is not judged where it is
+    /// written.
+    /// </summary>
+    /// <param name="statements">The statements under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("IEnumerable<ValueTask> disposals = from url in urls select driver.DisposeAsync(); await driver.StartAsync(urls[0]);")]
+    [InlineData("await driver.DisposeAsync(); IEnumerable<Task> starts = from url in urls select driver.StartAsync(url); driver = new();")]
+    [InlineData("await driver.DisposeAsync(); BiDiDriver[] drivers = (from url in urls select driver = new BiDiDriver()).ToArray(); await driver.StartAsync(urls[0]);")]
+    public async Task DisposalOrUseInQuery_NoDiagnostic(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(string[] urls)
+                {
+                    BiDiDriver driver = new();
+                    {{statements}}
+                    await Task.Yield();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
+    }
 }

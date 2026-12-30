@@ -2259,4 +2259,37 @@ public class BiDiDriver016AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that code in a LINQ query, which runs when the query is enumerated, is not judged where it is written.
+    /// </summary>
+    /// <param name="statements">The statements under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("IEnumerable<bool> entered = from gate in gates select gate.Wait(100); await Task.Yield();")]
+    public async Task SynchronizationInQuery_NoDiagnostic(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver, List<SemaphoreSlim> gates)
+                {
+                    driver.Log.OnEntryAdded.AddObserver(async e =>
+                    {
+                        {{statements}}
+                    });
+                    await Task.Yield();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer>(testCode);
+    }
 }

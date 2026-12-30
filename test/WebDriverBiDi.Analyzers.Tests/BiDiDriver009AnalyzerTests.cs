@@ -5070,4 +5070,69 @@ public class BiDiDriver009AnalyzerTests
             }
             """;
     }
+
+    /// <summary>
+    /// Tests that a command or a start in a LINQ query, which runs when the query is enumerated, is not judged where it is
+    /// written, and that a start in one leaves the driver's state unknown.
+    /// </summary>
+    /// <param name="statements">The statements under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("IEnumerable<Task> commands = from url in urls select (Task)driver.Session.StatusAsync(); await driver.StartAsync(urls[0]); await Task.WhenAll(commands);")]
+    [InlineData("await Task.WhenAll(from url in urls select driver.StartAsync(url)); await driver.Session.StatusAsync();")]
+    public async Task CommandOrStartInQuery_NoDiagnostic(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(string[] urls)
+                {
+                    BiDiDriver driver = new();
+                    {{statements}}
+                    await Task.Yield();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that the first source of a LINQ query, which is evaluated where the query is written, is still judged there.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CommandInFirstSourceOfQuery_ReportsError()
+    {
+        string testCode = """
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(string url)
+                {
+                    BiDiDriver driver = new();
+                    IEnumerable<Task> commands = from command in new Task[] { {|#0:driver.Session.StatusAsync()|} } select command;
+                    await driver.StartAsync(url);
+                    await Task.WhenAll(commands);
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("StatusAsync");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode, expected);
+    }
 }

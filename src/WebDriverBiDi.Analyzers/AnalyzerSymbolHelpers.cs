@@ -1411,7 +1411,8 @@ internal static class AnalyzerSymbolHelpers
     /// Determines whether descending into the children of the given node stays within the code that
     /// executes at the node's textual position; returns <see langword="false"/> for nodes that begin
     /// a nested function (lambdas, anonymous methods, and local functions), whose bodies run only
-    /// when the delegate is invoked.
+    /// when the delegate is invoked, and for the body of a LINQ query, which the compiler turns into
+    /// lambdas. The first source of a query is outside its body, and runs where it is written.
     /// </summary>
     /// <param name="node">The node being considered for descent.</param>
     /// <returns><see langword="true"/> to descend into the node's children; otherwise, <see langword="false"/>.</returns>
@@ -1421,7 +1422,8 @@ internal static class AnalyzerSymbolHelpers
             SimpleLambdaExpressionSyntax or
             ParenthesizedLambdaExpressionSyntax or
             AnonymousMethodExpressionSyntax or
-            LocalFunctionStatementSyntax);
+            LocalFunctionStatementSyntax or
+            QueryBodySyntax);
     }
 
     /// <summary>
