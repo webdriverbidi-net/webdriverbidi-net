@@ -15,8 +15,6 @@ using WebDriverBiDi.JsonConverters;
 /// </summary>
 public record ResponseData
 {
-    private List<AuthChallenge>? authChallenges;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="ResponseData"/> class.
     /// </summary>
@@ -118,22 +116,7 @@ public record ResponseData
     /// Gets the list of authorization challenges in the response, if any.
     /// </summary>
     [JsonIgnore]
-    public IList<AuthChallenge>? AuthChallenges
-    {
-        get
-        {
-            // Build once, then publish: the list is fully materialized before it is assigned to the
-            // field, so a concurrent first read (for example from a RunHandlerAsynchronously handler on
-            // the thread pool) can never observe a half-populated list — the same build-then-publish
-            // invariant as Headers above.
-            if (this.authChallenges is null && this.SerializableAuthChallenges is not null)
-            {
-                this.authChallenges = [.. this.SerializableAuthChallenges];
-            }
-
-            return this.authChallenges?.AsReadOnly();
-        }
-    }
+    public IList<AuthChallenge>? AuthChallenges => this.SerializableAuthChallenges?.AsReadOnly();
 
     /// <summary>
     /// Gets the read-only dictionary containing extension properties received in this response,
