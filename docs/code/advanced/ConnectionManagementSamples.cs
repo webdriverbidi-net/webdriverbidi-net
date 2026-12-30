@@ -618,7 +618,11 @@ public class ExamplePipeLauncher
 #region CustomConnectionImplementation
 public class CustomConnection : Connection
 {
-    protected override bool IsConnectionOpen => /* your logic */ true;
+    private volatile bool isOpen;
+
+    // Report the real state of your transport. This must be false before the first start and after a
+    // stop: StartAsync refuses to start a connection that is already open.
+    protected override bool IsConnectionOpen => isOpen;
 
     public override ConnectionKind ConnectionKind => ConnectionKind.WebSocket;
 
@@ -648,6 +652,7 @@ public class CustomConnection : Connection
         // connection string (readable here as ConnectionString), and starts the receive loop once this
         // method returns. Return only once the connection is established, and throw if it cannot be.
         await LogAsync($"Custom connection starting: {ConnectionString}");
+        isOpen = true;
     }
 
     protected override async Task StopConnectionAsync(CancellationToken cancellationToken)
@@ -658,6 +663,7 @@ public class CustomConnection : Connection
         // receive loop to finish, and clears the connection string. This method is called on every
         // stop, including when the connection is not active, so test for that if it matters.
         await LogAsync("Custom connection stopping");
+        isOpen = false;
     }
 
     protected override async Task SendConnectionDataAsync(ReadOnlyMemory<byte> messageBuffer, CancellationToken cancellationToken = default)

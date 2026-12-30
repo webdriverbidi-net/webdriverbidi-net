@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using WebDriverBiDi;
 using WebDriverBiDi.BrowsingContext;
 using WebDriverBiDi.Emulation;
+using WebDriverBiDi.Permissions;
 using WebDriverBiDi.Script;
 
 /// <summary>
@@ -140,6 +141,13 @@ public class EmulationModuleSamples
     public static async Task SetGeolocation(BiDiDriver driver, string contextId)
     {
         #region SetGeolocation
+        // A page can read its location only with permission; without it, the browser may wait for a user to answer
+        await driver.Permissions.SetPermissionAsync(
+            new SetPermissionCommandParameters(
+                new PermissionDescriptor("geolocation"),
+                PermissionState.Granted,
+                "https://example.com"));
+
         SetGeolocationOverrideCoordinatesCommandParameters parameters =
             new SetGeolocationOverrideCoordinatesCommandParameters
             {
@@ -150,15 +158,16 @@ public class EmulationModuleSamples
         await driver.Emulation.SetGeolocationOverrideAsync(parameters);
         Console.WriteLine("Geolocation set to San Francisco");
 
-        // Verify location in page
+        // Verify location in a page of https://example.com
         EvaluateResult result = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(
-                @"new Promise((resolve) => {
+                @"new Promise((resolve, reject) => {
                     navigator.geolocation.getCurrentPosition(
                         (pos) => resolve({
                             lat: pos.coords.latitude,
                             lng: pos.coords.longitude
-                        })
+                        }),
+                        (err) => reject(new Error(err.message))
                     );
                 })",
                 new ContextTarget(contextId),
@@ -225,12 +234,19 @@ public class EmulationModuleSamples
     public static async Task SimulatePositionError(BiDiDriver driver, string contextId)
     {
         #region SimulatePositionError
+        // Without permission, the page would fail with PERMISSION_DENIED, or wait for a user to answer
+        await driver.Permissions.SetPermissionAsync(
+            new SetPermissionCommandParameters(
+                new PermissionDescriptor("geolocation"),
+                PermissionState.Granted,
+                "https://example.com"));
+
         SetGeolocationOverrideErrorCommandParameters parameters = new SetGeolocationOverrideErrorCommandParameters();
         parameters.BrowsingContextIds.Add(contextId);
 
         await driver.Emulation.SetGeolocationOverrideAsync(parameters);
 
-        // The page's location request now fails with POSITION_UNAVAILABLE.
+        // A location request from a page of https://example.com now fails with POSITION_UNAVAILABLE.
         EvaluateResult result = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(
                 @"new Promise((resolve) => {
@@ -866,6 +882,13 @@ public class EmulationModuleSamples
     public static async Task LocationBasedTesting(BiDiDriver driver, string contextId)
     {
         #region Location-BasedTesting
+        // Let the page read its location without asking the user
+        await driver.Permissions.SetPermissionAsync(
+            new SetPermissionCommandParameters(
+                new PermissionDescriptor("geolocation"),
+                PermissionState.Granted,
+                "https://example.com"));
+
         // Test application behavior in different locations
         Dictionary<string, GeolocationCoordinates> locations = new()
         {

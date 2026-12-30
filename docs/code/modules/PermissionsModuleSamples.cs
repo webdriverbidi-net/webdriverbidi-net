@@ -261,7 +261,9 @@ public static class PermissionsModuleSamples
             await driver.Permissions.SetPermissionAsync(@params);
         }
 
-        // Test accessing both camera and microphone
+        // Test accessing both camera and microphone. This needs a camera and a microphone, or simulated
+        // ones: launch Chrome with --use-fake-device-for-media-stream, or set the Firefox preference
+        // media.navigator.streams.fake to true.
         EvaluateResult result = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(
                 @"navigator.mediaDevices.getUserMedia({ video: true, audio: true })
