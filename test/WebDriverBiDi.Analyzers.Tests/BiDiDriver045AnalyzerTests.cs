@@ -130,6 +130,9 @@ public class BiDiDriver045AnalyzerTests
     [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { for (Task first = Task.Delay(1); flag; ) { list.Add(\"x\"); } await Task.Delay(1); }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { await using IAsyncDisposable held = resource; list.Add(\"x\"); }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { await gate2.WaitAsync(); list.Add(\"x\"); }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { using (await asyncLock.LockAsync()) { list.Add(\"x\"); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { using (await asyncLock.EnterAsync()) { list.Add(\"x\"); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { using (asyncLock.Lock()) { list.Add(\"x\"); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     public async Task NoProvableRace_NoDiagnostic(string statements)
     {
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer>(CreateSource(statements));
@@ -154,7 +157,7 @@ public class BiDiDriver045AnalyzerTests
                 {
                     private readonly List<string> items = new();
 
-                    public void TestMethod(BiDiDriver driver, List<string> shared, ObservableEventHandlerOptions options, bool flag, Task work, IAsyncDisposable resource, IAsyncEnumerable<string> stream)
+                    public void TestMethod(BiDiDriver driver, List<string> shared, ObservableEventHandlerOptions options, bool flag, Task work, IAsyncDisposable resource, IAsyncEnumerable<string> stream, Custom.IAsyncLock asyncLock)
                     {
                         SemaphoreSlim gate2 = new(1);
                         object gate = new();
@@ -182,6 +185,15 @@ public class BiDiDriver045AnalyzerTests
             namespace Custom
             {
                 using WebDriverBiDi;
+
+                public interface IAsyncLock
+                {
+                    IDisposable Lock();
+
+                    Task<IDisposable> LockAsync();
+
+                    Task<IDisposable> EnterAsync();
+                }
 
                 public class List<T>
                 {
