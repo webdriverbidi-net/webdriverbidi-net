@@ -91,7 +91,7 @@ public class IncomingMessage : IDisposable
                     // property in the root element, and, if its value is a string,
                     // capture that value as the message type. Otherwise, the packet
                     // type is "unknown".
-                    if (this.payloadElement.ValueKind == JsonValueKind.Object && this.payloadElement.TryGetProperty("type", out JsonElement messageTypeToken) && messageTypeToken.ValueKind == JsonValueKind.String && messageTypeToken.GetString() is string value)
+                    if (this.payloadElement.ValueKind == JsonValueKind.Object && this.TryGetEnvelopeString("type", out string value))
                     {
                         this.messagePacketType = MapMessagePacketType(value);
                     }
@@ -238,7 +238,7 @@ public class IncomingMessage : IDisposable
     {
         bool hasCommandId = false;
         long commandId = 0;
-        if (this.payloadElement.TryGetProperty("id", out JsonElement idToken) && idToken.ValueKind == JsonValueKind.Number)
+        if (this.TryGetEnvelopeProperty("id", out JsonElement idToken) && idToken.ValueKind == JsonValueKind.Number)
         {
             hasCommandId = idToken.TryGetInt64(out commandId);
         }
@@ -254,15 +254,7 @@ public class IncomingMessage : IDisposable
     /// <returns><see langword="true"/> if the incoming message has an event name; otherwise, <see langword="false"/>.</returns>
     internal bool TryGetEventName(out string eventName)
     {
-        eventName = string.Empty;
-        if (this.payloadElement.TryGetProperty("method", out JsonElement eventNameToken) && eventNameToken.ValueKind == JsonValueKind.String && eventNameToken.GetString() is string value)
-        {
-            eventName = value;
-            return true;
-        }
-
-        eventName = string.Empty;
-        return false;
+        return this.TryGetEnvelopeString("method", out eventName);
     }
 
     /// <summary>
@@ -339,5 +331,40 @@ public class IncomingMessage : IDisposable
             "event" => IncomingMessageKind.Event,
             _ => IncomingMessageKind.Unknown,
         };
+    }
+
+    // Parsing accepts text that is not valid Unicode, such as an escaped lone surrogate, and reading it as a
+    // string throws. A property that cannot be read is treated as missing, so the message is reported as unknown.
+    private bool TryGetEnvelopeProperty(string propertyName, out JsonElement value)
+    {
+        try
+        {
+            return this.payloadElement.TryGetProperty(propertyName, out value);
+        }
+        catch (InvalidOperationException)
+        {
+            value = default;
+            return false;
+        }
+    }
+
+    private bool TryGetEnvelopeString(string propertyName, out string value)
+    {
+        value = string.Empty;
+        if (!this.TryGetEnvelopeProperty(propertyName, out JsonElement element) || element.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        try
+        {
+            // The element is a JSON string, for which GetString never returns null.
+            value = element.GetString()!;
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 }
