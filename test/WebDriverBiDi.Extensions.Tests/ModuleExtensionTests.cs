@@ -238,7 +238,7 @@ public class ModuleExtensionTests
 
         ScriptException thrown = await Assert.ThrowsAsync<ScriptException>(() => driver.Script.CallFunctionAsync("context-1", "() => { throw new Error('boom'); }", cancellationToken: TestContext.Current.CancellationToken));
 
-        Assert.Equal("Error: boom (line 2, column 7)", thrown.Message);
+        Assert.Equal("Error: boom (line 3, column 8)", thrown.Message);
         Assert.Equal(RemoteValueType.Error, thrown.Details!.Exception.Type);
     }
 

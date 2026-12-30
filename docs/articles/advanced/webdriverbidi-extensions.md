@@ -43,6 +43,8 @@ Every method takes the same optional timeout override and `CancellationToken` as
 
 [!code-csharp[Script That Throws](../../code/advanced/ExtensionsSamples.cs#ScriptThatThrows)]
 
+The message gives the line and column counted from one; `Details` holds the zero-based numbers the browser reported. Chrome runs the function inside code of its own and counts that code too, so the line it reports is later than the line in your function.
+
 `SendKeysAsync` types into whichever element has focus. To type into a particular element, click it first, or focus it with a script.
 
 ## Input

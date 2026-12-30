@@ -41,8 +41,13 @@ public class ScriptException : WebDriverBiDiException
     /// Initializes a new instance of the <see cref="ScriptException"/> class from the details the browser reported.
     /// </summary>
     /// <param name="details">The details of the JavaScript exception.</param>
+    /// <remarks>
+    /// The message counts lines and columns from one, while <see cref="Details"/> holds the zero-based numbers the
+    /// browser reported. Chromium-based browsers run a function inside code of their own, and count that code too,
+    /// so the line they report is later than the line in the function.
+    /// </remarks>
     public ScriptException(ExceptionDetails details)
-        : base($"{details.Text} (line {details.LineNumber}, column {details.ColumnNumber})")
+        : base($"{details.Text} (line {details.LineNumber + 1}, column {details.ColumnNumber + 1})")
     {
         this.Details = details;
     }
