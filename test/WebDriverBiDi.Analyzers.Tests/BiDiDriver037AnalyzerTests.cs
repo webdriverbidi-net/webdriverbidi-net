@@ -413,6 +413,29 @@ public class BiDiDriver037AnalyzerTests
         await VerifyAsync(testCode);
     }
 
+    [Theory]
+    [InlineData("Always")]
+    [InlineData("WhenReading")]
+    public async Task IgnoredWhenReadingProperty_ReportsNothing(string condition)
+    {
+        string testCode = """
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record MyResult : CommandResult
+                {
+                    [JsonPropertyName("value")]
+                    [JsonIgnore(Condition = JsonIgnoreCondition.CONDITION)]
+                    public string Value { get; internal set; } = string.Empty;
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode.Replace("CONDITION", condition, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task JsonConstructorParameter_ReportsNothing()
     {

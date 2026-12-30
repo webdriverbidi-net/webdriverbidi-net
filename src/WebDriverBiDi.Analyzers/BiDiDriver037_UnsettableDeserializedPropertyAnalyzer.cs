@@ -31,6 +31,8 @@ public class BiDiDriver037_UnsettableDeserializedPropertyAnalyzer : DiagnosticAn
     // JsonIgnoreCondition.Always, which is also what [JsonIgnore] means when no condition is named.
     private const int JsonIgnoreConditionAlways = 1;
 
+    private const int JsonIgnoreConditionWhenReading = 5;
+
     private static readonly LocalizableString Title = "Deserialized property the serializer cannot set";
 
     private static readonly LocalizableString MessageFormat = "'{0}' is mapped to the JSON name '{1}', but {2}, so deserializing {3} leaves it at its default value. Mark it with [JsonInclude].";
@@ -87,7 +89,7 @@ public class BiDiDriver037_UnsettableDeserializedPropertyAnalyzer : DiagnosticAn
         string? jsonName = nameAttribute?.ConstructorArguments.FirstOrDefault().Value as string;
         if (jsonName is null
             || GetAttribute(property, symbols.Include) is not null
-            || IsAlwaysIgnored(GetAttribute(property, symbols.Ignore))
+            || IsIgnoredWhenReading(GetAttribute(property, symbols.Ignore))
             || !IsDeserializedType(property.ContainingType, symbols))
         {
             return;
@@ -171,7 +173,7 @@ public class BiDiDriver037_UnsettableDeserializedPropertyAnalyzer : DiagnosticAn
             && chosen.Parameters.Any(parameter => string.Equals(parameter.Name, property.Name, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static bool IsAlwaysIgnored(AttributeData? ignore)
+    private static bool IsIgnoredWhenReading(AttributeData? ignore)
     {
         if (ignore is null)
         {
@@ -180,7 +182,7 @@ public class BiDiDriver037_UnsettableDeserializedPropertyAnalyzer : DiagnosticAn
 
         // No condition named means JsonIgnoreCondition.Always; a condition such as WhenWritingNull still maps the name.
         object? condition = ignore.NamedArguments.FirstOrDefault(argument => argument.Key == "Condition").Value.Value;
-        return condition is null || (int)condition == JsonIgnoreConditionAlways;
+        return condition is null or JsonIgnoreConditionAlways or JsonIgnoreConditionWhenReading;
     }
 
     private static AttributeData? GetAttribute(ISymbol symbol, INamedTypeSymbol? attributeType)

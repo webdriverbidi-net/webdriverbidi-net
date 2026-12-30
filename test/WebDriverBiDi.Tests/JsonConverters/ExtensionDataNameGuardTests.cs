@@ -232,6 +232,41 @@ public class ExtensionDataNameGuardTests
         Assert.Equal("extraValue", serialized["writeOnly"]!.Value<string>());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TestExtensionDataEntryNamedForAPropertyIgnoredWhenWritingIsWritten(bool useSourceGeneratedContext)
+    {
+        IgnoredWhenWritingObject value = new();
+        value.ExtensionData["readOnly"] = "extraValue";
+        IJsonTypeInfoResolver resolver = useSourceGeneratedContext ? ExtensionDataNameGuardTestJsonContext.Default : new DefaultJsonTypeInfoResolver();
+        JsonSerializerOptions options = new() { TypeInfoResolver = resolver.WithAddedModifier(GuardExtensionData) };
+
+        JObject serialized = JObject.Parse(JsonSerializer.Serialize(value, options.GetTypeInfo(typeof(IgnoredWhenWritingObject))));
+
+        Assert.Equal("extraValue", serialized["readOnly"]!.Value<string>());
+    }
+
+    [Fact]
+    public void TestExtensionDataEntryNamedForAPropertyAddedByAModifierThrows()
+    {
+        // A property a contract modifier adds has no attributes to read.
+        IJsonTypeInfoResolver resolver = new DefaultJsonTypeInfoResolver().WithAddedModifier(typeInfo =>
+        {
+            if (typeInfo.Type == typeof(ExtensionDataOnlyObject))
+            {
+                JsonPropertyInfo addedProperty = typeInfo.CreateJsonPropertyInfo(typeof(string), "added");
+                addedProperty.Get = owner => "value";
+                typeInfo.Properties.Add(addedProperty);
+            }
+        });
+        ExtensionDataOnlyObject value = new();
+        value.ExtensionData["added"] = "shadowingValue";
+        JsonSerializerOptions options = new() { TypeInfoResolver = resolver.WithAddedModifier(GuardExtensionData) };
+
+        Assert.Throws<WebDriverBiDiSerializationException>(() => JsonSerializer.Serialize(value, options));
+    }
+
     [Fact]
     public void TestNullExtensionDataIsWritten()
     {
@@ -286,6 +321,16 @@ public class ElementExtensionDataObject
     public Dictionary<string, JsonElement> ExtensionData { get; } = [];
 }
 
+public class IgnoredWhenWritingObject
+{
+    [JsonPropertyName("readOnly")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+    public string ReadOnly { get; set; } = "value";
+
+    [JsonExtensionData]
+    public Dictionary<string, object?> ExtensionData { get; } = [];
+}
+
 public class NullableExtensionDataObject
 {
     [JsonPropertyName("name")]
@@ -320,6 +365,8 @@ public class GuardedConsumerNestedObject
 }
 
 [JsonSerializable(typeof(GuardedConsumerCommandParameters))]
+[JsonSerializable(typeof(IgnoredWhenWritingObject))]
+
 internal partial class ExtensionDataNameGuardTestJsonContext : JsonSerializerContext
 {
 }
