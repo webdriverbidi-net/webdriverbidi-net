@@ -53,6 +53,10 @@ tick in which the scroll happens:
 
 [!code-csharp[Scroll into View](../../code/modules/InputModuleSamples.cs#ScrollIntoView)]
 
+> **Browser support:** at the time of writing, Chrome and Firefox do not support this action, and reject the whole
+> action sequence with an `invalid argument` error. Until they do, scroll with a script that calls the element's
+> `scrollIntoView` method.
+
 The `InputBuilder` in WebDriverBiDi.Extensions adds the pauses for you; see
 [Scrolling an Element into View](../advanced/webdriverbidi-extensions.md#scrolling-an-element-into-view).
 
@@ -99,7 +103,7 @@ The `OnFileDialogOpened` event fires when a file dialog is opened (for example, 
 
 Remember to call `Session.SubscribeAsync` with the event name before the file dialog can be triggered. Use `ObservableEventHandlerOptions.RunHandlerAsynchronously` when the handler calls commands such as `SetFilesAsync`.
 
-To choose the files, or dismiss the dialog, before it opens, use [`Browser.SetFileDialogBehaviorAsync`](browser.md#file-dialog-behavior).
+To choose the files, or dismiss the dialog, before it opens, use [`Browser.SetFileDialogBehaviorAsync`](browser.md#file-dialog-behavior). At the time of writing, Chrome and Firefox do not support that command.
 
 ## Common Key Constants
 

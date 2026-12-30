@@ -35,13 +35,30 @@ of commands treat that differently:
 | **Rejected with `invalid argument`** | `setLocaleOverride`, `setTimezoneOverride`, `setScreenSettingsOverride`, `setScreenOrientationOverride`, `setScriptingEnabled` |
 
 For the second group the specification requires a scope, so add at least one browsing context or user
-context before executing the command.
+context before executing the command. Do the same for `setGeolocationOverride`: at the time of writing, Chrome
+and Firefox reject it without a scope, although the specification allows that.
 
 The two scopes are mutually exclusive. A command that names both browsing contexts and user contexts is
 rejected with `invalid argument`, so scope each command one way or the other. The same holds outside this
 module wherever a command offers both, such as `browsingContext.setViewport` (whose `BrowsingContextId` and
 `UserContextIds` cannot be combined), `browsingContext.setBypassCSP`, `network.setExtraHeaders` and
 `script.addPreloadScript`.
+
+## Browser Support
+
+At the time of writing, Chrome supports every command in this module. Firefox does not support these, and answers
+them with an `unknown command` error, which surfaces as a `WebDriverBiDiCommandException` whose `ErrorCode` is
+`ErrorCode.UnknownCommand`:
+
+- `setForcedColorsModeThemeOverride`
+- `setMediaFeaturesOverride`
+- `setScriptingEnabled`
+- `setScrollbarTypeOverride`
+- `setTextLayoutModeOverride`
+- `setTouchOverride`
+- `setViewportMetaOverride`
+
+Firefox also rejects the [error form of the geolocation override](#simulate-a-position-error).
 
 ## Timeout and Cancellation
 
@@ -93,7 +110,7 @@ The Emulation module provides `SetForcedColorsModeThemeOverrideAsync` to emulate
 
 ### Simulate a Position Error
 
-To make the page's location requests fail as if the device could not determine its position, send the error form of the override, `SetGeolocationOverrideErrorCommandParameters`. Its `Error` is a `GeolocationPositionError`, whose `Type` is always `positionUnavailable`, the only error the specification defines. The page's `getCurrentPosition` and `watchPosition` calls then receive the `POSITION_UNAVAILABLE` error (code 2):
+To make the page's location requests fail as if the device could not determine its position, send the error form of the override, `SetGeolocationOverrideErrorCommandParameters`. Its `Error` is a `GeolocationPositionError`, whose `Type` is always `positionUnavailable`, the only error the specification defines. The page's `getCurrentPosition` and `watchPosition` calls then receive the `POSITION_UNAVAILABLE` error (code 2). At the time of writing, Firefox rejects this form with an `invalid argument` error:
 
 [!code-csharp[Simulate Position Error](../../code/modules/EmulationModuleSamples.cs#SimulatePositionError)]
 
@@ -189,7 +206,7 @@ The Emulation module provides `SetScrollbarTypeOverrideAsync` to emulate differe
 
 The Emulation module provides `SetTextLayoutModeOverrideAsync` to emulate the text layout mode a mobile browser uses. The specification defines a single mode, `TextLayoutMode.Mobile`, which turns on text autosizing (also called font inflation): the browser enlarges blocks of text so they stay readable in a narrow viewport without the user zooming in. Pages usually control this behavior through the `text-size-adjust` CSS property, so the override is useful for testing how that property and your text sizing behave on mobile devices.
 
-A browser that does not support text layout mode emulation rejects a `Mobile` override with an `unsupported operation` error, which surfaces as a `WebDriverBiDiCommandException` whose `ErrorCode` is `ErrorCode.UnsupportedOperation`. Clearing the override never raises that error, and returns the page to the browser's default text layout mode.
+A browser that knows the command but cannot emulate the text layout mode rejects a `Mobile` override with an `unsupported operation` error, which surfaces as a `WebDriverBiDiCommandException` whose `ErrorCode` is `ErrorCode.UnsupportedOperation`. Clearing the override never raises that error, and returns the page to the browser's default text layout mode. A browser that does not know the command, such as Firefox at the time of writing, answers both with `unknown command` instead.
 
 ### Set Mobile Text Layout Mode
 

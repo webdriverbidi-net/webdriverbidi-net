@@ -78,6 +78,8 @@ To remove a download behavior override and restore the browser's default handlin
 
 Control how the browser handles file dialogs, such as the one opened by clicking an `input type="file"` element. The behavior is configured before a dialog opens, and takes precedence over the `File` and `Default` user prompt handlers of the session.
 
+> **Browser support:** at the time of writing, Chrome and Firefox do not support `browser.setFileDialogBehavior`, and answer it with an `unknown command` error.
+
 ### Accept File Dialogs
 
 Accepting selects the given paths without displaying the dialog:
