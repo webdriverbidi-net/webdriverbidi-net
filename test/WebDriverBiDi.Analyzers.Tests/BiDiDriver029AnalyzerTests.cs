@@ -2759,4 +2759,44 @@ public class BiDiDriver029AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a call the library implements is reported through an interface, and on a derived driver that overrides only another overload.
+    /// </summary>
+    /// <param name="statement">The statement under test, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("IBiDiModuleHost driver = new BiDiDriver(); await ((IAsyncDisposable)driver).DisposeAsync(); await {|#0:driver.ExecuteCommandAsync(typed)|};")]
+    [InlineData("OverridingDriver driver = new OverridingDriver(); await driver.DisposeAsync(); await {|#0:driver.ExecuteCommandAsync(typed)|};")]
+    [InlineData("OverridingDriver driver = new OverridingDriver(); await driver.DisposeAsync(); await driver.ExecuteCommandAsync<StatusCommandResult>(untyped);")]
+    public async Task CallTheLibraryStillImplements_ReportsError(string statement)
+    {
+        string testCode = $$"""
+            #nullable enable
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public class OverridingDriver : BiDiDriver
+            {
+                public override Task<T> ExecuteCommandAsync<T>(CommandParameters commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default) => Task.FromResult<T>(null!);
+            }
+
+            public class TestClass
+            {
+                public async Task TestMethod(CommandParameters<StatusCommandResult> typed, CommandParameters untyped)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        DiagnosticResult[] expected = statement.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("ExecuteCommandAsync", "driver")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode, expected);
+    }
 }

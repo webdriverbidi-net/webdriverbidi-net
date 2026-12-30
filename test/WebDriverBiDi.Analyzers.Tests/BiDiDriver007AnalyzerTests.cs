@@ -4024,6 +4024,7 @@ public class BiDiDriver007AnalyzerTests
     [InlineData("if (flag) { _ = {|#0:task.Result|}; }")]
     [InlineData("_ = flag ? {|#0:task.Result|} : 0;")]
     [InlineData("_ = flag && {|#0:task.Result|} > 0;")]
+    [InlineData("_ = ({|#0:task.Result|} > 0 && task.IsCompleted) && flag;")]
     [InlineData("if (other.IsCompleted) { _ = {|#0:task.Result|}; }")]
     public async Task TaskResultUnderUnrelatedCondition_ReportsWarning(string statement)
     {

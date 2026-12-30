@@ -2273,6 +2273,7 @@ public class BiDiDriver008AnalyzerTests
     [InlineData("_ = result switch { EvaluateResultException => string.Empty, _ => ((EvaluateResultSuccess)result).RealmId };")]
     [InlineData("_ = result.ResultType switch { EvaluateResultType.Exception => string.Empty, _ => ((EvaluateResultSuccess)result).RealmId };")]
     [InlineData("if (result is not EvaluateResultSuccess) { result = other; return; } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is EvaluateResultSuccess) { int.TryParse(\"1\", out int number); _ = ((EvaluateResultSuccess)result).RealmId; }")]
     public async Task GuardedCast_NoDiagnostic(string statement)
     {
         string testCode = $$"""
