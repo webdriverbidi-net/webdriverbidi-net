@@ -2261,6 +2261,35 @@ public class EventObserverTests
     }
 
     [Fact]
+    public async Task TestDisposeWhileCapturedHandlersAreRunningEndsWaitAndReportsTheirFaults()
+    {
+        TaskCompletionSource<EventObserverErrorInfo> reportedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource handlerTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebDriverBiDiEventSource testEventSource = new();
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reportedTaskCompletionSource.TrySetResult(errorInfo with { });
+            return Task.CompletedTask;
+        });
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+            _ => handlerTaskCompletionSource.Task,
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+        await testEventSource.RaiseTestEventAsync("value");
+
+        // The event has been captured, so the wait goes straight on to waiting for the handler, without a limit.
+        Task<bool> waitTask = observer.WaitForCapturedTasksCompleteAsync(1, Timeout.InfiniteTimeSpan, TestContext.Current.CancellationToken);
+        observer.Dispose();
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await waitTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+
+        // The caller never received the handler's task, so its failure is reported instead.
+        InvalidOperationException failure = new("handler failure after disposal");
+        handlerTaskCompletionSource.SetException(failure);
+        EventObserverErrorInfo reportedErrorInfo = await reportedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.Same(failure, reportedErrorInfo.Exception);
+    }
+
+    [Fact]
     public async Task TestFulfilledWaitIsUnaffectedByLaterDisposal()
     {
         // Disposal only turns an unfulfilled wait into an exception; tasks already collected are returned.

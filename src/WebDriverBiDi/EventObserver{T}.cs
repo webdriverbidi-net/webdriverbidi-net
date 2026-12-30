@@ -55,6 +55,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
 {
     private readonly object captureLock = new();
     private readonly SemaphoreSlim captureReadSemaphore = new(1, 1);
+    private readonly TaskCompletionSource<bool> disposalCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Func<T, Task> handler;
     private readonly ObservableEventHandlerOptions handlerOptions;
     private readonly ObservableEvent<T> observableEvent;
@@ -353,7 +354,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// session is automatically ended in this case. The caller never receives the tasks, so a handler
     /// fault, whether it occurred before the timeout or occurs after it, is reported through the
     /// observer-error pipeline. The same holds when <paramref name="cancellationToken"/> is cancelled
-    /// while the handlers are running.
+    /// or the observer is disposed while the handlers are running.
     /// </description></item>
     /// <item><description>
     /// <see cref="StopCapturingTasks"/> ended the capture session before <paramref name="count"/> events arrived.
@@ -419,17 +420,15 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             // capture phase above, so that both phases of the wait are controllable with
             // virtual time (for example, by a test using a fake provider).
             Task cancellationTask = TimeoutUtilities.DelayAsync(this.timeProvider, remainingTime, linkedTokenSource.Token);
-            Task completedTask = await Task.WhenAny(whenAllTask, cancellationTask).ConfigureAwait(false);
-            if (completedTask == cancellationTask)
+            Task completedTask = await Task.WhenAny(whenAllTask, this.disposalCompletionSource.Task, cancellationTask).ConfigureAwait(false);
+            linkedTokenSource.Cancel();
+            if (completedTask != whenAllTask)
             {
                 ObserveFaultOf(whenAllTask);
                 this.ReportUnreturnedTasks(capturedTasks, capturedTasks.Length);
                 cancellationToken.ThrowIfCancellationRequested();
+                this.ThrowIfDisposed();
                 return false;
-            }
-            else
-            {
-                linkedTokenSource.Cancel();
             }
         }
 
@@ -872,6 +871,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     private void DisposeObserver()
     {
         this.Unobserve();
+        this.disposalCompletionSource.SetResult(true);
         CapturedTask[] unretrievedTasks;
         lock (this.captureLock)
         {
