@@ -8,7 +8,8 @@ namespace WebDriverBiDi.Input;
 using System.Globalization;
 
 /// <summary>
-/// Splits text into user-perceived characters. The runtime's segmentation does this on .NET 5 and later; .NET
+/// Splits text into the keys that type it: its user-perceived characters, with line breaks and tabs replaced by the
+/// Enter and Tab keys, because browsers do not type them reliably as characters. The runtime's segmentation does this on .NET 5 and later; .NET
 /// Framework follows older Unicode rules, which make separate characters of the zero-width joiner and what it joins,
 /// emoji modifiers, tag characters, and each regional indicator, so the netstandard2.0 build joins those again.
 /// </summary>
@@ -19,17 +20,25 @@ internal static class TextElements
 #endif
 
     /// <summary>
-    /// Splits text into user-perceived characters.
+    /// Splits text into the keys that type it.
     /// </summary>
     /// <param name="text">The text.</param>
-    /// <returns>The characters, each of one or more code points.</returns>
+    /// <returns>The keys, each a character of one or more code points.</returns>
     public static List<string> Split(string text)
     {
         List<string> elements = [];
-        TextElementEnumerator enumerator = StringInfo.GetTextElementEnumerator(text);
+
+        // .NET Framework splits a CR LF pair in two, so it is made one line break first.
+        TextElementEnumerator enumerator = StringInfo.GetTextElementEnumerator(text.Replace("\r\n", "\n"));
         while (enumerator.MoveNext())
         {
-            elements.Add(enumerator.GetTextElement());
+            string element = enumerator.GetTextElement();
+            elements.Add(element switch
+            {
+                "\n" or "\r" => Keys.Enter,
+                "\t" => Keys.Tab,
+                _ => element,
+            });
         }
 
 #if NETSTANDARD2_0

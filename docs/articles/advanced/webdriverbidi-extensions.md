@@ -69,7 +69,7 @@ A source created partway through pauses for the ticks that came before it.
 
 Pointer coordinates are fractional CSS pixels. `PointerActionProperties` sets the pen and touch properties the protocol defines: width, height, pressure, tangential pressure, twist, and altitude and azimuth angles.
 
-Typed text is split into user-perceived characters, so an emoji (including a family, a flag, or one with a skin tone) or a letter with combining accents is sent as one key, on .NET Framework too.
+Typed text is split into user-perceived characters, so an emoji (including a family, a flag, or one with a skin tone) or a letter with combining accents is sent as one key, on .NET Framework too. A line break (`\n`, `\r` or `\r\n`) is sent as `Keys.Enter` and a tab as `Keys.Tab`, so in a single-line field they can submit the form or move the focus, as they do for a user.
 
 ### Scrolling an Element into View
 
