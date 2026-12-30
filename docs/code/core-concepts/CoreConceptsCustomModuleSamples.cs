@@ -49,6 +49,8 @@ public class CustomModule : Module
 // Command parameters (mutable - sent to browser)
 public class CustomCommandParameters : CommandParameters<CustomCommandResult>
 {
+    // Without [JsonPropertyName], the C# name would be sent, which the browser does not know.
+    [JsonPropertyName("customProperty")]
     public string CustomProperty { get; set; }
 
     // Protocol method name
@@ -59,6 +61,7 @@ public class CustomCommandParameters : CommandParameters<CustomCommandResult>
 public record CustomCommandResult : CommandResult
 {
     // [JsonInclude] is what opts a non-public accessor in; without it the member never populates.
+    [JsonPropertyName("resultData")]
     [JsonInclude]
     public string ResultData { get; internal set; } = string.Empty;
 }
@@ -66,6 +69,7 @@ public record CustomCommandResult : CommandResult
 // Event arguments (immutable - received from browser)
 public record CustomEventArgs : WebDriverBiDiEventArgs
 {
+    [JsonPropertyName("eventData")]
     [JsonInclude]
     public string EventData { get; internal set; } = string.Empty;
 }
