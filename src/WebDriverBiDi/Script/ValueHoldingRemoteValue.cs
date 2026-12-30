@@ -25,8 +25,8 @@ public abstract record ValueHoldingRemoteValue : RemoteValue
     /// Gets the value of this remote value as an object.
     /// </summary>
     /// <remarks>
-    /// This value is guaranteed to be non-null, even if the type T allows null
-    /// values.
+    /// This value is guaranteed to be non-null, even if the type of the value
+    /// allows null.
     /// </remarks>
     public abstract object ValueObject { get; }
 }

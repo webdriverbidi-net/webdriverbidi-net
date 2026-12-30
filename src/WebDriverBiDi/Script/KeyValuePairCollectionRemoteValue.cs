@@ -62,7 +62,7 @@ public record KeyValuePairCollectionRemoteValue : RemoteValue, IObjectReferenceR
     /// structurally equal <see cref="LocalValue"/> will not match.
     /// </remarks>
     /// <returns>A LocalValue representing the key-value pair container.</returns>
-    /// <exception cref="WebDriverBiDiException">Thrown when the Value property is null.</exception>
+    /// <exception cref="WebDriverBiDiException">Thrown when the Value property is null, or when a value it contains, at any depth, cannot be converted.</exception>
     public override LocalValue ToLocalValue()
     {
         if (this.Value is null)

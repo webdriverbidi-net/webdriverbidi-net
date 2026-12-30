@@ -18,6 +18,7 @@ public class ScrollIntoViewAction : INoneSourceAction
     /// Initializes a new instance of the <see cref="ScrollIntoViewAction"/> class.
     /// </summary>
     /// <param name="element">The <see cref="ElementOrigin"/> representing the element to be scrolled into view.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="element"/> is null.</exception>
     public ScrollIntoViewAction(ElementOrigin element)
     {
         this.element = element ?? throw new ArgumentNullException(nameof(element), "Element origin must not be null");
@@ -32,6 +33,7 @@ public class ScrollIntoViewAction : INoneSourceAction
     /// <summary>
     /// Gets or sets the <see cref="ElementOrigin"/> representing the element to be scrolled into view.
     /// </summary>
+    /// <exception cref="ArgumentNullException">Thrown when the value is set to null.</exception>
     [JsonPropertyName("element")]
     public ElementOrigin Element
     {
