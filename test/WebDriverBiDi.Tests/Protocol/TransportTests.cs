@@ -700,6 +700,31 @@ public class TransportTests
         Assert.Equal(json, loggedEvent);
     }
 
+    [Theory]
+    [InlineData("""{"type":"\ud800","id":1,"result":{"value":"response value"}}""")]
+    [InlineData("""{"type":"success","\ud800":1}""")]
+    [InlineData("""{"id":1,"\ud800":1,"type":"success","result":{"value":"response value"}}""")]
+    [InlineData("""{"type":"event","method":"\ud800","params":{}}""")]
+    [InlineData("""{"method":"protocol.event","\ud800":1,"type":"event","params":{}}""")]
+    public async Task TestTransportReportsMessageWithUndecodableEnvelopeAndKeepsProcessing(string json)
+    {
+        string loggedEvent = string.Empty;
+        TestWebSocketConnection connection = new();
+        await using Transport transport = new(connection);
+        transport.OnUnknownMessageReceived.AddObserver(e => loggedEvent = e.Message);
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken);
+
+        await connection.RaiseDataReceivedEventAsync(json);
+        await connection.RaiseDataReceivedEventAsync($$$"""{"type":"success","id":{{{command.CommandId}}},"result":{"value":"response value"}}""");
+
+        // Messages are processed in order, so the unknown message has been reported once the command completes.
+        Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+        Assert.Equal(json, loggedEvent);
+        Assert.True(command.TryGetResult(out CommandResult? result));
+        Assert.Equal("response value", Assert.IsType<TestCommandResult>(result).Value);
+    }
+
     [Fact]
     public async Task TestTransportRaisesUnknownMessageEventForSuccessMessageWithMissingId()
     {
