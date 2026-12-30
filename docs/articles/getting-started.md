@@ -4,7 +4,7 @@ This guide will walk you through installing WebDriverBiDi.NET and setting up you
 
 ## Prerequisites
 
-- **Runtime**: The package targets .NET Standard 2.0 alongside .NET 10 and 11, so it runs on .NET Framework 4.6.2+ and on .NET 10 or later. A project that targets any framework below .NET 10 (`net8.0`, `net9.0`, or .NET Framework) restores the netstandard2.0 build, whose `System.Text.Json` 11 dependency, like its others, emits a build warning that it "doesn't support" that framework; set `<SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>` in the project to silence it
+- **Runtime**: The package targets .NET Standard 2.0 alongside .NET 10 and 11, so it runs on .NET Framework 4.6.2+ and on .NET 10 or later. A project that targets any framework below .NET 10 (`net8.0`, `net9.0`, or .NET Framework) restores the netstandard2.0 build. On `net8.0` and `net9.0`, that build's `System.Text.Json` 11 dependency, like its others, emits a build warning that it "doesn't support" the framework, which .NET Framework 4.6.2+ does not get; set `<SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>` in the project to silence it
 - **.NET SDK**: 10.0 or later, so that a new project targets .NET 10 and builds without that warning; the samples also use C# 11 raw string literals
 - **IDE**: Visual Studio, Visual Studio Code, or JetBrains Rider
 - **Browser**: A browser with WebDriver BiDi support (Chrome, Edge, Firefox)

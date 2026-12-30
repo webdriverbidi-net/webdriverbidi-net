@@ -75,7 +75,7 @@ While a script is paused, `StepIntoAsync`, `StepOverAsync` and `StepOutAsync` mo
 
 A `ScopeVariable` holds either a `Value` or, when Firefox cannot give one, an `UnavailableReason`.
 
-`ListScriptsAsync` returns the URLs of a page's scripts, and `GetScriptSourceAsync` the source of one. To turn the debugger off, pass `SetDebuggerEnabledCommandParameters.ResetDebuggerEnabled`; Firefox does not accept `false`.
+`ListScriptsAsync` returns the URLs of a page's scripts, and `GetScriptSourceAsync` the source of one. To turn the debugger off, pass `SetDebuggerEnabledCommandParameters.ResetDebuggerEnabled`; Firefox does not accept `false`. A reset clears only the scope it names, so add the same `BrowsingContextIds` or `UserContextIds` that you enabled the debugger for.
 
 ## Recording Profiles
 

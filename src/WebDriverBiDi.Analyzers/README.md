@@ -31,7 +31,8 @@ Forty-two rules, in four groups:
   session that is never read; starting a capture session while one is already active; observing
   `Connection.OnDataReceived` on a connection that a `Transport` owns.
 - **Correctness (Warning).** Unsafe casts of `EvaluateResult`; adding to a nullable list without
-  initializing it; mutating `AdditionalData`, which is not AOT-safe; a value outside the range the
+  initializing it; in an AOT or trimmed project, writing an extension-data value (`AdditionalData`) whose type
+  no serializer context covers; a value outside the range the
   specification defines for a property; registering a library envelope type in a serializer context; a
   connection string that is not a WebSocket URL for a driver with the default transport; a received type's
   `[JsonPropertyName]` property that the serializer cannot set; a driver, transport or connection that is never

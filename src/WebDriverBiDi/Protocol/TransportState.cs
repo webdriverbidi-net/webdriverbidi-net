@@ -13,7 +13,8 @@ public enum TransportState
 {
     /// <summary>
     /// The transport is not connected to a remote end. This is the initial state, the state after a
-    /// completed disconnect, and the state a failed connection attempt rolls back to.
+    /// completed disconnect or the loss of an established connection, and the state a failed connection
+    /// attempt rolls back to.
     /// </summary>
     Disconnected,
 

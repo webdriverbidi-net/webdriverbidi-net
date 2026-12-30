@@ -11,6 +11,8 @@ This example shows:
 - Failing tests on JavaScript errors
 - Logging to files
 
+Examples 4, 5 and 7 show only the observer. The browser sends log events only once you subscribe to them, so follow each with the `SubscribeAsync` call that Example 1 makes.
+
 ## Example 1: Basic Console Monitoring
 
 [!code-csharp[Basic Console Monitoring](../../code/examples/ConsoleMonitoringSamples.cs#BasicConsoleMonitoring)]

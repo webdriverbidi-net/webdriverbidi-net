@@ -36,7 +36,7 @@ _ = serviceProvider.GetRequiredService<ILoggerFactory>();
 
 // Use WebDriverBiDi normally - events will be logged
 await using var driver = new BiDiDriver();
-await driver.StartAsync("ws://localhost:9222");
+await driver.StartAsync("ws://localhost:9222/session");
 ```
 
 A `ServiceProvider` that is built but never resolved from logs nothing. Disposing the provider stops

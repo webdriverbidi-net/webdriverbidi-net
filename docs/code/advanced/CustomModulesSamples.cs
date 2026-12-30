@@ -153,16 +153,18 @@ public class WaitForElementCommandParameters : CommandParameters<EvaluateResult>
         // pasted into the script, a selector containing a quote would break it.
         this.FunctionDeclaration = """
             (selector, timeoutMs) => new Promise((resolve) => {
+                const deadline = Date.now() + timeoutMs;
                 const checkElement = () => {
                     const element = document.querySelector(selector);
                     if (element) {
                         resolve({ found: true, tagName: element.tagName });
-                    } else {
+                    } else if (Date.now() < deadline) {
                         setTimeout(checkElement, 100);
+                    } else {
+                        resolve({ found: false });
                     }
                 };
                 checkElement();
-                setTimeout(() => resolve({ found: false }), timeoutMs);
             })
             """;
         this.Arguments = [LocalValue.String(selector), LocalValue.Number(timeoutMs)];
@@ -225,8 +227,10 @@ public class PageUtilitiesModule : Module
                 selector,
                 (int)timeout.TotalMilliseconds);
 
+        // The command must outlast the wait in the page, or it times out before the page can answer
         EvaluateResult result = await this.Driver.ExecuteCommandAsync<EvaluateResult>(
-            parameters);
+            parameters,
+            timeout + TimeSpan.FromSeconds(10));
 
         if (result is EvaluateResultSuccess success &&
             success.Result is KeyValuePairCollectionRemoteValue remoteValue &&

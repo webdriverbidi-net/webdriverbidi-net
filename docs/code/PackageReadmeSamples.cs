@@ -74,7 +74,7 @@ public static class PackageReadmeSamples
 
         // Use WebDriverBiDi normally - events will be logged
         await using var driver = new BiDiDriver();
-        await driver.StartAsync("ws://localhost:9222");
+        await driver.StartAsync("ws://localhost:9222/session");
         #endregion
     }
 
