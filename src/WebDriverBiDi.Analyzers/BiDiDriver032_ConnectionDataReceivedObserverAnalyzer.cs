@@ -198,35 +198,17 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
     }
 
     /// <summary>
-    /// Determines whether two nodes lie on mutually exclusive paths: the two branches of an <c>if</c>, two sections of a
-    /// <c>switch</c>, the two arms of a conditional expression, two arms of a <c>switch</c> expression, or two
-    /// <c>catch</c> clauses.
+    /// Determines whether no pass through the body reaches both nodes.
     /// </summary>
     /// <param name="first">One node.</param>
     /// <param name="second">The other node.</param>
-    /// <returns><see langword="true"/> if no execution reaches both; otherwise <see langword="false"/>.</returns>
+    /// <returns><see langword="true"/> if the nodes exclude each other; otherwise <see langword="false"/>.</returns>
     private static bool AreMutuallyExclusive(SyntaxNode first, SyntaxNode second)
     {
-        // A construction that holds the call, as an argument or in its initializer, runs it.
-        if (second.Span.Contains(first.Span))
-        {
-            return false;
-        }
-
-        // Both lie in the body, so a common ancestor always exists. The first may contain the second: a handler that
-        // constructs the transport.
-        SyntaxNode ancestor = first.Ancestors().First(node => node.Span.Contains(second.Span));
-        SyntaxNode firstChild = first.AncestorsAndSelf().First(node => node.Parent == ancestor);
-        SyntaxNode secondChild = second.AncestorsAndSelf().First(node => node.Parent == ancestor);
-        return firstChild != secondChild && ancestor switch
-        {
-            IfStatementSyntax ifStatement => firstChild != ifStatement.Condition && secondChild != ifStatement.Condition,
-            ConditionalExpressionSyntax conditional => firstChild != conditional.Condition && secondChild != conditional.Condition,
-            SwitchStatementSyntax => firstChild is SwitchSectionSyntax && secondChild is SwitchSectionSyntax,
-            SwitchExpressionSyntax => firstChild is SwitchExpressionArmSyntax && secondChild is SwitchExpressionArmSyntax,
-            TryStatementSyntax => firstChild is CatchClauseSyntax && secondChild is CatchClauseSyntax,
-            _ => false,
-        };
+        // A construction that holds the call, as an argument or in its initializer, runs it, and a handler may construct
+        // the transport.
+        return !first.Span.OverlapsWith(second.Span)
+            && !(first.SpanStart < second.SpanStart ? AnalyzerSymbolHelpers.MayRunAfter(first, second) : AnalyzerSymbolHelpers.MayRunAfter(second, first));
     }
 
     /// <summary>

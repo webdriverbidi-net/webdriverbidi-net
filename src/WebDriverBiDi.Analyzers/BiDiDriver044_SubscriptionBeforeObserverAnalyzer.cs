@@ -103,7 +103,7 @@ public class BiDiDriver044_SubscriptionBeforeObserverAnalyzer : DiagnosticAnalyz
                     continue;
                 }
 
-                LocalSubscription? late = eventSubscriptions.FirstOrDefault(local => MayRunAfter(remote.Invocation, local.Subscription.Invocation));
+                LocalSubscription? late = eventSubscriptions.FirstOrDefault(local => AnalyzerSymbolHelpers.MayRunAfter(remote.Invocation, local.Subscription.Invocation));
                 if (late is not null && !IsReboundBetween(context, remote, late))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
@@ -159,39 +159,6 @@ public class BiDiDriver044_SubscriptionBeforeObserverAnalyzer : DiagnosticAnalyz
     private static SyntaxNode? GetEnclosingNestedFunction(SyntaxNode node)
     {
         return node.Ancestors().FirstOrDefault(ancestor => !AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(ancestor));
-    }
-
-    /// <summary>
-    /// Determines whether a later call can run after an earlier one in the same pass through the function.
-    /// </summary>
-    /// <param name="earlier">The call written first.</param>
-    /// <param name="later">The call written second.</param>
-    /// <returns><see langword="false"/> when the two are on paths that exclude each other; otherwise <see langword="true"/>.</returns>
-    private static bool MayRunAfter(SyntaxNode earlier, SyntaxNode later)
-    {
-        SyntaxNode child = earlier;
-        while (!child.Parent!.Span.Contains(later.Span))
-        {
-            // A return or a throw that makes the earlier call, or follows it in its block or switch section, never
-            // reaches code outside.
-            if (child is ReturnStatementSyntax or ThrowStatementSyntax
-                || AnalyzerSymbolHelpers.GetStatements(child.Parent).Any(statement => statement.SpanStart > earlier.SpanStart && statement is ReturnStatementSyntax or ThrowStatementSyntax))
-            {
-                return false;
-            }
-
-            child = child.Parent;
-        }
-
-        // The arms of a branching construct exclude each other; its condition runs before either.
-        return child.Parent switch
-        {
-            IfStatementSyntax ifStatement => child == ifStatement.Condition,
-            ConditionalExpressionSyntax conditional => child == conditional.Condition,
-            SwitchStatementSyntax => child is not SwitchSectionSyntax,
-            SwitchExpressionSyntax => child is not SwitchExpressionArmSyntax,
-            _ => true,
-        };
     }
 
     /// <summary>

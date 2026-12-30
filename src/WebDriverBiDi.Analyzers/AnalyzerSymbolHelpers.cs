@@ -1216,6 +1216,42 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Determines whether code written after a node can run after it in the same pass through the function.
+    /// </summary>
+    /// <param name="earlier">The node written first.</param>
+    /// <param name="later">The node written second, outside the first.</param>
+    /// <returns><see langword="false"/> when the two are on paths that exclude each other; otherwise <see langword="true"/>.</returns>
+    internal static bool MayRunAfter(SyntaxNode earlier, SyntaxNode later)
+    {
+        SyntaxNode child = earlier;
+        while (!child.Parent!.Span.Contains(later.Span))
+        {
+            // A return or a throw that makes the earlier call, or follows it in its block or switch section, never
+            // reaches code outside.
+            if (child is ReturnStatementSyntax or ThrowStatementSyntax
+                || GetStatements(child.Parent).Any(statement => statement.SpanStart > earlier.SpanStart && statement is ReturnStatementSyntax or ThrowStatementSyntax))
+            {
+                return false;
+            }
+
+            child = child.Parent;
+        }
+
+        // The arms of a branching construct exclude each other; its condition runs before either.
+        return child.Parent switch
+        {
+            IfStatementSyntax ifStatement => child == ifStatement.Condition,
+            ConditionalExpressionSyntax conditional => child == conditional.Condition,
+            SwitchStatementSyntax => child is not SwitchSectionSyntax,
+            SwitchExpressionSyntax => child is not SwitchExpressionArmSyntax,
+
+            // Only one catch runs; the finally block runs after it.
+            TryStatementSyntax tryStatement => child is not CatchClauseSyntax || tryStatement.Finally?.Span.Contains(later.Span) == true,
+            _ => true,
+        };
+    }
+
+    /// <summary>
     /// Gets every executable statement (including nested statements) of a method or constructor body,
     /// or of a top-level program's global statements, in source order.
     /// </summary>
