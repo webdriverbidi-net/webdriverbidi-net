@@ -2439,4 +2439,74 @@ public class BiDiDriver010AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that an override of a library operation on a type of the consumer is judged as the library operation.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task OverrideInAConsumersConnection_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Protocol;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public void Run(CustomConnection connection)
+                {
+                    {|#0:connection.SendDataAsync(new byte[1])|};
+                }
+            }
+
+            public abstract class CustomConnection : Connection
+            {
+                public override Task SendDataAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default) => base.SendDataAsync(data, cancellationToken);
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0);
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
+    /// Tests that a command of a module in one of the browser-specific packages is judged.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CommandOfTheChromiumPackage_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Chromium.Cdp;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Protocol;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public void Run(CdpModule cdp)
+                {
+                    {|#0:cdp.GetSessionAsync(new GetSessionCommandParameters("context"))|};
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0);
+
+        await AnalyzerTestHelpers.VerifyAnalyzerWithChromiumPackageAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer>(testCode, expected);
+    }
 }

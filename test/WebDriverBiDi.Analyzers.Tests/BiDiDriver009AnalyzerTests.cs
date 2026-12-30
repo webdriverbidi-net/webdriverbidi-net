@@ -4932,4 +4932,55 @@ public class BiDiDriver009AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a start of something reached through the driver is not taken for a start of the driver in a try
+    /// block whose catch clause sends a command.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CallToAModulesOwnStartInATry_IsNotAStartOfTheDriver()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Protocol;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task Run()
+                {
+                    CustomDriver driver = new CustomDriver();
+                    try
+                    {
+                        await driver.Tracing.StartAsync();
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        await {|#0:driver.Session.StatusAsync()|};
+                    }
+                }
+            }
+
+            public class Tracing
+            {
+                public Task StartAsync() => Task.CompletedTask;
+            }
+
+            public class CustomDriver : BiDiDriver
+            {
+                public Tracing Tracing { get; } = new Tracing();
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0);
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode, expected);
+    }
 }

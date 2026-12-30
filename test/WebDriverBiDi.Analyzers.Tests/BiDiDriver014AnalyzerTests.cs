@@ -1995,4 +1995,31 @@ public class BiDiDriver014AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a construction in a top-level program is reported.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task ParameterlessConstructorInTopLevelProgram_ReportsDiagnostic()
+    {
+        string testCode = """
+            using WebDriverBiDi;
+            using WebDriverBiDi.Emulation;
+
+            BiDiDriver driver = new BiDiDriver();
+            SetTimeZoneOverrideCommandParameters parameters = {|#0:new SetTimeZoneOverrideCommandParameters()|};
+            await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer> testState = new()
+        {
+            TestCode = testCode,
+            TestState = { OutputKind = Microsoft.CodeAnalysis.OutputKind.ConsoleApplication },
+        };
+        testState.ExpectedDiagnostics.Add(new Microsoft.CodeAnalysis.Testing.DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
+    }
 }

@@ -4326,4 +4326,107 @@ public class BiDiDriver007AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that work after an await that every path runs is not reported: one in the left operand of a short-
+    /// circuiting operator, or in a finally clause.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("bool passes = await check && flag;")]
+    [InlineData("bool passes = await check || flag;")]
+    [InlineData("try { flag = !flag; } catch (Exception) { flag = false; } finally { await Task.Delay(1); }")]
+    public async Task WorkAfterAnAwaitThatEveryPathRuns_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Protocol;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public void Run(BiDiDriver driver, bool flag, Task<bool> check)
+                {
+                    driver.Log.OnEntryAdded.AddObserver(async e => { {{statement}} Thread.Sleep(10); }, ObservableEventHandlerOptions.RunHandlerAsynchronously);
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a zero timeout is recognized by the name it is passed under, whatever its position.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task PollWithTheZeroTimeoutPassedByName_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Protocol;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public void Run(BiDiDriver driver, Task task)
+                {
+                    driver.Log.OnEntryAdded.AddObserver(e => { task.Wait(cancellationToken: CancellationToken.None, millisecondsTimeout: 0); });
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a handler held in a local of a switch section is not judged when another section, which shares its
+    /// scope, assigns it.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task HandlerLocalOfASwitchSectionAssignedInAnother_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Protocol;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public void Run(BiDiDriver driver, int kind)
+                {
+                    switch (kind)
+                    {
+                        case 0:
+                            Action<EntryAddedEventArgs> handler = e => Thread.Sleep(10);
+                            driver.Log.OnEntryAdded.AddObserver(handler);
+                            break;
+                        default:
+                            handler = e => { };
+                            driver.Log.OnEntryAdded.AddObserver(handler);
+                            break;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode);
+    }
 }
