@@ -2158,6 +2158,33 @@ public class EventObserverTests
     }
 
     [Fact]
+    public async Task TestCanceledAsyncHandlerInvokesErrorReporter()
+    {
+        TaskCompletionSource<EventObserverErrorInfo> reportedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebDriverBiDiEventSource testEventSource = new();
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reportedTaskCompletionSource.TrySetResult(errorInfo with { });
+            return Task.CompletedTask;
+        });
+
+        OperationCanceledException cancellation = new("the request timed out");
+        testEventSource.TestObservableEvent.AddObserver(
+            async _ =>
+            {
+                await Task.Yield();
+                throw cancellation;
+            },
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+        await testEventSource.RaiseTestEventAsync("value");
+
+        EventObserverErrorInfo reportedErrorInfo = await reportedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.Same(cancellation, reportedErrorInfo.Exception);
+        Assert.True(reportedErrorInfo.FaultOccurredAfterHandlerReturned);
+    }
+
+    [Fact]
     public async Task TestAlreadyFaultedTaskOnAsyncHandlerInvokesErrorReporter()
     {
         // A task that is already faulted when an asynchronously-run handler returns it reaches

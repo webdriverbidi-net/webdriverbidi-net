@@ -636,6 +636,25 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             TaskScheduler.Default);
     }
 
+    private static Exception? GetHandlerException(Task completedTask)
+    {
+        if (completedTask.Exception is AggregateException aggregateException)
+        {
+            return aggregateException.InnerExceptions.Count == 1 ? aggregateException.InnerExceptions[0] : aggregateException;
+        }
+
+        // A canceled task has no Exception; getting its result throws the exception that canceled it.
+        try
+        {
+            completedTask.GetAwaiter().GetResult();
+            return null;
+        }
+        catch (OperationCanceledException exception)
+        {
+            return exception;
+        }
+    }
+
     private static string GetObserverErrorEventName(T notifyData, string observableEventName)
     {
         if (notifyData is EventReceivedEventArgs eventReceivedEventArgs)
@@ -904,45 +923,29 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             AsyncHandlerTaskMetrics.DecrementInFlight();
         }
 
-        if (!handlerTask.IsFaulted)
+        // Reading a faulted task's exception also marks it as observed.
+        if (GetHandlerException(handlerTask) is not Exception exception || !state.ShouldReportAsyncFault)
         {
             return;
         }
 
-        // At this point, the task is guaranteed to be faulted, and for faulted tasks,
-        // Task.Exception is guaranteed by the Task Parallel Library to be non-null,
-        // so the use of the null-forgiving operator is appropriate here.
-        AggregateException aggregateException = handlerTask.Exception!;
-        Exception exception = aggregateException.InnerExceptions.Count == 1 ? aggregateException.InnerExceptions[0] : aggregateException;
-        try
+        // Read the error reporter from the event itself. Note carefully that a producer
+        // may install the reporter after this observer was added, so a reference to the
+        // reporter cannot be tracked at construction time.
+        Task? reportingTask = this.observableEvent.ObserverErrorReporter?.Invoke(new EventObserverErrorInfo()
         {
-            if (!state.ShouldReportAsyncFault)
-            {
-                return;
-            }
-
-            // Read the error reporter from the event itself. Note carefully that a producer
-            // may install the reporter after this observer was added, so a reference to the
-            // reporter cannot be tracked at construction time.
-            Task? reportingTask = this.observableEvent.ObserverErrorReporter?.Invoke(new EventObserverErrorInfo()
-            {
-                ObservableEventName = state.ReportedEventName,
-                ObserverId = this.Id,
-                ObserverDescription = this.Description,
-                Exception = exception,
-                IsAsynchronousHandler = true,
-                FaultOccurredAfterHandlerReturned = true,
-            });
-            reportingTask?.ContinueWith(
-                static t => _ = t.Exception,
-                CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
-        }
-        finally
-        {
-            _ = handlerTask.Exception;
-        }
+            ObservableEventName = state.ReportedEventName,
+            ObserverId = this.Id,
+            ObserverDescription = this.Description,
+            Exception = exception,
+            IsAsynchronousHandler = true,
+            FaultOccurredAfterHandlerReturned = true,
+        });
+        reportingTask?.ContinueWith(
+            static t => _ = t.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     /// <summary>
