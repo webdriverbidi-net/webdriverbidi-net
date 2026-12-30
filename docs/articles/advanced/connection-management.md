@@ -386,7 +386,7 @@ A connection can also be lost during `StartAsync`, before the session is ever es
 
 ### Stopping while connecting
 
-Calling `StopAsync` while `StartAsync` is still connecting ends the attempt: `StartAsync` throws `OperationCanceledException`, and `StopAsync` returns once the attempt has ended. The driver is left stopped, and can be started again.
+Calling `StopAsync` while `StartAsync` is still connecting ends the attempt: `StartAsync` throws `OperationCanceledException`, and `StopAsync` returns once the attempt has ended. The driver is left stopped, and can be started again. Disposing the driver ends the attempt in the same way.
 
 
 ## Error Handling
