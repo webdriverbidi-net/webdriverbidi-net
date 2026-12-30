@@ -215,7 +215,8 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
     /// <remarks>
     /// This mirrors the metadata the serializer builds: an instance property with a getter that is public or marked
     /// <c>[JsonInclude]</c>, and is not always ignored, is written under its <c>[JsonPropertyName]</c> or, failing that,
-    /// its own name. The library sets no naming policy. The static type is used, so a name only a derived type writes
+    /// its own name. An override that is ignored keeps the property it overrides from being written, and one that is
+    /// renamed is written under both names. The library sets no naming policy. The static type is used, so a name only a derived type writes
     /// is not seen; nor is a name the library writes through a member internal to it, such as the shim that omits an
     /// empty optional list, because a referenced assembly's internal members are not imported into the compilation.
     /// Either can miss a collision, but neither reports one that is not there.
@@ -223,16 +224,28 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
     private static HashSet<string> GetSerializedPropertyNames(ITypeSymbol type, JsonAttributes attributes)
     {
         HashSet<string> names = new(StringComparer.Ordinal);
+
+        // The properties that a more derived override, which is ignored, keeps from being written.
+        HashSet<IPropertySymbol> suppressed = new(SymbolEqualityComparer.Default);
         for (ITypeSymbol? current = type; current is not null; current = current.BaseType)
         {
             foreach (IPropertySymbol property in current.GetMembers().OfType<IPropertySymbol>())
             {
+                if (suppressed.Contains(property) || IsIgnoredWhenWriting(GetInheritedAttribute(property, attributes.Ignore)))
+                {
+                    if (property.OverriddenProperty is { } overridden)
+                    {
+                        suppressed.Add(overridden);
+                    }
+
+                    continue;
+                }
+
                 if (property.IsStatic
                     || property.IsIndexer
                     || property.GetMethod is null
                     || (property.GetMethod.DeclaredAccessibility != Accessibility.Public && GetAttribute(property, attributes.Include) is null)
-                    || GetAttribute(property, attributes.ExtensionData) is not null
-                    || IsIgnoredWhenWriting(GetInheritedAttribute(property, attributes.Ignore)))
+                    || GetAttribute(property, attributes.ExtensionData) is not null)
                 {
                     continue;
                 }
