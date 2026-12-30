@@ -708,6 +708,9 @@ public class PerformanceSamples
             }
         },
         ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+        // Requests are blocked only once the session is subscribed to the event for the intercept's phase
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Network.OnBeforeRequestSent.EventName));
         #endregion
     }
 

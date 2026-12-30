@@ -206,6 +206,9 @@ public static class EventObserverSamples
         EventObserver<EntryAddedEventArgs> observer =
             driver.Log.OnEntryAdded.AddObserver((e) => { });
 
+        // The browser sends only the events that have been subscribed to
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));
+
         // First navigation
         observer.StartCapturingTasks();
         await driver.BrowsingContext.NavigateAsync(params1);
@@ -367,6 +370,9 @@ public static class EventObserverSamples
                 ObservableEventHandlerOptions.RunHandlerAsynchronously
             );
 
+        // The browser sends only the events that have been subscribed to
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Network.OnBeforeRequestSent.EventName));
+
         // Start capturing events
         observer.StartCapturingTasks();
 
@@ -406,6 +412,9 @@ public static class EventObserverSamples
                 },
                 ObservableEventHandlerOptions.RunHandlerAsynchronously
             );
+
+        // The browser sends only the events that have been subscribed to
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Network.OnBeforeRequestSent.EventName));
 
         // Start capturing events
         observer.StartCapturingTasks();
@@ -470,7 +479,7 @@ public static class EventObserverSamples
 
         // Important: The navigation command completes before handlers finish.
         // WaitForCapturedTasksCompleteAsync waits for events to occur AND handlers to complete.
-        bool occurred = await observer.WaitForCapturedTasksCompleteAsync(5, TimeSpan.FromSeconds(10));
+        bool occurred = await observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.FromSeconds(10));
 
         if (occurred)
         {
@@ -503,6 +512,9 @@ public static class EventObserverSamples
                 },
                 ObservableEventHandlerOptions.RunHandlerAsynchronously
             );
+
+        // The browser sends only the events that have been subscribed to
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Network.OnBeforeRequestSent.EventName));
 
         await driver.BrowsingContext.NavigateAsync(navParams);
 
@@ -733,6 +745,9 @@ public static class EventObserverSamples
             {
                 Console.WriteLine(e.Text);
             });
+
+        // The browser sends only the events that have been subscribed to
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));
 
         // Do something
         await driver.BrowsingContext.NavigateAsync(navParams);
@@ -1275,7 +1290,7 @@ public static class EventObserverSamples
     /// <summary>
     /// OnEventReceived — observe every protocol event as it arrives.
     /// </summary>
-    public static void OnEventReceivedSample(BiDiDriver driver)
+    public static async Task OnEventReceivedSample(BiDiDriver driver)
     {
         #region OnEventReceived
         driver.OnEventReceived.AddObserver((EventReceivedEventArgs e) =>
@@ -1283,7 +1298,8 @@ public static class EventObserverSamples
             Console.WriteLine($"Event received: {e.EventName}");
             Console.WriteLine($"Event data type: {e.EventData?.GetType().Name ?? "null"}");
         });
-        // No session.SubscribeAsync needed — fires for every protocol event the transport delivers
+        // Fires for every protocol event that arrives, but the browser sends only those subscribed to
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));
         #endregion
     }
 

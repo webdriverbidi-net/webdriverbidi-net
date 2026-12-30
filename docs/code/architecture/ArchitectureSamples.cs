@@ -344,6 +344,7 @@ public static class ArchitectureSamples
             await driver.StartAsync("ws://localhost:9515/session/YOUR-SESSION-ID");
 
             // Perform operations...
+            await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));
             await driver.BrowsingContext.NavigateAsync(navParams);  // Exception thrown here if handler failed
         }
         catch (AggregateException ex)

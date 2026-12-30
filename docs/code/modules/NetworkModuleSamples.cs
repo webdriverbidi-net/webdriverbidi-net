@@ -177,12 +177,21 @@ public static class NetworkModuleSamples
     /// <summary>
     /// AuthRequired event.
     /// </summary>
-    public static void AuthRequired(BiDiDriver driver)
+    public static async Task AuthRequired(BiDiDriver driver)
     {
         #region AuthRequired
+        // Only a request blocked in this phase waits for credentials
+        await driver.Network.AddInterceptAsync(new AddInterceptCommandParameters(InterceptPhase.AuthRequired));
+
         driver.Network.OnAuthRequired.AddObserver(async (AuthRequiredEventArgs e) =>
         {
             await Task.Yield(); // Leave the dispatching thread before issuing a command
+            if (!e.IsBlocked)
+            {
+                // No intercept blocked this request, so it is not waiting for an answer
+                return;
+            }
+
             // Provide credentials
             ContinueWithAuthCredentialsCommandParameters parameters =
                 new ContinueWithAuthCredentialsCommandParameters(
@@ -192,6 +201,8 @@ public static class NetworkModuleSamples
             await driver.Network.ContinueWithAuthAsync(parameters);
         },
         ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Network.OnAuthRequired.EventName));
         #endregion
     }
 
@@ -275,6 +286,9 @@ public static class NetworkModuleSamples
             }
         },
         ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+        // Requests are blocked only once the session is subscribed to the event for the intercept's phase
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Network.OnBeforeRequestSent.EventName));
         #endregion
     }
 
@@ -317,7 +331,12 @@ public static class NetworkModuleSamples
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
         {
             await Task.Yield(); // Leave the dispatching thread before issuing a command
-            if (e.IsBlocked && e.Request.Url.Contains("/api/data"))
+            if (!e.IsBlocked)
+            {
+                return;
+            }
+
+            if (e.Request.Url.Contains("/api/data"))
             {
                 // Return custom JSON response
                 string jsonResponse = "{\"message\": \"Mocked response\"}";
@@ -336,6 +355,12 @@ public static class NetworkModuleSamples
                 ];
 
                 await driver.Network.ProvideResponseAsync(parameters);
+            }
+            else
+            {
+                // A blocked request waits until it is continued
+                await driver.Network.ContinueRequestAsync(
+                    new ContinueRequestCommandParameters(e.Request.RequestId));
             }
         },
         ObservableEventHandlerOptions.RunHandlerAsynchronously);
@@ -671,6 +696,9 @@ public static class NetworkModuleSamples
             }
         },
         ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+        // Requests are blocked only once the session is subscribed to the event for the intercept's phase
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Network.OnBeforeRequestSent.EventName));
         #endregion
     }
 
@@ -688,6 +716,7 @@ public static class NetworkModuleSamples
 
         AddInterceptCommandParameters addIntercept =
             new AddInterceptCommandParameters(InterceptPhase.BeforeRequestSent);
+
         await driver.Network.AddInterceptAsync(addIntercept);
 
         driver.Network.OnBeforeRequestSent.AddObserver(async (BeforeRequestSentEventArgs e) =>
@@ -721,6 +750,9 @@ public static class NetworkModuleSamples
             }
         },
         ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+        // Requests are blocked only once the session is subscribed to the event for the intercept's phase
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Network.OnBeforeRequestSent.EventName));
         #endregion
     }
 
@@ -777,6 +809,11 @@ public static class NetworkModuleSamples
             }
         },
         ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+        // The browser sends only the events that have been subscribed to
+        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(
+            driver.Network.OnBeforeRequestSent.EventName,
+            driver.Network.OnResponseCompleted.EventName));
         #endregion
     }
 
