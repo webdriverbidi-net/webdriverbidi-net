@@ -693,16 +693,18 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             sectionStatuses.Add(sectionStatus);
         }
 
-        // As for if statements, a driver counts as not started after the switch only when no
-        // path through the switch leaves it started. The unchanged state at the switch (the
-        // path taken when no section matches) participates in the merge alongside every
-        // section; when a default section makes that path impossible, including it can only
-        // suppress a report, never create a false positive, so default detection is not needed.
+        // As for if statements, a driver counts as not started after the switch only when no path through the
+        // switch leaves it started. Without a default section, matching no section is one of those paths.
+        if (!AnalyzerSymbolHelpers.HasDefaultSection(switchStatement))
+        {
+            sectionStatuses.Add(new Dictionary<string, bool>(driverStartedStatus));
+        }
+
         // A break is a way out of the switch from wherever in a section it is written.
         sectionStatuses.AddRange(tracker.TakeBreakStates(switchStatement));
         foreach (string driverName in DropDriversUntrackedOnAnyPath(driverStartedStatus, sectionStatuses))
         {
-            driverStartedStatus[driverName] = driverStartedStatus[driverName] || sectionStatuses.Any(sectionStatus => sectionStatus[driverName]);
+            driverStartedStatus[driverName] = sectionStatuses.Any(sectionStatus => sectionStatus[driverName]);
         }
     }
 

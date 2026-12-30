@@ -671,6 +671,16 @@ internal static class AnalyzerSymbolHelpers
         return Array.IndexOf(LoopKinds, node.Kind()) >= 0;
     }
 
+    /// <summary>
+    /// Determines whether a <c>switch</c> statement has a <c>default</c> section, so that one of its sections always runs.
+    /// </summary>
+    /// <param name="switchStatement">The <c>switch</c> statement to inspect.</param>
+    /// <returns><see langword="true"/> if the statement has a <c>default</c> section; otherwise <see langword="false"/>.</returns>
+    internal static bool HasDefaultSection(SwitchStatementSyntax switchStatement)
+    {
+        return switchStatement.Sections.Any(section => section.Labels.Any(label => label is DefaultSwitchLabelSyntax));
+    }
+
     private static bool IsBranchingConstruct(SyntaxNode node)
     {
         return IsLoop(node) || Array.IndexOf(ConditionalConstructKinds, node.Kind()) >= 0 || IsShortCircuitOperation(node);
