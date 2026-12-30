@@ -160,7 +160,7 @@ confirm it on the standard hardware.
 ### Run everything
 
 ```bash
-dotnet run --project test/WebDriverBiDi.Benchmarks -c Release
+dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter '*'
 ```
 
 The default exporters produce console output and a GitHub-flavoured
@@ -182,7 +182,7 @@ dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- \
 ### Get the same JSON the comparator uses
 
 ```bash
-dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --exporters json
+dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter '*' --exporters json
 ```
 
 Produces `BenchmarkDotNet.Artifacts/results/*-report-full-compressed.json`.
@@ -218,11 +218,11 @@ cycle through CI. One convention that works:
 
 ```bash
 # Before the change, on a clean working tree
-dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --exporters json
+dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter '*' --exporters json
 cp -r BenchmarkDotNet.Artifacts/results before-change
 
 # After the change
-dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --exporters json
+dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter '*' --exporters json
 
 # Use the committed comparator with the "before" directory as the baseline.
 # You'll need to rename the JSON files to the form the comparator expects.
@@ -274,7 +274,7 @@ Combine flags to request multiple at once:
 
 ```bash
 dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- \
-  --exporters json html csv
+  --filter '*' --exporters json html csv
 ```
 
 ## FAQ

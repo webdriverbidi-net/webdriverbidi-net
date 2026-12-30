@@ -174,7 +174,7 @@ public static class PreloadScriptSamples
             { Wait = ReadinessState.Complete });
 
         // Wait for signal from preload script
-        await pageLoadedSignal.Task;
+        await pageLoadedSignal.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Console.WriteLine("✅ Page load detected by preload script");
         #endregion
     }

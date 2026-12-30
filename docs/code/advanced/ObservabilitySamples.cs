@@ -458,6 +458,8 @@ public class MyEventListener : EventListener
 #region PerformanceMonitor
 public class PerformanceMonitor : EventListener
 {
+    // OnEventWritten runs on whichever thread raises the event, so calls can overlap.
+    private readonly object timingsLock = new();
     private readonly Dictionary<string, List<long>> timings = new();
 
     protected override void OnEventSourceCreated(EventSource source)
@@ -476,11 +478,15 @@ public class PerformanceMonitor : EventListener
             string method = eventData.Payload?[3]?.ToString() ?? "unknown";
             long elapsed = Convert.ToInt64(eventData.Payload?[4]);
 
-            if (!timings.ContainsKey(method))
+            lock (timingsLock)
             {
-                timings[method] = new List<long>();
+                if (!timings.ContainsKey(method))
+                {
+                    timings[method] = new List<long>();
+                }
+
+                timings[method].Add(elapsed);
             }
-            timings[method].Add(elapsed);
 
             // Alert on slow commands
             if (elapsed > 1000)
@@ -492,9 +498,12 @@ public class PerformanceMonitor : EventListener
 
     public void PrintStatistics()
     {
-        foreach (var kvp in timings.OrderByDescending(x => x.Value.Average()))
+        lock (timingsLock)
         {
-            Console.WriteLine($"{kvp.Key}: avg={kvp.Value.Average():F2}ms, max={kvp.Value.Max()}ms");
+            foreach (var kvp in timings.OrderByDescending(x => x.Value.Average()))
+            {
+                Console.WriteLine($"{kvp.Key}: avg={kvp.Value.Average():F2}ms, max={kvp.Value.Max()}ms");
+            }
         }
     }
 }
@@ -506,8 +515,10 @@ public class PerformanceMonitor : EventListener
 #region ErrorTracker
 public class ErrorTracker : EventListener
 {
-    private int errorCount = 0;
+    // OnEventWritten runs on whichever thread raises the event, so calls can overlap.
+    private readonly object errorsLock = new();
     private readonly List<string> recentErrors = new();
+    private int errorCount = 0;
 
     protected override void OnEventSourceCreated(EventSource source)
     {
@@ -521,7 +532,6 @@ public class ErrorTracker : EventListener
     {
         if (eventData.Level == EventLevel.Error)
         {
-            errorCount++;
             // Pair each payload name with its value; joining PayloadNames alone records the shape of
             // the event and none of its detail, so every error of a given kind looks identical.
             ReadOnlyCollection<string>? names = eventData.PayloadNames;
@@ -529,18 +539,23 @@ public class ErrorTracker : EventListener
             IEnumerable<string> payload = Enumerable.Range(0, Math.Min(names?.Count ?? 0, values?.Count ?? 0))
                 .Select(index => $"{names![index]}={values![index]}");
             string error = $"{eventData.EventName}: {string.Join(", ", payload)}";
-            recentErrors.Add(error);
-
-            // Keep only last 100 errors
-            if (recentErrors.Count > 100)
+            int currentCount;
+            lock (errorsLock)
             {
-                recentErrors.RemoveAt(0);
+                currentCount = ++errorCount;
+                recentErrors.Add(error);
+
+                // Keep only last 100 errors
+                if (recentErrors.Count > 100)
+                {
+                    recentErrors.RemoveAt(0);
+                }
             }
 
             // Send to monitoring service
-            if (errorCount % 10 == 0)
+            if (currentCount % 10 == 0)
             {
-                Console.WriteLine($"ALERT: {errorCount} errors occurred!");
+                Console.WriteLine($"ALERT: {currentCount} errors occurred!");
             }
         }
     }

@@ -252,20 +252,20 @@ echo ""
 #
 #     <!-- inline-csharp: why this cannot be a compiled region -->
 #
-# so that the exception is a deliberate, reviewable choice rather than an oversight. A fence inside a
-# blockquote is prose quotation and is not checked.
+# so that the exception is a deliberate, reviewable choice rather than an oversight. A fence that is
+# indented or inside a blockquote is checked too.
 INLINE_COUNT=0
 while IFS= read -r mdfile; do
   while IFS= read -r fence_line; do
     [ -n "$fence_line" ] || continue
     marker_line=$((fence_line - 1))
     if [ "$marker_line" -ge 1 ] && \
-       sed -n "${marker_line}p" "$mdfile" | grep -q '^<!-- inline-csharp:'; then
+       sed -n "${marker_line}p" "$mdfile" | grep -q '^[[:space:]>]*<!-- inline-csharp:'; then
       continue
     fi
     echo "❌ INLINE: $(display_path "$mdfile"):$fence_line opens a csharp fence with no '<!-- inline-csharp: reason -->' marker above it"
     INLINE_COUNT=$((INLINE_COUNT + 1))
-  done < <({ grep -n '^```csharp' "$mdfile" 2>/dev/null || true; } | cut -d: -f1)
+  done < <({ grep -n '^[[:space:]>]*```csharp' "$mdfile" 2>/dev/null || true; } | cut -d: -f1)
 done < "$MARKDOWN_FILES"
 
 echo ""
@@ -348,7 +348,7 @@ while IFS= read -r readme; do
       echo "         region: $region_code"
       README_COUNT=$((README_COUNT + 1))
     fi
-  done < <({ grep -n '^```csharp' "$readme" 2>/dev/null || true; } | cut -d: -f1)
+  done < <({ grep -n '^[[:space:]>]*```csharp' "$readme" 2>/dev/null || true; } | cut -d: -f1)
 done < "$PACKAGE_READMES"
 
 echo ""

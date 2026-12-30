@@ -382,7 +382,7 @@ For ahead-of-time (AOT) compilation scenarios where reflection-based JSON serial
 
 **When This is Required:**
 - Publishing with `<PublishAot>true</PublishAot>` in your .csproj
-- Using custom modules with custom parameter/result types
+- Using custom modules with custom parameter/result types in an application without reflection-based serialization, such as a trimmed one
 - Running in restricted environments (iOS, WebAssembly, etc.)
 
 **When You Don't Need This:**

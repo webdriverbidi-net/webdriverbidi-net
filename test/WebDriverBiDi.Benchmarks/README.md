@@ -8,7 +8,7 @@ This project contains performance benchmarks for the WebDriverBiDi.NET library u
 
 ### Run all benchmarks
 ```bash
-dotnet run --project test/WebDriverBiDi.Benchmarks -c Release
+dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter '*'
 ```
 
 ### Run specific benchmark class
@@ -23,7 +23,7 @@ dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter "*Dese
 
 ### Export results
 ```bash
-dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --exporters json markdown
+dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter '*' --exporters json markdown
 ```
 
 ## Benchmark Categories
@@ -108,10 +108,10 @@ For a protocol library, key metrics to optimize:
 ### For GitHub Issues/PRs (Markdown Table)
 Use the default console output or markdown exporter for easy copy-paste:
 ```bash
-dotnet run --project test/WebDriverBiDi.Benchmarks -c Release
+dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter '*'
 
 # Or export as markdown file
-dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --exporters markdown
+dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter '*' --exporters markdown
 # Results in: BenchmarkDotNet.Artifacts/results/*-report-github.md
 ```
 
@@ -126,7 +126,7 @@ Copy the summary table from console output or the generated markdown file. Examp
 ### For Historical Tracking (JSON)
 Export to JSON for programmatic comparison and historical analysis:
 ```bash
-dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --exporters json
+dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter '*' --exporters json
 
 # Results in: BenchmarkDotNet.Artifacts/results/*-report-full-compressed.json
 ```
@@ -143,7 +143,7 @@ cp BenchmarkDotNet.Artifacts/results/*-report-full-compressed.json \
 ### For Detailed Analysis (HTML + CSV)
 Generate comprehensive reports for deep-dive analysis:
 ```bash
-dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --exporters html csv
+dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter '*' --exporters html csv
 
 # HTML report: BenchmarkDotNet.Artifacts/results/*-report.html (open in browser)
 # CSV data: BenchmarkDotNet.Artifacts/results/*-report.csv (for Excel/Google Sheets)
@@ -154,7 +154,7 @@ To compare against a previous run:
 
 1. **Save baseline** (e.g., before a refactor):
    ```bash
-   dotnet run --project test/WebDriverBiDi.Benchmarks -c Release
+   dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter '*'
    cp -r BenchmarkDotNet.Artifacts/results BenchmarkDotNet.Artifacts/baseline-results
    ```
 
@@ -162,7 +162,7 @@ To compare against a previous run:
 
 3. **Run benchmarks again** and compare:
    ```bash
-   dotnet run --project test/WebDriverBiDi.Benchmarks -c Release
+   dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter '*'
    ```
 
 4. **Manual comparison**: Compare the Mean/Allocated columns in console output
@@ -198,7 +198,7 @@ Before tagging a release:
 
 1. Run full benchmark suite:
    ```bash
-   dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --exporters json markdown
+   dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter '*' --exporters json markdown
    ```
 
 2. Compare against last release baseline (if available):

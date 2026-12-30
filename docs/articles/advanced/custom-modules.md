@@ -170,6 +170,18 @@ Each of the last two may mark at most one member of an enum; the converter throw
 
 [!code-csharp[Custom Enum Wire Values](../../code/advanced/CustomModulesSamples.cs#CustomEnumWireValues)]
 
+## Union Types
+
+When the protocol sends one of several shapes in the same place, model them as a base type with a derived type for each, and apply `DiscriminatedUnionJsonConverter<T>` to the base type with a `JsonConverter` attribute. Attributes on the base type tell the converter how to choose:
+
+- `DiscriminatedTypePropertyAttribute` names the JSON property whose value identifies the derived type. Its `UnmatchedValueType` is the type to use for a value that matches none; without it, such a value throws.
+- `DiscriminatedTypePresenceAttribute` is the alternative for shapes told apart by which property is present, rather than by a property's value.
+- `DiscriminatedDerivedTypeAttribute`, applied once for each derived type, gives the type and the property value, or the property name, that selects it.
+
+Both of the first two have a `PropertyMissingBehavior`, which throws by default when the JSON has no such property, or can return `null`. For AOT, register the base type and every derived type in your `JsonSerializerContext`.
+
+[!code-csharp[Custom Union Type](../../code/advanced/CustomModulesSamples.cs#CustomUnionType)]
+
 ## Best Practices
 
 ### 1. Namespace Your Commands
@@ -270,6 +282,7 @@ members below, and code that drives a transport directly uses the same ones:
 | `ThrownException` | The exception a command faulted with inside the library, such as a response that could not be deserialized or a lost connection; `null` otherwise. It is not how the remote end's errors arrive |
 | `IsCanceled` | Whether the command was canceled, by `Transport.CancelCommand` or by `DisconnectAsync` clearing the pending commands. `DisconnectAsync` leaves a command whose reply has already arrived to be completed by it, unless processing the reply outlasts `ShutdownTimeout`. A command with no reply when the connection is lost faults instead, with a connection exception in `ThrownException` |
 | `ElapsedMilliseconds` | The time since the transport sent the command, frozen at the point a response, an error response or a send failure stopped it; it keeps running after a cancellation or a lost connection |
+| `WaitForOutcomeAsync(timeout, cancellationToken)` | `protected virtual`. The wait inside `WaitForCompletionAsync`, called only for a command that has not completed. Override it in a test double to fix the order in which the command completes and the wait ends |
 | `SetResult`, `SetException`, `Cancel` | Complete the command. The transport calls them; a test double can too. Each does nothing once the command has completed, and `Cancel` returns whether it took effect |
 
 `ExecuteCommandAsync` turns an `ErrorResult` into a `WebDriverBiDiCommandException`. To raise the same exception
@@ -284,7 +297,9 @@ arrived. `CancelPendingCommand` cancels one and remembers it, so that `TryRemove
 late response. `CloseAsync` stops the collection accepting commands. `Clear` and `FailAllPendingCommands` both throw
 `InvalidOperationException` unless `CloseAsync` has run first. `Clear` cancels the commands still pending and
 remembers each one with `CommandCancellationReason.ConnectionClosed`, while `FailAllPendingCommands` faults each
-with its own exception from the factory you pass. `ClearExcept` does what `Clear` does but leaves the commands
+with its own exception from the factory you pass. `FailPendingCommandsExcept` does the same but leaves the commands
+whose IDs you pass pending; the transport uses it when the connection is lost, for commands whose replies have already
+arrived. `ClearExcept` does what `Clear` does but leaves the commands
 whose IDs you pass pending; `DisconnectAsync` uses it so that a command whose reply is already being processed
 gets that reply. `TrackedCanceledCommandCount` reports how many canceled commands
 are remembered; how long they are remembered is set by `Transport.MaxTrackedCanceledCommands` (reached through

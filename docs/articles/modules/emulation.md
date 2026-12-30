@@ -236,6 +236,8 @@ The Emulation module provides `SetMediaFeaturesOverrideAsync` to override CSS me
 
 [!code-csharp[Set Media Features](../../code/modules/EmulationModuleSamples.cs#SetMediaFeatures)]
 
+Each command replaces every media feature emulated at the scope it targets. To add reduced motion to a dark color scheme that is already in effect, send both features again.
+
 ### Clear Media Features Override
 
 [!code-csharp[Clear Media Features Override](../../code/modules/EmulationModuleSamples.cs#ClearMediaFeaturesOverride)]

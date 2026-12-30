@@ -295,7 +295,7 @@ token, so the uncontended round trip measured here builds none either way.
 
 To run the suite yourself:
 
-    dotnet run --project test/WebDriverBiDi.Benchmarks -c Release
+    dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --filter '*'
 
 ## Documentation
 The project includes documentation, in the `docs` directory. The documentation is published

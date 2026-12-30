@@ -35,6 +35,7 @@ public class HandleUserPromptCommandParameters : CommandParameters<HandleUserPro
 
     /// <summary>
     /// Gets or sets a value indicating whether the user prompt should be accepted (if true) or canceled (if false).
+    /// When omitted or <see langword="null"/>, the prompt is accepted.
     /// </summary>
     [JsonPropertyName("accept")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

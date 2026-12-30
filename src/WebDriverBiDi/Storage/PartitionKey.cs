@@ -38,7 +38,7 @@ public record PartitionKey
     public string? SourceOrigin { get; internal set; }
 
     /// <summary>
-    /// Gets read-only dictionary of additional properties deserialized with this message.
+    /// Gets read-only dictionary of additional properties deserialized with this partition key.
     /// </summary>
     [JsonIgnore]
     public ReceivedDataDictionary AdditionalData
@@ -55,7 +55,7 @@ public record PartitionKey
     }
 
     /// <summary>
-    /// Gets or sets additional properties deserialized with this message.
+    /// Gets or sets additional properties deserialized with this partition key.
     /// </summary>
     [JsonExtensionData]
     [JsonInclude]

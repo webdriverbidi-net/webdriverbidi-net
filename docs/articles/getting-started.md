@@ -193,17 +193,11 @@ The `BiDiDriver` is the main entry point for all WebDriver BiDi operations. The 
 > They are reported only through the driver's diagnostic events, which nothing may be watching. During
 > development, set the error behaviors to `TransportErrorBehavior.Terminate` so that problems surface as
 > exceptions (add `using WebDriverBiDi.Protocol;` for `TransportErrorBehavior`):
->
-> ```csharp
-> BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
-> driver.TransportConfiguration.EventHandlerExceptionBehavior = TransportErrorBehavior.Terminate;
-> driver.TransportConfiguration.ProtocolErrorBehavior = TransportErrorBehavior.Terminate;
-> driver.TransportConfiguration.UnknownMessageBehavior = TransportErrorBehavior.Terminate;
-> driver.TransportConfiguration.UnexpectedErrorBehavior = TransportErrorBehavior.Terminate;
-> ```
->
-> See [Error Handling](advanced/error-handling.md) for a full explanation of the four error behavior
-> properties and the recommended settings for production use.
+
+[!code-csharp[Surface Errors During Development](../code/examples/GettingStartedSamples.cs#SurfaceErrorsDuringDevelopment)]
+
+See [Error Handling](advanced/error-handling.md) for a full explanation of the four error behavior
+properties and the recommended settings for production use.
 
 ### Connecting to the Browser
 

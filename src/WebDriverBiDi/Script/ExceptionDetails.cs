@@ -29,7 +29,7 @@ public record ExceptionDetails
     public string Text { get; internal set; } = string.Empty;
 
     /// <summary>
-    /// Gets the column number of the statement that caused the exception.
+    /// Gets the zero-based column number of the statement that caused the exception.
     /// </summary>
     [JsonPropertyName("columnNumber")]
     [JsonRequired]
@@ -37,7 +37,7 @@ public record ExceptionDetails
     public ulong ColumnNumber { get; internal set; }
 
     /// <summary>
-    /// Gets the line number of the statement that caused the exception.
+    /// Gets the zero-based line number of the statement that caused the exception.
     /// </summary>
     [JsonPropertyName("lineNumber")]
     [JsonRequired]

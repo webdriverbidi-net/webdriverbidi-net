@@ -29,7 +29,7 @@ public record StackFrame
     public string FunctionName { get; internal set; } = string.Empty;
 
     /// <summary>
-    /// Gets the line number for this stack frame.
+    /// Gets the zero-based line number for this stack frame.
     /// </summary>
     [JsonPropertyName("lineNumber")]
     [JsonRequired]
@@ -37,7 +37,7 @@ public record StackFrame
     public ulong LineNumber { get; internal set; }
 
     /// <summary>
-    /// Gets the column number for this stack frame.
+    /// Gets the zero-based column number for this stack frame.
     /// </summary>
     [JsonPropertyName("columnNumber")]
     [JsonRequired]

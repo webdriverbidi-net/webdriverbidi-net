@@ -852,12 +852,13 @@ public class NetworkMonitor
     private readonly ConcurrentQueue<ResponseData> responseQueue = new();
     private readonly SemaphoreSlim processingSignal = new(0);
     private readonly CancellationTokenSource cancellation = new();
+    private EventObserver<ResponseCompletedEventArgs>? observer;
     private int eventCount = 0;
 
     public async Task StartAsync(BiDiDriver driver)
     {
         // Lightweight event handler - just queue
-        driver.Network.OnResponseCompleted.AddObserver(
+        observer = driver.Network.OnResponseCompleted.AddObserver(
             async (e) =>
             {
                 responseQueue.Enqueue(e.Response);
@@ -909,6 +910,8 @@ public class NetworkMonitor
 
     public void Stop()
     {
+        // Without this the handler would keep filling a queue that nothing reads
+        observer?.Dispose();
         cancellation.Cancel();
     }
 }

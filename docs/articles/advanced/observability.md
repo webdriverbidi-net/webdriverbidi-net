@@ -276,7 +276,8 @@ Requires: `OpenTelemetry`, `OpenTelemetry.Exporter.Console`.
    See `MyEventListener` and `PerformanceMonitor` in the samples—they use `EnableEvents(source, EventLevel.Informational)` in `OnEventSourceCreated`.
 
 2. **Process Events Quickly**
-   - `OnEventWritten` is called synchronously
+   - `OnEventWritten` is called synchronously, on the thread that raises the event
+   - Calls can overlap, so guard any state the listener keeps
    - Avoid blocking operations
    - Queue events for async processing if needed
 

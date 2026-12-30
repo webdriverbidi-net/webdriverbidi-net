@@ -71,7 +71,7 @@ The `InputBuilder` in WebDriverBiDi.Extensions adds the pauses for you; see
 ### Reusing an Input Source Across Calls
 
 Every `SourceActions` object (`KeySourceActions`, `PointerSourceActions`, `WheelSourceActions`, `NoneSourceActions`)
-is identified on the remote end by its `Id`. The browser keeps per-source state — which keys and buttons are
+is identified on the remote end by its `SourceId` (sent as `id`). The browser keeps per-source state — which keys and buttons are
 currently pressed, and where the pointer is — keyed by that ID, and the state persists across
 `PerformActionsAsync` calls until you call `ReleaseActionsAsync`. By default a new source gets a random ID, so
 each call starts from a fresh, released source. To continue a sequence across calls (for example, press in one

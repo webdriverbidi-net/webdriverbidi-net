@@ -912,7 +912,7 @@ public class ScriptSamples
         await driver.Script.AddPreloadScriptAsync(parameters);
         await driver.BrowsingContext.NavigateAsync(navParams);
 
-        await conditionMet.Task;
+        await conditionMet.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Console.WriteLine("Condition met!");
         #endregion
     }

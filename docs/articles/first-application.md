@@ -99,17 +99,12 @@ The driver has a 30-second command timeout, overriding the library's default, `B
 > **Tip:** By default, event handler exceptions and problems with messages from the browser never throw.
 > They are reported only through the driver's diagnostic events, which nothing may be watching. During
 > development, set the error behaviors to `TransportErrorBehavior.Terminate` so that problems surface as
-> exceptions:
->
-> ```csharp
-> driver.TransportConfiguration.EventHandlerExceptionBehavior = TransportErrorBehavior.Terminate;
-> driver.TransportConfiguration.ProtocolErrorBehavior = TransportErrorBehavior.Terminate;
-> driver.TransportConfiguration.UnknownMessageBehavior = TransportErrorBehavior.Terminate;
-> driver.TransportConfiguration.UnexpectedErrorBehavior = TransportErrorBehavior.Terminate;
-> ```
->
-> See [Error Handling](advanced/error-handling.md) for a full explanation of the four error behavior
-> properties and the recommended settings for production use.
+> exceptions (add `using WebDriverBiDi.Protocol;` for `TransportErrorBehavior`):
+
+[!code-csharp[Surface Errors During Development](../code/examples/GettingStartedSamples.cs#SurfaceErrorsDuringDevelopment)]
+
+See [Error Handling](advanced/error-handling.md) for a full explanation of the four error behavior
+properties and the recommended settings for production use.
 
 ### 2. Event Subscription
 

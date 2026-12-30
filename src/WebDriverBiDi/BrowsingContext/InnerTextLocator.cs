@@ -34,6 +34,9 @@ public class InnerTextLocator : Locator
     /// <summary>
     /// Gets or sets the text to use in locating nodes.
     /// </summary>
+    /// <remarks>
+    /// The remote end rejects an empty string.
+    /// </remarks>
     [JsonPropertyName("value")]
     public string Value { get; set; }
 

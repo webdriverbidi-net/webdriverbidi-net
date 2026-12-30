@@ -74,7 +74,8 @@ public class ContinueResponseCommandParameters : CommandParameters<ContinueRespo
     /// <c>Set-Cookie</c> headers first, so sending <c>[]</c> alone replaces the response cookies with none;
     /// when it does, the supplied <see cref="Headers"/> are kept as sent, including any <c>Set-Cookie</c>
     /// entries among them, and the cookies are appended to them. Omitting the field keeps the original
-    /// cookies.
+    /// cookies, unless <see cref="Headers"/> is set: it replaces the whole header list, including the original
+    /// <c>Set-Cookie</c> headers.
     /// </para>
     /// <para>
     /// When <see langword="null"/>, the property is not included in the command; when an empty list, an

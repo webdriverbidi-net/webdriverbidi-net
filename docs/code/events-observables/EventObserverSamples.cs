@@ -724,7 +724,7 @@ public static class EventObserverSamples
         await driver.BrowsingContext.NavigateAsync(navParams);
 
         // Wait for element to appear
-        RemoteValue elementRemoteValue = await elementFound.Task;
+        RemoteValue elementRemoteValue = await elementFound.Task.WaitAsync(TimeSpan.FromSeconds(10));
         if (elementRemoteValue.TryAs(out NodeRemoteValue? element))
         {
             Console.WriteLine($"Element found: {element.SharedId}");
@@ -995,16 +995,16 @@ public static class EventObserverSamples
         // First navigation
         await driver.BrowsingContext.NavigateAsync(nav1);
 
-        // GetCollectedEventData drains and resets — requests1 contains only page-1 requests
+        // Returns the requests that have arrived so far, and removes them from the collector
         IReadOnlyList<BeforeRequestSentEventArgs> requests1 = collector.GetCollectedEventData();
 
         // Second navigation
         await driver.BrowsingContext.NavigateAsync(nav2);
 
-        // requests2 contains only page-2 requests
+        // Returns the requests that arrived since, which may include late ones from page 1
         IReadOnlyList<BeforeRequestSentEventArgs> requests2 = collector.GetCollectedEventData();
 
-        Console.WriteLine($"Page 1: {requests1.Count} requests, Page 2: {requests2.Count} requests");
+        Console.WriteLine($"First drain: {requests1.Count} requests, second drain: {requests2.Count} requests");
         #endregion
     }
 
@@ -1408,7 +1408,7 @@ public static class EventObserverSamples
             Console.WriteLine($"Navigation committed to: {e.Url}");
         });
 
-        // History updated - fired when back/forward history changes
+        // History updated - fired when the page changes its URL without loading, as with pushState and replaceState
         driver.BrowsingContext.OnHistoryUpdated.AddObserver((HistoryUpdatedEventArgs e) =>
         {
             Console.WriteLine($"History updated: {e.Url} in context {e.BrowsingContextId}");

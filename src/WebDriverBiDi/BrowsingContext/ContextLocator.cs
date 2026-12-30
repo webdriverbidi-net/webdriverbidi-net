@@ -35,6 +35,9 @@ public class ContextLocator : Locator
     /// <summary>
     /// Gets or sets the ID of the browsing context for which to get the context node.
     /// </summary>
+    /// <remarks>
+    /// The remote end rejects the command unless this is a direct child of the browsing context being searched.
+    /// </remarks>
     [JsonIgnore]
     public string BrowsingContextId { get => this.contextAttributes["context"]; set => this.contextAttributes["context"] = value; }
 
