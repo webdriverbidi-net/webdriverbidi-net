@@ -38,8 +38,8 @@ public interface ITransportConfiguration
     /// <para>
     /// The default excludes <see cref="WebDriverBiDiLogLevel.Debug"/> and
     /// <see cref="WebDriverBiDiLogLevel.Trace"/>. Set it to <see cref="WebDriverBiDiLogLevel.Debug"/> for
-    /// a message per command sent and answered, or to <see cref="WebDriverBiDiLogLevel.Trace"/> to also
-    /// receive every message exchanged with the remote end, which is how protocol traffic is inspected.
+    /// a message per command sent and answered and per event received, or to
+    /// <see cref="WebDriverBiDiLogLevel.Trace"/> to also receive every message exchanged with the remote end, which is how protocol traffic is inspected.
     /// Trace is not the default because composing those messages decodes each payload into a string.
     /// <see cref="WebDriverBiDiLogLevel.Off"/> suppresses every message.
     /// </para>

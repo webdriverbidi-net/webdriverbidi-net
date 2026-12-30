@@ -173,6 +173,14 @@ Conveniences over the protocol, from the `WebDriverBiDi.Extensions` package. Its
 - `InputBuilder` - Builds `input.performActions` sequences tick by tick, with `InputBuilderExtensions` for clicks, typing, chords, drag-and-drop, and scrolling; `Keys` names the special keys
 - `ScriptException` - Thrown when a script called through `CallFunctionAsync` throws
 
+### WebDriverBiDi.Logging
+
+Forwards the library's diagnostic events to `Microsoft.Extensions.Logging`, from the `WebDriverBiDi.Logging` package. See the [WebDriverBiDi.Logging guide](../articles/advanced/webdriverbidi-logging.md).
+
+**Key Classes:**
+- `WebDriverBiDiLoggingExtensions` - Adds the bridge to an `ILoggingBuilder` with `AddWebDriverBiDi`
+- `WebDriverBiDiEventSourceLogger` - The listener that forwards each event to an `ILogger`
+
 ### WebDriverBiDi.Chromium
 
 Chromium's own commands, events and fields, from the `WebDriverBiDi.Chromium` package. See the [Vendor Extensions guide](../articles/modules/vendor-extensions.md).

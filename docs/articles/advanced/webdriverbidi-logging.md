@@ -15,8 +15,8 @@ For the full catalogue of available events, payload properties, and usage of the
 
 The bridge forwards `WebDriverBiDiEventSource` events only. The driver's
 [`OnLogMessage`](../events-observables.md#onlogmessage) event is a separate channel. It carries the
-library's own log messages: connection and transport lifecycle at `Info`, a message per command at
-`Debug`, and every message exchanged with the remote end at `Trace`. Those messages are filtered by
+library's own log messages: connection and transport lifecycle at `Info`, a message per command and
+per event received at `Debug`, and every message exchanged with the remote end at `Trace`. Those messages are filtered by
 `BiDiDriver.TransportConfiguration.LogLevel` (see [Log Level](connection-management.md#log-level)), not
 by the `EventLevel` passed to `AddWebDriverBiDi`, and nothing in this package sends them to an `ILogger`.
 To route them there as well, observe the event yourself:
