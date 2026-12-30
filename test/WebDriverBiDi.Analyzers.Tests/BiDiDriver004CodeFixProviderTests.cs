@@ -1187,4 +1187,74 @@ public class BiDiDriver004CodeFixProviderTests
             }
             """;
     }
+
+    /// <summary>
+    /// Tests that, of several tokens, the one offered can be named at the call: not a local declared after it, nor an
+    /// instance field in a static method.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <param name="expected">Text the fixed code must contain.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("async Task Run(BiDiDriver driver, CancellationToken parameterToken) { await driver.Session.StatusAsync(); CancellationToken laterToken = CancellationToken.None; }", "parameterToken")]
+    [InlineData("static async Task Run(BiDiDriver driver) { await driver.Session.StatusAsync(); }", "staticToken")]
+    [InlineData("static void Run(BiDiDriver driver) { Func<Task> run = async () => await driver.Session.StatusAsync(); }", "staticToken")]
+    public async Task TokenThatCanBeNamedAtTheCall_IsPreferredToOneThatCannot(string statement, string expected)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Script;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                private CancellationToken instanceToken;
+                private static CancellationToken staticToken;
+
+                public {{statement}}
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions, action => action.Title == $"Add {expected} parameter"), document);
+        Assert.Contains($"StatusAsync(cancellationToken: {expected})", fixedText);
+    }
+
+    /// <summary>
+    /// Tests that a token called cancellationToken is offered even when another token is found first.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task TokenNamedCancellationToken_IsPreferredToOneDeclaredEarlier()
+    {
+        string testCode = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Script;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task Run(BiDiDriver driver, CancellationToken firstToken, CancellationToken cancellationToken)
+                {
+                    await driver.Session.StatusAsync();
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions, action => action.Title == "Add cancellationToken parameter"), document);
+        Assert.Contains("StatusAsync(cancellationToken: cancellationToken)", fixedText);
+    }
 }
