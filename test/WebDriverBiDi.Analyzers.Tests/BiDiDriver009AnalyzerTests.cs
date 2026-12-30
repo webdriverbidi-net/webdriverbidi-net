@@ -4785,4 +4785,151 @@ public class BiDiDriver009AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a command on a driver whose constructor starts it, itself or through a method of its own, is not
+    /// reported.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("this.StartAsync(url).GetAwaiter().GetResult();")]
+    [InlineData("StartAsync(url).GetAwaiter().GetResult();")]
+    [InlineData("this.Prepare(url);")]
+    public async Task CommandOnDriverThatStartsItself_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public class SelfStartingDriver : BiDiDriver
+            {
+                public SelfStartingDriver(string url)
+                {
+                    {{statement}}
+                }
+
+                private void Prepare(string url, int attempt = 0)
+                {
+                    if (attempt < 3) { this.Prepare(url, attempt + 1); this.StartAsync(url).GetAwaiter().GetResult(); }
+                }
+            }
+
+            public class TestClass
+            {
+                public async Task TestMethod()
+                {
+                    SelfStartingDriver driver = new SelfStartingDriver("ws://localhost:9222");
+                    await driver.Session.StatusAsync();
+                    driver = new SelfStartingDriver("ws://localhost:9223");
+                    await driver.Session.StatusAsync();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a command on a derived driver is reported when its constructor starts nothing, even though a method
+    /// of its own that the constructor does not call does.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CommandOnDerivedDriverThatDoesNotStartItself_ReportsError()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public class SelfStartingDriver : BiDiDriver
+            {
+                public SelfStartingDriver(string url)
+                {
+                    this.Prepare(url);
+                }
+
+                public Task ConnectAsync(string url) => this.StartAsync(url);
+
+                private void Prepare(string url, int attempt = 0)
+                {
+                    Console.WriteLine(url);
+                    this.ToString();
+                }
+            }
+
+            public class TestClass
+            {
+                public async Task TestMethod()
+                {
+                    SelfStartingDriver driver = new SelfStartingDriver("ws://localhost:9222");
+                    await {|#0:driver.Session.StatusAsync()|};
+                    driver = new SelfStartingDriver("ws://localhost:9223");
+                    await {|#1:driver.Session.StatusAsync()|};
+                }
+            }
+            """;
+
+        DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("StatusAsync");
+        DiagnosticResult expected1 = new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(1)
+            .WithArguments("StatusAsync");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode, expected0, expected1);
+    }
+
+    /// <summary>
+    /// Tests that a command on a consumer's own module host, which the library neither starts nor stops, is not
+    /// reported.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CommandOnConsumersOwnModuleHost_NoDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public class RecordingHost : IBiDiModuleHost
+            {
+                public Task<T> ExecuteCommandAsync<T>(CommandParameters<T> commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default)
+                    where T : CommandResult => Task.FromResult<T>(null!);
+
+                public Task<T> ExecuteCommandAsync<T>(CommandParameters commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default)
+                    where T : CommandResult => Task.FromResult<T>(null!);
+
+                public void RegisterEvent<T>(string eventName, Func<EventInfo<T>, Task> eventInvoker)
+                {
+                }
+
+                public void RegisterEventPrefix<T>(string eventNamePrefix, Func<EventInfo<T>, Task> eventInvoker)
+                {
+                }
+
+                public void RegisterTypeInfoResolver(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver resolver)
+                {
+                }
+            }
+
+            public class TestClass
+            {
+                public async Task TestMethod()
+                {
+                    RecordingHost host = new RecordingHost();
+                    await host.ExecuteCommandAsync(new StatusCommandParameters());
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode);
+    }
 }

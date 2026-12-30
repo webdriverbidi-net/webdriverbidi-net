@@ -1160,7 +1160,7 @@ public class BiDiDriver022AnalyzerTests
                         {|#1:cmd.AdditionalData["strings"] = new List<string>()|};
                         var erroneous = new GetTreeCommandParameters { AdditionalData = { {|#2:{|CS7036:{ "c" }|}|} } };
                         {|#3:cmd.AdditionalData["array"] = new int[0]|};
-                        {|#4:cmd.AdditionalData["default"] = default|};
+                        {|#4:cmd.AdditionalData["characters"] = new char[0]|};
                         {|#5:cmd.AdditionalData["counts"] = new Dictionary<string, int>()|};
                         {|#6:cmd.AdditionalData.{|CS7036:Add|}("unbound")|};
                     }
@@ -1312,5 +1312,35 @@ public class BiDiDriver022AnalyzerTests
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(
             testCode,
             new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("CommandParameters", "AdditionalData"));
+    }
+
+    /// <summary>
+    /// Tests that a null value needs no registration however it is written.
+    /// </summary>
+    /// <param name="expression">The expression under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("null")]
+    [InlineData("null!")]
+    [InlineData("(object?)null")]
+    [InlineData("default")]
+    [InlineData("default(object)")]
+    [InlineData("(Uri?)null")]
+    public async Task NullValue_NoDiagnostic(string expression)
+    {
+        string testCode = $$"""
+            using System;
+            using WebDriverBiDi.BrowsingContext;
+
+            public class TestClass
+            {
+                public void TestMethod(GetTreeCommandParameters parameters)
+                {
+                    parameters.AdditionalData["key"] = {{expression}};
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver022_AdditionalDataMutationAnalyzer>(testCode);
     }
 }

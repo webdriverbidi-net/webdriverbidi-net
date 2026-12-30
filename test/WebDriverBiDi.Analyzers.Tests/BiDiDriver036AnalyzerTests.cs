@@ -220,4 +220,65 @@ public class BiDiDriver036AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver036_InvalidWebSocketConnectionStringAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a connection string is not judged where the driver variable may hold another driver.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("(driver, _) = (other, 1);")]
+    [InlineData("Replace(ref driver!);")]
+    [InlineData("ref BiDiDriver alias = ref driver; alias = other;")]
+    public async Task DriverReplacedThroughAnotherConstruct_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver other)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    {{statement}}
+                    await driver.StartAsync("http://localhost:9222");
+                }
+
+                private static void Replace(ref BiDiDriver driver) => driver = new BiDiDriver();
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver036_InvalidWebSocketConnectionStringAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that replacing another variable of the same name does not hide an invalid connection string.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task OtherVariableOfTheSameNameReplaced_ReportsWarning()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver other)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    Action<BiDiDriver> replace = static driver => driver = new BiDiDriver();
+                    await driver.StartAsync({|#0:"http://localhost:9222"|});
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver036_InvalidWebSocketConnectionStringAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("http://localhost:9222");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver036_InvalidWebSocketConnectionStringAnalyzer>(testCode, expected);
+    }
 }

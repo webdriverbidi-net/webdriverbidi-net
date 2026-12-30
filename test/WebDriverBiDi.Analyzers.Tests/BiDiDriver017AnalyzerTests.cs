@@ -6,6 +6,7 @@
 namespace WebDriverBiDi.Analyzers.Tests;
 
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Testing;
 using Microsoft.CodeAnalysis.Testing;
 
@@ -1999,5 +2000,74 @@ public class BiDiDriver017AnalyzerTests
             new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(6).WithArguments("Header", "Headers"),
             new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(7).WithArguments("Header", "Headers"),
             new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(8).WithArguments("Header", "Headers"));
+    }
+
+    /// <summary>
+    /// Tests that where nullable analysis is off, a list assigned earlier in the same switch section is known to
+    /// exist.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task NullableDisabledContext_AddInSwitchSection_ReportedOnlyWhereNotAssigned()
+    {
+        string testCode = """
+            #nullable disable
+
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            public class TestClass
+            {
+                public void TestMethod(ContinueRequestCommandParameters parameters, Header header, int which)
+                {
+                    switch (which)
+                    {
+                        case 1:
+                            parameters.Headers = new List<Header>();
+                            parameters.Headers.Add(header);
+                            break;
+                        default:
+                            {|#0:parameters.Headers|}.Add(header);
+                            break;
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("Header", "Headers");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver017_NullableListAddAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
+    /// Tests that where nullable analysis is off, a list assigned earlier in a top-level program is known to exist.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task NullableDisabledContext_AddInTopLevelProgram_ReportedOnlyWhereNotAssigned()
+    {
+        string testCode = """
+            #nullable disable
+            using System.Collections.Generic;
+            using WebDriverBiDi.Network;
+
+            ContinueRequestCommandParameters parameters = new ContinueRequestCommandParameters("requestId");
+            {|#0:parameters.Headers|}.Add(new Header("name", "value"));
+            parameters.Headers = new List<Header>();
+            parameters.Headers.Add(new Header("name", "value"));
+            """;
+
+        RealAssemblyAnalyzerTest<BiDiDriver017_NullableListAddAnalyzer> testState = new()
+        {
+            TestCode = testCode,
+            TestState = { OutputKind = Microsoft.CodeAnalysis.OutputKind.ConsoleApplication },
+        };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("Header", "Headers"));
+
+        await testState.RunAsync(TestContext.Current.CancellationToken);
     }
 }

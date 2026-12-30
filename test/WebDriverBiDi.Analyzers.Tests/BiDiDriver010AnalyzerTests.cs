@@ -2379,4 +2379,64 @@ public class BiDiDriver010AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a call whose task is consumed through a conditional access is not reported.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("driver.StopAsync()?.Wait();")]
+    [InlineData("driver.StopAsync()?.GetAwaiter().GetResult();")]
+    [InlineData("driver?.StopAsync()?.Wait();")]
+    [InlineData("driver.StopAsync()?.Exception?.Flatten();")]
+    [InlineData("driver.StopAsync()?.ConfigureAwait(false).GetAwaiter().GetResult();")]
+    public async Task StopWaitedOnThroughConditionalAccess_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a call is reported when a conditional access on its task only yields another task that is
+    /// discarded.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("{|#0:driver.StopAsync()|}?.ContinueWith(task => { });")]
+    [InlineData("{|#0:driver.StopAsync()|}?.ConfigureAwait(false);")]
+    public async Task TaskDiscardedAfterConditionalAccess_ReportsError(string statement)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("StopAsync");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer>(testCode, expected);
+    }
 }

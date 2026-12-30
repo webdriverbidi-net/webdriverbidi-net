@@ -181,7 +181,7 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Determines whether an earlier statement of the block containing an invocation assigns the invocation's receiver
+    /// Determines whether an earlier statement of the block, <c>switch</c> section or program containing an invocation assigns the invocation's receiver
     /// with <c>??=</c>, or with <c>=</c> and a new list.
     /// </summary>
     /// <param name="receiver">The receiver of the invocation.</param>
@@ -189,9 +189,8 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
     /// <returns><see langword="true"/> if such an assignment precedes the invocation; otherwise <see langword="false"/>.</returns>
     private static bool IsAssignedListEarlierInBlock(ExpressionSyntax receiver, InvocationExpressionSyntax invocation)
     {
-        StatementSyntax? statement = invocation.FirstAncestorOrSelf<StatementSyntax>();
-        return statement?.Parent is BlockSyntax block
-            && block.Statements.TakeWhile(earlierStatement => earlierStatement != statement).Any(earlierStatement =>
+        return invocation.FirstAncestorOrSelf<StatementSyntax>() is { } statement
+            && AnalyzerSymbolHelpers.GetStatements(statement.Parent is GlobalStatementSyntax globalStatement ? globalStatement.Parent! : statement.Parent!).TakeWhile(earlierStatement => earlierStatement != statement).Any(earlierStatement =>
                 (earlierStatement is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment }
                     && SyntaxFactory.AreEquivalent(assignment.Left, receiver)
                     && IsListAssignment(assignment))

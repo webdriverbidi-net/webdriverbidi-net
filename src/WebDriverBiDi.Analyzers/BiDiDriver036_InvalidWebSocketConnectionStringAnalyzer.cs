@@ -111,14 +111,7 @@ public class BiDiDriver036_InvalidWebSocketConnectionStringAnalyzer : Diagnostic
     /// <returns>The construction, or <see langword="null"/> when the driver's construction cannot be seen here.</returns>
     private static BaseObjectCreationExpressionSyntax? GetDriverCreation(SemanticModel semanticModel, ExpressionSyntax? receiver)
     {
-        ExpressionSyntax? current = receiver;
-        while (current is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax)
-        {
-            current = current is ParenthesizedExpressionSyntax parenthesized
-                ? parenthesized.Expression
-                : ((PostfixUnaryExpressionSyntax)current).Operand;
-        }
-
+        ExpressionSyntax? current = receiver is null ? null : AnalyzerSymbolHelpers.Unwrap(receiver);
         if (current is BaseObjectCreationExpressionSyntax creation)
         {
             return creation;
@@ -135,16 +128,7 @@ public class BiDiDriver036_InvalidWebSocketConnectionStringAnalyzer : Diagnostic
         // is started. Such a rebinding can only be written in the scope the local was declared in: the nearest enclosing
         // block, which also holds a local declared by a using or for statement, or the whole file for a top-level
         // program, whose statements have no enclosing block.
-        string name = identifier.Identifier.ValueText;
         SyntaxNode scope = declarator.Ancestors().OfType<BlockSyntax>().FirstOrDefault() ?? declarator.SyntaxTree.GetRoot();
-        bool isRebound = scope.DescendantNodes().Any(node => node switch
-        {
-            AssignmentExpressionSyntax assignment => assignment.Left is IdentifierNameSyntax target && target.Identifier.ValueText == name,
-            ArgumentSyntax argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None) && argument.Expression is IdentifierNameSyntax target && target.Identifier.ValueText == name,
-            _ => false,
-        });
-
-        return isRebound ? null : initializer;
+        return scope.DescendantNodes().Any(node => AnalyzerSymbolHelpers.MayRebind(node, local, semanticModel)) ? null : initializer;
     }
-
 }

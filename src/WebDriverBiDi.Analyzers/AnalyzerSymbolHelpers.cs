@@ -104,6 +104,37 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Determines whether constructing a driver may start it: a constructor of a consumer's own driver type calls
+    /// <c>StartAsync</c>, itself or through the type's other members.
+    /// </summary>
+    /// <param name="driverType">The constructed type.</param>
+    /// <returns><see langword="true"/> if a constructor may start the driver; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// Read from the names the declarations mention, so a type declared in another assembly is taken to start nothing.
+    /// </remarks>
+    internal static bool MayStartItself(ITypeSymbol? driverType)
+    {
+        for (INamedTypeSymbol? current = driverType as INamedTypeSymbol; current is not null && !IsInWebDriverBiDiNamespace(current); current = current.BaseType)
+        {
+            if (MentionsStart(current, ".ctor", []))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool MentionsStart(INamedTypeSymbol type, string memberName, HashSet<string> visitedNames)
+    {
+        return visitedNames.Add(memberName)
+            && type.GetMembers(memberName)
+                .SelectMany(member => member.DeclaringSyntaxReferences)
+                .SelectMany(declaration => declaration.GetSyntax().DescendantNodes().OfType<IdentifierNameSyntax>())
+                .Any(mention => mention.Identifier.ValueText == "StartAsync" || MentionsStart(type, mention.Identifier.ValueText, visitedNames));
+    }
+
+    /// <summary>
     /// Determines whether the symbol represents a driver configuration capability.
     /// </summary>
     /// <param name="type">The symbol to inspect.</param>
@@ -345,12 +376,34 @@ internal static class AnalyzerSymbolHelpers
 
     private static IEnumerable<IdentifierNameSyntax> GetAssignedIdentifiers(ExpressionSyntax target)
     {
-        return target switch
+        return GetAssignedTargets(target).OfType<IdentifierNameSyntax>();
+    }
+
+    private static IEnumerable<ExpressionSyntax> GetAssignedTargets(ExpressionSyntax target)
+    {
+        return target is TupleExpressionSyntax tuple
+            ? tuple.Arguments.SelectMany(argument => GetAssignedTargets(argument.Expression))
+            : [target];
+    }
+
+    /// <summary>
+    /// Determines whether a node is a construct that may give a variable another value: an assignment or a
+    /// deconstruction to it, or a reference taken to it (<c>Replace(ref driver)</c>, <c>ref BiDiDriver alias = ref driver</c>).
+    /// </summary>
+    /// <param name="node">The node.</param>
+    /// <param name="variable">The variable.</param>
+    /// <param name="semanticModel">The semantic model for the node.</param>
+    /// <returns><see langword="true"/> if the node itself may rebind the variable; otherwise <see langword="false"/>.</returns>
+    internal static bool MayRebind(SyntaxNode node, ISymbol variable, SemanticModel semanticModel)
+    {
+        IEnumerable<ExpressionSyntax> targets = node switch
         {
-            IdentifierNameSyntax identifier => [identifier],
-            TupleExpressionSyntax tuple => tuple.Arguments.SelectMany(argument => GetAssignedIdentifiers(argument.Expression)),
+            AssignmentExpressionSyntax assignment => GetAssignedTargets(assignment.Left),
+            ArgumentSyntax argument when !argument.RefKindKeyword.IsKind(SyntaxKind.None) => [argument.Expression],
+            RefExpressionSyntax reference => [reference.Expression],
             _ => [],
         };
+        return targets.Any(target => SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(Unwrap(target)).Symbol, variable));
     }
 
     /// <summary>
