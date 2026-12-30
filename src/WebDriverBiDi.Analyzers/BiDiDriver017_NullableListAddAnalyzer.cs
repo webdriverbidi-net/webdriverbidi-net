@@ -145,16 +145,14 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
         }
 
         // The list is already known to exist when the compiler's flow analysis proves it, or, where nullable analysis
-        // is off and gives no flow state, when an earlier statement of the block assigns it a list, an earlier
-        // declaration's object initializer does, or a null test guards the call.
+        // is off and gives no flow state, when an earlier statement of an enclosing block assigns it a list, an earlier
+        // declaration's object initializer does, or a null test guards the call or leaves before it.
         // With nullable analysis on, a null-forgiving operator (parameters.Headers!) makes that state NotNull: the author
         // says that the list exists.
         ExpressionSyntax receiver = AnalyzerSymbolHelpers.Unwrap(memberAccess.Expression);
         NullableFlowState flowState = semanticModel.GetTypeInfo(receiver).Nullability.FlowState;
         if (flowState == NullableFlowState.NotNull
-            || (flowState == NullableFlowState.None
-                && (IsAssignedListEarlierInBlock(receiver, invocation)
-                    || IsGuardedByNullTest(receiver, invocation))))
+            || (flowState == NullableFlowState.None && IsKnownToExist(receiver, invocation)))
         {
             return;
         }
@@ -184,26 +182,75 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Determines whether an earlier statement of the block, <c>switch</c> section or program containing an invocation assigns the invocation's receiver
-    /// with <c>??=</c>, or with <c>=</c> and a new list.
+    /// Determines whether the list exists when an invocation runs, because of an assignment or a null test before or
+    /// around it in the same function.
     /// </summary>
     /// <param name="receiver">The receiver of the invocation.</param>
     /// <param name="invocation">The invocation.</param>
-    /// <returns><see langword="true"/> if such an assignment precedes the invocation; otherwise <see langword="false"/>.</returns>
-    private static bool IsAssignedListEarlierInBlock(ExpressionSyntax receiver, InvocationExpressionSyntax invocation)
+    /// <returns><see langword="true"/> if the list exists; otherwise <see langword="false"/>.</returns>
+    private static bool IsKnownToExist(ExpressionSyntax receiver, InvocationExpressionSyntax invocation)
     {
-        return invocation.FirstAncestorOrSelf<StatementSyntax>() is { } statement
-            && AnalyzerSymbolHelpers.GetStatements(statement.Parent is GlobalStatementSyntax globalStatement ? globalStatement.Parent! : statement.Parent!).TakeWhile(earlierStatement => earlierStatement != statement).Any(earlierStatement =>
-                (earlierStatement is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment }
-                    && SyntaxFactory.AreEquivalent(assignment.Left, receiver)
-                    && IsListAssignment(assignment))
-                || (earlierStatement is LocalDeclarationStatementSyntax declaration && IsInitializedByDeclaration(receiver, declaration)));
+        SyntaxNode child = invocation;
+        for (SyntaxNode? current = invocation.Parent; current is not (null or BaseTypeDeclarationSyntax) && AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(current); child = current, current = current.Parent)
+        {
+            if (current is IfStatementSyntax ifStatement
+                && ((ifStatement.Statement == child && TestsNotNull(ifStatement.Condition, receiver))
+                    || (ifStatement.Else == child && TestsNull(ifStatement.Condition, receiver))))
+            {
+                return true;
+            }
+
+            // The nearest earlier statement that settles the question does so for the code after it.
+            bool? existsBefore = AnalyzerSymbolHelpers.GetStatements(current)
+                .TakeWhile(statement => !statement.Span.Contains(invocation.Span))
+                .Reverse()
+                .Select(statement => ExistsAfter(statement, receiver))
+                .FirstOrDefault(exists => exists is not null);
+            if (existsBefore is not null)
+            {
+                return existsBefore.Value;
+            }
+        }
+
+        return false;
     }
 
+    /// <summary>
+    /// Determines whether the list exists for the code that follows a statement.
+    /// </summary>
+    /// <param name="statement">The statement.</param>
+    /// <param name="receiver">The receiver of the invocation.</param>
+    /// <returns>
+    /// <see langword="true"/> if the statement assigns a list, tests for one, or never goes on; <see langword="false"/>
+    /// if it assigns a value that may be null; <see langword="null"/> if it does not settle the question.
+    /// </returns>
+    private static bool? ExistsAfter(StatementSyntax statement, ExpressionSyntax receiver)
+    {
+        switch (statement)
+        {
+            case ReturnStatementSyntax or ThrowStatementSyntax or BreakStatementSyntax or ContinueStatementSyntax:
+                return true;
+            case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment } when SyntaxFactory.AreEquivalent(assignment.Left, receiver):
+                return IsListAssignment(assignment);
+            case LocalDeclarationStatementSyntax declaration when IsInitializedByDeclaration(receiver, declaration):
+                return true;
+            case BlockSyntax block:
+                return block.Statements.Reverse().Select(inner => ExistsAfter(inner, receiver)).FirstOrDefault(exists => exists is not null);
+            case IfStatementSyntax ifStatement:
+                bool existsAfterThen = TestsNotNull(ifStatement.Condition, receiver) || ExistsAfter(ifStatement.Statement, receiver) == true;
+                bool existsAfterElse = TestsNull(ifStatement.Condition, receiver) || (ifStatement.Else is { } elseClause && ExistsAfter(elseClause.Statement, receiver) == true);
+                return existsAfterThen && existsAfterElse ? true : null;
+            default:
+                return null;
+        }
+    }
+
+    // Another variable or property may itself be null. A call that builds a list, items.ToList() say, is taken to
+    // return one.
     private static bool IsListAssignment(AssignmentExpressionSyntax assignment)
     {
         return assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression)
-            || assignment.Right is BaseObjectCreationExpressionSyntax or CollectionExpressionSyntax;
+            || AnalyzerSymbolHelpers.Unwrap(assignment.Right) is not (IdentifierNameSyntax or MemberAccessExpressionSyntax or LiteralExpressionSyntax or DefaultExpressionSyntax);
     }
 
     /// <summary>
@@ -224,42 +271,42 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
                     && IsListAssignment(assignment)));
     }
 
-    /// <summary>
-    /// Determines whether a test that the receiver is not null guards the invocation from an enclosing <c>if</c>. The
-    /// methods this rule judges return nothing, so the invocation is always a statement of its own.
-    /// </summary>
-    /// <param name="receiver">The receiver of the invocation.</param>
-    /// <param name="invocation">The invocation.</param>
-    /// <returns><see langword="true"/> if a null test guards the invocation; otherwise <see langword="false"/>.</returns>
-    private static bool IsGuardedByNullTest(ExpressionSyntax receiver, InvocationExpressionSyntax invocation)
-    {
-        SyntaxNode child = invocation;
-        for (SyntaxNode? current = invocation.Parent; current is not null && AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(current); child = current, current = current.Parent)
-        {
-            if (current is IfStatementSyntax ifStatement && ifStatement.Statement == child && TestsNotNull(ifStatement.Condition, receiver))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
+    // Whether the receiver is certainly not null where the condition is true.
     private static bool TestsNotNull(ExpressionSyntax condition, ExpressionSyntax receiver)
     {
         return condition switch
         {
             ParenthesizedExpressionSyntax parenthesized => TestsNotNull(parenthesized.Expression, receiver),
             BinaryExpressionSyntax logicalAnd when logicalAnd.IsKind(SyntaxKind.LogicalAndExpression) => TestsNotNull(logicalAnd.Left, receiver) || TestsNotNull(logicalAnd.Right, receiver),
-            BinaryExpressionSyntax notEquals when notEquals.IsKind(SyntaxKind.NotEqualsExpression)
-                => (SyntaxFactory.AreEquivalent(notEquals.Left, receiver) && notEquals.Right.IsKind(SyntaxKind.NullLiteralExpression))
-                    || (SyntaxFactory.AreEquivalent(notEquals.Right, receiver) && notEquals.Left.IsKind(SyntaxKind.NullLiteralExpression)),
-            // A unary pattern is always a negation.
+            BinaryExpressionSyntax notEquals when notEquals.IsKind(SyntaxKind.NotEqualsExpression) => ComparesToNull(notEquals, receiver),
             IsPatternExpressionSyntax isPattern => SyntaxFactory.AreEquivalent(isPattern.Expression, receiver)
-                && isPattern.Pattern is UnaryPatternSyntax { Pattern: ConstantPatternSyntax { Expression: var constant } }
-                && constant.IsKind(SyntaxKind.NullLiteralExpression),
+                && (isPattern.Pattern is RecursivePatternSyntax || (isPattern.Pattern is UnaryPatternSyntax negation && IsNullPattern(negation.Pattern))),
             _ => false,
         };
+    }
+
+    // Whether the receiver is certainly not null where the condition is false.
+    private static bool TestsNull(ExpressionSyntax condition, ExpressionSyntax receiver)
+    {
+        return condition switch
+        {
+            ParenthesizedExpressionSyntax parenthesized => TestsNull(parenthesized.Expression, receiver),
+            BinaryExpressionSyntax logicalOr when logicalOr.IsKind(SyntaxKind.LogicalOrExpression) => TestsNull(logicalOr.Left, receiver) || TestsNull(logicalOr.Right, receiver),
+            BinaryExpressionSyntax equals when equals.IsKind(SyntaxKind.EqualsExpression) => ComparesToNull(equals, receiver),
+            IsPatternExpressionSyntax isPattern => SyntaxFactory.AreEquivalent(isPattern.Expression, receiver) && IsNullPattern(isPattern.Pattern),
+            _ => false,
+        };
+    }
+
+    private static bool ComparesToNull(BinaryExpressionSyntax comparison, ExpressionSyntax receiver)
+    {
+        return (SyntaxFactory.AreEquivalent(comparison.Left, receiver) && comparison.Right.IsKind(SyntaxKind.NullLiteralExpression))
+            || (SyntaxFactory.AreEquivalent(comparison.Right, receiver) && comparison.Left.IsKind(SyntaxKind.NullLiteralExpression));
+    }
+
+    private static bool IsNullPattern(PatternSyntax pattern)
+    {
+        return pattern is ConstantPatternSyntax { Expression: var constant } && constant.IsKind(SyntaxKind.NullLiteralExpression);
     }
 
     private static ITypeSymbol? GetNullableListElementType(ITypeSymbol? type)

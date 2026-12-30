@@ -1934,16 +1934,16 @@ public class BiDiDriver017AnalyzerTests
 
                         if (given.Headers is { })
                         {
-                            {|#5:given.Headers|}.Add(header);
+                            given.Headers.Add(header);
                         }
 
                         if (given.Headers is not NoHeaders)
                         {
-                            {|#6:given.Headers|}.Add(header);
+                            {|#5:given.Headers|}.Add(header);
                         }
 
                         ContinueRequestCommandParameters unrelated = new ContinueRequestCommandParameters("requestId");
-                        {|#7:this.field.Headers|}.Add(header);
+                        {|#6:this.field.Headers|}.Add(header);
 
                         if (given.Headers != null)
                         {
@@ -1983,7 +1983,7 @@ public class BiDiDriver017AnalyzerTests
                     public void Fill(Header header)
                     {
                         ContinueRequestCommandParameters unrelated = new ContinueRequestCommandParameters("requestId");
-                        {|#8:Headers|}.Add(header);
+                        {|#7:Headers|}.Add(header);
                     }
                 }
             }
@@ -1998,8 +1998,7 @@ public class BiDiDriver017AnalyzerTests
             new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(4).WithArguments("Header", "Headers"),
             new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(5).WithArguments("Header", "Headers"),
             new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(6).WithArguments("Header", "Headers"),
-            new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(7).WithArguments("Header", "Headers"),
-            new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(8).WithArguments("Header", "Headers"));
+            new DiagnosticResult(BiDiDriver017_NullableListAddAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(7).WithArguments("Header", "Headers"));
     }
 
     /// <summary>
@@ -2142,6 +2141,34 @@ public class BiDiDriver017AnalyzerTests
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Theory]
     [InlineData("parameters.Headers ??= Create(); parameters.Headers.Add(header);")]
+    [InlineData("if (parameters.Headers == null) { parameters.Headers = new List<Header>(); } parameters.Headers.Add(header);")]
+    [InlineData("if (parameters.Headers is null) return; parameters.Headers.Add(header);")]
+    [InlineData("if (null == parameters.Headers) { throw new InvalidOperationException(); } parameters.Headers.Add(header);")]
+    [InlineData("if ((other == null || parameters.Headers == null)) { return; } parameters.Headers.Add(header);")]
+    [InlineData("if (parameters.Headers != null) { Console.WriteLine(1); } else { parameters.Headers = Create(); } parameters.Headers.Add(header);")]
+    [InlineData("if (other == null) { parameters.Headers = Create(); } else { { parameters.Headers = Create(); } } parameters.Headers.Add(header);")]
+    [InlineData("parameters.Headers = Create(); parameters.Headers.Add(header);")]
+    [InlineData("parameters.Headers = other.Headers; Console.WriteLine(1); {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("if (parameters.Headers == null || other == null) { return; } parameters.Headers.Add(header);")]
+    [InlineData("if (parameters.Headers == null) { return; } else { parameters.Headers.Add(header); }")]
+    [InlineData("if (parameters.Headers is { }) { parameters.Headers.Add(header); }")]
+    [InlineData("if (parameters.Headers is not null) { parameters.Headers.Add(header); }")]
+    [InlineData("parameters.Headers = Create(); foreach (int i in new[] { 1 }) { parameters.Headers.Add(header); }")]
+    [InlineData("foreach (int i in new[] { 1 }) { if (parameters.Headers == null) { continue; } parameters.Headers.Add(header); }")]
+    [InlineData("foreach (int i in new[] { 1 }) { if (parameters.Headers == null) { break; } if (i > 0) { parameters.Headers.Add(header); } }")]
+    [InlineData("if (other.Headers == null) { return; } {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("if (parameters.Headers == null) { Console.WriteLine(1); } {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("if (other == null) { parameters.Headers = Create(); } {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("if (other == null) { parameters.Headers = Create(); } else { Console.WriteLine(1); } {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("parameters.Headers = Create(); parameters.Headers = default; {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("parameters.Headers = default(List<Header>); {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("if (parameters.Headers is not { Count: 1 }) { Console.WriteLine(1); } {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("if (parameters.Headers is List<Header>) { Console.WriteLine(1); } {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("if (parameters.Headers == other.Headers) { return; } {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("if (other.Headers is null) { return; } {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("if (parameters.Headers is List<Header>) { return; } {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("parameters.Headers = Create(); if (parameters.Headers == null) { parameters.Headers.Add(header); }")]
+    [InlineData("if (parameters.Headers == null) { {|#0:parameters.Headers|}.Add(header); }")]
     [InlineData("if (null != parameters.Headers) { parameters.Headers.Add(header); }")]
     [InlineData("parameters.Headers = null; {|#0:parameters.Headers|}.Add(header);")]
     [InlineData("if (parameters.Headers != null) { } else { {|#0:parameters.Headers|}.Add(header); }")]
