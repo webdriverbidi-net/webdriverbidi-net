@@ -52,6 +52,24 @@ public class EventPrefixRegistrationTests
         Assert.Equal("value", eventArgs.ParamName);
     }
 
+    [Fact]
+    public async Task TestFailureOfHandlerOfEventMatchingPrefixIsReported()
+    {
+        TestWebSocketConnection connection = new();
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
+        PrefixModule module = new(driver);
+        TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.OnEventHandlerErrorOccurred.AddObserver(e => reported.TrySetResult(e.ErrorInfo));
+        InvalidOperationException failure = new("handler failure");
+        module.OnAnyEvent.AddObserver(e => Task.FromException(failure), ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+
+        await connection.RaiseDataReceivedEventAsync(CreateEvent("vendor:module.Domain.event", "value"));
+
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.Same(failure, errorInfo.Exception);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

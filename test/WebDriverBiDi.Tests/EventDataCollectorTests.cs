@@ -239,4 +239,25 @@ public class EventDataCollectorTests
         Assert.Equal("value1", fromEvents[0].EventValue);
         Assert.Equal("value2", fromDrain[0].EventValue);
     }
+
+    [Fact]
+    public async Task TestCollectorAddedAfterAHandlerCollectsBeforeThatHandlerRuns()
+    {
+        TestWebDriverBiDiEventSource testEventSource = new();
+        EventDataCollector<TestObservableEventArgs>? collector = null;
+        List<string> collectedWhenHandlerRan = [];
+        testEventSource.TestObservableEvent.AddObserver(e =>
+        {
+            foreach (TestObservableEventArgs args in collector!.GetCollectedEventData())
+            {
+                collectedWhenHandlerRan.Add(args.EventValue);
+            }
+        });
+        await using EventDataCollector<TestObservableEventArgs> addedCollector = testEventSource.TestObservableEvent.AddDataCollector();
+        collector = addedCollector;
+
+        await testEventSource.RaiseTestEventAsync("myValue");
+
+        Assert.Equal(["myValue"], collectedWhenHandlerRan);
+    }
 }
