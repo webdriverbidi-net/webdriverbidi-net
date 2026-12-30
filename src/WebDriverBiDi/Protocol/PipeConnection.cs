@@ -7,8 +7,10 @@ namespace WebDriverBiDi.Protocol;
 
 using System.Buffers;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using WebDriverBiDi.Internal;
 
 /// <summary>
 /// Represents a connection to a WebDriver BiDi remote end over anonymous pipes.
@@ -53,6 +55,10 @@ using System.Runtime.InteropServices;
 /// </remarks>
 public class PipeConnection : Connection
 {
+    // How long a pipe whose process has exited may be quiet before it is taken to be closed. Whatever the process
+    // wrote is already in the pipe by then, so this allows only for reading it.
+    private static readonly TimeSpan ExitedProcessReadTimeout = TimeSpan.FromSeconds(2);
+
     private readonly AnonymousPipeServerStream pipeToProcess;
     private readonly AnonymousPipeServerStream pipeFromProcess;
     private readonly IPipeServerProcessProvider processProvider;
@@ -60,6 +66,11 @@ public class PipeConnection : Connection
     // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required
     private int isConnectionActiveTypeSafeFlag = 0;
     private int areConnectionPipesDisposedTypeSafeFlag = 0;
+
+    // This connection's own view of the external process, so that its exit is seen even if the owner has disposed
+    // theirs, and a task that completes when it exits.
+    private Process? watchedProcess;
+    private Task watchedProcessExited = Task.CompletedTask;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PipeConnection"/> class.
@@ -192,6 +203,11 @@ public class PipeConnection : Connection
         {
             throw new WebDriverBiDiConnectionException("External process has already exited or been disposed; cannot start pipe connection.");
         }
+
+        TaskCompletionSource<int> processExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        this.watchedProcess?.Dispose();
+        this.watchedProcess = OpenProcess(pipeServerProcess.Id, (sender, e) => processExited.TrySetResult(0));
+        this.watchedProcessExited = processExited.Task;
 
         // Dispose client handles in parent process only on first start - the external process has inherited them
         if (!this.AreConnectionPipesDisposed)
@@ -343,11 +359,18 @@ public class PipeConnection : Connection
     /// Messages are expected to be null-terminated as per the WebDriver BiDi pipe protocol.
     /// </summary>
     /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <remarks>
+    /// The pipe reports its end only once every process that inherited it has closed it, which can include
+    /// processes other than the external process. The loop therefore also ends once the external process has
+    /// exited and everything it wrote has been read.
+    /// </remarks>
     protected override async Task ReceiveDataAsync()
     {
         CancellationToken connectionCancellationToken = this.ConnectionCancellationToken;
+        Task processExited = this.watchedProcessExited;
+        Task<int> readTask = Task.FromResult(0);
         using MessageBuffer messageBuffer = new();
-        using IMemoryOwner<byte> receivedDataBufferOwner = MemoryPool<byte>.Shared.Rent(this.BufferSize);
+        IMemoryOwner<byte> receivedDataBufferOwner = MemoryPool<byte>.Shared.Rent(this.BufferSize);
         try
         {
             // MemoryPool<byte>.Shared is backed by ArrayPool, so TryGetArray always succeeds here.
@@ -355,7 +378,15 @@ public class PipeConnection : Connection
             byte[] readArray = readSegment.Array!;
             while (!connectionCancellationToken.IsCancellationRequested)
             {
-                int bytesRead = await this.ReadPipeDataAsync(readArray, 0, this.BufferSize, connectionCancellationToken).ConfigureAwait(false);
+                readTask = this.ReadPipeDataAsync(readArray, 0, this.BufferSize, connectionCancellationToken);
+                if (await this.IsPipeAbandonedAsync(readTask, processExited, connectionCancellationToken).ConfigureAwait(false))
+                {
+                    this.IsConnectionActive = false;
+                    await this.LogAsync("Pipe server process exited; another process still holds the pipe open").ConfigureAwait(false);
+                    break;
+                }
+
+                int bytesRead = await readTask.ConfigureAwait(false);
                 if (connectionCancellationToken.IsCancellationRequested)
                 {
                     // The session was canceled while the read was blocked (pipe reads do not
@@ -428,6 +459,19 @@ public class PipeConnection : Connection
             // remote end that has simply gone quiet: they would wait for responses that never arrive.
             await this.ReportReceiveFailureAsync(e, connectionCancellationToken, "Unexpected error processing received data").ConfigureAwait(false);
         }
+        finally
+        {
+            // A read left behind may still write to the buffer, so the buffer is returned only once it has ended.
+            _ = readTask.ContinueWith(
+                endedReadTask =>
+                {
+                    _ = endedReadTask.Exception;
+                    receivedDataBufferOwner.Dispose();
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
     }
 
     /// <summary>
@@ -444,6 +488,7 @@ public class PipeConnection : Connection
     {
         this.pipeToProcess.Dispose();
         this.pipeFromProcess.Dispose();
+        this.watchedProcess?.Dispose();
         return default;
     }
 
@@ -464,6 +509,58 @@ public class PipeConnection : Connection
             // treat as not running.
             return false;
         }
+    }
+
+    /// <summary>
+    /// Opens a process that was running when last checked, and calls a handler when it exits.
+    /// </summary>
+    /// <param name="processId">The ID of the process.</param>
+    /// <param name="exitedHandler">The handler to call.</param>
+    /// <returns>The opened process, which the caller must dispose.</returns>
+    /// <exception cref="WebDriverBiDiConnectionException">Thrown when the process has exited since it was checked.</exception>
+    /// <remarks>
+    /// This method is excluded from code coverage because a test cannot make a process exit between that check and
+    /// this call.
+    /// </remarks>
+    [ExcludeFromCodeCoverage]
+    private static Process OpenProcess(int processId, EventHandler exitedHandler)
+    {
+        try
+        {
+            Process process = Process.GetProcessById(processId);
+            process.Exited += exitedHandler;
+            process.EnableRaisingEvents = true;
+            return process;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            throw new WebDriverBiDiConnectionException("External process has already exited; cannot start pipe connection.", ex);
+        }
+    }
+
+    /// <summary>
+    /// Waits for a read to complete, giving up on it if the external process has exited and left the pipe quiet.
+    /// </summary>
+    /// <param name="readTask">The read to wait for.</param>
+    /// <param name="processExited">A task that completes when the external process exits.</param>
+    /// <param name="connectionCancellationToken">The token of the session the read is for.</param>
+    /// <returns>
+    /// <see langword="true"/> if nothing more will be read from the pipe; <see langword="false"/> if the read has
+    /// completed, or the session was canceled during the wait for a pipe left quiet.
+    /// </returns>
+    private async Task<bool> IsPipeAbandonedAsync(Task<int> readTask, Task processExited, CancellationToken connectionCancellationToken)
+    {
+        await Task.WhenAny(readTask, processExited).ConfigureAwait(false);
+        if (readTask.IsCompleted)
+        {
+            return false;
+        }
+
+        using CancellationTokenSource quietDelayTokenSource = CancellationTokenSource.CreateLinkedTokenSource(connectionCancellationToken);
+        Task quietDelayTask = TimeoutUtilities.DelayAsync(this.TimeProvider, ExitedProcessReadTimeout, quietDelayTokenSource.Token);
+        Task completedTask = await Task.WhenAny(readTask, quietDelayTask).ConfigureAwait(false);
+        quietDelayTokenSource.Cancel();
+        return completedTask == quietDelayTask && !connectionCancellationToken.IsCancellationRequested;
     }
 
     /// <summary>
