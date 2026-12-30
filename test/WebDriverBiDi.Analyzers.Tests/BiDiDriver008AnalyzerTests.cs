@@ -2447,4 +2447,63 @@ public class BiDiDriver008AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that part of a pattern that cannot fail, a discard or a variable, does not keep the pattern's failing from
+    /// ruling a type out.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("if (result is EvaluateResultException { ExceptionDetails: var details }) { throw new InvalidOperationException(details.Text); } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is EvaluateResultException { ExceptionDetails: _ }) { return; } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is EvaluateResultException { ExceptionDetails: var _, RealmId: var realm }) { return; } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    [InlineData("if (result is { ResultType: EvaluateResultType.Exception, RealmId: var realm }) { return; } _ = ((EvaluateResultSuccess)result).RealmId;")]
+    public async Task CastAfterPatternWithPartThatCannotFail_NoDiagnostic(string statement)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(CreatePatternSource(statement));
+    }
+
+    /// <summary>
+    /// Tests that a variable in a pattern guards nothing by itself, nor when reaching or deconstructing its value can fail,
+    /// nor while the pattern does not yet name the property.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("if (result is { RealmId: var realm }) { return; } _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    [InlineData("if (result is { RealmId: var realm }) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("if (result is EvaluateResultException { ExceptionDetails.Text: var text }) { return; } _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    [InlineData("if (result is EvaluateResultException { ExceptionDetails: var (text, line) }) { return; } _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    [InlineData("if (result is EvaluateResultException { {|CS8503:var details|} }) { return; } _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    public async Task CastWithVariablePatternThatSettlesNothing_ReportsWarning(string statement)
+    {
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("EvaluateResultSuccess", "success");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(CreatePatternSource(statement), expected);
+    }
+
+    private static string CreatePatternSource(string statement)
+    {
+        return $$"""
+            using System;
+            using WebDriverBiDi.Script;
+
+            public static class TestClass
+            {
+                public static void Deconstruct(this ExceptionDetails details, out string text, out long line)
+                {
+                    text = details.Text;
+                    line = 0;
+                }
+
+                public static void Test(EvaluateResult result)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+    }
 }

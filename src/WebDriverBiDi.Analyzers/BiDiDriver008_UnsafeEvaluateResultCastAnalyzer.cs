@@ -455,6 +455,13 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
             return expression is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax };
         }
 
+        private static bool AlwaysMatches(SubpatternSyntax subpattern)
+        {
+            // A nested property, { ExceptionDetails.Text: var text }, does not match when the one that holds it is null.
+            return subpattern.ExpressionColon?.Expression is IdentifierNameSyntax
+                && subpattern.Pattern is DiscardPatternSyntax or VarPatternSyntax { Designation: not ParenthesizedVariableDesignationSyntax };
+        }
+
         private bool AlwaysExits(StatementSyntax statement)
         {
             // The analysis is null only for a model of a language other than C#.
@@ -550,10 +557,11 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
 
         private bool IsEstablishedByRecursivePattern(RecursivePatternSyntax recursive, bool matches)
         {
-            // Each part of a pattern that matches holds, but one that does not match may have failed on any part.
+            // Each part of a pattern that matches holds, but one that does not match may have failed on any part that can.
             List<bool> parts = recursive.ChildNodes()
                 .OfType<PropertyPatternClauseSyntax>()
                 .SelectMany(clause => clause.Subpatterns)
+                .Where(subpattern => !AlwaysMatches(subpattern))
                 .Select(subpattern => subpattern.ExpressionColon?.Expression is IdentifierNameSyntax { Identifier.ValueText: DiscriminatorName }
                     && this.IsEstablishedByPattern(Subject.Discriminator, subpattern.Pattern, matches))
                 .ToList();
