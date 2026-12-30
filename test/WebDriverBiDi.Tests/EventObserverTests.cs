@@ -125,23 +125,16 @@ public class EventObserverTests
     }
 
     [Fact]
-    public async Task TestWaitForCapturedTasksAsyncAllocationFailureDoesNotLeakReaderCount()
+    public async Task TestWaitForCapturedTasksAsyncWithLargeCountReturnsTasksCapturedBeforeTimeout()
     {
-        // A count large enough to make the result-array allocation fail exercises the path
-        // where WaitForCapturedTasksAsync throws before beginning to wait. That failure must
-        // not leave the internal waiting-reader count incremented; if it did, a subsequent
-        // fulfilled sole-reader wait would see more than one reader and would not auto-close
-        // the capture session. IsCapturing being false afterward proves the count was not leaked.
         TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
-
-        await Assert.ThrowsAnyAsync<OverflowException>(async () => await observer.WaitForCapturedTasksAsync(uint.MaxValue, TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken));
-
         await testEventSource.RaiseTestEventAsync("myValue");
-        Task[] tasks = await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+
+        Task[] tasks = await observer.WaitForCapturedTasksAsync(uint.MaxValue, TimeSpan.Zero, TestContext.Current.CancellationToken);
+
         _ = Assert.Single(tasks);
-        Assert.False(observer.IsCapturing);
     }
 
     [Fact]
