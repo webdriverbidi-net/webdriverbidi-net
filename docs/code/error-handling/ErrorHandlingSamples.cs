@@ -838,7 +838,7 @@ public class ErrorHandlingSamples
         // With synchronous handlers:
         // - Handler 1 executes completely, then Handler 2 executes
         // - If Handler 1 throws, TransportErrorBehavior determines what happens
-        // - With Terminate: Exception thrown on next command
+        // - With Terminate: Exception thrown on next command, Handler 2 still executes
         // - With Collect: Exception collected, Handler 2 still executes
         // - With Ignore: Exception ignored, Handler 2 still executes
         #endregion
