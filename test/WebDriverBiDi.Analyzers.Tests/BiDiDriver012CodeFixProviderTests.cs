@@ -5,6 +5,8 @@
 
 namespace WebDriverBiDi.Analyzers.Tests;
 
+using Microsoft.CodeAnalysis.CodeActions;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Testing;
@@ -1739,5 +1741,34 @@ public class BiDiDriver012CodeFixProviderTests
             """;
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a driver whose name is a keyword keeps its escape in the inserted call.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await using (BiDiDriver @event = new BiDiDriver()) { await @event.StartAsync(\"ws://localhost:9222\"); }")]
+    [InlineData("await using BiDiDriver @event = new BiDiDriver(); await @event.StartAsync(\"ws://localhost:9222\");")]
+    public async Task EscapedDriverName_IsKeptEscaped(string statement)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod()
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("await @event.StopAsync();", fixedText);
     }
 }
