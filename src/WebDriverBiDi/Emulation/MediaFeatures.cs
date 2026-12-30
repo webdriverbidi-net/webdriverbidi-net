@@ -74,8 +74,9 @@ public class MediaFeatures
     /// <para>
     /// Valid values for this property are greater than or equal to zero (or
     /// <see cref="ResetColorValue"/> to reset the emulation). This property does not validate its
-    /// value; a value outside this range is sent as-is, and a conforming remote end rejects it when
-    /// the command is executed.
+    /// value. A value of zero or greater is sent as-is; any negative value is sent as JSON <c>null</c>,
+    /// which resets the emulation, so a negative value other than the sentinel does the same thing rather
+    /// than being rejected.
     /// </para>
     /// <para>
     /// Any negative value resets the emulation, but only <see cref="ResetColorValue"/> is declared as the
@@ -106,8 +107,9 @@ public class MediaFeatures
     /// <para>
     /// Valid values for this property are greater than or equal to zero (or
     /// <see cref="ResetColorIndexValue"/> to reset the emulation). This property does not validate its
-    /// value; a value outside this range is sent as-is, and a conforming remote end rejects it when
-    /// the command is executed.
+    /// value. A value of zero or greater is sent as-is; any negative value is sent as JSON <c>null</c>,
+    /// which resets the emulation, so a negative value other than the sentinel does the same thing rather
+    /// than being rejected.
     /// </para>
     /// <para>
     /// Any negative value resets the emulation, but only <see cref="ResetColorIndexValue"/> is declared as the
@@ -161,8 +163,10 @@ public class MediaFeatures
     /// <remarks>
     /// <para>
     /// The only valid values for this property are zero (0) and one (1) (or <see cref="ResetGridValue"/>
-    /// to reset the emulation). This property does not validate its value; a value other than those is
-    /// sent as-is, and a conforming remote end rejects it when the command is executed.
+    /// to reset the emulation). This property does not validate its value. A value greater than one is sent
+    /// as-is, and a conforming remote end rejects it when the command is executed; any negative value is sent
+    /// as JSON <c>null</c>, which resets the emulation, so a negative value other than the sentinel does the
+    /// same thing rather than being rejected.
     /// </para>
     /// <para>
     /// Any negative value resets the emulation, but only <see cref="ResetGridValue"/> is declared as the
@@ -185,8 +189,9 @@ public class MediaFeatures
     /// <para>
     /// Valid values for this property are greater than or equal to zero (or
     /// <see cref="ResetHorizontalViewportSegmentsValue"/> to reset the emulation). This property does not validate its
-    /// value; a value outside this range is sent as-is, and a conforming remote end rejects it when
-    /// the command is executed.
+    /// value. A value of zero or greater is sent as-is; any negative value is sent as JSON <c>null</c>,
+    /// which resets the emulation, so a negative value other than the sentinel does the same thing rather
+    /// than being rejected.
     /// </para>
     /// <para>
     /// Any negative value resets the emulation, but only <see cref="ResetHorizontalViewportSegmentsValue"/> is declared as the
@@ -225,8 +230,9 @@ public class MediaFeatures
     /// <para>
     /// Valid values for this property are greater than or equal to zero (or
     /// <see cref="ResetMonochromeValue"/> to reset the emulation). This property does not validate its
-    /// value; a value outside this range is sent as-is, and a conforming remote end rejects it when
-    /// the command is executed.
+    /// value. A value of zero or greater is sent as-is; any negative value is sent as JSON <c>null</c>,
+    /// which resets the emulation, so a negative value other than the sentinel does the same thing rather
+    /// than being rejected.
     /// </para>
     /// <para>
     /// Any negative value resets the emulation, but only <see cref="ResetMonochromeValue"/> is declared as the
@@ -345,8 +351,9 @@ public class MediaFeatures
     /// <para>
     /// Valid values for this property are greater than or equal to zero (or
     /// <see cref="ResetVerticalViewportSegmentsValue"/> to reset the emulation). This property does not validate its
-    /// value; a value outside this range is sent as-is, and a conforming remote end rejects it when
-    /// the command is executed.
+    /// value. A value of zero or greater is sent as-is; any negative value is sent as JSON <c>null</c>,
+    /// which resets the emulation, so a negative value other than the sentinel does the same thing rather
+    /// than being rejected.
     /// </para>
     /// <para>
     /// Any negative value resets the emulation, but only <see cref="ResetVerticalViewportSegmentsValue"/> is declared as the

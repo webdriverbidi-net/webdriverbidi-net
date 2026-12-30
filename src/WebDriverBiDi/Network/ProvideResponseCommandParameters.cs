@@ -73,7 +73,9 @@ public class ProvideResponseCommandParameters : CommandParameters<ProvideRespons
     /// settable, because the protocol gives a present-but-empty array its own meaning. When
     /// <c>network.provideResponse</c> is given a <c>headers</c> field, the remote end builds the response's
     /// header list from that field alone. Sending <c>[]</c> therefore produces a response with no headers,
-    /// while omitting the field lets the remote end supply its own.
+    /// while omitting the field keeps the headers of the intercepted response. A request blocked before it was
+    /// sent has no response yet, so omitting the field there also produces a response with no headers, except
+    /// for those that <see cref="Cookies"/> adds.
     /// </para>
     /// <para>
     /// When <see langword="null"/>, the property is not included in the command; when an empty list, an

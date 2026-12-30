@@ -85,6 +85,11 @@ public class WheelScrollAction : IWheelSourceAction
     /// <summary>
     /// Gets or sets the origin of the scroll.
     /// </summary>
+    /// <remarks>
+    /// The origin must be <see cref="Origin.Viewport"/>, which is the default, or an element. The remote end
+    /// rejects <see cref="Origin.Pointer"/> with an <c>invalid argument</c> error, because a wheel has no
+    /// pointer position.
+    /// </remarks>
     [JsonIgnore]
     public Origin? Origin { get; set; }
 
