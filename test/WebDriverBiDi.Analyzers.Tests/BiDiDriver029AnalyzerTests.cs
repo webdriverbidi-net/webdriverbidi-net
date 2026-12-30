@@ -2730,6 +2730,7 @@ public class BiDiDriver029AnalyzerTests
     [Theory]
     [InlineData("Action nested = () => Console.WriteLine(driver.IsStarted); await driver.DisposeAsync(); await {|#0:driver.StartAsync(\"ws://localhost\")|};")]
     [InlineData("Func<Task> nested = () => driver.Session.StatusAsync(); await driver.DisposeAsync(); await {|#0:driver.StartAsync(\"ws://localhost\")|};")]
+    [InlineData("Func<Task> nested = () => driver.StopAsync(); await driver.DisposeAsync(); await {|#0:driver.StartAsync(\"ws://localhost\")|};")]
     [InlineData("Action nested = () => other = driver; await driver.DisposeAsync(); await {|#0:driver.StartAsync(\"ws://localhost\")|};")]
     [InlineData("Action nested = () => Console.WriteLine(driver); await driver.DisposeAsync(); await {|#0:driver.StartAsync(\"ws://localhost\")|};")]
     [InlineData("Func<Func<ValueTask>> nested = () => driver.DisposeAsync; await driver.DisposeAsync(); await {|#0:driver.StartAsync(\"ws://localhost\")|};")]
