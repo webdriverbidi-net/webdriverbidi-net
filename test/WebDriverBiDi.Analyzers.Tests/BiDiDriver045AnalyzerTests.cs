@@ -53,6 +53,41 @@ public class BiDiDriver045AnalyzerTests
     }
 
     /// <summary>
+    /// Tests that a mutation that can follow an <c>await</c> on some path is reported, and that waiting for a task does
+    /// not count as synchronizing.
+    /// </summary>
+    /// <param name="statements">The statements, with the mutation marked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { if (flag) { await Task.Delay(1); } {|#0:list.Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { try { await Task.Delay(1); } finally { {|#0:list.Add(\"x\")|}; } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { try { await Task.Delay(1); return; } finally { {|#0:list.Add(\"x\")|}; } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { try { await Task.Delay(1); } catch (Exception) { {|#0:list.Add(\"x\")|}; } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { try { list.Contains(\"x\"); } catch (Exception) { await Task.Delay(1); } finally { {|#0:list.Add(\"x\")|}; } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { foreach (string s in shared) { await Task.Delay(1); } {|#0:list.Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { for (int i = 0; i < 2; i++) { {|#0:list.Add(\"x\")|}; await Task.Delay(1); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { for (int i = 0; i < 2; await Task.Delay(1)) { {|#0:list.Add(\"x\")|}; } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { while (flag) { {|#0:list.Add(\"x\")|}; await Task.Delay(1); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { do { {|#0:list.Add(\"x\")|}; } while (await Task.FromResult(flag)); }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { foreach (string s in shared) { {|#0:list.Add(\"x\")|}; if (flag) { await Task.Delay(1); } } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { if (flag) await foreach (string s in stream) { {|#0:list.Add(\"x\")|}; } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { await using (resource) { } {|#0:list.Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { { await using IAsyncDisposable held = resource; } {|#0:list.Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { bool ready = flag && await Task.FromResult(true); {|#0:list.Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { await work.WaitAsync(TimeSpan.FromSeconds(1)); {|#0:list.Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { work.Wait(); {|#0:list.Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => {|#0:list.Add(await Task.FromResult(\"x\"))|}, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("Action<EntryAddedEventArgs> handler = e => {|#0:list.Add(\"x\")|}; driver.Log.OnEntryAdded.AddObserver(handler, ObservableEventHandlerOptions.RunHandlerAsynchronously); driver.Log.OnEntryAdded.AddObserver(handler, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    public async Task MutationThatMayFollowAnAwait_ReportsOneWarning(string statements)
+    {
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("list", "List<string>", "Add()");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer>(CreateSource(statements), expected);
+    }
+
+    /// <summary>
     /// Tests that nothing is reported for a handler that runs one event at a time, a handler that synchronizes, a
     /// collection that is not shared or is thread-safe, and an operation that does not write.
     /// </summary>
@@ -84,6 +119,16 @@ public class BiDiDriver045AnalyzerTests
     [InlineData("custom.AddObserver(() => list.Add(\"x\"), ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver({|CS1503:42|}, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(e => list.Add({|CS1503:42|}), ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { list.Add(\"x\"); if (flag) { await Task.Delay(1); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { list.Add(\"x\"); foreach (string s in shared) { await Task.Delay(1); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { if (flag) { await Task.Delay(1); } else { list.Add(\"x\"); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { if (flag) { await Task.Delay(1); return; } list.Add(\"x\"); }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { foreach (string s in shared) { list.Add(\"x\"); if (flag) { await Task.Delay(1); return; } } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { for (list.Add(\"x\"); flag; ) { await Task.Delay(1); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { foreach (string s in Same(list.Remove(\"x\"))) { await Task.Delay(1); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { for (Task first = Task.Delay(1); flag; ) { list.Add(\"x\"); } await Task.Delay(1); }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { await using IAsyncDisposable held = resource; list.Add(\"x\"); }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { await gate2.WaitAsync(); list.Add(\"x\"); }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     public async Task NoProvableRace_NoDiagnostic(string statements)
     {
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer>(CreateSource(statements));
@@ -108,8 +153,9 @@ public class BiDiDriver045AnalyzerTests
                 {
                     private readonly List<string> items = new();
 
-                    public void TestMethod(BiDiDriver driver, List<string> shared, ObservableEventHandlerOptions options)
+                    public void TestMethod(BiDiDriver driver, List<string> shared, ObservableEventHandlerOptions options, bool flag, Task work, IAsyncDisposable resource, IAsyncEnumerable<string> stream)
                     {
+                        SemaphoreSlim gate2 = new(1);
                         object gate = new();
                         List<string> list = new();
                         Dictionary<string, int> counts = new();
@@ -123,6 +169,8 @@ public class BiDiDriver045AnalyzerTests
                         dynamic late = list;
                         {{statements}}
                     }
+
+                    private static string[] Same(bool value) => [value.ToString()];
 
                     private void Handle(EntryAddedEventArgs e)
                     {
