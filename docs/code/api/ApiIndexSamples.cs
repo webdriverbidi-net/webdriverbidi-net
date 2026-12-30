@@ -8,6 +8,7 @@
 
 namespace WebDriverBiDi.Docs.Code.Api;
 
+using System.Text.Json.Serialization;
 using WebDriverBiDi;
 using WebDriverBiDi.BrowsingContext;
 using WebDriverBiDi.Log;
@@ -29,28 +30,38 @@ public class ApiIndexSamples
         // Required parameters in constructor
         public CommandNameCommandParameters(string requiredParam)
         {
+            this.RequiredParam = requiredParam;
         }
 
-        // Optional parameters as properties
+        [JsonPropertyName("requiredParam")]
+        public string RequiredParam { get; set; }
+
+        // Optional parameters as properties, omitted from the command when not set
+        [JsonPropertyName("optionalParam")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? OptionalParam { get; set; }
 
-        public override string MethodName => "custom.moduleName";
+        public override string MethodName => "moduleName.commandName";
     }
     #endregion
 
     #region CommandResultsPattern
     public record CommandNameCommandResult : CommandResult
     {
-        // Properties are read-only (immutable)
-        public string ResultProperty { get; }
+        // Properties can be set only by the library, from the browser's response
+        [JsonPropertyName("resultProperty")]
+        [JsonInclude]
+        public string ResultProperty { get; internal set; } = string.Empty;
     }
     #endregion
 
     #region EventArgumentsPattern
     public record EventNameEventArgs : WebDriverBiDiEventArgs
     {
-        // Properties are read-only (immutable)
-        public string EventData { get; }
+        // Properties can be set only by the library, from the browser's message
+        [JsonPropertyName("eventData")]
+        [JsonInclude]
+        public string EventData { get; internal set; } = string.Empty;
     }
     #endregion
 
