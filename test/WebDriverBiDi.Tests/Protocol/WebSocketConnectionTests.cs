@@ -1748,21 +1748,27 @@ public class WebSocketConnectionTests : IAsyncDisposable
         server.Certificate = certificate;
         await server.StartAsync();
 
-        // The budget runs on the virtual clock. A 10 ms real budget was not only slow-by-a-little, it
-        // was a race in both directions: a handshake that happened to complete inside it would have
-        // failed the test.
-        TestTimeProvider timeProvider = new();
-        TestWebSocketConnection connection = new(timeProvider)
+        await using TestWebSocketConnection connection = new()
         {
             BypassStart = false,
-            StartupTimeout = TimeSpan.FromMilliseconds(10),
+            BypassStop = false,
+            BypassDataSend = false,
+            StartupTimeout = TestTimeouts.SafetyBound,
+
+            // The certificate is self-signed, so trust it, and only it.
+            ConfigureClientWebSocket = socket => socket.Options.RemoteCertificateValidationCallback =
+                (sender, received, chain, errors) => received?.GetCertHashString() == certificate.GetCertHashString(),
         };
 
-        // We expect this to fail with a timeout, but it verifies that the connection
-        // attempts to connect to the correct URL and that the URL is accepted as valid.
-        Task startTask = connection.StartAsync($"wss://localhost:{server.Port}", TestContext.Current.CancellationToken);
-        await timeProvider.AdvanceUntilCompletedAsync(startTask, connection.StartupTimeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
-        await Assert.ThrowsAnyAsync<WebDriverBiDiTimeoutException>(async () => await startTask);
+        // The server speaks only TLS, so neither the start nor the message can succeed over an unsecured connection.
+        await connection.StartAsync($"wss://localhost:{server.Port}", TestContext.Current.CancellationToken);
+        Assert.True(connection.IsActive);
+        this.WaitForServerToRegisterConnection();
+        this.serverDataReceivedObserver = server.OnDataReceived.AddObserver(this.OnSocketDataReceived);
+
+        await connection.SendDataAsync("Hello world"u8.ToArray(), TestContext.Current.CancellationToken);
+        Assert.Equal("Hello world", this.WaitForServerToReceiveData());
+        await connection.StopAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
