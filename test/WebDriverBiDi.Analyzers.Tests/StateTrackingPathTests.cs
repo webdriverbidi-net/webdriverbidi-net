@@ -66,6 +66,12 @@ public class StateTrackingPathTests
         "CHANGE; Action nested = () => { }; USE;",
         "{ REDECLARE; } { SETUP; CHANGE; USE; }",
         "CHANGE; RENEW; CHANGE; USE;",
+        "try { Other(); CHANGE; } finally { while (flag) { Other(); } } USE;",
+        "while (flag) { SETUP; CHANGE; USE; }",
+        "do { SETUP; CHANGE; USE; } while (flag);",
+        "for (int i = 0; i < kind; i++) { SETUP; CHANGE; USE; }",
+        "foreach (char c in text) { SETUP; CHANGE; USE; }",
+        "while (flag) { SETUP; if (kind == 0) { break; } if (kind == 1) { continue; } CHANGE; USE; }",
     ];
 
     /// <summary>
@@ -92,6 +98,7 @@ public class StateTrackingPathTests
         "do { if (flag) { continue; } CHANGE; } while (kind == 0); USE;",
         "Action nested = () => { }; USE;",
         "Action nested = () => { CALL; }; USE;",
+        "while (flag) { SETUP; if (kind == 0) { CHANGE; continue; } USE; }",
         "for (; flag; CALL) { } USE;",
         "for (; flag; CALL) { if (kind == 0) { USE; } }",
         "CHANGE; RESET; USE;",
@@ -104,6 +111,8 @@ public class StateTrackingPathTests
         "CHANGE; try { RESET; } catch (Exception) { USE; }",
         "CHANGE; try { RESET; } finally { USE; }",
         "CHANGE; try { Other(); } finally { RESET; } USE;",
+        "CHANGE; try { Other(); } finally { while (flag) { RESET; } } USE;",
+        "try { Other(); CHANGE; } finally { while (flag) { RESET; } } USE;",
         "CHANGE; using (new MemoryStream()) { RESET; } USE;",
         "CHANGE; for (int i = 0; i < kind; i++) { RESET; } USE;",
         "CHANGE; for (int i = 0; i < kind; i++) { if (flag) { USE; } RESET; }",
@@ -244,6 +253,8 @@ public class StateTrackingPathTests
         { "for (; !driver.IsStarted;) { Other(); } USE;", true },
         { "try { Other(); } catch (Exception) when (!driver.IsStarted) { USE; }", false },
         { "bool done = kind switch { 0 when !driver.IsStarted => USE.IsCompleted, _ => false };", false },
+        { "while (driver.IsStarted) { if (flag) { USE; } else { await driver.StopAsync(); } }", true },
+        { "while (!driver.IsStarted) { if (flag) { USE; } else { await driver.StartAsync(text); } }", false },
         { "if (driver.IsStarted && flag) { USE; }", null },
         { "if (driver.IsStarted == flag) { USE; }", null },
         { "if (driver is { IsStarted: true }) { USE; }", null },
@@ -280,6 +291,18 @@ public class StateTrackingPathTests
             await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(StopDriver with { Setup = setup }, body, isStarted == false);
             await VerifyAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(StartDriver with { Setup = setup }, body, isStarted == true);
         }
+    }
+
+    /// <summary>
+    /// Tests that the condition of a <c>do</c> loop, which is first tested after the body, does not settle the state for
+    /// the first iteration.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task UseInADoLoop_IsNotJudgedByTheLoopCondition()
+    {
+        await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(StopDriver, "do { USE; } while (!driver.IsStarted);", false);
+        await VerifyAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(StartDriver, "do { USE; } while (driver.IsStarted);", false);
     }
 
     /// <summary>
