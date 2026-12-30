@@ -727,7 +727,7 @@ public class DriverIntegrationTests
             Assert.Null(discarded.ProfilePath);
             Assert.False((await module.IsActiveAsync(cancellationToken: TestContext.Current.CancellationToken)).IsActive);
 
-            StartOptionsCommandParameters startParams = new(1000000, 10) { ActiveContextId = browsingContextId };
+            StartOptionsCommandParameters startParams = new(1000000, 0.5) { ActiveContextId = browsingContextId };
             startParams.Features.Add("js");
             startParams.Threads.Add("GeckoMain");
             await module.StartAsync(startParams, cancellationToken: TestContext.Current.CancellationToken);
