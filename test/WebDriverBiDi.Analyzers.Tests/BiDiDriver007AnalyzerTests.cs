@@ -4461,6 +4461,39 @@ public class BiDiDriver007AnalyzerTests
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode);
     }
 
+    /// <summary>
+    /// Tests that a call that runs a delegate on another thread and waits for it is reported, except in an inline
+    /// <c>async</c> handler, where BIDI016 reports it, and that one that does not wait is not.
+    /// </summary>
+    /// <param name="handler">The handler, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("e => {|#0:synchronization.Send(_ => { }, null)|}")]
+    [InlineData("e => synchronization.Post(_ => { }, null)")]
+    [InlineData("async e => { synchronization.Send(_ => { }, null); await Task.Yield(); }")]
+    public async Task SynchronizationContextSend_ReportsWarningOutsideAnInlineAsyncHandler(string handler)
+    {
+        string testCode = $$"""
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver, SynchronizationContext synchronization)
+                {
+                    driver.Log.OnEntryAdded.AddObserver({{handler}});
+                }
+            }
+            """;
+
+        DiagnosticResult[] expected = handler.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Send()")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode, expected);
+    }
+
     private static string GetTaskResultCode(string statement)
     {
         return $$"""

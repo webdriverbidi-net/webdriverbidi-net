@@ -392,6 +392,7 @@ public class BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer : Diagnosti
             ("Monitor", "TryEnter") => includeSynchronizationPrimitives && AnalyzerSymbolHelpers.HasTimeoutParameter(method),
             ("SemaphoreSlim", "Wait") or ("ManualResetEventSlim", "Wait") or ("CountdownEvent", "Wait") => includeSynchronizationPrimitives,
             ("WaitHandle", "WaitOne") => includeSynchronizationPrimitives,
+            ("SynchronizationContext", "Send") => includeSynchronizationPrimitives,
             _ => false,
         };
     }
