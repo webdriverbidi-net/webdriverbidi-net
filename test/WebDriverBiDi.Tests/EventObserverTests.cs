@@ -1,5 +1,6 @@
 namespace WebDriverBiDi;
 
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Time.Testing;
@@ -883,6 +884,63 @@ public class EventObserverTests
         }
 
         observer.Dispose();
+    }
+
+    [Theory]
+    [InlineData("success,fault,cancel,fault", 1, new[] { 2, 3 })]
+    [InlineData("cancel,fault", 1, new[] { 0 })]
+    [InlineData("success,cancel,cancel", 1, new[] { 2 })]
+    [InlineData("success,fault", 1, new int[0])]
+    public async Task TestWaitForCapturedTasksCompleteAsyncReportsFailuresItDoesNotThrow(string outcomes, int thrownIndex, int[] reportedIndexes)
+    {
+        Exception?[] failures = [.. outcomes.Split(',').Select((outcome, index) => outcome switch
+        {
+            "fault" => new WebDriverBiDiException($"fault {index}"),
+            "cancel" => new OperationCanceledException($"cancel {index}"),
+            _ => (Exception?)null,
+        })];
+        ConcurrentQueue<EventObserverErrorInfo> reportedErrors = [];
+        TaskCompletionSource allReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebDriverBiDiEventSource testEventSource = new();
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reportedErrors.Enqueue(errorInfo);
+            if (reportedErrors.Count == reportedIndexes.Length)
+            {
+                allReported.TrySetResult();
+            }
+
+            return Task.CompletedTask;
+        });
+
+        int invocationCount = -1;
+        using EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(
+            async e =>
+            {
+                Exception? failure = failures[Interlocked.Increment(ref invocationCount)];
+                await Task.CompletedTask;
+                if (failure is not null)
+                {
+                    throw failure;
+                }
+            },
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+        for (int i = 0; i < failures.Length; i++)
+        {
+            await testEventSource.RaiseTestEventAsync($"event {i}");
+        }
+
+        Exception thrown = await Assert.ThrowsAnyAsync<Exception>(async () => await observer.WaitForCapturedTasksCompleteAsync((uint)failures.Length, TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+
+        Assert.Same(failures[thrownIndex], thrown);
+        if (reportedIndexes.Length > 0)
+        {
+            await allReported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(reportedIndexes.Select(index => failures[index]), reportedErrors.Select(errorInfo => errorInfo.Exception));
+        Assert.All(reportedErrors, errorInfo => Assert.Equal(observer.Id, errorInfo.ObserverId));
     }
 
     [Fact]

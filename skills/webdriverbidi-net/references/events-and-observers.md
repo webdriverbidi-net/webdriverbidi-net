@@ -24,7 +24,7 @@ Synchronous handlers are right for quick, non-blocking work, such as recording i
 
 A command completes when the browser answers it, not when the handlers of the events it caused finish. To wait:
 
-- `observer.StartCapturingTasks()` before the action, then `await observer.WaitForCapturedTasksCompleteAsync(count, timeout)`, which returns whether `count` events arrived and their handlers finished in time; `StopCapturingTasks()` after. One capture session per observer at a time.
+- `observer.StartCapturingTasks()` before the action, then `await observer.WaitForCapturedTasksCompleteAsync(count, timeout)`, which returns whether `count` events arrived and their handlers finished in time. If handlers failed, it throws the first failure and reports the others through `EventHandlerExceptionBehavior`. `StopCapturingTasks()` after. One capture session per observer at a time.
 - `WaitForCapturedTasksAsync(count, timeout)` returns the handler tasks themselves, whose exceptions are observed there.
 
 ## Handler Exceptions
