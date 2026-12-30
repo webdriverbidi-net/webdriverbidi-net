@@ -32,20 +32,18 @@ internal static class TextElements
         TextElementEnumerator enumerator = StringInfo.GetTextElementEnumerator(text.Replace("\r\n", "\n"));
         while (enumerator.MoveNext())
         {
-            string element = enumerator.GetTextElement();
-            elements.Add(element switch
-            {
-                "\n" or "\r" => Keys.Enter,
-                "\t" => Keys.Tab,
-                _ => element,
-            });
+            elements.Add(enumerator.GetTextElement());
         }
 
 #if NETSTANDARD2_0
-        return Join(elements);
-#else
-        return elements;
+        elements = Join(elements);
 #endif
+        return elements.ConvertAll(element => element switch
+        {
+            "\n" or "\r" => Keys.Enter,
+            "\t" => Keys.Tab,
+            _ => element,
+        });
     }
 
 #if NETSTANDARD2_0
@@ -74,6 +72,12 @@ internal static class TextElements
 
     private static bool Continues(string previous, string next)
     {
+        // Nothing extends a control character, such as a line break or a tab.
+        if (char.IsControl(previous[0]))
+        {
+            return false;
+        }
+
         int first = FirstCodePoint(next);
 
         // A joiner, an emoji modifier, or a tag character extends the character before it.
