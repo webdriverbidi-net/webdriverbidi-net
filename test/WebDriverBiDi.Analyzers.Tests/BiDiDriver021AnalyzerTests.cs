@@ -902,4 +902,141 @@ public class BiDiDriver021AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that handing a variable to other code does not hide a mistake made with another variable of the same
+    /// name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task Observer_WhenEarlierVariableOfSameNameIsHandedOn_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => { });
+                            await UseAsync(observer);
+                        }
+
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => { });
+                            {|#0:observer.StartCapturingTasks()|};
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
+    /// Tests that reading one observer's session does not hide that another observer of the same name is never read.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task Observer_WhenLaterVariableOfSameNameIsRead_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => { });
+                            {|#0:observer.StartCapturingTasks()|};
+                        }
+
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => { });
+                            observer.StartCapturingTasks();
+                            await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(1));
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
+    /// Tests that each unread observer is reported when several share a name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task Observer_WhenVariablesOfSameNameAreNeverRead_ReportsEach()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => { });
+                            {|#0:observer.StartCapturingTasks()|};
+                        }
+
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => { });
+                            {|#1:observer.StartCapturingTasks()|};
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("observer");
+        DiagnosticResult expected1 = new DiagnosticResult(BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(1)
+            .WithArguments("observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer>(testCode, expected0, expected1);
+    }
 }

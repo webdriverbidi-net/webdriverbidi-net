@@ -327,4 +327,49 @@ public class BiDiDriver032AnalyzerTests
             testCode,
             new DiagnosticResult(BiDiDriver032_ConnectionDataReceivedObserverAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("AddObserver", "connection"));
     }
+
+    /// <summary>
+    /// Tests that reassigning a connection does not hide a mistake made with another variable of the same name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AddObserver_WhenVariableOfSameNameIsReassigned_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Protocol;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver other, string url)
+                    {
+                        {
+                            WebSocketConnection connection = new();
+                            connection = new WebSocketConnection();
+                        }
+
+                        {
+                            WebSocketConnection connection = new();
+                            {|#0:connection.OnDataReceived.AddObserver(args => { })|};
+                            Transport transport = new(connection);
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver032_ConnectionDataReceivedObserverAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("AddObserver", "connection");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver032_ConnectionDataReceivedObserverAnalyzer>(testCode, expected);
+    }
 }

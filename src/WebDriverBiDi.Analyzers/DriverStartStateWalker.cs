@@ -46,7 +46,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 /// collection, used as the receiver of an extension method or property or of a method a derived driver type declares or
 /// overrides, or with its <c>StartAsync</c> or <c>StopAsync</c> taken as a method group), and one a nested function
 /// starts, stops, or rebinds. Passing the driver to a module's constructor is
-/// not such a hand-off, because a module holds the driver to issue commands and cannot start or stop it. The names are
+/// not such a hand-off, because a module holds the driver to issue commands and cannot start or stop it. The drivers are
 /// collected for the whole body before any call is judged, because the other code may run before or after a call
 /// textually, and all four rules report at Error severity, for which a wrong report on correct code is worse than a
 /// missed one. BIDI009 shares this classification through
@@ -70,7 +70,7 @@ internal sealed class DriverStartStateWalker
     // state cannot be known from the body alone, so they are never tracked. Finding them walks every identifier in the
     // body and binds the invocations among them, so it is done only once the body is found to declare a driver at all,
     // which most bodies in a compilation do not.
-    private HashSet<string>? untrackableDriverNames;
+    private HashSet<ISymbol?>? untrackableDrivers;
 
     // Which invocations are handed to the handler. Nothing is while a finally block is walked a second time, to find
     // the state it leaves for the code after its try statement, and a loop body is walked once for the calls that
@@ -122,15 +122,15 @@ internal sealed class DriverStartStateWalker
     }
 
     /// <summary>
-    /// Collects the names of local variables that this member hands to something else, or that a nested
+    /// Collects the local variables that this member hands to something else, or that a nested
     /// function could start, stop, or rebind, so that their started state is never tracked.
     /// </summary>
     /// <param name="body">The member body being analyzed.</param>
     /// <param name="semanticModel">The semantic model for the member.</param>
-    /// <returns>The set of names whose started state cannot be known from this member alone.</returns>
-    internal static HashSet<string> FindDriversWithUnknownStartedState(SyntaxNode body, SemanticModel semanticModel)
+    /// <returns>The locals whose started state cannot be known from this member alone.</returns>
+    internal static HashSet<ISymbol?> FindDriversWithUnknownStartedState(SyntaxNode body, SemanticModel semanticModel)
     {
-        HashSet<string> escapedNames = [];
+        HashSet<ISymbol?> escapedVariables = new(SymbolEqualityComparer.Default);
 
         // Only the body's own code is scanned. A top-level program's compilation unit also holds the types the
         // program declares, and a same-named parameter handed on there (a module constructor's base(driver),
@@ -144,12 +144,12 @@ internal sealed class DriverStartStateWalker
             if (IsStartedStoppedOrReboundInsideNestedFunction(identifier, body) || IsEscapingPosition(identifier, semanticModel))
             {
                 // A local given the driver is another name for it, and no easier to follow.
-                escapedNames.Add(identifier.Identifier.ValueText);
-                escapedNames.UnionWith(AnalyzerSymbolHelpers.GetLocalsGivenValueOf(AnalyzerSymbolHelpers.PeelExpressionWrappers(identifier)));
+                escapedVariables.UnionWith(AnalyzerSymbolHelpers.GetNamedLocals([identifier], semanticModel));
+                escapedVariables.UnionWith(AnalyzerSymbolHelpers.GetLocalsGivenValueOf(AnalyzerSymbolHelpers.PeelExpressionWrappers(identifier), semanticModel));
             }
         }
 
-        return escapedNames;
+        return escapedVariables;
     }
 
     /// <summary>
@@ -430,8 +430,8 @@ internal sealed class DriverStartStateWalker
                 continue;
             }
 
-            this.untrackableDriverNames ??= FindDriversWithUnknownStartedState(this.context.Node, this.context.SemanticModel);
-            if (!this.untrackableDriverNames.Contains(variable.Identifier.ValueText) && !this.tracker.ContainsGoto)
+            this.untrackableDrivers ??= FindDriversWithUnknownStartedState(this.context.Node, this.context.SemanticModel);
+            if (!this.untrackableDrivers.Contains(this.context.SemanticModel.GetDeclaredSymbol(variable)) && !this.tracker.ContainsGoto)
             {
                 driverStartedStatus[variable.Identifier.ValueText] = false;
             }

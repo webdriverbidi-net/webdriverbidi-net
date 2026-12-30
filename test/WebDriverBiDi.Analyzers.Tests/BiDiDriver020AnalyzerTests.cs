@@ -2672,4 +2672,95 @@ public class BiDiDriver020AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that handing a variable to other code does not hide a mistake made with another variable of the same
+    /// name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task Observer_WhenEarlierVariableOfSameNameIsHandedOn_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => { });
+                            await UseAsync(observer);
+                        }
+
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => { });
+                            await {|#0:observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(1))|};
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("WaitForCapturedTasksAsync", "observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
+    /// Tests that a nested function using a variable does not hide a mistake made with another variable of the same
+    /// name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task Observer_WhenVariableOfSameNameIsStartedInNestedFunction_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => { });
+                            EventHandler handler = (sender, args) => observer.StartCapturingTasks();
+                            handler(null, EventArgs.Empty);
+                        }
+
+                        {
+                            EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(args => { });
+                            await {|#0:observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(1))|};
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("WaitForCapturedTasksAsync", "observer");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode, expected);
+    }
 }

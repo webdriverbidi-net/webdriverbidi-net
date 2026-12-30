@@ -6,6 +6,7 @@
 namespace WebDriverBiDi.Analyzers.Tests;
 
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Testing;
 using Microsoft.CodeAnalysis.Testing;
 
@@ -1717,5 +1718,281 @@ public class BiDiDriver014AnalyzerTests
                 }
             }
             """;
+    }
+
+    /// <summary>
+    /// Tests that configuring one object does not hide that another variable of the same name is sent without its
+    /// value.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task Variable_WhenLaterVariableOfSameNameIsConfigured_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Emulation;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        {
+                            SetTimeZoneOverrideCommandParameters parameters = {|#0:new SetTimeZoneOverrideCommandParameters()|};
+                            await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+                        }
+
+                        {
+                            SetTimeZoneOverrideCommandParameters parameters = new SetTimeZoneOverrideCommandParameters();
+                            parameters.TimeZone = "Etc/UTC";
+                            await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
+    /// Tests that configuring one object does not hide that another variable of the same name is sent without its
+    /// value.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task Variable_WhenEarlierVariableOfSameNameIsConfigured_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Emulation;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        {
+                            SetTimeZoneOverrideCommandParameters parameters = new SetTimeZoneOverrideCommandParameters();
+                            parameters.TimeZone = "Etc/UTC";
+                            await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+                        }
+
+                        {
+                            SetTimeZoneOverrideCommandParameters parameters = {|#0:new SetTimeZoneOverrideCommandParameters()|};
+                            await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
+    /// Tests that handing a variable to other code does not hide a mistake made with another variable of the same
+    /// name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task Variable_WhenLaterVariableOfSameNameIsHandedOn_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Emulation;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        {
+                            SetTimeZoneOverrideCommandParameters parameters = {|#0:new SetTimeZoneOverrideCommandParameters()|};
+                            await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+                        }
+
+                        {
+                            SetTimeZoneOverrideCommandParameters parameters = new SetTimeZoneOverrideCommandParameters();
+                            object holder = parameters;
+                            await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
+    /// Tests that handing a variable to other code does not hide a mistake made with another variable of the same
+    /// name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task Variable_WhenEarlierVariableOfSameNameIsHandedOn_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Emulation;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        {
+                            SetTimeZoneOverrideCommandParameters parameters = new SetTimeZoneOverrideCommandParameters();
+                            object holder = parameters;
+                            await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+                        }
+
+                        {
+                            SetTimeZoneOverrideCommandParameters parameters = {|#0:new SetTimeZoneOverrideCommandParameters()|};
+                            await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
+    /// Tests that handing a variable to other code does not hide a mistake made with another variable of the same
+    /// name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task Variable_WhenLaterVariableOfSameNameIsPassedOutsideLibrary_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Emulation;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        {
+                            SetTimeZoneOverrideCommandParameters parameters = {|#0:new SetTimeZoneOverrideCommandParameters()|};
+                            await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+                        }
+
+                        {
+                            SetTimeZoneOverrideCommandParameters parameters = new SetTimeZoneOverrideCommandParameters();
+                            await UseAsync(parameters);
+                            await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(testCode, expected);
+    }
+
+    /// <summary>
+    /// Tests that handing a variable to other code does not hide a mistake made with another variable of the same
+    /// name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task Variable_WhenEarlierVariableOfSameNameIsPassedOutsideLibrary_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Emulation;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        {
+                            SetTimeZoneOverrideCommandParameters parameters = new SetTimeZoneOverrideCommandParameters();
+                            await UseAsync(parameters);
+                            await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+                        }
+
+                        {
+                            SetTimeZoneOverrideCommandParameters parameters = {|#0:new SetTimeZoneOverrideCommandParameters()|};
+                            await driver.Emulation.SetTimeZoneOverrideAsync(parameters);
+                        }
+                    }
+
+                    private static Task UseAsync(object value) => Task.CompletedTask;
+
+                    private static void Replace(ref BiDiDriver value) => value = new BiDiDriver();
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("SetTimeZoneOverrideCommandParameters", "ResetTimeZoneOverride");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver014_ParameterlessConstructorWithResetPropertyAnalyzer>(testCode, expected);
     }
 }

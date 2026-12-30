@@ -60,37 +60,37 @@ internal static class DisposalStateWalker
         Dictionary<string, bool> disposedStatus = [];
 
         // An instance whose disposal or rebinding this member cannot place in its own execution order is
-        // never tracked. The names are collected for the whole member rather than at the point of
+        // never tracked. The variables are collected for the whole member rather than at the point of
         // escape, as the Error severity demands: the nested function that disposes it may run before or
         // after the use textually, and a wrong Error on correct code is worse than a missed report. The
         // walk is deferred until a declaration asks for it, so a member that declares none never pays.
-        Lazy<HashSet<string>> untrackableNames = new(() => FindUntrackableVariableNames(context.Node, semanticModel, rules));
+        Lazy<HashSet<ISymbol?>> untrackableVariables = new(() => FindUntrackableVariables(context.Node, semanticModel, rules));
 
         StateWalkTracker tracker = new(context.Node);
         foreach (StatementSyntax statement in AnalyzerSymbolHelpers.GetTopLevelStatements(context.Node))
         {
-            ProcessNode(statement, context, ReportEverything, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+            ProcessNode(statement, context, ReportEverything, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
         }
     }
 
     /// <summary>
-    /// Collects the names of local variables whose disposal state this member cannot determine.
+    /// Collects the local variables whose disposal state this member cannot determine.
     /// </summary>
     /// <param name="body">The member body being analyzed.</param>
     /// <param name="semanticModel">The semantic model for the member.</param>
-    /// <returns>The set of names that must not be tracked.</returns>
-    private static HashSet<string> FindUntrackableVariableNames(SyntaxNode body, SemanticModel semanticModel, DisposalRules rules)
+    /// <returns>The locals that must not be tracked.</returns>
+    private static HashSet<ISymbol?> FindUntrackableVariables(SyntaxNode body, SemanticModel semanticModel, DisposalRules rules)
     {
-        HashSet<string> untrackableNames = [];
+        HashSet<ISymbol?> untrackableVariables = new(SymbolEqualityComparer.Default);
         foreach (IdentifierNameSyntax identifier in AnalyzerSymbolHelpers.GetBodyDescendantNodes(body).OfType<IdentifierNameSyntax>())
         {
             if (IsPassedByReference(identifier, semanticModel, rules) || IsDisposedOrReboundInsideNestedFunction(identifier, body, rules))
             {
-                untrackableNames.Add(identifier.Identifier.ValueText);
+                untrackableVariables.UnionWith(AnalyzerSymbolHelpers.GetNamedLocals([identifier], semanticModel));
             }
         }
 
-        return untrackableNames;
+        return untrackableVariables;
     }
 
     /// <summary>
@@ -153,7 +153,7 @@ internal static class DisposalStateWalker
         VariableDeclarationSyntax declaration,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
-        Lazy<HashSet<string>> untrackableNames,
+        Lazy<HashSet<ISymbol?>> untrackableVariables,
         DisposalRules rules,
         DisposedUseHandler handler,
         StateWalkTracker tracker)
@@ -168,7 +168,7 @@ internal static class DisposalStateWalker
             // may have no symbol.
             if (semanticModel.GetDeclaredSymbol(variable) is ILocalSymbol localSymbol
                 && rules.IsTrackedType(localSymbol.Type)
-                && !untrackableNames.Value.Contains(variable.Identifier.ValueText)
+                && !untrackableVariables.Value.Contains(localSymbol)
                 && !tracker.ContainsGoto)
             {
                 disposedStatus[variable.Identifier.ValueText] = false;
@@ -182,7 +182,7 @@ internal static class DisposalStateWalker
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
-        Lazy<HashSet<string>> untrackableNames,
+        Lazy<HashSet<ISymbol?>> untrackableVariables,
         DisposalRules rules,
         DisposedUseHandler handler,
         StateWalkTracker tracker)
@@ -210,56 +210,56 @@ internal static class DisposalStateWalker
         {
             if (descendant is IfStatementSyntax ifStatement)
             {
-                ProcessIfStatement(ifStatement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+                ProcessIfStatement(ifStatement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is ForStatementSyntax forStatement)
             {
-                ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Incrementors, forStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+                ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Incrementors, forStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is CommonForEachStatementSyntax forEachStatement)
             {
                 AnalyzerSymbolHelpers.ForgetForEachVariables(forEachStatement, disposedStatus);
-                ProcessLoop([forEachStatement.Expression], [], forEachStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+                ProcessLoop([forEachStatement.Expression], [], forEachStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is WhileStatementSyntax whileStatement)
             {
-                ProcessLoop([whileStatement.Condition], [], whileStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+                ProcessLoop([whileStatement.Condition], [], whileStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is DoStatementSyntax doStatement)
             {
-                ProcessLoop([], [doStatement.Condition], doStatement.Statement, bodyAlwaysRuns: true, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+                ProcessLoop([], [doStatement.Condition], doStatement.Statement, bodyAlwaysRuns: true, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is SwitchStatementSyntax switchStatement)
             {
-                ProcessSwitchStatement(switchStatement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+                ProcessSwitchStatement(switchStatement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is TryStatementSyntax tryStatement)
             {
-                ProcessTryStatement(tryStatement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+                ProcessTryStatement(tryStatement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is UsingStatementSyntax usingStatement)
             {
-                ProcessUsingStatement(usingStatement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+                ProcessUsingStatement(usingStatement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is ConditionalExpressionSyntax conditional)
             {
-                ProcessConditionalExpression(conditional, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+                ProcessConditionalExpression(conditional, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is SwitchExpressionSyntax switchExpression)
             {
-                ProcessSwitchExpression(switchExpression, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+                ProcessSwitchExpression(switchExpression, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is BinaryExpressionSyntax shortCircuit && AnalyzerSymbolHelpers.IsShortCircuitOperation(shortCircuit))
             {
-                ProcessShortCircuit(shortCircuit.Left, shortCircuit.Right, null, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+                ProcessShortCircuit(shortCircuit.Left, shortCircuit.Right, null, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is AssignmentExpressionSyntax coalesceAssignment && AnalyzerSymbolHelpers.IsShortCircuitOperation(coalesceAssignment))
             {
-                ProcessShortCircuit(coalesceAssignment.Left, coalesceAssignment.Right, coalesceAssignment, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+                ProcessShortCircuit(coalesceAssignment.Left, coalesceAssignment.Right, coalesceAssignment, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is VariableDeclarationSyntax declaration)
             {
-                TrackDeclarations(declaration, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+                TrackDeclarations(declaration, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is AssignmentExpressionSyntax assignment)
             {
@@ -287,21 +287,21 @@ internal static class DisposalStateWalker
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
-        Lazy<HashSet<string>> untrackableNames,
+        Lazy<HashSet<ISymbol?>> untrackableVariables,
         DisposalRules rules,
         DisposedUseHandler handler,
         StateWalkTracker tracker)
     {
         // Invocations in the condition execute unconditionally, before either branch.
-        ProcessNode(ifStatement.Condition, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+        ProcessNode(ifStatement.Condition, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
 
         Dictionary<string, bool> thenBranchStatus = new(disposedStatus);
-        ProcessNode(ifStatement.Statement, context, reportDiagnostics, semanticModel, thenBranchStatus, untrackableNames, rules, handler, tracker);
+        ProcessNode(ifStatement.Statement, context, reportDiagnostics, semanticModel, thenBranchStatus, untrackableVariables, rules, handler, tracker);
 
         Dictionary<string, bool> elseBranchStatus = new(disposedStatus);
         if (ifStatement.Else is not null)
         {
-            ProcessNode(ifStatement.Else.Statement, context, reportDiagnostics, semanticModel, elseBranchStatus, untrackableNames, rules, handler, tracker);
+            ProcessNode(ifStatement.Else.Statement, context, reportDiagnostics, semanticModel, elseBranchStatus, untrackableVariables, rules, handler, tracker);
         }
 
         // After the branch a driver counts as disposed only when every path through it disposed the
@@ -321,20 +321,20 @@ internal static class DisposalStateWalker
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
-        Lazy<HashSet<string>> untrackableNames,
+        Lazy<HashSet<ISymbol?>> untrackableVariables,
         DisposalRules rules,
         DisposedUseHandler handler,
         StateWalkTracker tracker)
     {
         // The condition is evaluated before either arm, and exactly one arm is evaluated after it: the shape of an
         // if statement with an else clause, forked and merged the same way: a driver counts as disposed after it only when both arms dispose it.
-        ProcessNode(conditional.Condition, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+        ProcessNode(conditional.Condition, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
 
         Dictionary<string, bool> whenTrueStatus = new(disposedStatus);
-        ProcessNode(conditional.WhenTrue, context, reportDiagnostics, semanticModel, whenTrueStatus, untrackableNames, rules, handler, tracker);
+        ProcessNode(conditional.WhenTrue, context, reportDiagnostics, semanticModel, whenTrueStatus, untrackableVariables, rules, handler, tracker);
 
         Dictionary<string, bool> whenFalseStatus = new(disposedStatus);
-        ProcessNode(conditional.WhenFalse, context, reportDiagnostics, semanticModel, whenFalseStatus, untrackableNames, rules, handler, tracker);
+        ProcessNode(conditional.WhenFalse, context, reportDiagnostics, semanticModel, whenFalseStatus, untrackableVariables, rules, handler, tracker);
 
         AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, [whenTrueStatus, whenFalseStatus]);
         foreach (string driverName in disposedStatus.Keys.ToList())
@@ -349,7 +349,7 @@ internal static class DisposalStateWalker
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
-        Lazy<HashSet<string>> untrackableNames,
+        Lazy<HashSet<ISymbol?>> untrackableVariables,
         DisposalRules rules,
         DisposedUseHandler handler,
         StateWalkTracker tracker)
@@ -357,19 +357,19 @@ internal static class DisposalStateWalker
         // The governing expression is evaluated before any arm, and the arms are mutually exclusive. Matching no arm
         // throws rather than continuing after the expression, so the arms are the only paths out; with no arms at
         // all nothing after the expression is reached, and the state is left alone.
-        ProcessNode(switchExpression.GoverningExpression, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+        ProcessNode(switchExpression.GoverningExpression, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
 
         List<Dictionary<string, bool>> armStatuses = [];
         foreach (SwitchExpressionArmSyntax arm in switchExpression.Arms)
         {
             Dictionary<string, bool> armStatus = new(disposedStatus);
-            ProcessNode(arm.Pattern, context, reportDiagnostics, semanticModel, armStatus, untrackableNames, rules, handler, tracker);
+            ProcessNode(arm.Pattern, context, reportDiagnostics, semanticModel, armStatus, untrackableVariables, rules, handler, tracker);
             if (arm.WhenClause is not null)
             {
-                ProcessNode(arm.WhenClause.Condition, context, reportDiagnostics, semanticModel, armStatus, untrackableNames, rules, handler, tracker);
+                ProcessNode(arm.WhenClause.Condition, context, reportDiagnostics, semanticModel, armStatus, untrackableVariables, rules, handler, tracker);
             }
 
-            ProcessNode(arm.Expression, context, reportDiagnostics, semanticModel, armStatus, untrackableNames, rules, handler, tracker);
+            ProcessNode(arm.Expression, context, reportDiagnostics, semanticModel, armStatus, untrackableVariables, rules, handler, tracker);
             armStatuses.Add(armStatus);
         }
 
@@ -391,7 +391,7 @@ internal static class DisposalStateWalker
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
-        Lazy<HashSet<string>> untrackableNames,
+        Lazy<HashSet<ISymbol?>> untrackableVariables,
         DisposalRules rules,
         DisposedUseHandler handler,
         StateWalkTracker tracker)
@@ -399,10 +399,10 @@ internal static class DisposalStateWalker
         // The left operand is always evaluated, and the right one only when the left does not settle the result
         // (&&, ||) or is null (??, ??=). The right operand is therefore walked as a path that may not run, as the
         // branch of an if statement without an else is, and a ??= assigns only on that path.
-        ProcessNode(left, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+        ProcessNode(left, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
 
         Dictionary<string, bool> rightStatus = new(disposedStatus);
-        ProcessNode(right, context, reportDiagnostics, semanticModel, rightStatus, untrackableNames, rules, handler, tracker);
+        ProcessNode(right, context, reportDiagnostics, semanticModel, rightStatus, untrackableVariables, rules, handler, tracker);
         if (coalesceAssignment is not null)
         {
             CheckAssignment(coalesceAssignment, rightStatus);
@@ -424,7 +424,7 @@ internal static class DisposalStateWalker
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
-        Lazy<HashSet<string>> untrackableNames,
+        Lazy<HashSet<ISymbol?>> untrackableVariables,
         DisposalRules rules,
         DisposedUseHandler handler,
         StateWalkTracker tracker)
@@ -436,14 +436,14 @@ internal static class DisposalStateWalker
         // is another way out.
         foreach (SyntaxNode node in preamble)
         {
-            ProcessNode(node, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+            ProcessNode(node, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
         }
 
         // With nothing tracked coming in, a variable the body declares is declared afresh on every iteration, so one walk
         // finds everything the two below would.
         if (disposedStatus.Count == 0)
         {
-            WalkLoopIteration(incrementors, body, context, reportDiagnostics, semanticModel, [], untrackableNames, rules, handler, tracker);
+            WalkLoopIteration(incrementors, body, context, reportDiagnostics, semanticModel, [], untrackableVariables, rules, handler, tracker);
             tracker.TakeBreakStates(body.Parent!);
             return;
         }
@@ -461,13 +461,13 @@ internal static class DisposalStateWalker
         // A use that runs on every iteration runs on the first, from the state on entry, and if it throws there no
         // later iteration is reached, so it is judged against that state alone.
         Dictionary<string, bool> iterationStatus = new(disposedStatus);
-        WalkLoopIteration(incrementors, body, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, iterationStatus, untrackableNames, rules, handler, tracker);
+        WalkLoopIteration(incrementors, body, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, iterationStatus, untrackableVariables, rules, handler, tracker);
 
         // Any other use may first run on a later iteration, entered from the end of an earlier one, which may have
         // rebound the variable, so what that walk leaves joins the state on entry for the walk that reports them.
         Dictionary<string, bool> bodyStatus = new(disposedStatus);
         MergeAllPaths(bodyStatus, [bodyStatus, iterationStatus]);
-        WalkLoopIteration(incrementors, body, context, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, bodyStatus, untrackableNames, rules, handler, tracker);
+        WalkLoopIteration(incrementors, body, context, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, bodyStatus, untrackableVariables, rules, handler, tracker);
 
         List<Dictionary<string, bool>> exitStatuses = [bodyStatus, .. tracker.TakeBreakStates(body.Parent!)];
         if (!bodyAlwaysRuns)
@@ -486,18 +486,18 @@ internal static class DisposalStateWalker
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> iterationStatus,
-        Lazy<HashSet<string>> untrackableNames,
+        Lazy<HashSet<ISymbol?>> untrackableVariables,
         DisposalRules rules,
         DisposedUseHandler handler,
         StateWalkTracker tracker)
     {
-        ProcessNode(body, context, reportDiagnostics, semanticModel, iterationStatus, untrackableNames, rules, handler, tracker);
+        ProcessNode(body, context, reportDiagnostics, semanticModel, iterationStatus, untrackableVariables, rules, handler, tracker);
 
         // A continue goes on from the end of the body: to a for loop's incrementors, or a do…while loop's condition.
         MergeAllPaths(iterationStatus, [new Dictionary<string, bool>(iterationStatus), .. tracker.TakeContinueStates(body.Parent!)]);
         foreach (SyntaxNode incrementor in incrementors)
         {
-            ProcessNode(incrementor, context, reportDiagnostics, semanticModel, iterationStatus, untrackableNames, rules, handler, tracker);
+            ProcessNode(incrementor, context, reportDiagnostics, semanticModel, iterationStatus, untrackableVariables, rules, handler, tracker);
         }
     }
 
@@ -533,13 +533,13 @@ internal static class DisposalStateWalker
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
-        Lazy<HashSet<string>> untrackableNames,
+        Lazy<HashSet<ISymbol?>> untrackableVariables,
         DisposalRules rules,
         DisposedUseHandler handler,
         StateWalkTracker tracker)
     {
         // The governing expression executes unconditionally, before any section.
-        ProcessNode(switchStatement.Expression, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+        ProcessNode(switchStatement.Expression, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
 
         // As for if statements, a driver counts as disposed after the switch only when every path
         // through it disposed the driver. Without a default section, matching no section is one of them.
@@ -556,12 +556,12 @@ internal static class DisposalStateWalker
             // A label's pattern may declare a variable, and its when clause runs code.
             foreach (SwitchLabelSyntax label in section.Labels)
             {
-                ProcessNode(label, context, reportDiagnostics, semanticModel, sectionStatus, untrackableNames, rules, handler, tracker);
+                ProcessNode(label, context, reportDiagnostics, semanticModel, sectionStatus, untrackableVariables, rules, handler, tracker);
             }
 
             foreach (StatementSyntax sectionStatement in section.Statements)
             {
-                ProcessNode(sectionStatement, context, reportDiagnostics, semanticModel, sectionStatus, untrackableNames, rules, handler, tracker);
+                ProcessNode(sectionStatement, context, reportDiagnostics, semanticModel, sectionStatus, untrackableVariables, rules, handler, tracker);
             }
 
             sectionStatuses.Add(sectionStatus);
@@ -578,14 +578,14 @@ internal static class DisposalStateWalker
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
-        Lazy<HashSet<string>> untrackableNames,
+        Lazy<HashSet<ISymbol?>> untrackableVariables,
         DisposalRules rules,
         DisposedUseHandler handler,
         StateWalkTracker tracker)
     {
         Dictionary<string, bool> entryStatus = new(disposedStatus);
         Dictionary<string, bool> tryStatus = new(disposedStatus);
-        ProcessNode(tryStatement.Block, context, reportDiagnostics, semanticModel, tryStatus, untrackableNames, rules, handler, tracker);
+        ProcessNode(tryStatement.Block, context, reportDiagnostics, semanticModel, tryStatus, untrackableVariables, rules, handler, tracker);
 
         // A catch clause (or a finally block) may begin executing after any prefix of the try block has
         // run, so inside one a driver counts as disposed only when every partial execution of the try
@@ -608,10 +608,10 @@ internal static class DisposalStateWalker
             Dictionary<string, bool> catchStatus = new(certainlyDisposedStatus);
             if (catchClause.Filter is not null)
             {
-                ProcessNode(catchClause.Filter.FilterExpression, context, reportDiagnostics, semanticModel, catchStatus, untrackableNames, rules, handler, tracker);
+                ProcessNode(catchClause.Filter.FilterExpression, context, reportDiagnostics, semanticModel, catchStatus, untrackableVariables, rules, handler, tracker);
             }
 
-            ProcessNode(catchClause.Block, context, reportDiagnostics, semanticModel, catchStatus, untrackableNames, rules, handler, tracker);
+            ProcessNode(catchClause.Block, context, reportDiagnostics, semanticModel, catchStatus, untrackableVariables, rules, handler, tracker);
             completionStatuses.Add(catchStatus);
         }
 
@@ -634,13 +634,13 @@ internal static class DisposalStateWalker
                 finallyEntryStatus[driverName] = disposedStatus[driverName] && certainlyDisposedStatus[driverName];
             }
 
-            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, semanticModel, finallyEntryStatus, untrackableNames, rules, handler, tracker);
-            ProcessNode(tryStatement.Finally.Block, context, ReportNothing, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, semanticModel, finallyEntryStatus, untrackableVariables, rules, handler, tracker);
+            ProcessNode(tryStatement.Finally.Block, context, ReportNothing, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
 
             // A break or a continue that leaves the statement runs the finally block on its way.
             foreach (Dictionary<string, bool> jumpStatus in tracker.GetStatesOfJumpsLeaving(tryStatement))
             {
-                ProcessNode(tryStatement.Finally.Block, context, ReportNothing, semanticModel, jumpStatus, untrackableNames, rules, handler, tracker);
+                ProcessNode(tryStatement.Finally.Block, context, ReportNothing, semanticModel, jumpStatus, untrackableVariables, rules, handler, tracker);
             }
         }
     }
@@ -651,7 +651,7 @@ internal static class DisposalStateWalker
         Func<SyntaxNode, bool> reportDiagnostics,
         SemanticModel semanticModel,
         Dictionary<string, bool> disposedStatus,
-        Lazy<HashSet<string>> untrackableNames,
+        Lazy<HashSet<ISymbol?>> untrackableVariables,
         DisposalRules rules,
         DisposedUseHandler handler,
         StateWalkTracker tracker)
@@ -662,10 +662,10 @@ internal static class DisposalStateWalker
         // walk can reach, and it arrives here as an ordinary variable declaration.
         foreach (SyntaxNode resource in GetUsingResources(usingStatement))
         {
-            ProcessNode(resource, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+            ProcessNode(resource, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
         }
 
-        ProcessNode(usingStatement.Statement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableNames, rules, handler, tracker);
+        ProcessNode(usingStatement.Statement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
 
         // `await using (driver) { ... }` over an already-declared driver, or `await using (driver = ...)`, leaves
         // it disposed for the statements that follow, unless the body gave the variable another driver. The
