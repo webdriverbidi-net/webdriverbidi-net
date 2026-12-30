@@ -34,6 +34,10 @@ public class SimulatePreconnectedPeripheralCommandParameters : CommandParameters
     /// <summary>
     /// Gets or sets the ID of the browsing context for which to simulate the already-connected Bluetooth peripheral.
     /// </summary>
+    /// <remarks>
+    /// The ID must be that of a top-level browsing context. The remote end rejects any other with an
+    /// <c>invalid argument</c> error.
+    /// </remarks>
     [JsonPropertyName("context")]
     public string BrowsingContextId { get; set; }
 

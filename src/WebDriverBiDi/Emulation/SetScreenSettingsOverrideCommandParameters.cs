@@ -62,6 +62,10 @@ public class SetScreenSettingsOverrideCommandParameters : CommandParameters<SetS
     /// the command.
     /// </para>
     /// <para>
+    /// Each ID must be that of a top-level browsing context. The remote end rejects any other with an
+    /// <c>invalid argument</c> error.
+    /// </para>
+    /// <para>
     /// The two scopes are mutually exclusive: a command that names both browsing contexts and user contexts is
     /// rejected by the remote end with an <c>invalid argument</c> error. Scope the command one way or the other.
     /// </para>
