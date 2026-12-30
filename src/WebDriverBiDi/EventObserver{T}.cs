@@ -691,10 +691,11 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(timeout), TimeoutUtilities.GetInvalidTimeoutMessage("Timeout"));
         }
 
-        // Allocate everything that can throw (the result array and the cancellation token
-        // sources) before taking the lock that increments waitingReaderCount.
+        // Not sized from count, which may be far larger than the number of tasks that arrive.
         List<CapturedTask> collectedTasks = [];
 
+        // Create the cancellation token sources, which can throw, before taking the lock that
+        // increments waitingReaderCount.
         using CancellationTokenSource timeoutCancellationTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.timeProvider, timeout);
         using CancellationTokenSource linkedCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCancellationTokenSource.Token);
 
