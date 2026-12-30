@@ -1,5 +1,6 @@
 namespace WebDriverBiDi.Protocol;
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -944,6 +945,88 @@ public class PipeConnectionTests
 
         Assert.Empty(logMessages);
         Assert.False(connection.IsActive);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestServerProcessEndingWhileThePipeIsHeldOpenIsReportedAsADisconnect(bool isProcessDisposed)
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource<int> lastRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource disconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConcurrentQueue<string> received = new();
+        TestTimeProvider timeProvider = new();
+        using TestPipeServer testPipeServer = new();
+        TestPipeConnection connection = new(testPipeServer, timeProvider);
+
+        // The second read is of a pipe that another process holds open, so it never reports the end of the pipe.
+        byte[]? readBuffer = null;
+        connection.ReadHandler = (buffer, offset, count, callNumber) =>
+        {
+            if (callNumber == 1)
+            {
+                readBuffer = buffer;
+                return lastRead.Task;
+            }
+
+            return new TaskCompletionSource<int>().Task;
+        };
+        connection.OnDataReceived.AddObserver(e => received.Enqueue(Encoding.UTF8.GetString(e.BufferOwner.Memory.Span[..e.DataLength])));
+        connection.OnRemoteDisconnected.AddObserver(_ => disconnected.TrySetResult());
+
+        testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
+        Process serverProcess = testPipeServer.ServerProcess!;
+        await connection.StartAsync("pipe://local", testCancellationToken);
+        if (isProcessDisposed)
+        {
+            // Closes the standard input of the process too, which is what ends it.
+            serverProcess.Dispose();
+        }
+        else
+        {
+            serverProcess.Kill();
+        }
+
+        // The first timer is the wait for the pipe to go quiet. The process's last message ends it.
+        await timeProvider.WaitForTimerCreatedAsync(0).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        "last\0"u8.CopyTo(readBuffer);
+        lastRead.SetResult(5);
+        await timeProvider.WaitForTimerCreatedAsync(1).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        Assert.Equal(["last"], received);
+        Assert.False(disconnected.Task.IsCompleted);
+
+        timeProvider.Advance(TimeSpan.FromSeconds(2));
+        await disconnected.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        Assert.False(connection.IsActive);
+        await connection.DisposeAsync().AsTask().WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+    }
+
+    [Fact]
+    public async Task TestStopWhileWaitingForThePipeOfAnEndedProcessIsNotReportedAsADisconnect()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource<int> pendingRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestTimeProvider timeProvider = new();
+        using TestPipeServer testPipeServer = new();
+        TestPipeConnection connection = new(testPipeServer, timeProvider)
+        {
+            ReadHandler = (buffer, offset, count, callNumber) => pendingRead.Task,
+        };
+        bool isDisconnectReported = false;
+        connection.OnRemoteDisconnected.AddObserver(_ => isDisconnectReported = true);
+
+        testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
+        await connection.StartAsync("pipe://local", testCancellationToken);
+        testPipeServer.ServerProcess!.Kill();
+        await timeProvider.WaitForTimerCreatedAsync(0).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+
+        Task stopTask = connection.StopAsync(testCancellationToken);
+        pendingRead.SetResult(0);
+        await stopTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        await connection.ReceiveTask!.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        Assert.False(isDisconnectReported);
+        await connection.DisposeAsync().AsTask().WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
     }
 
     [Fact]

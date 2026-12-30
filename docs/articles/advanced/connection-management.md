@@ -351,6 +351,10 @@ of it. After stopping a pipe connection during a send, do not start it again: la
 
 ### Limitations
 
+If the browser process exits, the connection is reported as lost, after the messages the browser had already sent
+have been delivered. This is so even if another process your application started has inherited the pipe and still
+holds it open, though it may then take a few seconds.
+
 **Browser Support:** Only Chromium-based browsers support pipes.
 
 **Deployment:** Browser and tests must be on the same machine. No remote debugging.
