@@ -55,10 +55,12 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
             return;
         }
 
+        SemanticModel semanticModel = (await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
+
         // The analyzer fires on far more shapes than the fix can rewrite safely. Unless a StartAsync
         // call exists that the command can be moved after without changing whether or how often it
         // runs, and without stranding a local it declares, no fix is offered.
-        if (FindMoveTargetStatement(method, invocation) is null)
+        if (FindMoveTargetStatement(semanticModel, method, invocation) is null)
         {
             return;
         }
@@ -78,13 +80,14 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
         CancellationToken cancellationToken)
     {
         SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
+        SemanticModel semanticModel = (await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
         StatementSyntax commandStatement = invocation.FirstAncestorOrSelf<StatementSyntax>()!;
         MethodDeclarationSyntax method = invocation.FirstAncestorOrSelf<MethodDeclarationSyntax>()!;
 
         // Registration has already established that a StartAsync statement exists that the command can be
         // moved after safely, so the search cannot come back empty here.
-        StatementSyntax startAsyncStatement = FindMoveTargetStatement(method, invocation)!;
-        List<StatementSyntax> commandStatements = await GetCommandStatementsToMoveAsync(document, root, method, commandStatement, startAsyncStatement, cancellationToken).ConfigureAwait(false);
+        StatementSyntax startAsyncStatement = FindMoveTargetStatement(semanticModel, method, invocation)!;
+        List<StatementSyntax> commandStatements = await GetCommandStatementsToMoveAsync(document, root, semanticModel, method, commandStatement, startAsyncStatement, cancellationToken).ConfigureAwait(false);
 
         // Track every statement involved through the removal so the insertion point survives it.
         MethodDeclarationSyntax trackedMethod = method.TrackNodes(commandStatements.Append(startAsyncStatement));
@@ -134,6 +137,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
     /// </summary>
     /// <param name="document">The document being fixed.</param>
     /// <param name="root">The document's syntax root.</param>
+    /// <param name="semanticModel">The semantic model.</param>
     /// <param name="method">The block-bodied method containing the command.</param>
     /// <param name="commandStatement">The statement of the command the fix was offered for.</param>
     /// <param name="startAsyncStatement">The StartAsync statement the command is moved after.</param>
@@ -148,6 +152,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
     private static async Task<List<StatementSyntax>> GetCommandStatementsToMoveAsync(
         Document document,
         SyntaxNode root,
+        SemanticModel semanticModel,
         MethodDeclarationSyntax method,
         StatementSyntax commandStatement,
         StatementSyntax startAsyncStatement,
@@ -166,7 +171,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
                 && laterStatement.SpanStart > commandStatement.SpanStart
                 && laterStatement.SpanStart < startAsyncStatement.SpanStart
                 && !commandStatements.Contains(laterStatement)
-                && FindMoveTargetStatement(method, laterCommand) == startAsyncStatement)
+                && FindMoveTargetStatement(semanticModel, method, laterCommand) == startAsyncStatement)
             {
                 commandStatements.Add(laterStatement);
             }
@@ -179,10 +184,11 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
     /// Finds the statement holding the StartAsync call that the command should be moved after, or
     /// <see langword="null"/> when there is no such statement or the move would not be safe.
     /// </summary>
+    /// <param name="semanticModel">The semantic model.</param>
     /// <param name="method">The block-bodied method containing the command.</param>
     /// <param name="invocation">The invocation the diagnostic was reported on.</param>
     /// <returns>The StartAsync statement to move the command after, or <see langword="null"/>.</returns>
-    private static StatementSyntax? FindMoveTargetStatement(MethodDeclarationSyntax method, InvocationExpressionSyntax invocation)
+    private static StatementSyntax? FindMoveTargetStatement(SemanticModel semanticModel, MethodDeclarationSyntax method, InvocationExpressionSyntax invocation)
     {
         StatementSyntax commandStatement = invocation.FirstAncestorOrSelf<StatementSyntax>()!;
         string? driverVariableName = CodeFixHelpers.GetRootIdentifierName(invocation.Expression);
@@ -223,7 +229,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
         }
 
         return DeclaredLocalsRemainUsable(method, commandStatement, startAsyncStatement, destinationBlock)
-            && !SharesVariableWrittenBeforeStart(commandStatement, startAsyncStatement)
+            && !SharesVariableWrittenBeforeStart(semanticModel, commandStatement, startAsyncStatement, driverVariableName)
             ? startAsyncStatement
             : null;
     }
@@ -260,21 +266,26 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
 
     /// <summary>
     /// Gets a value indicating whether the command statement and the code it would move past share a variable that
-    /// either of them writes: <c>status = await driver.Session.StatusAsync(); Use(status);</c> ahead of the start would
+    /// either of them writes, or an object the code may change: <c>status = await driver.Session.StatusAsync(); Use(status);</c> ahead of the start would
     /// read it unassigned, and <c>await driver.Session.StatusAsync(parameters); parameters = other;</c> would send
-    /// something else.
+    /// something else, as it would after <c>parameters.Url = other;</c>.
     /// </summary>
+    /// <param name="semanticModel">The semantic model.</param>
     /// <param name="commandStatement">The statement that would be moved.</param>
     /// <param name="startAsyncStatement">The statement the command would be moved after.</param>
+    /// <param name="driverVariableName">The name of the driver variable.</param>
     /// <returns><see langword="true"/> if moving the statement changes what a read finds; otherwise, <see langword="false"/>.</returns>
-    private static bool SharesVariableWrittenBeforeStart(StatementSyntax commandStatement, StatementSyntax startAsyncStatement)
+    private static bool SharesVariableWrittenBeforeStart(SemanticModel semanticModel, StatementSyntax commandStatement, StatementSyntax startAsyncStatement, string? driverVariableName)
     {
         // The command is a statement of the block that holds the start, or of one around that block.
         SyntaxNode commandBlock = commandStatement.Parent!;
         HashSet<string> writtenNames = new(CodeFixHelpers.GetWrittenNames(commandStatement).Select(name => name.ValueText));
         HashSet<string> referencedNames = new(CodeFixHelpers.GetReferencedNames(commandStatement).Select(name => name.ValueText));
         return CodeFixHelpers.GetReferencedNames(commandBlock).Any(name => IsPassedOver(name) && writtenNames.Contains(name.ValueText))
-            || CodeFixHelpers.GetWrittenNames(commandBlock).Any(name => IsPassedOver(name) && referencedNames.Contains(name.ValueText));
+            || CodeFixHelpers.GetWrittenNames(commandBlock).Any(name => IsPassedOver(name) && referencedNames.Contains(name.ValueText))
+            || commandBlock.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => IsPassedOver(name.Identifier)
+                && referencedNames.Contains(name.Identifier.ValueText)
+                && CodeFixHelpers.MayChangeObject(semanticModel, name, driverVariableName));
 
         bool IsPassedOver(SyntaxToken name)
         {

@@ -1308,4 +1308,81 @@ public class BiDiDriver001CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that no fix is offered when the start, or a statement after it, changes or declares what the registration
+    /// reads, or reads what the registration changes.
+    /// </summary>
+    /// <param name="statements">The statements that start the driver and register the module.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("int count = 0; await driver.StartAsync(url); count++; driver.RegisterModule(new CustomModule(driver, count));")]
+    [InlineData("int count = 0; await driver.StartAsync(url); --count; driver.RegisterModule(new CustomModule(driver, count));")]
+    [InlineData("int count = 0; await driver.StartAsync(url); Console.WriteLine(count); driver.RegisterModule(new CustomModule(driver, count++));")]
+    [InlineData("Options options = new(); await driver.StartAsync(url); options.Name = \"x\"; driver.RegisterModule(new CustomModule(driver, options));")]
+    [InlineData("List<string> names = new(); await driver.StartAsync(url); await ChangeAsync(names); driver.RegisterModule(new CustomModule(driver, names));")]
+    [InlineData("Task start = driver.StartAsync(url); driver.RegisterModule(new CustomModule(driver, start));")]
+    [InlineData("string used; await driver.StartAsync(used = url); driver.RegisterModule(new CustomModule(driver, used));")]
+    [InlineData("List<string> names = new(); try { await driver.StartAsync(url); names.Add(url); } finally { } driver.RegisterModule(new CustomModule(driver, names));")]
+    public async Task RegistrationMovedPastAChangeToWhatItReads_OffersNoCodeFix(string statements)
+    {
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(CreateCustomModuleSource(statements));
+    }
+
+    /// <summary>
+    /// Tests that the fix is still offered when the statements passed over only read a value the registration reads, or
+    /// a local the start declares is not used by the registration.
+    /// </summary>
+    /// <param name="statements">The statements that start the driver and register the module.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("int count = 0; await driver.StartAsync(url); Console.WriteLine(-count); driver.RegisterModule(new CustomModule(driver, count));")]
+    [InlineData("int? count = 0; await driver.StartAsync(url); Console.WriteLine(count); driver.RegisterModule(new CustomModule(driver, count));")]
+    [InlineData("Task start = driver.StartAsync(url); driver.RegisterModule(new CustomModule(driver, url)); await start;")]
+    [InlineData("using CancellationTokenSource source = new(); await driver.StartAsync(url, source.Token); driver.RegisterModule(new CustomModule(driver, source));")]
+    public async Task RegistrationMovedPastReads_OffersCodeFix(string statements)
+    {
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>(CreateCustomModuleSource(statements), referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.True(fixedText.IndexOf("RegisterModule", StringComparison.Ordinal) < fixedText.IndexOf("StartAsync", StringComparison.Ordinal));
+    }
+
+    private static string CreateCustomModuleSource(string statements)
+    {
+        return $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task Run(string url)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    {{statements}}
+                }
+
+                private static Task ChangeAsync(List<string> names)
+                {
+                    names.Clear();
+                    return Task.CompletedTask;
+                }
+
+                private struct Options
+                {
+                    public string Name;
+                }
+
+                private class CustomModule : Module
+                {
+                    public CustomModule(IBiDiModuleHost driver, object? value) : base(driver) { }
+
+                    public override string ModuleName => "custom";
+                }
+            }
+            """;
+    }
 }

@@ -1274,6 +1274,14 @@ public class BiDiDriver009CodeFixProviderTests
     [InlineData("StatusCommandParameters parameters = new(); await driver.Session.StatusAsync(parameters); parameters = new();")]
     [InlineData("StatusCommandParameters parameters = new(); await driver.Session.StatusAsync(parameters); Replace(ref parameters);")]
     [InlineData("StatusCommandParameters parameters = new(); int count; await driver.Session.StatusAsync(parameters); (parameters, count) = (new(), 1);")]
+    [InlineData("StatusCommandParameters parameters = new(); await driver.Session.StatusAsync(parameters); parameters.AdditionalData[\"x\"] = 1;")]
+    [InlineData("await driver.Session.StatusAsync(this.field); this.field.AdditionalData.Clear();")]
+    [InlineData("await driver.Session.StatusAsync(this.field); field?.AdditionalData.Clear();")]
+    [InlineData("await driver.Session.StatusAsync(base.Inherited); base.Inherited.AdditionalData.Clear();")]
+    [InlineData("await driver.Session.StatusAsync(TestClass.Shared); TestClass.Shared.AdditionalData.Clear();")]
+    [InlineData("int count = 0; await driver.Session.StatusAsync(Make(count)); count++;")]
+    [InlineData("int count = 0; await driver.Session.StatusAsync(Make(count)); --count;")]
+    [InlineData("int count = 0; await driver.Session.StatusAsync(Make(count++)); Console.WriteLine(count);")]
     public async Task CodeFix_WhereMovingChangesTheProgram_NotOffered(string statements)
     {
         string testCode = $$"""
@@ -1284,7 +1292,12 @@ public class BiDiDriver009CodeFixProviderTests
 
             namespace TestApp
             {
-                public class TestClass
+                public class TestBase
+                {
+                    protected StatusCommandParameters Inherited { get; } = new();
+                }
+
+                public class TestClass : TestBase
                 {
                     public async Task TestMethod(string url)
                     {
@@ -1292,6 +1305,12 @@ public class BiDiDriver009CodeFixProviderTests
                         {{statements}}
                         await driver.StartAsync(url);
                     }
+
+                    private static readonly StatusCommandParameters Shared = new();
+
+                    private readonly StatusCommandParameters field = new();
+
+                    private static StatusCommandParameters Make(int count) => new();
 
                     private static void Read(StatusCommandResult status, out string message) => message = status.Message;
 
@@ -1505,6 +1524,8 @@ public class BiDiDriver009CodeFixProviderTests
     [Theory]
     [InlineData("await driver.Session.StatusAsync();")]
     [InlineData("bool isReady = await driver.Session.StatusAsync() is { IsReady: bool ready } && ready;")]
+    [InlineData("await driver.Session.StatusAsync(null, limit, source.Token);")]
+    [InlineData("await driver.Session.StatusAsync(sent?.AdditionalData.Count > 0 ? new() : null);")]
     public async Task AssignmentOfAVariableTheCommandDoesNotUse_DoesNotPreventTheFix(string statement)
     {
         string testCode = $$"""
@@ -1522,10 +1543,18 @@ public class BiDiDriver009CodeFixProviderTests
                 public async Task Run(string url)
                 {
                     int count;
+                    TimeSpan limit = TimeSpan.FromSeconds(5);
+                    StatusCommandParameters sent = new();
+                    StatusCommandParameters unsent = new();
+                    using CancellationTokenSource source = new();
                     BiDiDriver driver = new BiDiDriver();
+                    BiDiDriver other = new BiDiDriver();
                     {{statement}}
                     count = 1;
-                    await driver.StartAsync(url);
+                    Console.WriteLine(limit);
+                    other.Session.ToString();
+                    unsent?.AdditionalData.Clear();
+                    await driver.StartAsync(url, source.Token);
                     Console.WriteLine(count);
                 }
             }
@@ -1534,6 +1563,6 @@ public class BiDiDriver009CodeFixProviderTests
         (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
 
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
-        Assert.Contains($"await driver.StartAsync(url);\n        {statement}", fixedText.ReplaceLineEndings("\n"));
+        Assert.Contains($"await driver.StartAsync(url, source.Token);\n        {statement}", fixedText.ReplaceLineEndings("\n"));
     }
 }
