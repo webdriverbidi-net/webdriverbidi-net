@@ -83,7 +83,8 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
                 compilation.GetTypeByMetadataName("WebDriverBiDi.CommandParameters`1")!,
                 compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonSerializerContext")!,
                 compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonSerializableAttribute")!,
-                compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonDerivedTypeAttribute")!);
+                compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonDerivedTypeAttribute")!,
+                compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonIncludeAttribute")!);
 
             // Each type the project must register, with the kind of type it is, and each type a context names.
             ConcurrentDictionary<INamedTypeSymbol, string> requiredTypes = new(SymbolEqualityComparer.Default);
@@ -108,8 +109,8 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
 
     /// <summary>
     /// Gets every type a context's registered roots give metadata for: the roots, the element types of arrays, the type
-    /// arguments of generic types, the types <c>[JsonDerivedType]</c> names, and the types of the properties of the
-    /// project's own types, base types included.
+    /// arguments of generic types, the types <c>[JsonDerivedType]</c> names, and the types of the properties and
+    /// serializable fields of the project's own types, base types included.
     /// </summary>
     /// <param name="registeredTypes">The types the project's contexts name.</param>
     /// <param name="compilation">The compilation.</param>
@@ -159,10 +160,23 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
                 {
                     pending.Push(property.Type);
                 }
+
+                foreach (IFieldSymbol field in current.GetMembers().OfType<IFieldSymbol>().Where(field => MayBeSerialized(field, types.IncludeAttribute)))
+                {
+                    pending.Push(field.Type);
+                }
             }
         }
 
         return reachable;
+    }
+
+    // A public field is serialized where a context sets IncludeFields, and one marked [JsonInclude] everywhere.
+    private static bool MayBeSerialized(IFieldSymbol field, INamedTypeSymbol includeAttribute)
+    {
+        return !field.IsStatic
+            && (field.DeclaredAccessibility == Accessibility.Public
+                || field.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, includeAttribute)));
     }
 
     private static bool IsEnabled(AnalyzerConfigOptions options, string propertyName)
@@ -264,13 +278,14 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
 
     private sealed class LibraryTypes
     {
-        public LibraryTypes(INamedTypeSymbol commandParameters, INamedTypeSymbol commandParametersOfResult, INamedTypeSymbol serializerContext, INamedTypeSymbol serializableAttribute, INamedTypeSymbol derivedTypeAttribute)
+        public LibraryTypes(INamedTypeSymbol commandParameters, INamedTypeSymbol commandParametersOfResult, INamedTypeSymbol serializerContext, INamedTypeSymbol serializableAttribute, INamedTypeSymbol derivedTypeAttribute, INamedTypeSymbol includeAttribute)
         {
             this.CommandParameters = commandParameters;
             this.CommandParametersOfResult = commandParametersOfResult;
             this.SerializerContext = serializerContext;
             this.SerializableAttribute = serializableAttribute;
             this.DerivedTypeAttribute = derivedTypeAttribute;
+            this.IncludeAttribute = includeAttribute;
         }
 
         public INamedTypeSymbol CommandParameters { get; }
@@ -282,5 +297,7 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
         public INamedTypeSymbol SerializableAttribute { get; }
 
         public INamedTypeSymbol DerivedTypeAttribute { get; }
+
+        public INamedTypeSymbol IncludeAttribute { get; }
     }
 }
