@@ -2339,4 +2339,43 @@ public class BiDiDriver023AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a handler declared in a referenced project, whose body this compilation cannot analyze, is not
+    /// reported even though it sends a command.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task HandlerDeclaredInReferencedProject_NoDiagnostic()
+    {
+        string testCode = """
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver)
+                {
+                    driver.Log.OnEntryAdded.AddObserver(SharedHandlers.OnEntryAdded);
+                }
+            }
+            """;
+
+        string referencedProjectCode = """
+            using System.Threading;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            public static class SharedHandlers
+            {
+                public static BiDiDriver Driver { get; } = new();
+
+                public static void OnEntryAdded(EntryAddedEventArgs e)
+                {
+                    Driver.Session.StatusAsync().GetAwaiter().GetResult();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerWithReferencedProjectAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(testCode, referencedProjectCode);
+    }
 }

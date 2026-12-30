@@ -2013,8 +2013,9 @@ internal static class AnalyzerSymbolHelpers
         // file or a source-generated one.
         methodSymbol = methodSymbol.PartialImplementationPart ?? methodSymbol;
 
+        // In an IDE, a method of a referenced project has a declaration too, but this compilation cannot analyze it.
         SyntaxReference? syntaxReference = methodSymbol.DeclaringSyntaxReferences.FirstOrDefault();
-        if (syntaxReference == null)
+        if (syntaxReference == null || !context.Compilation.ContainsSyntaxTree(syntaxReference.SyntaxTree))
         {
             return null;
         }

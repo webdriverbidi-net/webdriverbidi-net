@@ -139,6 +139,32 @@ public static class AnalyzerTestHelpers
     }
 
     /// <summary>
+    /// Verifies that an analyzer produces no diagnostics for test code that references another project by its
+    /// compilation, as an IDE does, rather than by its built assembly.
+    /// </summary>
+    /// <typeparam name="TAnalyzer">The type of analyzer to test.</typeparam>
+    /// <param name="testCode">The test code to analyze.</param>
+    /// <param name="referencedProjectCode">The code of the referenced project.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static async Task VerifyAnalyzerWithReferencedProjectAsync<TAnalyzer>(string testCode, string referencedProjectCode)
+        where TAnalyzer : DiagnosticAnalyzer, new()
+    {
+        const string ReferencedProjectName = "ReferencedProject";
+        ProjectState referencedProject = new(ReferencedProjectName, LanguageNames.CSharp, $"/{ReferencedProjectName}/Test", "cs")
+        {
+            ReferenceAssemblies = ReferenceAssemblies.Net.Net100,
+        };
+        referencedProject.Sources.Add(referencedProjectCode);
+        referencedProject.AdditionalReferences.Add(MetadataReference.CreateFromFile(GetWebDriverBiDiAssemblyPath()));
+
+        RealAssemblyAnalyzerTest<TAnalyzer> test = new() { TestCode = testCode };
+        test.TestState.AdditionalProjects.Add(ReferencedProjectName, referencedProject);
+        test.TestState.AdditionalProjectReferences.Add(ReferencedProjectName);
+
+        await test.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
     /// Verifies that an analyzer produces the expected diagnostics for the given test code.
     /// </summary>
     /// <typeparam name="TAnalyzer">The type of analyzer to test.</typeparam>
