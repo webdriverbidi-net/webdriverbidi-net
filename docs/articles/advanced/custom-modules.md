@@ -268,7 +268,7 @@ members below, and code that drives a transport directly uses the same ones:
 | `WaitForCompletionAsync(timeout, cancellationToken)` | Returns `true` once the command has completed in any way (with a result, a fault or a cancellation) within the timeout, and `false` if the timeout elapses first. Throws `OperationCanceledException` if the token is canceled while the command is still pending. A timed-out command is still pending: cancel it with `Transport.CancelCommand` if you stop waiting |
 | `TryGetResult(out CommandResult? result)` | Gets the result of a command that completed with one. An error response from the remote end is a result too: an `ErrorResult`, whose `IsError` is `true` |
 | `ThrownException` | The exception a command faulted with inside the library, such as a response that could not be deserialized or a lost connection; `null` otherwise. It is not how the remote end's errors arrive |
-| `IsCanceled` | Whether the command was canceled, by `Transport.CancelCommand` or by `DisconnectAsync` clearing the pending commands. A command with no reply when the connection is lost faults instead, with a connection exception in `ThrownException` |
+| `IsCanceled` | Whether the command was canceled, by `Transport.CancelCommand` or by `DisconnectAsync` clearing the pending commands. `DisconnectAsync` leaves a command whose reply has already arrived to be completed by it, unless processing the reply outlasts `ShutdownTimeout`. A command with no reply when the connection is lost faults instead, with a connection exception in `ThrownException` |
 | `ElapsedMilliseconds` | The time since the transport sent the command, frozen at the point a response, an error response or a send failure stopped it; it keeps running after a cancellation or a lost connection |
 | `SetResult`, `SetException`, `Cancel` | Complete the command. The transport calls them; a test double can too. Each does nothing once the command has completed, and `Cancel` returns whether it took effect |
 
@@ -284,7 +284,9 @@ arrived. `CancelPendingCommand` cancels one and remembers it, so that `TryRemove
 late response. `CloseAsync` stops the collection accepting commands. `Clear` and `FailAllPendingCommands` both throw
 `InvalidOperationException` unless `CloseAsync` has run first. `Clear` cancels the commands still pending and
 remembers each one with `CommandCancellationReason.ConnectionClosed`, while `FailAllPendingCommands` faults each
-with its own exception from the factory you pass. `TrackedCanceledCommandCount` reports how many canceled commands
+with its own exception from the factory you pass. `ClearExcept` does what `Clear` does but leaves the commands
+whose IDs you pass pending; `DisconnectAsync` uses it so that a command whose reply is already being processed
+gets that reply. `TrackedCanceledCommandCount` reports how many canceled commands
 are remembered; how long they are remembered is set by `Transport.MaxTrackedCanceledCommands` (reached through
 `BiDiDriver.TransportConfiguration`), which defaults to `PendingCommandCollection.DefaultMaxTrackedCanceledCommands`
 (1,024), as the class remarks describe.

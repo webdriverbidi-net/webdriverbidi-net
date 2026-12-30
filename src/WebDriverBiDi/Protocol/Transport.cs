@@ -1834,11 +1834,13 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             }
 
             // Clear the pending command collection. This will also cancel any tasks
-            // associated with the remaining pending commands. Then wait for the
+            // associated with the remaining pending commands, except the one whose
+            // reply is being processed, which that processing completes. Clearing the
+            // others ends any wait on them in an event handler. Then wait for the
             // message processor to complete processing of the messages received from
             // the message queue, but with a timeout to prevent hanging if an
             // in-process event handler is stuck.
-            this.PendingCommands.Clear();
+            this.PendingCommands.ClearExcept(this.session.GetProcessingReplyCommandIds());
             Task messageQueueProcessingTask = this.session.MessageQueueProcessingTask;
             Task messageProcessingShutdownCompletedTask = await Task.WhenAny(messageQueueProcessingTask, timeoutTask).ConfigureAwait(false);
             if (messageProcessingShutdownCompletedTask != messageQueueProcessingTask)
@@ -1863,9 +1865,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             // Closing the queue and clearing the pending commands must happen even when the
             // Connection.StopAsync method throws (which could happen for a custom Connection
-            // implementation). Both of these statements are no-ops if the try block completed
-            // successfully, allowing a subsequent ConnectAsync to not wait for the full shutdown
-            // timeout before reconnecting.
+            // implementation), allowing a subsequent ConnectAsync to not wait for the full
+            // shutdown timeout before reconnecting. If the try block completed, closing the
+            // queue is a no-op, and clearing cancels only a command whose reply is still being
+            // processed after the wait for it was abandoned.
             this.session.CloseMessageQueue();
             this.PendingCommands.Clear();
 
@@ -2925,6 +2928,20 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
                 this.processingReplyCommandId = GetReplyCommandId(message);
                 return true;
+            }
+        }
+
+        /// <summary>
+        /// Gets the ID of the command whose reply the processing loop dequeued last, if the message it dequeued
+        /// last was a reply. Unlike <see cref="GetUnprocessedReplyCommandIds"/>, this can be used once the queue
+        /// is closed.
+        /// </summary>
+        /// <returns>A set holding the command ID, or an empty set.</returns>
+        public HashSet<long> GetProcessingReplyCommandIds()
+        {
+            lock (this.dequeueLock)
+            {
+                return this.processingReplyCommandId is long commandId ? [commandId] : [];
             }
         }
 

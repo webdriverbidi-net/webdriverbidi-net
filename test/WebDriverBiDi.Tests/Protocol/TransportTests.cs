@@ -4115,6 +4115,64 @@ public class TransportTests
     }
 
     [Fact]
+    public async Task TestReplyBeingProcessedWhenDisconnectingCompletesItsCommand()
+    {
+        TaskCompletionSource processing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection)
+        {
+            ShutdownTimeout = Timeout.InfiniteTimeSpan,
+            MessageProcessingStarted = () => processing.TrySetResult(),
+            MessageProcessingGate = () => gate.Task,
+        };
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        Command answered = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken);
+        Command unanswered = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken);
+
+        await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{answered.CommandId}}, "result": { "value": "reply" } }""");
+        await processing.Task.WaitAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken);
+        Task disconnectTask = transport.DisconnectAsync(TestContext.Current.CancellationToken);
+
+        // The unanswered command ends when the disconnect clears the pending commands, while the reader is still held.
+        Assert.True(await unanswered.WaitForCompletionAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken));
+        Assert.True(unanswered.IsCanceled);
+        gate.TrySetResult();
+        await disconnectTask.WaitAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken);
+
+        Assert.False(answered.IsCanceled);
+        Assert.True(answered.TryGetResult(out CommandResult? result));
+        Assert.Equal("reply", Assert.IsType<TestCommandResult>(result).Value);
+        Assert.Equal(0, transport.PendingCommandCount);
+    }
+
+    [Fact]
+    public async Task TestReplyWhoseProcessingOutlastsShutdownTimeoutCancelsItsCommand()
+    {
+        TaskCompletionSource processing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestTimeProvider timeProvider = new();
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection, timeProvider)
+        {
+            MessageProcessingStarted = () => processing.TrySetResult(),
+            MessageProcessingGate = () => gate.Task,
+        };
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken);
+
+        await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{command.CommandId}}, "result": { "value": "reply" } }""");
+        await processing.Task.WaitAsync(DeadlockDetectionTimeout, TestContext.Current.CancellationToken);
+        Task disconnectTask = transport.DisconnectAsync(TestContext.Current.CancellationToken);
+        await timeProvider.AdvanceUntilCompletedAsync(disconnectTask, transport.ShutdownTimeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
+        await disconnectTask;
+
+        Assert.True(command.IsCanceled);
+        Assert.Equal(0, transport.PendingCommandCount);
+        gate.TrySetResult();
+    }
+
+    [Fact]
     public async Task TestConnectionLossIsReportedWithoutWaitingForAStuckHandler()
     {
         // The loss is reported promptly to the connection that saw it; the event follows once the handler returns.
