@@ -2261,6 +2261,32 @@ public class BiDiDriver006AnalyzerTests
     }
 
     [Fact]
+    public async Task ObserverBesideAnotherWhoseIdIsHandedOn_ReportsWarning()
+    {
+        string testCode = """
+            using System.Collections.Generic;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, EventObserver<EntryAddedEventArgs> other, List<string> ids)
+                    {
+                        EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        ids.Add(other.Id);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EventObserver", "observer"));
+    }
+
+    [Fact]
     public async Task ObserverWhoseIdIsOnlyRead_ReportsWarning()
     {
         string testCode = """

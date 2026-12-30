@@ -2272,6 +2272,7 @@ public class BiDiDriver008AnalyzerTests
     [InlineData("switch (result.ResultType) { case EvaluateResultType.Exception: break; default: _ = ((EvaluateResultSuccess)result).RealmId; break; }")]
     [InlineData("_ = result switch { EvaluateResultException => string.Empty, _ => ((EvaluateResultSuccess)result).RealmId };")]
     [InlineData("_ = result.ResultType switch { EvaluateResultType.Exception => string.Empty, _ => ((EvaluateResultSuccess)result).RealmId };")]
+    [InlineData("if (result is not EvaluateResultSuccess) { result = other; return; } _ = ((EvaluateResultSuccess)result).RealmId;")]
     public async Task GuardedCast_NoDiagnostic(string statement)
     {
         string testCode = $$"""
@@ -2366,6 +2367,25 @@ public class BiDiDriver008AnalyzerTests
     [InlineData("switch (result) { case null: break; default: _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; break; }")]
     [InlineData("switch (result) { case EvaluateResult: _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; break; }")]
     [InlineData("_ = result switch { EvaluateResultException when flag => string.Empty, _ => ({|#0:(EvaluateResultSuccess)result|}).RealmId };")]
+    [InlineData("if (flag) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("_ = flag ? ({|#0:(EvaluateResultSuccess)result|}).RealmId : string.Empty;")]
+    [InlineData("_ = flag ? string.Empty : ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    [InlineData("_ = flag && ({|#0:(EvaluateResultSuccess)result|}).RealmId is null;")]
+    [InlineData("_ = flag || ({|#0:(EvaluateResultSuccess)result|}).RealmId is null;")]
+    [InlineData("_ = (({|#0:(EvaluateResultSuccess)result|}).RealmId is null && result is EvaluateResultSuccess) && flag;")]
+    [InlineData("_ = (({|#0:(EvaluateResultSuccess)result|}).RealmId is null || result is not EvaluateResultSuccess) || flag;")]
+    [InlineData("_ = result is not EvaluateResultSuccess | ({|#0:(EvaluateResultSuccess)result|}).RealmId is null;")]
+    [InlineData("_ = result is EvaluateResultSuccess & ({|#0:(EvaluateResultSuccess)result|}).RealmId is null;")]
+    [InlineData("if (flag || result is EvaluateResultSuccess) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("if (result.ResultType is EvaluateResultType.Exception or EvaluateResultType.Success) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("switch (result.ResultType) { case EvaluateResultType.Exception: _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; break; }")]
+    [InlineData("switch (result) { case EvaluateResult when flag: _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; break; }")]
+    [InlineData("_ = result switch { null => string.Empty, _ => ({|#0:(EvaluateResultSuccess)result|}).RealmId };")]
+    [InlineData("if (result is not EvaluateResultSuccess) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; return; }")]
+    [InlineData("if (flag) { } else { return; } _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    [InlineData("if (this.field is EvaluateResultSuccess) { this.field = other; _ = ({|#0:(EvaluateResultSuccess)this.field|}).RealmId; }")]
+    [InlineData("if (result is { ResultType: EvaluateResultType.Exception }) { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; }")]
+    [InlineData("try { void Local() { _ = ({|#0:(EvaluateResultSuccess)result|}).RealmId; } Local(); } catch (InvalidCastException) { }")]
     public async Task CastUnderConditionThatDoesNotEstablishType_ReportsWarning(string statement)
     {
         string testCode = $$"""

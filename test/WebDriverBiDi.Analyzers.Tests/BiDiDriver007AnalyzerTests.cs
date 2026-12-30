@@ -4015,6 +4015,36 @@ public class BiDiDriver007AnalyzerTests
     }
 
 
+    /// <summary>
+    /// Tests that a condition which does not test the task's completion does not make reading its result safe.
+    /// </summary>
+    /// <param name="statement">The statement in the handler, with the reported operation marked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("if (flag) { _ = {|#0:task.Result|}; }")]
+    [InlineData("_ = flag ? {|#0:task.Result|} : 0;")]
+    [InlineData("_ = flag && {|#0:task.Result|} > 0;")]
+    [InlineData("if (other.IsCompleted) { _ = {|#0:task.Result|}; }")]
+    public async Task TaskResultUnderUnrelatedCondition_ReportsWarning(string statement)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(
+            GetTaskResultCode(statement),
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Result"));
+    }
+
+    /// <summary>
+    /// Tests that members which only look like a blocking read of a task are not reported.
+    /// </summary>
+    /// <param name="statement">The statement in the handler.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("_ = new Lookalike.Task().Result;")]
+    [InlineData("task.GetAwaiter().OnCompleted(() => { });")]
+    public async Task MemberThatDoesNotBlock_DoesNotReportDiagnostic(string statement)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(GetTaskResultCode(statement));
+    }
+
     [Fact]
     public async Task TaskResult_ReportedOnlyWhereItCanBlock()
     {
@@ -4428,5 +4458,36 @@ public class BiDiDriver007AnalyzerTests
             """;
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode);
+    }
+
+    private static string GetTaskResultCode(string statement)
+    {
+        return $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace Lookalike
+            {
+                public class Task
+                {
+                    public int Result => 0;
+                }
+            }
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, Task<int> task, Task<int> other, bool flag)
+                    {
+                        driver.Log.OnEntryAdded.AddObserver(e =>
+                        {
+                            {{statement}}
+                        });
+                    }
+                }
+            }
+            """;
     }
 }
