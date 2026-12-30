@@ -72,7 +72,7 @@ public sealed class TestTimeProvider : FakeTimeProvider
                 break;
             }
 
-            // Surfaces the five-second guard as a TimeoutException if the operation neither
+            // Surfaces the guard above as a TimeoutException if the operation neither
             // completes nor arms a timer, rather than looping forever.
             await timerCreated;
             accountedFor = this.TimerCount;

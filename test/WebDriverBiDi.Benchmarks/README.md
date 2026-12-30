@@ -31,7 +31,7 @@ dotnet run --project test/WebDriverBiDi.Benchmarks -c Release -- --exporters jso
 ### SerializationBenchmarks
 Measures JSON serialization/deserialization performance for protocol messages:
 - **SerializeCommandParameters**: Command parameter serialization overhead
-- **DeserializeCommandResult**: Result deserialization (including large payloads like screenshots)
+- **DeserializeCommandResult**: Result deserialization (a screenshot of one pixel, so a small payload)
 - **DeserializeNetworkEvent**: Network event deserialization
 - **DeserializeSimpleRemoteValue**: Simple RemoteValue deserialization
 - **DeserializeComplexRemoteValue**: Complex discriminated union deserialization

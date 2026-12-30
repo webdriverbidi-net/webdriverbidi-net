@@ -39,7 +39,7 @@ public class SerializationBenchmarks
             Origin = ScreenshotOrigin.Document
         };
 
-        // Command result with large base64-encoded data (simulating a screenshot)
+        // Command result with base64-encoded data (a screenshot of one pixel)
         this.captureScreenshotResultJson = """
         {
           "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
@@ -120,7 +120,7 @@ public class SerializationBenchmarks
     }
 
     /// <summary>
-    /// Benchmark for deserializing command results with large payloads.
+    /// Benchmark for deserializing a command result with a small base64-encoded payload.
     /// </summary>
     [Benchmark]
     public CaptureScreenshotCommandResult? DeserializeCommandResult()

@@ -14,8 +14,8 @@
          multi-targeted WebDriverBiDi project, even though this app itself targets
          net11.0. This lets a normal, modern, cross-platform executable host actually
          load and exercise the netstandard2.0-specific code paths (see the
-         #if NETSTANDARD2_0 branches in Transport.cs, WebSocketConnection.cs,
-         PipeConnection.cs, EventObserver{T}.cs, and IncomingMessage.cs) at runtime,
+         #if NETSTANDARD2_0 branches in Transport.cs, WebSocketConnection.cs, PipeConnection.cs,
+         FixedDoubleJsonConverter.cs, and the Internal folder) at runtime,
          without requiring .NET Framework or Windows. -->
     <ProjectReference Include="../../src/WebDriverBiDi/WebDriverBiDi.csproj" SetTargetFramework="TargetFramework=netstandard2.0" />
 

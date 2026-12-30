@@ -22,11 +22,19 @@ MIN_BRANCH=100
 MIN_METHOD=100
 FILES=()
 
+# A threshold flag without a number after it is a configuration error, not a threshold of zero.
+require_number() {
+  if ! [[ "${2:-}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    echo "❌ ERROR: $1 requires a number." >&2
+    exit 2
+  fi
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
-    --min-line)   MIN_LINE="$2";   shift 2 ;;
-    --min-branch) MIN_BRANCH="$2"; shift 2 ;;
-    --min-method) MIN_METHOD="$2"; shift 2 ;;
+    --min-line)   require_number "$@"; MIN_LINE="$2";   shift 2 ;;
+    --min-branch) require_number "$@"; MIN_BRANCH="$2"; shift 2 ;;
+    --min-method) require_number "$@"; MIN_METHOD="$2"; shift 2 ;;
     -h|--help)
       sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
@@ -59,7 +67,7 @@ done
 # file. awk handles the arithmetic in a single pass to avoid bash integer
 # quirks and to keep the script fast on large LCOV files.
 #
-# Output format: a single line of four numbers — total_lf, total_lh, total_brf,
+# Output format: a single line of six numbers — total_lf, total_lh, total_brf,
 # total_brh, total_fnf, total_fnh — separated by spaces.
 read -r LF LH BRF BRH FNF FNH < <(awk '
   /^LF:/  { split($0, a, ":"); lf  += a[2] }
@@ -72,13 +80,13 @@ read -r LF LH BRF BRH FNF FNH < <(awk '
 ' "${FILES[@]}")
 
 # Percent helper: awk for decimal arithmetic. Treats 0/0 as "not applicable"
-# (returns "-"), which the caller renders as "n/a" and excludes from gating.
+# ("n/a"), which the caller excludes from gating.
 calc_percent() {
   local hit="$1" found="$2"
   if [ "$found" -eq 0 ]; then
-    echo "-"
+    echo "n/a"
   else
-    awk -v h="$hit" -v f="$found" 'BEGIN { printf "%.2f\n", (h * 100.0) / f }'
+    awk -v h="$hit" -v f="$found" 'BEGIN { printf "%.2f%%\n", (h * 100.0) / f }'
   fi
 }
 
@@ -87,9 +95,9 @@ BRANCH_PCT=$(calc_percent "$BRH" "$BRF")
 METHOD_PCT=$(calc_percent "$FNH" "$FNF")
 
 echo "=== Coverage Summary ==="
-printf "Lines:    %s / %s  (%s%%)  — threshold %s%%\n"    "$LH"  "$LF"  "$LINE_PCT"   "$MIN_LINE"
-printf "Branches: %s / %s  (%s%%)  — threshold %s%%\n"    "$BRH" "$BRF" "$BRANCH_PCT" "$MIN_BRANCH"
-printf "Methods:  %s / %s  (%s%%)  — threshold %s%%\n"    "$FNH" "$FNF" "$METHOD_PCT" "$MIN_METHOD"
+printf "Lines:    %s / %s  (%s)  — threshold %s%%\n"    "$LH"  "$LF"  "$LINE_PCT"   "$MIN_LINE"
+printf "Branches: %s / %s  (%s)  — threshold %s%%\n"    "$BRH" "$BRF" "$BRANCH_PCT" "$MIN_BRANCH"
+printf "Methods:  %s / %s  (%s)  — threshold %s%%\n"    "$FNH" "$FNF" "$METHOD_PCT" "$MIN_METHOD"
 echo ""
 
 # A report with no instrumented lines is not fully covered; it is a broken input. An include filter
@@ -117,10 +125,10 @@ meets_threshold() {
   local pct
   pct=$(calc_percent "$hit" "$found")
   if awk -v h="$hit" -v f="$found" -v t="$threshold" 'BEGIN { exit !((h * 100.0) / f >= t) }'; then
-    echo "✅ $label: $pct% >= $threshold%"
+    echo "✅ $label: $pct >= $threshold%"
     return 0
   else
-    echo "❌ $label: $pct% < $threshold%"
+    echo "❌ $label: $pct < $threshold%"
     return 1
   fi
 }
