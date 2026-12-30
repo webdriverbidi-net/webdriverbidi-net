@@ -4292,4 +4292,38 @@ public class BiDiDriver007AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a handler local that a deconstruction or a reference may replace is not read as the lambda it was
+    /// initialized with.
+    /// </summary>
+    /// <param name="statement">The statement under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("(handler, _) = (e => { }, 1);")]
+    [InlineData("Replace(ref handler!);")]
+    [InlineData("ref Action<EntryAddedEventArgs> alias = ref handler; alias = e => { };")]
+    public async Task HandlerLocalReplacedThroughAnotherConstruct_NoDiagnostic(string statement)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver)
+                {
+                    Action<EntryAddedEventArgs> handler = e => Thread.Sleep(1);
+                    {{statement}}
+                    driver.Log.OnEntryAdded.AddObserver(handler);
+                }
+
+                private static void Replace(ref Action<EntryAddedEventArgs> handler) => handler = e => { };
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(testCode);
+    }
 }

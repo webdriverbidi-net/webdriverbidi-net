@@ -206,7 +206,7 @@ internal static class AnalyzerSymbolHelpers
             IdentifierNameSyntax or MemberAccessExpressionSyntax => context.SemanticModel.GetSymbolInfo(handler).Symbol switch
             {
                 IMethodSymbol method => (method.PartialImplementationPart ?? method).IsAsync,
-                ILocalSymbol local => GetLambdaHeldInLocal(local)?.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword) == true,
+                ILocalSymbol local => GetLambdaHeldInLocal(local, context.SemanticModel)?.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword) == true,
                 _ => false,
             },
             _ => false,
@@ -229,7 +229,7 @@ internal static class AnalyzerSymbolHelpers
     internal static AnonymousFunctionExpressionSyntax? GetLambdaHeldInLocal(SemanticModel semanticModel, ExpressionSyntax handler)
     {
         return handler is IdentifierNameSyntax && semanticModel.GetSymbolInfo(handler).Symbol is ILocalSymbol local
-            ? GetLambdaHeldInLocal(local)
+            ? GetLambdaHeldInLocal(local, semanticModel)
             : null;
     }
 
@@ -266,7 +266,7 @@ internal static class AnalyzerSymbolHelpers
         return scope is CompilationUnitSyntax ? GetBodyDescendantNodes(scope) : scope.DescendantNodes();
     }
 
-    private static AnonymousFunctionExpressionSyntax? GetLambdaHeldInLocal(ILocalSymbol local)
+    private static AnonymousFunctionExpressionSyntax? GetLambdaHeldInLocal(ILocalSymbol local, SemanticModel semanticModel)
     {
         if (local.DeclaringSyntaxReferences[0].GetSyntax() is not VariableDeclaratorSyntax { Initializer: { } initializer } declarator
             || UnwrapHandler(initializer.Value) is not AnonymousFunctionExpressionSyntax anonymousFunction)
@@ -274,17 +274,7 @@ internal static class AnalyzerSymbolHelpers
             return null;
         }
 
-        string name = declarator.Identifier.ValueText;
-        bool isRebound = GetLocalScopeDescendantNodes(declarator)
-            .OfType<IdentifierNameSyntax>()
-            .Any(identifier => identifier.Identifier.ValueText == name && identifier.Parent switch
-            {
-                AssignmentExpressionSyntax assignment => assignment.Left == identifier,
-                ArgumentSyntax argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None),
-                _ => false,
-            });
-
-        return isRebound ? null : anonymousFunction;
+        return GetLocalScopeDescendantNodes(declarator).Any(node => MayRebind(node, local, semanticModel)) ? null : anonymousFunction;
     }
 
     /// <summary>
@@ -1903,7 +1893,7 @@ internal static class AnalyzerSymbolHelpers
         ISymbol? symbol = context.SemanticModel.GetSymbolInfo(expression).Symbol;
         if (symbol is ILocalSymbol local)
         {
-            return GetLambdaHeldInLocal(local)?.Body;
+            return GetLambdaHeldInLocal(local, context.SemanticModel)?.Body;
         }
 
         if (symbol is not IMethodSymbol methodSymbol)
