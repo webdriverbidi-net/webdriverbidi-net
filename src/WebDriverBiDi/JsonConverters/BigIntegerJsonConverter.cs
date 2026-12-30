@@ -24,6 +24,7 @@ public class BigIntegerJsonConverter : JsonConverter<BigInteger>
     /// <param name="typeToConvert">The Type description of the type to convert.</param>
     /// <param name="options">The JsonSerializerOptions used for deserializing the JSON.</param>
     /// <returns>The deserialized BigInteger value.</returns>
+    /// <exception cref="JsonException">Thrown when the value is not a string containing an integer.</exception>
     public override BigInteger Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType != JsonTokenType.String)

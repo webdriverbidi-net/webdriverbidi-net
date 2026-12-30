@@ -25,6 +25,7 @@ public class RemoteValueDictionaryJsonConverter : JsonConverter<RemoteValueDicti
     /// <param name="typeToConvert">The Type description of the type to convert.</param>
     /// <param name="options">The JsonSerializerOptions used for deserializing the JSON.</param>
     /// <returns>The deserialized RemoteValueDictionary value.</returns>
+    /// <exception cref="JsonException">Thrown when the value is not an array of two-element arrays, each holding a key and a remote value.</exception>
     public override RemoteValueDictionary Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         // Walk the reader directly rather than materializing the subtree into a fresh

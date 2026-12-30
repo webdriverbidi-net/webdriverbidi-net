@@ -21,6 +21,7 @@ public static class WebDriverBiDiLoggingExtensions
     /// </summary>
     /// <param name="builder">The <see cref="ILoggingBuilder"/> to add logging to.</param>
     /// <returns>The <see cref="ILoggingBuilder"/> so that additional calls can be chained.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is null.</exception>
     /// <remarks>
     /// <para>
     /// This method registers a singleton <see cref="WebDriverBiDiEventSourceLogger"/> that listens
@@ -59,6 +60,7 @@ public static class WebDriverBiDiLoggingExtensions
     /// <param name="builder">The <see cref="ILoggingBuilder"/> to add logging to.</param>
     /// <param name="minimumLevel">The minimum <see cref="EventLevel"/> to capture.</param>
     /// <returns>The <see cref="ILoggingBuilder"/> so that additional calls can be chained.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is null.</exception>
     /// <remarks>
     /// <para>
     /// This method registers a singleton <see cref="WebDriverBiDiEventSourceLogger"/> that listens
