@@ -1,6 +1,7 @@
 namespace WebDriverBiDi.Conventions;
 
 using System.Collections;
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json.Serialization;
 using System.Xml.Linq;
@@ -43,6 +44,9 @@ using Module = WebDriverBiDi.Module;
 /// The declaration rule for polymorphic types: every concrete subtype of a type that declares
 /// <see cref="JsonDerivedTypeAttribute"/> or <see cref="JsonConverters.DiscriminatedDerivedTypeAttribute"/>
 /// is declared on it, so that it can be written or read.
+/// </para>
+/// <para>
+/// The construction rule: a public constructor stores each of its arguments in the property named after it.
 /// </para>
 /// <para>
 /// The visibility rule for converters: a converter that a public type or member declares is public, so that a
@@ -1186,6 +1190,59 @@ public class WebDriverBiDiConventionTests
     }
 
     [Fact]
+    public void TestPublicConstructorsKeepEveryArgument()
+    {
+        // A test that constructs an object with the default value of an argument's type, such as zero or false,
+        // passes even if the constructor drops the argument. This passes a value that is never the default to every
+        // parameter of a simple type, and expects the property of the same name and type to hold it.
+        int checkedParameterCount = 0;
+        List<string> offenders = [];
+        foreach (Type type in LibraryAssemblies.Types.Where(type => type.IsVisible && type.IsClass && !type.IsAbstract && !type.ContainsGenericParameters))
+        {
+            foreach (ConstructorInfo constructor in type.GetConstructors())
+            {
+                ParameterInfo[] parameters = constructor.GetParameters();
+                object?[] arguments = parameters.Select(parameter => CreateDistinctiveValue(parameter.ParameterType)).ToArray();
+                if (parameters.Length == 0 || arguments.All(argument => argument is null))
+                {
+                    continue;
+                }
+
+                object instance;
+                try
+                {
+                    instance = constructor.Invoke(arguments);
+                }
+                catch (TargetInvocationException)
+                {
+                    // The constructor needs an argument this test cannot make, or restricts one of its values.
+                    continue;
+                }
+
+                for (int i = 0; i < parameters.Length; i++)
+                {
+                    PropertyInfo? property = type.GetProperties().FirstOrDefault(candidate => string.Equals(candidate.Name, parameters[i].Name, StringComparison.OrdinalIgnoreCase) && candidate.PropertyType == parameters[i].ParameterType);
+                    if (arguments[i] is null || property is null)
+                    {
+                        continue;
+                    }
+
+                    checkedParameterCount++;
+                    object? value = property.GetValue(instance);
+                    if (!Equals(arguments[i], value))
+                    {
+                        offenders.Add($"{type.FullName}.{property.Name} (expected {arguments[i]}, but was {value ?? "null"})");
+                    }
+                }
+            }
+        }
+
+        // Guard against the sweep silently finding little.
+        Assert.True(checkedParameterCount >= 150, $"Expected to check many constructor parameters, but checked {checkedParameterCount}.");
+        Assert.True(offenders.Count == 0, $"Constructors must store their arguments. Offenders:{Environment.NewLine}{string.Join(Environment.NewLine, offenders)}");
+    }
+
+    [Fact]
     public void TestSpecRangeAttributesAreWellFormed()
     {
         List<PropertyInfo> rangedProperties = GetSpecRangeProperties().ToList();
@@ -1406,4 +1463,30 @@ public class WebDriverBiDiConventionTests
     private sealed record ModuleCommandMethod(Module Module, MethodInfo Method, ParameterInfo Parameter);
 
     private sealed record ModuleEventProperty(Module Module, PropertyInfo Property);
+
+    /// <summary>
+    /// Creates a value of a simple type that is not the type's default value.
+    /// </summary>
+    /// <param name="type">The type of the value.</param>
+    /// <returns>The value, or <see langword="null"/> if the type is not a simple one.</returns>
+    private static object? CreateDistinctiveValue(Type type)
+    {
+        Type valueType = Nullable.GetUnderlyingType(type) ?? type;
+        if (valueType == typeof(string))
+        {
+            return "distinctiveValue";
+        }
+
+        if (valueType == typeof(bool))
+        {
+            return true;
+        }
+
+        if (valueType.IsEnum)
+        {
+            return Enum.GetValues(valueType).Cast<object>().Last();
+        }
+
+        return valueType.IsPrimitive ? Convert.ChangeType(7, valueType, CultureInfo.InvariantCulture) : null;
+    }
 }
