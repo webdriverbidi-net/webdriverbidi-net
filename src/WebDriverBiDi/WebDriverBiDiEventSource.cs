@@ -172,7 +172,7 @@ public sealed class WebDriverBiDiEventSource : EventSource
     }
 
     /// <summary>
-    /// Logs when a command response is received from the remote end.
+    /// Logs when a command completes with a result received from the remote end.
     /// </summary>
     /// <param name="connectionId">The unique identifier for the connection the event belongs to.</param>
     /// <param name="sessionId">The unique identifier for the session the event belongs to, or an empty string when no session is in progress.</param>
@@ -206,15 +206,15 @@ public sealed class WebDriverBiDiEventSource : EventSource
     }
 
     /// <summary>
-    /// Logs when a command receives an error response from the remote end.
+    /// Logs when a command receives an error response from the remote end, or a response that cannot be deserialized.
     /// </summary>
     /// <param name="connectionId">The unique identifier for the connection the event belongs to.</param>
     /// <param name="sessionId">The unique identifier for the session the event belongs to, or an empty string when no session is in progress.</param>
     /// <param name="commandId">The unique identifier for the command.</param>
     /// <param name="method">The command method name.</param>
-    /// <param name="errorCode">The protocol error code returned by the remote end.</param>
-    /// <param name="errorType">The error type returned by the remote end.</param>
-    /// <param name="errorMessage">The error message returned by the remote end.</param>
+    /// <param name="errorCode">The protocol error code returned by the remote end, or <see cref="ErrorCode.UnsetErrorCode"/> if the response could not be deserialized.</param>
+    /// <param name="errorType">The error type returned by the remote end, or a description of the failure to deserialize the response.</param>
+    /// <param name="errorMessage">The error message returned by the remote end, or a description of the failure to deserialize the response.</param>
     [NonEvent]
     public void CommandError(string connectionId, string sessionId, long commandId, string method, ErrorCode errorCode, string errorType, string errorMessage)
     {
@@ -470,7 +470,7 @@ public sealed class WebDriverBiDiEventSource : EventSource
     }
 
     /// <summary>
-    /// Logs when a command response is received from the remote end.
+    /// Logs when a command completes with a result received from the remote end.
     /// </summary>
     /// <param name="connectionId">The unique identifier for the connection the event belongs to.</param>
     /// <param name="sessionId">The unique identifier for the session the event belongs to, or an empty string when no session is in progress.</param>
@@ -498,15 +498,15 @@ public sealed class WebDriverBiDiEventSource : EventSource
     }
 
     /// <summary>
-    /// Logs when a command receives an error response from the remote end.
+    /// Logs when a command receives an error response from the remote end, or a response that cannot be deserialized.
     /// </summary>
     /// <param name="connectionId">The unique identifier for the connection the event belongs to.</param>
     /// <param name="sessionId">The unique identifier for the session the event belongs to, or an empty string when no session is in progress.</param>
     /// <param name="commandId">The unique identifier for the command.</param>
     /// <param name="method">The command method name.</param>
-    /// <param name="errorCode">The protocol error code returned by the remote end.</param>
-    /// <param name="errorType">The error type returned by the remote end.</param>
-    /// <param name="errorMessage">The error message returned by the remote end.</param>
+    /// <param name="errorCode">The protocol error code returned by the remote end, or <see cref="ErrorCode.UnsetErrorCode"/> if the response could not be deserialized.</param>
+    /// <param name="errorType">The error type returned by the remote end, or a description of the failure to deserialize the response.</param>
+    /// <param name="errorMessage">The error message returned by the remote end, or a description of the failure to deserialize the response.</param>
     [Event(9, Level = EventLevel.Error, Message = "[{0}/{1}] Command {2} ({3}) failed: {4} ({5}) - {6}")]
     private void CommandError(string connectionId, string sessionId, string commandId, string method, string errorCode, string errorType, string errorMessage)
     {

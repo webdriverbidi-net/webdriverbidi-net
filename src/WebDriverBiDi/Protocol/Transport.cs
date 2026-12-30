@@ -2423,9 +2423,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             if (pendingCommands.RemovePendingCommand(responseId, out Command? executedCommand))
             {
-                // Stop timing and log completion
                 executedCommand.StopTiming();
-                WebDriverBiDiEventSource.RaiseEvent.CommandCompleted(this.ConnectionId, this.CurrentSessionId, responseId, executedCommand.CommandName, executedCommand.ElapsedMilliseconds);
                 try
                 {
                     JsonTypeInfo responseTypeInfo = this.GetResponseTypeInfo(executedCommand);
@@ -2441,10 +2439,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                         await this.LogAsync($"Received result for command '{executedCommand.CommandName}' (command ID: {executedCommand.CommandId})", WebDriverBiDiLogLevel.Debug).ConfigureAwait(false);
                     }
 
+                    WebDriverBiDiEventSource.RaiseEvent.CommandCompleted(this.ConnectionId, this.CurrentSessionId, responseId, executedCommand.CommandName, executedCommand.ElapsedMilliseconds);
                     executedCommand.SetResult(commandResult);
                 }
                 catch (Exception ex)
                 {
+                    WebDriverBiDiEventSource.RaiseEvent.CommandError(this.ConnectionId, this.CurrentSessionId, responseId, executedCommand.CommandName, ErrorCode.UnsetErrorCode, "invalid response json", "Command response could not be deserialized");
                     executedCommand.SetException(new WebDriverBiDiSerializationException(DescribeResponseFailure(packet), ex));
                 }
 

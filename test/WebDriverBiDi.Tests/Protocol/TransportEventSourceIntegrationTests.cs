@@ -530,6 +530,30 @@ public class TransportEventSourceIntegrationTests
     }
 
     [Fact]
+    public async Task TestTransportEmitsCommandErrorEventInsteadOfCommandCompletedForInvalidResponseJson()
+    {
+        using TestEventListener listener = new();
+        TestWebSocketConnection connection = new();
+        await using Transport transport = new(connection);
+        await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
+        Command command = await transport.SendCommandAsync(new TestCommandParameters("session.status"), TestContext.Current.CancellationToken);
+
+        // The "value" field must be a string.
+        await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{command.CommandId}}, "result": { "value": {} } }""");
+        Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+
+        Assert.IsType<WebDriverBiDiSerializationException>(command.ThrownException);
+        EventWrittenEventArgs errorEvent = Assert.Single(listener.GetEventsForEventName("CommandCompleted", "CommandError"));
+        Assert.Equal("CommandError", errorEvent.EventName);
+        ReadOnlyCollection<object?>? payload = errorEvent.Payload;
+        Assert.NotNull(payload);
+        Assert.Equal("1", payload[2]);
+        Assert.Equal("session.status", payload[3]);
+        Assert.Equal("UnsetErrorCode", payload[4]);
+        Assert.Equal("invalid response json", payload[5]);
+    }
+
+    [Fact]
     public async Task TestTransportEmitsCommandErrorEventForInvalidErrorJson()
     {
         using TestEventListener listener = new();
