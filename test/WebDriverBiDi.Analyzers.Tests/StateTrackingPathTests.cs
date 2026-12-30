@@ -101,6 +101,7 @@ public class StateTrackingPathTests
         "bool done = CALL.IsCompleted ? flag : false; USE;",
         "bool done = flag ? CALL.IsCompleted : CALL.IsCompleted; USE;",
         "bool done = CALL.IsCompleted && flag; USE;",
+        "bool done = flag == CALL.IsCompleted; USE;",
         "bool done = CALL.IsCompleted switch { _ => flag }; USE;",
         "bool done = kind switch { 0 => CALL.IsCompleted, _ => CALL.IsCompleted }; USE;",
         "if (CALL.IsCompleted) { } USE;",
@@ -126,6 +127,109 @@ public class StateTrackingPathTests
         "bool done = kind switch { 0 => false, _ => CALL.IsCompleted }; USE;",
         "for (int i = 0; i < kind; i += CALL.GetHashCode()) { } USE;",
     ];
+
+    /// <summary>
+    /// Gets the statements in which a test of <c>IsStarted</c> guards the use, and whether the driver is started there:
+    /// <see langword="null"/> where the test settles neither.
+    /// </summary>
+    public static TheoryData<string, bool?> StartedStateTests => new()
+    {
+        { "if (driver.IsStarted) { USE; }", true },
+        { "if (driver.IsStarted) { } else { USE; }", false },
+        { "if (!driver.IsStarted) { USE; }", false },
+        { "if (!driver.IsStarted) { } else { USE; }", true },
+        { "if ((!(driver.IsStarted))) { USE; }", false },
+        { "if ((!(driver.IsStarted))) { } else { USE; }", true },
+        { "if (driver.IsStarted == true) { USE; }", true },
+        { "if (driver.IsStarted == true) { } else { USE; }", false },
+        { "if (driver.IsStarted == false) { USE; }", false },
+        { "if (driver.IsStarted == false) { } else { USE; }", true },
+        { "if (driver.IsStarted != true) { USE; }", false },
+        { "if (driver.IsStarted != true) { } else { USE; }", true },
+        { "if (driver.IsStarted != false) { USE; }", true },
+        { "if (driver.IsStarted != false) { } else { USE; }", false },
+        { "if (driver.IsStarted is true) { USE; }", true },
+        { "if (driver.IsStarted is true) { } else { USE; }", false },
+        { "if (driver.IsStarted is false) { USE; }", false },
+        { "if (driver.IsStarted is false) { } else { USE; }", true },
+        { "if (driver.IsStarted is not true) { USE; }", false },
+        { "if (driver.IsStarted is not true) { } else { USE; }", true },
+        { "if (driver.IsStarted is not false) { USE; }", true },
+        { "if (driver.IsStarted is not false) { } else { USE; }", false },
+        { "if (driver!.IsStarted) { USE; }", true },
+        { "if (driver!.IsStarted) { } else { USE; }", false },
+        { "bool done = driver.IsStarted ? USE.IsCompleted : false;", true },
+        { "bool done = driver.IsStarted ? false : USE.IsCompleted;", false },
+        { "bool done = driver.IsStarted && USE.IsCompleted;", true },
+        { "bool done = driver.IsStarted || USE.IsCompleted;", false },
+        { "while (driver.IsStarted) { USE; }", true },
+        { "while (driver.IsStarted) { Other(); } USE;", false },
+        { "do { Other(); } while (driver.IsStarted); USE;", false },
+        { "for (; driver.IsStarted;) { USE; }", true },
+        { "for (; driver.IsStarted;) { Other(); } USE;", false },
+        { "try { Other(); } catch (Exception) when (driver.IsStarted) { USE; }", true },
+        { "bool done = kind switch { 0 when driver.IsStarted => USE.IsCompleted, _ => false };", true },
+        { "bool done = !driver.IsStarted ? USE.IsCompleted : false;", false },
+        { "bool done = !driver.IsStarted ? false : USE.IsCompleted;", true },
+        { "bool done = !driver.IsStarted && USE.IsCompleted;", false },
+        { "bool done = !driver.IsStarted || USE.IsCompleted;", true },
+        { "while (!driver.IsStarted) { USE; }", false },
+        { "while (!driver.IsStarted) { Other(); } USE;", true },
+        { "do { Other(); } while (!driver.IsStarted); USE;", true },
+        { "for (; !driver.IsStarted;) { USE; }", false },
+        { "for (; !driver.IsStarted;) { Other(); } USE;", true },
+        { "try { Other(); } catch (Exception) when (!driver.IsStarted) { USE; }", false },
+        { "bool done = kind switch { 0 when !driver.IsStarted => USE.IsCompleted, _ => false };", false },
+        { "if (driver.IsStarted && flag) { USE; }", null },
+        { "if (driver.IsStarted == flag) { USE; }", null },
+        { "if (driver is { IsStarted: true }) { USE; }", null },
+        { "if (driver?.IsStarted == true) { USE; }", null },
+        { "switch (driver.IsStarted) { case true: USE; break; }", null },
+        { "switch (kind) { case 0 when driver.IsStarted: USE; break; }", null },
+        { "bool done = driver.IsStarted switch { true => USE.IsCompleted, _ => false };", null },
+    };
+
+    /// <summary>
+    /// Gets the statements in which the driver may be started at the command, or is no longer the one that was not.
+    /// </summary>
+    public static TheoryData<string> PossiblyStartedDrivers =>
+    [
+        "try { Other(); } catch (Exception) { await driver.StartAsync(text); } finally { await driver.Session.StatusAsync(); }",
+        "driver ??= Create(); await driver.Session.StatusAsync();",
+        "driver = Create(); await driver.Session.StatusAsync();",
+        "driver = new SelfStartingDriver(); await driver.Session.StatusAsync();",
+        "{ BiDiDriver inner = new BiDiDriver(); } bool done = (object)source switch { BiDiDriver inner => inner.Session.StatusAsync().IsCompleted, _ => false };",
+    ];
+
+    /// <summary>
+    /// Tests a use guarded by a test of <c>IsStarted</c>, which settles the state whatever it was before.
+    /// </summary>
+    /// <param name="body">The body of the member under test.</param>
+    /// <param name="isStarted">Whether the driver is started at the use, or <see langword="null"/> if that is not known.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [MemberData(nameof(StartedStateTests))]
+    public async Task UseGuardedByATestOfIsStarted_IsJudgedByWhatTheTestSettles(string body, bool? isStarted)
+    {
+        const string created = "BiDiDriver driver = new BiDiDriver();";
+        foreach (string setup in new[] { created, $"{created} await driver.StartAsync(text);" })
+        {
+            await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(setup, body, "driver.StopAsync()", "driver.Session.StatusAsync()", true, isStarted == false);
+            await VerifyAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(setup, body, "driver.StartAsync(text)", "driver.StartAsync(text)", true, isStarted == true);
+        }
+    }
+
+    /// <summary>
+    /// Tests a command on a driver that may be started.
+    /// </summary>
+    /// <param name="body">The body of the member under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [MemberData(nameof(PossiblyStartedDrivers))]
+    public async Task CommandOnADriverThatMayBeStarted_DoesNotReportDiagnostic(string body)
+    {
+        await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>("BiDiDriver driver = new BiDiDriver();", body, "driver.StopAsync()", "driver.Session.StatusAsync()", true, false);
+    }
 
     /// <summary>
     /// Tests a use that every path reaches after the change.
@@ -225,6 +329,16 @@ public class StateTrackingPathTests
                     }
 
                     private static void Other() { }
+
+                    private static BiDiDriver Create() => new BiDiDriver();
+                }
+
+                public class SelfStartingDriver : BiDiDriver
+                {
+                    public SelfStartingDriver()
+                    {
+                        this.StartAsync(string.Empty).GetAwaiter().GetResult();
+                    }
                 }
                 """,
         };
