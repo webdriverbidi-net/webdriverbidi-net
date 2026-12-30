@@ -450,4 +450,38 @@ public class BiDiDriver006CodeFixProviderTests
         Assert.Empty(declaration.Modifiers);
         Assert.Equal("using EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });", declaration.ToString());
     }
+
+    /// <summary>
+    /// Tests that the fix, which disposes every variable of the declaration, is offered only when the code keeps none
+    /// of them.
+    /// </summary>
+    /// <param name="use">What the code does with the second variable.</param>
+    /// <param name="actionCount">The number of fixes offered, one for each reported variable.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("return second;", 0)]
+    [InlineData("this.kept = second; return null;", 0)]
+    [InlineData("return null;", 2)]
+    public async Task CodeFix_DeclarationOfSeveralVariables_OfferedOnlyWhenAllAreReported(string use, int actionCount)
+    {
+        string testCode = $$"""
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            public class TestClass
+            {
+                private EventObserver<EntryAddedEventArgs>? kept;
+
+                public EventObserver<EntryAddedEventArgs>? TestMethod(BiDiDriver driver)
+                {
+                    EventObserver<EntryAddedEventArgs> first = driver.Log.OnEntryAdded.AddObserver(e => { }), second = driver.Log.OnEntryAdded.AddObserver(e => { });
+                    {{use}}
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver006_ObserverDisposalAnalyzer, BiDiDriver006_ObserverDisposalCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        Assert.Equal(actionCount, actions.Count);
+    }
 }
