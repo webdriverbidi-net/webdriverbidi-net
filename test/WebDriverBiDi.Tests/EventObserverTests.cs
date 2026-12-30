@@ -356,7 +356,7 @@ public class EventObserverTests
         Task<Task[]> waitTask = observer.WaitForCapturedTasksAsync(2, Timeout.InfiniteTimeSpan, TestContext.Current.CancellationToken);
         observer.Dispose();
 
-        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await waitTask);
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await waitTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
         EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Same(fault, errorInfo.Exception);
     }
