@@ -1305,6 +1305,8 @@ internal static class AnalyzerSymbolHelpers
     {
         return mention.Parent switch
         {
+            MemberAccessExpressionSyntax or ConditionalAccessExpressionSyntax when IsChosenByCondition(mention) => true,
+
             // observer.BeginCapture(), or Prepare(observer.StartCapturingTasks).
             MemberAccessExpressionSyntax memberAccess when memberAccess.Expression == mention => memberAccess.Parent is InvocationExpressionSyntax
                 ? !ObserverMemberNames.Contains(memberAccess.Name.Identifier.ValueText)
@@ -1356,6 +1358,17 @@ internal static class AnalyzerSymbolHelpers
 
             _ => true,
         };
+    }
+
+    /// <summary>
+    /// Determines whether a mention is one arm of a conditional expression, so that what is done to the whole may or
+    /// may not be done to the variable: <c>(useFirst ? driver : other).StartAsync(url)</c>.
+    /// </summary>
+    /// <param name="mention">The mention of the variable, with the wrappers <see cref="PeelExpressionWrappers"/> peels.</param>
+    /// <returns><see langword="true"/> if a condition decides whether the variable is meant; otherwise <see langword="false"/>.</returns>
+    internal static bool IsChosenByCondition(SyntaxNode mention)
+    {
+        return Unwrap((ExpressionSyntax)mention) is ConditionalExpressionSyntax;
     }
 
     /// <summary>
@@ -1451,14 +1464,14 @@ internal static class AnalyzerSymbolHelpers
     /// </summary>
     /// <param name="expression">The expression.</param>
     /// <param name="isRenamed">
-    /// When this method returns, whether the value may have become reachable under another type or name, so that what
-    /// is called on the result is not evidently called on it.
+    /// When this method returns, whether the value may have become reachable under another type or name, or is only one
+    /// of the values a condition chooses from, so that what is called on the result is not evidently called on it.
     /// </param>
     /// <returns>The outermost wrapper, or <paramref name="expression"/> itself when it is not wrapped.</returns>
     internal static SyntaxNode PeelValueWrappers(SyntaxNode expression, out bool isRenamed)
     {
-        isRenamed = false;
         SyntaxNode current = PeelExpressionWrappers(expression);
+        isRenamed = IsChosenByCondition(current);
         while (true)
         {
             SyntaxNode? wrapper = current.Parent switch

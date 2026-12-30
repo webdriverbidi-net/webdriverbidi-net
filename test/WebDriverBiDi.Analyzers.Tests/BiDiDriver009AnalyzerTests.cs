@@ -4590,4 +4590,36 @@ public class BiDiDriver009AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a start through one arm of a conditional receiver may have started the driver.
+    /// </summary>
+    /// <param name="receiver">The conditional receiver, with its member access operator.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("(useFirst ? first : other).")]
+    [InlineData("(useFirst ? first : other)!.")]
+    [InlineData("(useFirst ? other : (first))?.")]
+    public async Task CommandAfterStartThroughConditionalReceiver_NoDiagnostic(string receiver)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(bool useFirst, BiDiDriver other, string url)
+                    {
+                        BiDiDriver first = new();
+                        await {{receiver}}StartAsync(url);
+                        await first.Session.StatusAsync();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode);
+    }
 }

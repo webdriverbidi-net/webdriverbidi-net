@@ -1736,4 +1736,72 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
     }
+
+    /// <summary>
+    /// Tests that a stop whose receiver may be the driver counts as a stop, whichever expression chooses the
+    /// receiver.
+    /// </summary>
+    /// <param name="receiver">The conditional receiver, with its member access operator.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("useFirst ? first : other")]
+    [InlineData("useFirst ? other : first")]
+    [InlineData("first ?? other")]
+    [InlineData("other ?? first")]
+    [InlineData("first as BiDiDriver")]
+    [InlineData("useFirst switch { true => first, _ => other }")]
+    public async Task DisposeAsyncAfterStopThroughAnotherReceiver_NoDiagnostic(string receiver)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(bool useFirst, BiDiDriver other, string url)
+                    {
+                        BiDiDriver first = new();
+                        await ({{receiver}}).StopAsync();
+                        await first.DisposeAsync();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a stop on a chosen receiver that is never the driver does not count.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DisposeAsyncAfterStopOfOtherDriver_ReportsDiagnostic()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(bool useFirst, BiDiDriver other, string url)
+                    {
+                        BiDiDriver first = new();
+                        await (useFirst ? other : null)!.StopAsync();
+                        await {|#0:first.DisposeAsync()|};
+                    }
+                }
+            }
+            """;
+
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Info)
+            .WithLocation(0)
+            .WithArguments("first");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+    }
 }
