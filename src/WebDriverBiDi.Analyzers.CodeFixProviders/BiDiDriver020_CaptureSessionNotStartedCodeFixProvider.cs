@@ -18,7 +18,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 /// <summary>
 /// Code fix provider for BIDI020 that inserts a <c>StartCapturingTasks()</c> call before the
-/// offending <c>WaitForAsync</c> or <c>WaitForCapturedTasksAsync</c> invocation.
+/// offending <c>WaitForCapturedTasksCompleteAsync</c> or <c>WaitForCapturedTasksAsync</c> invocation.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(BiDiDriver020_CaptureSessionNotStartedCodeFixProvider))]
 [Shared]
@@ -45,7 +45,7 @@ public class BiDiDriver020_CaptureSessionNotStartedCodeFixProvider : CodeFixProv
             .First();
 
         StatementSyntax targetStatement = invocation.FirstAncestorOrSelf<StatementSyntax>()!;
-        if (CodeFixHelpers.FollowsConditionalDirective(targetStatement.GetFirstToken()))
+        if (CodeFixHelpers.FollowsConditionalDirective(targetStatement.GetFirstToken()) || CodeFixHelpers.DeclaresRootOf(targetStatement, invocation.Expression))
         {
             return;
         }

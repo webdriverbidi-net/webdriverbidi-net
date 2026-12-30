@@ -1771,4 +1771,33 @@ public class BiDiDriver012CodeFixProviderTests
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
         Assert.Contains("await @event.StopAsync();", fixedText);
     }
+
+    /// <summary>
+    /// Tests that no fix is offered when the statement that disposes the driver declares it, which nothing before it
+    /// can name.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DriverDeclaredInTheStatementOfTheDisposal_OffersNoCodeFix()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(string url)
+                {
+                    int count = 0;
+                    for (BiDiDriver driver = new BiDiDriver(); count < 1; await driver.DisposeAsync())
+                    {
+                        await driver.StartAsync(url);
+                        count++;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode);
+    }
 }

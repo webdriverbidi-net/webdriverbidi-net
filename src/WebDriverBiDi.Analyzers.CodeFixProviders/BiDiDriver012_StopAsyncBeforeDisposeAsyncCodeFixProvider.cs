@@ -79,7 +79,10 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
 
         // An expression-bodied member, local function or lambda has no statement to insert before; the nearest
         // enclosing statement, if there is one, belongs to the code that declares the function.
-        if (GetDisposeStatement(invocation) is not { } disposeStatement || CodeFixHelpers.FollowsConditionalDirective(disposeStatement.GetFirstToken()))
+        // A statement that declares the driver itself has nothing before it that could name the driver.
+        if (GetDisposeStatement(invocation) is not { } disposeStatement
+            || CodeFixHelpers.FollowsConditionalDirective(disposeStatement.GetFirstToken())
+            || CodeFixHelpers.DeclaresRootOf(disposeStatement, invocation.Expression))
         {
             return;
         }
