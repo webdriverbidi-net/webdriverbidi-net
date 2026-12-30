@@ -11,12 +11,14 @@ using System.Globalization;
 /// Splits text into the keys that type it: its user-perceived characters, with line breaks and tabs replaced by the
 /// Enter and Tab keys, because browsers do not type them reliably as characters. The runtime's segmentation does this on .NET 5 and later; .NET
 /// Framework follows older Unicode rules, which make separate characters of the zero-width joiner and what it joins,
-/// emoji modifiers, tag characters, and each regional indicator, so the netstandard2.0 build joins those again.
+/// the zero-width non-joiner, emoji modifiers, tag characters, each regional indicator, each letter of a Hangul
+/// syllable, and a few Thai, Lao and halfwidth katakana marks, so the netstandard2.0 build joins those again.
 /// </summary>
 internal static class TextElements
 {
 #if NETSTANDARD2_0
     private const int ZeroWidthJoiner = 0x200D;
+    private const int ZeroWidthNonJoiner = 0x200C;
 #endif
 
     /// <summary>
@@ -80,8 +82,20 @@ internal static class TextElements
 
         int first = FirstCodePoint(next);
 
-        // A joiner, an emoji modifier, or a tag character extends the character before it.
-        if (first == ZeroWidthJoiner || first is >= 0x1F3FB and <= 0x1F3FF || first is >= 0xE0020 and <= 0xE007F)
+        // A joiner, a non-joiner, an emoji modifier, or a tag character extends the character before it.
+        if (first == ZeroWidthJoiner || first == ZeroWidthNonJoiner || first is >= 0x1F3FB and <= 0x1F3FF || first is >= 0xE0020 and <= 0xE007F)
+        {
+            return true;
+        }
+
+        // So does a combining mark, which the runtime splits off only after a joiner or a non-joiner, and so do the
+        // Thai and Lao vowel sign am and the halfwidth katakana sound marks, which are letters by category.
+        if (IsCombiningMark(next) || first is 0x0E33 or 0x0EB3 or 0xFF9E or 0xFF9F)
+        {
+            return true;
+        }
+
+        if (ContinuesHangulSyllable(previous[previous.Length - 1], first))
         {
             return true;
         }
@@ -95,6 +109,29 @@ internal static class TextElements
         // Regional indicators pair into flags.
         return IsRegionalIndicator(first) && previous.Length == 2 && IsRegionalIndicator(FirstCodePoint(previous));
     }
+
+    // A syllable is leading consonants, then vowels, then trailing consonants, any of which a precomposed syllable may
+    // already hold.
+    private static bool ContinuesHangulSyllable(char previous, int next)
+    {
+        bool isPreviousSyllable = previous is >= '\uAC00' and <= '\uD7A3';
+        bool endsInVowel = IsHangulVowel(previous) || (isPreviousSyllable && (previous - 0xAC00) % 28 == 0);
+        if (IsHangulLeadingConsonant(previous))
+        {
+            return IsHangulLeadingConsonant(next) || IsHangulVowel(next) || next is >= 0xAC00 and <= 0xD7A3;
+        }
+
+        return (endsInVowel && IsHangulVowel(next))
+            || ((endsInVowel || isPreviousSyllable || IsHangulTrailingConsonant(previous)) && IsHangulTrailingConsonant(next));
+    }
+
+    private static bool IsHangulLeadingConsonant(int codePoint) => codePoint is (>= 0x1100 and <= 0x115F) or (>= 0xA960 and <= 0xA97C);
+
+    private static bool IsHangulVowel(int codePoint) => codePoint is (>= 0x1160 and <= 0x11A7) or (>= 0xD7B0 and <= 0xD7C6);
+
+    private static bool IsHangulTrailingConsonant(int codePoint) => codePoint is (>= 0x11A8 and <= 0x11FF) or (>= 0xD7CB and <= 0xD7FB);
+
+    private static bool IsCombiningMark(string text) => CharUnicodeInfo.GetUnicodeCategory(text, 0) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
 
     // Text may hold a lone surrogate, which is its own character.
     private static int FirstCodePoint(string text) => char.IsSurrogatePair(text, 0) ? char.ConvertToUtf32(text, 0) : text[0];
