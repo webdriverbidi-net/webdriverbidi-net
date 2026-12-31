@@ -1011,7 +1011,11 @@ public abstract class Connection : IAsyncDisposable
         // A failing log observer is reported through this connection's observer-error reporter rather than
         // thrown, so logging the message cannot prevent its delivery.
         await this.LogMessageContentAsync(LogReceiveMessagePrefix, messageOwner.Memory, messageLength).ConfigureAwait(false);
-        await this.dataReceivedEventSource.NotifyObserversAsync(new ConnectionDataReceivedEventArgs(messageOwner, messageLength)).ConfigureAwait(false);
+        if (!await this.dataReceivedEventSource.Event.NotifyObserversAsync(new ConnectionDataReceivedEventArgs(messageOwner, messageLength)).ConfigureAwait(false))
+        {
+            // The last observer left while the message was being logged.
+            messageOwner.Dispose();
+        }
     }
 
     /// <summary>

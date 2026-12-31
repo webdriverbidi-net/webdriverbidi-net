@@ -517,6 +517,24 @@ public class ConnectionTests
     }
 
     [Fact]
+    public async Task TestDeliveringAMessageReturnsTheMemoryWhenTheObserverLeavesWhileTheMessageIsLogged()
+    {
+        await using TestReportingConnection connection = new()
+        {
+            LogLevel = WebDriverBiDiLogLevel.Trace,
+        };
+        int deliveredCount = 0;
+        EventObserver<ConnectionDataReceivedEventArgs> dataObserver = connection.OnDataReceived.AddObserver(e => Interlocked.Increment(ref deliveredCount));
+        connection.OnLogMessage.AddObserver(e => dataObserver.Unobserve());
+
+        TrackingMemoryOwner owner = new(Encoding.UTF8.GetBytes("Hello"));
+        await connection.DeliverMessageAsync(owner, owner.Length);
+
+        Assert.Equal(0, deliveredCount);
+        Assert.True(owner.IsDisposed);
+    }
+
+    [Fact]
     public async Task TestDeliveringNullPooledMemoryThrows()
     {
         await using TestReportingConnection connection = new();
