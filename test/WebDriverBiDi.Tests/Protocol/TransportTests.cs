@@ -1758,6 +1758,23 @@ public class TransportTests
     }
 
     [Fact]
+    public async Task TestDisposeForwardsWhatTheConnectionLogsDuringItsDisposal()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TestReceiveLoopWebSocketConnection connection = new();
+        TestTransport transport = new(connection);
+        List<string> messages = [];
+        transport.OnLogMessage.AddObserver(e => messages.Add(e.Message));
+
+        // Started by the test and never adopted by the transport, so the connection is closed by its own disposal.
+        await connection.StartAsync("ws://localhost:5555", testCancellationToken);
+        await transport.DisposeAsync();
+
+        Assert.Contains("Closing WebSocket connection", messages);
+        Assert.Equal(0, connection.OnLogMessage.CurrentObserverCount);
+    }
+
+    [Fact]
     public async Task TestDisconnectWithCanceledTokenLeavesConnectAttemptInProgress()
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
