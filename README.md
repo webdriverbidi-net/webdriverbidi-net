@@ -289,9 +289,10 @@ The second method makes the same call with a `CancellationToken`, which is the
 shape [BIDI004 and BIDI013](docs/articles/advanced/analyzers.md) ask callers to
 write. The difference between the two is what passing a token costs on a round
 trip: the wait for the command's response registers a callback on the caller's
-token rather than none. A linked `CancellationTokenSource` is built only when the
-send or the connection lock has to wait for another operation, with or without a
-token, so the uncontended round trip measured here builds none either way.
+token rather than none. With or without a token, each command also builds a linked
+`CancellationTokenSource`, so that a send the caller gives up on can be canceled.
+The connection lock builds another only when it has to wait for another operation,
+which does not happen in the round trip measured here.
 
 To run the suite yourself:
 

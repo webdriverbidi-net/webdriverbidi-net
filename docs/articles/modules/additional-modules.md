@@ -31,7 +31,7 @@ The [Bluetooth module](bluetooth.md) provides control over the Web Bluetooth API
 
 [!code-csharp[Simulate Bluetooth Device](../../code/modules/AdditionalModulesSamples.cs#SimulateBluetoothDevice)]
 
-**Note**: Bluetooth module support varies by browser and requires specific browser flags to be enabled.
+**Note**: Bluetooth module support is experimental and varies by browser. Where Web Bluetooth is off by default, you must turn it on with a browser flag.
 
 **[View full Bluetooth module documentation →](bluetooth.md)**
 
