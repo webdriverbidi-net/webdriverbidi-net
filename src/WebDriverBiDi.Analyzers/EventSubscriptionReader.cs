@@ -5,6 +5,7 @@
 
 namespace WebDriverBiDi.Analyzers;
 
+using System;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -23,8 +24,9 @@ internal static class EventSubscriptionReader
     /// </summary>
     /// <param name="context">The analysis context.</param>
     /// <param name="invocation">The invocation.</param>
+    /// <param name="readModule">Resolves the expression the event is read from, when it may be a local that holds a module.</param>
     /// <returns>The subscription, or <see langword="null"/> when the invocation is not one.</returns>
-    internal static LocalEventSubscription? ReadLocalSubscription(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax invocation)
+    internal static LocalEventSubscription? ReadLocalSubscription(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax invocation, Func<ExpressionSyntax, ExpressionSyntax>? readModule = null)
     {
         // The call may be made through a conditional access (observable?.AddObserver(...)), so its receiver is
         // read through one.
@@ -55,7 +57,7 @@ internal static class EventSubscriptionReader
             eventExpression = adaptedEvent;
         }
 
-        return IsModuleObservableEvent(context, eventExpression, out string? eventName, out ExpressionSyntax? driverExpression)
+        return IsModuleObservableEvent(context, eventExpression, readModule, out string? eventName, out ExpressionSyntax? driverExpression)
             ? new LocalEventSubscription(invocation, eventName!, methodName, driverExpression!)
             : null;
     }
@@ -112,12 +114,14 @@ internal static class EventSubscriptionReader
     /// </summary>
     /// <param name="context">The analysis context.</param>
     /// <param name="expression">The expression.</param>
+    /// <param name="readModule">Resolves the expression the event is read from, or <see langword="null"/> to take it as written.</param>
     /// <param name="eventName">When this method returns <see langword="true"/>, the event's protocol name.</param>
     /// <param name="driverExpression">When this method returns <see langword="true"/>, the expression the module is read from.</param>
     /// <returns><see langword="true"/> if the expression reads such an event; otherwise <see langword="false"/>.</returns>
     internal static bool IsModuleObservableEvent(
         SyntaxNodeAnalysisContext context,
         ExpressionSyntax expression,
+        Func<ExpressionSyntax, ExpressionSyntax>? readModule,
         out string? eventName,
         out ExpressionSyntax? driverExpression)
     {
@@ -139,6 +143,7 @@ internal static class EventSubscriptionReader
         // decides which of those spellings this body can judge.
         // Either step may be a conditional access: driver?.Log.OnEntryAdded, driver.Log?.OnEntryAdded.
         ExpressionSyntax? moduleAccess = GetReceiver(expression);
+        moduleAccess = moduleAccess is null || readModule is null ? moduleAccess : readModule(moduleAccess);
         ExpressionSyntax? moduleReceiver = moduleAccess is null ? null : GetReceiver(moduleAccess);
         if (moduleAccess is null || moduleReceiver is null)
         {

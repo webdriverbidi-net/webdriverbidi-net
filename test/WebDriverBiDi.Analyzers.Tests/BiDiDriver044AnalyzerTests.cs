@@ -53,6 +53,8 @@ public class BiDiDriver044AnalyzerTests
     [InlineData("await {|#0:driver.Session!.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")!)|}; {|#1:driver.Log.OnEntryAdded.AddObserver(e => { })|};", "AddObserver")]
     [InlineData("while (which > 1) { if (flag) { await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; continue; } {|#1:driver.Log.OnEntryAdded.AddObserver(e => { })|}; }", "AddObserver")]
     [InlineData("while (which > 1) { if (flag) { await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; break; } } {|#1:driver.Log.OnEntryAdded.AddObserver(e => { })|};", "AddObserver")]
+    [InlineData("LogModule log = driver.Log; await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; {|#1:log.OnEntryAdded.AddObserver(e => { })|};", "AddObserver")]
+    [InlineData("LogModule log = other.Log; log.OnEntryAdded.AddObserver(e => { }); await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; {|#1:driver.Log.OnEntryAdded.AddObserver(e => { })|};", "AddObserver")]
     [InlineData("while (which > 1) { while (flag) { await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; break; } {|#1:driver.Log.OnEntryAdded.AddObserver(e => { })|}; }", "AddObserver")]
     public async Task SubscriptionBeforeFirstObserver_ReportsWarning(string statements, string methodName)
     {
@@ -128,6 +130,15 @@ public class BiDiDriver044AnalyzerTests
     [InlineData("await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); Replace(ref driver!); driver.Log.OnEntryAdded.AddObserver(e => { });")]
     [InlineData("await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); ref BiDiDriver alias = ref driver; alias = other; driver.Log.OnEntryAdded.AddObserver(e => { });")]
     [InlineData("await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); driver.Log.OnEntryAdded.ToString();")]
+    [InlineData("LogModule log = driver.Log; log.OnEntryAdded.AddObserver(e => { }); await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("var log = driver!.Log; log?.OnEntryAdded.AddObserver(e => { }); await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("LogModule log = driver.Log; await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); log = other.Log; log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("LogModule log = driver.Log; driver = other; await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("LogModule log = Create().Log; await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("LogModule log = new(driver); await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("LogModule log; log = driver.Log; await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); logField.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); foreach (LogModule log in new[] { driver.Log }) { log.OnEntryAdded.AddObserver(e => { }); }")]
     [InlineData("while (true) { if (flag) { await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); break; } driver.Log.OnEntryAdded.AddObserver(e => { }); flag = true; }")]
     [InlineData("while (true) { switch (which) { case 1: if (flag) { await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); break; } driver.Log.OnEntryAdded.AddObserver(e => { }); break; } }")]
     public async Task OrderNotProvablyWrong_NoDiagnostic(string statements)
@@ -221,6 +232,8 @@ public class BiDiDriver044AnalyzerTests
                     public BiDiDriver field = new BiDiDriver();
 
                     public BiDiDriver Property { get; } = new BiDiDriver();
+
+                    public LogModule logField = new LogModule(new BiDiDriver());
 
                     public static BiDiDriver Create() => new BiDiDriver();
 
