@@ -274,11 +274,17 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             }
             else if (descendant is BinaryExpressionSyntax shortCircuit && AnalyzerSymbolHelpers.IsShortCircuitOperation(shortCircuit))
             {
-                ProcessShortCircuit(shortCircuit, shortCircuit.Left, shortCircuit.Right, null, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
+                IReadOnlyCollection<BinaryExpressionSyntax> operations = AnalyzerSymbolHelpers.GetShortCircuitChain(shortCircuit);
+                ProcessNode(operations.First().Left, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
+                foreach (BinaryExpressionSyntax operation in operations)
+                {
+                    ProcessShortCircuitRightOperand(operation, operation.Left, operation.Right, null, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
+                }
             }
             else if (descendant is AssignmentExpressionSyntax coalesceAssignment && AnalyzerSymbolHelpers.IsShortCircuitOperation(coalesceAssignment))
             {
-                ProcessShortCircuit(coalesceAssignment, coalesceAssignment.Left, coalesceAssignment.Right, coalesceAssignment, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
+                ProcessNode(coalesceAssignment.Left, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
+                ProcessShortCircuitRightOperand(coalesceAssignment, coalesceAssignment.Left, coalesceAssignment.Right, coalesceAssignment, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is VariableDeclarationSyntax declaration)
             {
@@ -505,7 +511,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         }
     }
 
-    private static void ProcessShortCircuit(
+    private static void ProcessShortCircuitRightOperand(
         SyntaxNode operation,
         ExpressionSyntax left,
         ExpressionSyntax right,
@@ -517,11 +523,9 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         Lazy<HashSet<ISymbol?>> escapedVariables,
         StateWalkTracker tracker)
     {
-        // The left operand is always evaluated, and the right one only when the left does not settle the result
-        // (&&, ||) or is null (??, ??=). The right operand is therefore walked as a path that may not run, as the
+        // The left operand is always evaluated, and has been walked before this. The right one is evaluated only when the left does
+        // not settle the result (&&, ||) or is null (??, ??=). The right operand is therefore walked as a path that may not run, as the
         // branch of an if statement without an else is, and a ??= assigns only on that path.
-        ProcessNode(left, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
-
         Dictionary<string, bool> rightStatus = new(driverStartedStatus);
         DriverStartStateWalker.SeedShortCircuitRightOperand(operation, left, rightStatus);
         ProcessNode(right, context, reportDiagnostics, semanticModel, rightStatus, escapedVariables, tracker);

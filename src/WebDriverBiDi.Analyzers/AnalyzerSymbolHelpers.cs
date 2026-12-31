@@ -831,6 +831,25 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Gets the operations of a chain such as <c>a || b || c</c>, which nests in its left operand.
+    /// </summary>
+    /// <param name="operation">The outermost operation.</param>
+    /// <returns>The operations in the order their right operands are evaluated; the first one's left operand comes before them all.</returns>
+    /// <remarks>
+    /// Walking the chain in a loop rather than by recursion keeps a very long one from overflowing the compiler's stack.
+    /// </remarks>
+    internal static IReadOnlyCollection<BinaryExpressionSyntax> GetShortCircuitChain(BinaryExpressionSyntax operation)
+    {
+        Stack<BinaryExpressionSyntax> chain = new();
+        for (BinaryExpressionSyntax? current = operation; current is not null && IsShortCircuitOperation(current); current = current.Left as BinaryExpressionSyntax)
+        {
+            chain.Push(current);
+        }
+
+        return chain;
+    }
+
+    /// <summary>
     /// Gets the body syntax node for a handler expression passed to AddObserver.
     /// Returns the body of an anonymous function, or resolves a method reference to its body.
     /// </summary>
