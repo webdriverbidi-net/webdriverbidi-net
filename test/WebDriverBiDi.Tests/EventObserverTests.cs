@@ -10,6 +10,33 @@ using WebDriverBiDi.TestUtilities;
 public class EventObserverTests
 {
     [Fact]
+    public async Task TestAsynchronousHandlerCountIsPublishedInOrder()
+    {
+        TaskCompletionSource releaseHandlers = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ObservableEventSource<TestEventArgs> eventSource = new("test.event");
+        eventSource.Event.AddObserver(_ => releaseHandlers.Task, ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+        // Published while the first count is still being published, on another thread. That thread either publishes its
+        // count at once, ahead of the first, or waits for the first to be published.
+        Thread secondNotification = new(() => eventSource.NotifyObserversAsync(new TestEventArgs()).GetAwaiter().GetResult());
+        using InterruptingCountListener listener = new(() =>
+        {
+            secondNotification.Start();
+            Assert.True(SpinWait.SpinUntil(() => !secondNotification.IsAlive || secondNotification.ThreadState.HasFlag(ThreadState.WaitSleepJoin), TestTimeouts.SafetyBound));
+        });
+        await eventSource.NotifyObserversAsync(new TestEventArgs());
+        Assert.True(secondNotification.Join(TestTimeouts.SafetyBound));
+
+        IReadOnlyList<int> counts = listener.Counts;
+        releaseHandlers.TrySetResult();
+
+        // The counter is shared, so settle it before another test reads it.
+        Assert.True(SpinWait.SpinUntil(() => listener.Counts.Count == counts.Count + 2, TestTimeouts.SafetyBound));
+        Assert.Equal(2, counts.Count);
+        Assert.Equal(counts[0] + 1, counts[1]);
+    }
+
+    [Fact]
     public async Task TestStopCapturingTasksLeavesAWaitTheTasksThatSatisfyIt()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -2636,5 +2663,42 @@ public class EventObserverTests
             .ConfigureAwait(false);
 
         Assert.True(task.IsFaulted, "The handler task did not transition to Faulted within the timeout.");
+    }
+
+    // Runs an action as the first count is published, before recording that count.
+    private sealed class InterruptingCountListener : System.Diagnostics.Tracing.EventListener
+    {
+        private readonly object countsLock = new();
+        private readonly List<int> counts = [];
+        private Action? interruption;
+
+        public InterruptingCountListener(Action interruption)
+        {
+            this.interruption = interruption;
+            this.EnableEvents(WebDriverBiDiEventSource.RaiseEvent, System.Diagnostics.Tracing.EventLevel.Verbose);
+        }
+
+        public IReadOnlyList<int> Counts
+        {
+            get
+            {
+                lock (this.countsLock)
+                {
+                    return [.. this.counts];
+                }
+            }
+        }
+
+        protected override void OnEventWritten(System.Diagnostics.Tracing.EventWrittenEventArgs eventData)
+        {
+            if (eventData.EventName == "AsyncHandlerTaskCount")
+            {
+                Interlocked.Exchange(ref this.interruption, null)?.Invoke();
+                lock (this.countsLock)
+                {
+                    this.counts.Add((int)eventData.Payload![0]!);
+                }
+            }
+        }
     }
 }
