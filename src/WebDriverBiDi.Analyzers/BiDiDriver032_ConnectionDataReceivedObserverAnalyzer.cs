@@ -109,7 +109,7 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
                 && !IsReassigned(context.Node, connection, semanticModel)
                 && transportCreations.Any(creation => !AreMutuallyExclusive(invocation, creation) && !IsReleasedBefore(invocation, creation)))
             {
-                context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), GetInvokedName(invocation), connectionIdentifier.Identifier.ValueText));
+                context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), AnalyzerSymbolHelpers.GetInvokedMethodName(invocation), connectionIdentifier.Identifier.ValueText));
             }
         }
     }
@@ -159,18 +159,18 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
     /// <returns>The call, or <see langword="null"/> when the event is read for some other purpose.</returns>
     private static InvocationExpressionSyntax? GetObserverAddingInvocation(ExpressionSyntax eventAccess)
     {
-        if (GetCallOn(eventAccess) is not { } invocation || !ObserverAddingMethodNames.Contains(GetInvokedName(invocation)))
+        if (GetCallOn(eventAccess) is not { } invocation || !ObserverAddingMethodNames.Contains(AnalyzerSymbolHelpers.GetInvokedMethodName(invocation)))
         {
             return null;
         }
 
-        if (GetInvokedName(invocation) != "ToObservable")
+        if (AnalyzerSymbolHelpers.GetInvokedMethodName(invocation) != "ToObservable")
         {
             return invocation;
         }
 
         // An observable adds an observer only when something subscribes to it.
-        return GetCallOn(invocation) is { } subscription && GetInvokedName(subscription) == "Subscribe" ? subscription : null;
+        return GetCallOn(invocation) is { } subscription && AnalyzerSymbolHelpers.GetInvokedMethodName(subscription) == "Subscribe" ? subscription : null;
     }
 
     /// <summary>
@@ -256,11 +256,5 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
             && AnalyzerSymbolHelpers.GetInvokedName(release)?.Identifier.ValueText is "Dispose" or "DisposeAsync" or "Unobserve"
             && AnalyzerSymbolHelpers.GetMemberChainRoot(release.Expression, out int memberDepth)?.Identifier.ValueText == handleName
             && memberDepth == 1);
-    }
-
-    private static string GetInvokedName(InvocationExpressionSyntax invocation)
-    {
-        // Every call asked about is made on a receiver, so it names a method.
-        return AnalyzerSymbolHelpers.GetInvokedName(invocation)!.Identifier.ValueText;
     }
 }

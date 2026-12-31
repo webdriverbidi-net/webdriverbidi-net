@@ -2878,4 +2878,45 @@ public class BiDiDriver020AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(testCode, expected);
     }
+
+    [Theory]
+    [InlineData("holder.Callback!();")]
+    [InlineData("(holder.Callback!)();")]
+    [InlineData("holder.GetModule<Action>()();")]
+    [InlineData("holder.Callback!.Invoke();")]
+    public async Task DelegateCalledThroughWrappedMember_StillReports(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        Holder holder = new();
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        {{statements}}
+                        await {|#0:observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(1))|};
+                    }
+
+                    public class Holder
+                    {
+                        public Action Callback { get; set; }
+
+                        public T GetModule<T>() => default;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver020_CaptureSessionNotStartedAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("WaitForCapturedTasksAsync", "observer"));
+    }
 }

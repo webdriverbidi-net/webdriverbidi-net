@@ -132,7 +132,7 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
 
         // owner.AdditionalData.Add("name", value) or owner.AdditionalData?.TryAdd("name", value)
         if (EventSubscriptionReader.GetReceiver(invocation.Expression) is not { } dictionary
-            || !EntryAddingMethodNames.Contains(AnalyzerSymbolHelpers.GetInvokedName(invocation)!.Identifier.ValueText)
+            || !EntryAddingMethodNames.Contains(AnalyzerSymbolHelpers.GetInvokedMethodName(invocation))
             || GetExtensionDataOwnerType(context.SemanticModel, dictionary, attributes) is not { } ownerType
             || context.SemanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method
             || AnalyzerSymbolHelpers.GetArgumentForParameter(invocation, method, "key") is not { } keyArgument)

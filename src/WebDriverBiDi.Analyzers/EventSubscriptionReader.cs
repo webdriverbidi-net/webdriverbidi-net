@@ -34,7 +34,7 @@ internal static class EventSubscriptionReader
         }
 
         // Cheap syntactic pre-filter before the expensive semantic bind.
-        string methodName = AnalyzerSymbolHelpers.GetInvokedName(invocation)!.Identifier.ValueText;
+        string methodName = AnalyzerSymbolHelpers.GetInvokedMethodName(invocation);
         if (methodName is not ("AddObserver" or "AddDataCollector" or "Subscribe")
             || context.SemanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol)
         {
