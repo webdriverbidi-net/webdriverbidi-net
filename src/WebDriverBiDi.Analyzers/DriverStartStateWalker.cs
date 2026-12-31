@@ -360,11 +360,18 @@ internal sealed class DriverStartStateWalker
                     break;
 
                 case BinaryExpressionSyntax shortCircuit when AnalyzerSymbolHelpers.IsShortCircuitOperation(shortCircuit):
-                    this.ProcessShortCircuit(shortCircuit, shortCircuit.Left, shortCircuit.Right, null, driverStartedStatus);
+                    IReadOnlyCollection<BinaryExpressionSyntax> operations = AnalyzerSymbolHelpers.GetShortCircuitChain(shortCircuit);
+                    this.ProcessNode(operations.First().Left, driverStartedStatus);
+                    foreach (BinaryExpressionSyntax operation in operations)
+                    {
+                        this.ProcessShortCircuitRightOperand(operation, operation.Left, operation.Right, null, driverStartedStatus);
+                    }
+
                     break;
 
                 case AssignmentExpressionSyntax coalesceAssignment when AnalyzerSymbolHelpers.IsShortCircuitOperation(coalesceAssignment):
-                    this.ProcessShortCircuit(coalesceAssignment, coalesceAssignment.Left, coalesceAssignment.Right, coalesceAssignment, driverStartedStatus);
+                    this.ProcessNode(coalesceAssignment.Left, driverStartedStatus);
+                    this.ProcessShortCircuitRightOperand(coalesceAssignment, coalesceAssignment.Left, coalesceAssignment.Right, coalesceAssignment, driverStartedStatus);
                     break;
 
                 case AssignmentExpressionSyntax assignment:
@@ -797,13 +804,11 @@ internal sealed class DriverStartStateWalker
         }
     }
 
-    private void ProcessShortCircuit(SyntaxNode operation, ExpressionSyntax left, ExpressionSyntax right, AssignmentExpressionSyntax? coalesceAssignment, Dictionary<string, bool> driverStartedStatus)
+    private void ProcessShortCircuitRightOperand(SyntaxNode operation, ExpressionSyntax left, ExpressionSyntax right, AssignmentExpressionSyntax? coalesceAssignment, Dictionary<string, bool> driverStartedStatus)
     {
-        // The left operand is always evaluated, and the right one only when the left does not settle the result
-        // (&&, ||) or is null (??, ??=). The right operand is therefore walked as a path that may not run, as the
+        // The left operand is always evaluated, and has been walked before this. The right one is evaluated only when the left does
+        // not settle the result (&&, ||) or is null (??, ??=). The right operand is therefore walked as a path that may not run, as the
         // branch of an if statement without an else is, and a ??= assigns only on that path.
-        this.ProcessNode(left, driverStartedStatus);
-
         Dictionary<string, bool> rightStatus = new(driverStartedStatus);
         SeedShortCircuitRightOperand(operation, left, rightStatus);
         this.ProcessNode(right, rightStatus);

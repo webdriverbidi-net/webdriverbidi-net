@@ -489,4 +489,42 @@ public class StateTrackingPathTests
         /// </summary>
         public string Redeclaration => this.Setup.StartsWith(CreateDriver) ? "BiDiDriver driver = Create()" : "EventObserver<EntryAddedEventArgs> observer = CreateObserver(source)";
     }
+
+    /// <summary>
+    /// Tests that a chain of conditions far longer than the stack could hold as nested calls is walked, and in order: what
+    /// its first operand does holds for the code after it.
+    /// </summary>
+    /// <param name="logicalOperator">The operator that joins the conditions.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("||")]
+    [InlineData("&&")]
+    public async Task VeryLongChainOfConditions_IsWalked(string logicalOperator)
+    {
+        string chain = string.Join($" {logicalOperator} ", Enumerable.Range(0, 1500).Select(index => $"count == {index}"));
+        string CreateSource(string first, string last) => $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(string url, int count)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    bool result = {{first}}.IsCompleted {{logicalOperator}} {{chain}};
+                    {{last}};
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(
+            CreateSource("driver.StopAsync()", "await {|#0:driver.Session.StatusAsync()|}"),
+            new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StatusAsync"));
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver002_EventRegistrationAfterStartAnalyzer>(
+            CreateSource("driver.StartAsync(url)", "{|#0:driver.RegisterEvent<string>(\"custom.event\", async e => { })|}"),
+            new DiagnosticResult(BiDiDriver002_EventRegistrationAfterStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("custom.event"));
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(
+            CreateSource("driver.DisposeAsync()", "await {|#0:driver.StartAsync(url)|}"),
+            new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "driver"));
+    }
 }
