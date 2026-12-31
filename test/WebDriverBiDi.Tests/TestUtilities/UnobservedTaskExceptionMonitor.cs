@@ -74,7 +74,8 @@ public sealed class UnobservedTaskExceptionMonitor : IDisposable
     /// Asynchronously forces full, blocking garbage collections, running pending finalizers after each one,
     /// until the given task has been collected or the safety bound elapses.
     /// </summary>
-    /// <param name="task">A weak reference to the task whose fault the test is checking.</param>
+    /// <typeparam name="T">The type of the referenced object.</typeparam>
+    /// <param name="task">A weak reference to the task whose fault the test is checking, or to the only object that holds that task.</param>
     /// <returns>
     /// <see langword="true"/> if the task was collected and its finalization has run, so that
     /// <see cref="Raised"/> has settled; otherwise, <see langword="false"/>.
@@ -93,7 +94,8 @@ public sealed class UnobservedTaskExceptionMonitor : IDisposable
     /// thread. How long that takes depends on the machine, so attempts continue until the task is collected.
     /// </para>
     /// </remarks>
-    public static async Task<bool> CollectAsync(WeakReference<Task> task)
+    public static async Task<bool> CollectAsync<T>(WeakReference<T> task)
+        where T : class
     {
         Stopwatch elapsed = Stopwatch.StartNew();
         while (elapsed.Elapsed < TestTimeouts.SafetyBound)

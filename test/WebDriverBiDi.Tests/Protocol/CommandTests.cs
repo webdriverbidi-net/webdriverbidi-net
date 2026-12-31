@@ -1,5 +1,6 @@
 namespace WebDriverBiDi.Protocol;
 
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using Newtonsoft.Json.Linq;
@@ -511,6 +512,25 @@ public class CommandTests
         Assert.False(command.IsCanceled);
         Assert.True(command.TryGetResult(out CommandResult? result));
         Assert.Equal("done", Assert.IsType<TestCommandResult>(result).Value);
+    }
+
+    [Fact]
+    public async Task TestExceptionOfCommandNobodyWaitsForIsObserved()
+    {
+        using UnobservedTaskExceptionMonitor monitor = new("abandoned command failure");
+
+        WeakReference<Command> weakCommand = FailAbandonedCommand();
+
+        Assert.True(await UnobservedTaskExceptionMonitor.CollectAsync(weakCommand), "The command was not collected, so the check below would prove nothing.");
+        Assert.False(monitor.Raised, monitor.Exception?.ToString());
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference<Command> FailAbandonedCommand()
+        {
+            Command command = new(1, new TestCommandParameters("module.command"));
+            Assert.True(command.SetException(new WebDriverBiDiException("abandoned command failure")));
+            return new WeakReference<Command>(command);
+        }
     }
 
     [Fact]
