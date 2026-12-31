@@ -223,24 +223,33 @@ public class Command
     }
 
     /// <summary>
-    /// Sets the result of the command, completing the underlying task. If the command has
-    /// already been completed, faulted, or canceled, this method is a safe no-op.
+    /// Sets the result of the command, completing the underlying task and reporting whether
+    /// the result took effect.
     /// </summary>
     /// <param name="result">The result of the command.</param>
-    public virtual void SetResult(CommandResult result)
+    /// <returns>
+    /// <see langword="true"/> if this call completed the command; <see langword="false"/> if the
+    /// command had already completed with a result, faulted, or been canceled, in which case the
+    /// existing outcome stands and this call has no effect.
+    /// </returns>
+    public virtual bool SetResult(CommandResult result)
     {
-        this.taskCompletionSource.TrySetResult(result);
+        return this.taskCompletionSource.TrySetResult(result);
     }
 
     /// <summary>
-    /// Faults the command with the specified exception, completing the underlying task.
-    /// If the command has already been completed, faulted, or canceled, this method is
-    /// a safe no-op.
+    /// Faults the command with the specified exception, completing the underlying task and
+    /// reporting whether the exception took effect.
     /// </summary>
     /// <param name="exception">The exception that caused the command to fail.</param>
-    public virtual void SetException(Exception exception)
+    /// <returns>
+    /// <see langword="true"/> if this call faulted the command; <see langword="false"/> if the
+    /// command had already completed with a result, faulted, or been canceled, in which case the
+    /// existing outcome stands and this call has no effect.
+    /// </returns>
+    public virtual bool SetException(Exception exception)
     {
-        this.taskCompletionSource.TrySetException(exception);
+        return this.taskCompletionSource.TrySetException(exception);
     }
 
     /// <summary>

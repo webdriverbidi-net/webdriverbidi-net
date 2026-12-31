@@ -2551,13 +2551,18 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                         await this.LogAsync($"Received result for command '{executedCommand.CommandName}' (command ID: {executedCommand.CommandId})", WebDriverBiDiLogLevel.Debug).ConfigureAwait(false);
                     }
 
-                    WebDriverBiDiEventSource.RaiseEvent.CommandCompleted(this.ConnectionId, this.CurrentSessionId, responseId, executedCommand.CommandName, executedCommand.ElapsedMilliseconds);
-                    executedCommand.SetResult(commandResult);
+                    // A command whose caller gave up first has already reported that as its outcome.
+                    if (executedCommand.SetResult(commandResult))
+                    {
+                        WebDriverBiDiEventSource.RaiseEvent.CommandCompleted(this.ConnectionId, this.CurrentSessionId, responseId, executedCommand.CommandName, executedCommand.ElapsedMilliseconds);
+                    }
                 }
                 catch (Exception ex)
                 {
-                    WebDriverBiDiEventSource.RaiseEvent.CommandError(this.ConnectionId, this.CurrentSessionId, responseId, executedCommand.CommandName, ErrorCode.UnsetErrorCode, "invalid response json", "Command response could not be deserialized");
-                    executedCommand.SetException(new WebDriverBiDiSerializationException(DescribeResponseFailure(packet), ex));
+                    if (executedCommand.SetException(new WebDriverBiDiSerializationException(DescribeResponseFailure(packet), ex)))
+                    {
+                        WebDriverBiDiEventSource.RaiseEvent.CommandError(this.ConnectionId, this.CurrentSessionId, responseId, executedCommand.CommandName, ErrorCode.UnsetErrorCode, "invalid response json", "Command response could not be deserialized");
+                    }
                 }
 
                 return true;
@@ -2589,15 +2594,16 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                 ErrorResult result = errorMessage.GetErrorResponseData();
                 if (errorMessage.CommandId.HasValue && pendingCommands.RemovePendingCommand(errorMessage.CommandId.Value, out Command? executedCommand))
                 {
-                    // Stop timing and log error
                     executedCommand.StopTiming();
-                    WebDriverBiDiEventSource.RaiseEvent.CommandError(this.ConnectionId, this.CurrentSessionId, errorMessage.CommandId.Value, executedCommand.CommandName, result.ErrorCode, result.ErrorType.ToString(), result.ErrorMessage);
                     if (this.IsLogLevelEnabled(WebDriverBiDiLogLevel.Debug))
                     {
                         await this.LogAsync($"Received error response for command '{executedCommand.CommandName}' (command ID: {errorMessage.CommandId.Value})", WebDriverBiDiLogLevel.Debug).ConfigureAwait(false);
                     }
 
-                    executedCommand.SetResult(result);
+                    if (executedCommand.SetResult(result))
+                    {
+                        WebDriverBiDiEventSource.RaiseEvent.CommandError(this.ConnectionId, this.CurrentSessionId, errorMessage.CommandId.Value, executedCommand.CommandName, result.ErrorCode, result.ErrorType.ToString(), result.ErrorMessage);
+                    }
                 }
                 else if (errorMessage.CommandId.HasValue && pendingCommands.TryRemoveCanceledCommand(errorMessage.CommandId.Value, out CanceledCommandInfo? canceledCommand))
                 {
@@ -2628,8 +2634,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             if (packet.TryGetCommandId(out long commandId) && pendingCommands.RemovePendingCommand(commandId, out Command? executedCommand))
             {
                 executedCommand.StopTiming();
-                WebDriverBiDiEventSource.RaiseEvent.CommandError(this.ConnectionId, this.CurrentSessionId, commandId, executedCommand.CommandName, ErrorCode.UnsetErrorCode, "invalid error json", "Error response contained incorrect JSON for a protocol error");
-                executedCommand.SetException(new WebDriverBiDiSerializationException($"Error response for command {commandId} contained incorrect JSON for protocol error (response JSON: {messageString})", ex));
+                if (executedCommand.SetException(new WebDriverBiDiSerializationException($"Error response for command {commandId} contained incorrect JSON for protocol error (response JSON: {messageString})", ex)))
+                {
+                    WebDriverBiDiEventSource.RaiseEvent.CommandError(this.ConnectionId, this.CurrentSessionId, commandId, executedCommand.CommandName, ErrorCode.UnsetErrorCode, "invalid error json", "Error response contained incorrect JSON for a protocol error");
+                }
+
                 return true;
             }
 
