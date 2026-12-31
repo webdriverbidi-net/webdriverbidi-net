@@ -292,12 +292,11 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
                 : current.Parent!.ChildNodes().TakeWhile(sibling => sibling != current));
         }
 
-        SyntaxNode member = statement.Ancestors().First(ancestor => ancestor is (MemberDeclarationSyntax and not GlobalStatementSyntax) or CompilationUnitSyntax);
         bool isName = operand is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax };
         return (!isName && earlier.Any(Acts))
             || WritesNameIn(earlier, [operand])
             || WritesNameIn([operand], earlier)
-            || new StatementMoveGuard(semanticModel, member, null).ChangesProgram([operand], earlier);
+            || new StatementMoveGuard(semanticModel, CodeFixHelpers.GetEnclosingMember(statement), null).ChangesProgram([operand], earlier);
     }
 
     private static bool Acts(SyntaxNode node)

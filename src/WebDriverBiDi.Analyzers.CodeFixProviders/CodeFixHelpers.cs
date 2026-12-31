@@ -227,7 +227,7 @@ internal static class CodeFixHelpers
         });
 
         // Rewriting the handler's returns would rewrite only the configuration that is compiled now.
-        if (convertToAsync && lambda.DescendantTokens().Any(FollowsConditionalDirective))
+        if (convertToAsync && (lambda.DescendantTokens().Any(FollowsConditionalDirective) || ChangesWhatReturningDoes(lambda, invocation, semanticModel)))
         {
             return;
         }
@@ -257,6 +257,65 @@ internal static class CodeFixHelpers
                 createChangedDocument: _ => Task.FromResult(fixedDocument),
                 equivalenceKey: title),
             diagnostic);
+    }
+
+    /// <summary>
+    /// Determines whether awaiting the tasks a handler returns does something other than returning them: its own
+    /// <c>catch</c> clauses begin to handle their failures, or a result that may be read from a captured task is lost.
+    /// </summary>
+    /// <param name="handler">The handler.</param>
+    /// <param name="registration">The <c>AddObserver</c> invocation the handler is passed to.</param>
+    /// <param name="semanticModel">The semantic model for the document.</param>
+    /// <returns><see langword="true"/> if the handler would behave differently; otherwise <see langword="false"/>.</returns>
+    private static bool ChangesWhatReturningDoes(AnonymousFunctionExpressionSyntax handler, InvocationExpressionSyntax registration, SemanticModel semanticModel)
+    {
+        List<ExpressionSyntax> returnedTasks = (handler.ExpressionBody is { } expressionBody
+            ? [expressionBody]
+            : handler.Block!.DescendantNodes(node => node is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
+                .OfType<ReturnStatementSyntax>()
+                .Select(returnStatement => returnStatement.Expression!))
+            .Where(expression => !IsCompletedTask(expression))
+            .ToList();
+        bool isCaught = returnedTasks.Any(task => task.Ancestors()
+            .TakeWhile(ancestor => ancestor != handler)
+            .Any(ancestor => ancestor is BlockSyntax { Parent: TryStatementSyntax { Catches.Count: > 0 } tryStatement } && tryStatement.Block == ancestor));
+
+        // Task<T> itself, or where the expression may choose one: flag ? driver.Session.StatusAsync() : Task.CompletedTask.
+        return isCaught
+            || (returnedTasks.SelectMany(task => task.DescendantNodesAndSelf(node => node is ParenthesizedExpressionSyntax or ConditionalExpressionSyntax or SwitchExpressionSyntax or SwitchExpressionArmSyntax or BinaryExpressionSyntax or CastExpressionSyntax))
+                    .Any(node => semanticModel.GetTypeInfo(node).Type is INamedTypeSymbol { Name: "Task", IsGenericType: true })
+                && MayReadCapturedTasks(registration));
+    }
+
+    private static bool MayReadCapturedTasks(InvocationExpressionSyntax registration)
+    {
+        SyntaxNode handle = registration;
+        while (handle.Parent is ParenthesizedExpressionSyntax or ConditionalAccessExpressionSyntax or PostfixUnaryExpressionSyntax)
+        {
+            handle = handle.Parent;
+        }
+
+        // A handle that leaves the member may be read anywhere.
+        return handle.Parent switch
+        {
+            ExpressionStatementSyntax or AssignmentExpressionSyntax { Left: IdentifierNameSyntax { Identifier.ValueText: "_" } } => false,
+            EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent.Parent: StatementSyntax } local } => GetEnclosingMember(local)
+                .DescendantNodes()
+                .OfType<IdentifierNameSyntax>()
+                .Any(name => name.Identifier.ValueText == local.Identifier.ValueText
+                    && (name.Parent is not (MemberAccessExpressionSyntax or ConditionalAccessExpressionSyntax) || name.Parent.ToString().Contains("Captur"))),
+            _ => true,
+        };
+    }
+
+    /// <summary>
+    /// Gets the member a node is written in: a method or a property, say, or for a top-level statement the whole file.
+    /// </summary>
+    /// <param name="node">The node.</param>
+    /// <returns>The member.</returns>
+    internal static SyntaxNode GetEnclosingMember(SyntaxNode node)
+    {
+        return node.Ancestors().First(ancestor => ancestor is (MemberDeclarationSyntax and not GlobalStatementSyntax) or CompilationUnitSyntax);
     }
 
     /// <summary>

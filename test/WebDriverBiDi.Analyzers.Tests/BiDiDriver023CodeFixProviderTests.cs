@@ -511,4 +511,55 @@ public class BiDiDriver023CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer, BiDiDriver023_ModuleCommandInEventHandlerCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a handler is made asynchronous only where awaiting what it returned does the same: its own
+    /// <c>catch</c> did not see the failure of a returned task, and a captured task held the command's result.
+    /// </summary>
+    /// <param name="statements">The statements that register the handler.</param>
+    /// <param name="isOffered">Whether the fix is offered.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { try { return driver.Session.EndAsync(); } catch (Exception) { return Task.CompletedTask; } });", false)]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { try { if (flag) { return driver.Session.EndAsync(); } } catch (Exception) { } return Task.CompletedTask; });", false)]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { try { return Task.CompletedTask; } catch (Exception) { return driver.Session.EndAsync(); } });", true)]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { try { return driver.Session.EndAsync(); } finally { Console.WriteLine(); } });", true)]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { try { Console.WriteLine(); } catch (Exception) { } return driver.Session.EndAsync(); });", true)]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => driver.Session.StatusAsync());", true)]
+    [InlineData("_ = driver.Log.OnEntryAdded.AddObserver(e => driver.Session.StatusAsync());", true)]
+    [InlineData("var observer = driver.Log.OnEntryAdded.AddObserver(e => driver.Session.StatusAsync()); observer.Dispose();", true)]
+    [InlineData("var observer = driver.Log.OnEntryAdded.AddObserver(e => driver.Session.StatusAsync()); observer?.Dispose();", true)]
+    [InlineData("using var observer = (driver.Log.OnEntryAdded.AddObserver(e => driver.Session.StatusAsync()))!;", true)]
+    [InlineData("using (var observer = driver?.Log.OnEntryAdded.AddObserver(e => driver.Session.StatusAsync())) { }", true)]
+    [InlineData("var observer = driver.Log.OnEntryAdded.AddObserver(e => driver.Session.StatusAsync()); observer.StartCapturingTasks();", false)]
+    [InlineData("var observer = driver.Log.OnEntryAdded.AddObserver(e => { return driver.Session.StatusAsync(); }); observer.StartCapturingTasks();", false)]
+    [InlineData("var observer = driver.Log.OnEntryAdded.AddObserver(e => flag ? driver.Session.StatusAsync() : Task.CompletedTask); observer?.StartCapturingTasks();", false)]
+    [InlineData("var observer = driver.Log.OnEntryAdded.AddObserver(e => driver.Session.StatusAsync()); Keep(observer);", false)]
+    [InlineData("this.kept = driver.Log.OnEntryAdded.AddObserver(e => driver.Session.StatusAsync());", false)]
+    [InlineData("var observer = driver.Log.OnEntryAdded.AddObserver(e => { _ = driver.Session.StatusAsync(); return Task.Delay(1); }); observer.StartCapturingTasks();", true)]
+    public async Task HandlerIsMadeAsynchronous_OnlyWhereReturningAndAwaitingDoTheSame(string statements, bool isOffered)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            public class TestClass
+            {
+                private EventObserver<EntryAddedEventArgs> kept;
+
+                public void TestMethod(BiDiDriver driver, bool flag)
+                {
+                    {{statements}}
+                }
+
+                private static void Keep(EventObserver<EntryAddedEventArgs> observer) { }
+            }
+            """;
+
+        AnalyzerTestHelpers.CodeActionsResult result = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer, BiDiDriver023_ModuleCommandInEventHandlerCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        Assert.Equal(isOffered ? 1 : 0, result.Actions.Count);
+    }
 }
