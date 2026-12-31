@@ -753,7 +753,7 @@ internal static class CodeFixHelpers
 
         SemanticModel semanticModel = (await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
         StatementSyntax registrationStatement = registrationInvocation.FirstAncestorOrSelf<StatementSyntax>()!;
-        List<StatementSyntax>? statementsToMove = CollectStatementsToMove(semanticModel, registrationStatement, startAsyncStatement, driverVariableName);
+        List<StatementSyntax>? statementsToMove = CollectStatementsToMove(semanticModel, method, registrationStatement, startAsyncStatement, driverVariableName);
         if (statementsToMove is null)
         {
             return;
@@ -767,7 +767,7 @@ internal static class CodeFixHelpers
             diagnostic);
     }
 
-    private static List<StatementSyntax>? CollectStatementsToMove(SemanticModel semanticModel, StatementSyntax registrationStatement, StatementSyntax startAsyncStatement, string driverVariableName)
+    private static List<StatementSyntax>? CollectStatementsToMove(SemanticModel semanticModel, MethodDeclarationSyntax method, StatementSyntax registrationStatement, StatementSyntax startAsyncStatement, string driverVariableName)
     {
         // The fix rearranges the statements of a single block, so it is offered only when the
         // registration is a statement of the very block that holds the start. Anything nested inside an
@@ -841,6 +841,7 @@ internal static class CodeFixHelpers
             || GetReferencedNames(statement).Any(name => writtenNames.Contains(name.ValueText))
             || statement.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => referencedNames.Contains(name.Identifier.ValueText)
                 && MayChangeObject(semanticModel, name, driverVariableName)))
+            || new StatementMoveGuard(semanticModel, method, driverVariableName).ChangesProgram(statementsToMove, statementsLeft)
             ? null
             : statementsToMove;
     }
@@ -919,11 +920,12 @@ internal static class CodeFixHelpers
 
     private static bool IsWritten(IdentifierNameSyntax identifier)
     {
-        // A target of a deconstruction, (first, second) = ..., is written as the tuple around it is.
+        // A member is written as the access that names it is, this.first = ..., and a target of a deconstruction,
+        // (first, second) = ..., as the tuple around it is. Either may be in parentheses.
         SyntaxNode target = identifier;
-        while (target.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax tuple })
+        while (GetWrittenAs(target) is { } outer)
         {
-            target = tuple;
+            target = outer;
         }
 
         return target.Parent switch
@@ -935,6 +937,17 @@ internal static class CodeFixHelpers
                 or SyntaxKind.PostIncrementExpression
                 or SyntaxKind.PostDecrementExpression,
             _ => false,
+        };
+    }
+
+    private static SyntaxNode? GetWrittenAs(SyntaxNode target)
+    {
+        return target.Parent switch
+        {
+            MemberAccessExpressionSyntax memberAccess when memberAccess.Name == target => memberAccess,
+            ParenthesizedExpressionSyntax parenthesized => parenthesized,
+            ArgumentSyntax { Parent: TupleExpressionSyntax tuple } => tuple,
+            _ => null,
         };
     }
 

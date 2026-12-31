@@ -230,6 +230,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
 
         return DeclaredLocalsRemainUsable(method, commandStatement, startAsyncStatement, destinationBlock)
             && !SharesVariableWrittenBeforeStart(semanticModel, commandStatement, startAsyncStatement, driverVariableName)
+            && !new StatementMoveGuard(semanticModel, method, driverVariableName).ChangesProgram([commandStatement], GetPassedOverStatements(commandStatement, startAsyncStatement))
             ? startAsyncStatement
             : null;
     }
@@ -262,6 +263,26 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Gets the statements the command would be moved past.
+    /// </summary>
+    /// <param name="commandStatement">The statement that would be moved.</param>
+    /// <param name="startAsyncStatement">The statement the command would be moved after, in the command's block or one nested in it.</param>
+    /// <returns>The statements, and what stands before them in the headers of the statements that hold the start.</returns>
+    private static List<SyntaxNode> GetPassedOverStatements(StatementSyntax commandStatement, StatementSyntax startAsyncStatement)
+    {
+        List<SyntaxNode> passedOver = new() { startAsyncStatement };
+        SyntaxNode current = startAsyncStatement;
+        while (current.Parent != commandStatement.Parent)
+        {
+            passedOver.AddRange(current.Parent!.ChildNodes().TakeWhile(sibling => sibling != current));
+            current = current.Parent;
+        }
+
+        passedOver.AddRange(current.Parent!.ChildNodes().Where(sibling => sibling.SpanStart > commandStatement.SpanStart && sibling.SpanStart < current.SpanStart));
+        return passedOver;
     }
 
     /// <summary>
