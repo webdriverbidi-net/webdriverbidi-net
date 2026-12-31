@@ -674,7 +674,7 @@ public abstract class Connection : IAsyncDisposable
                 {
                     // The disposal has already been recorded above, so the public StopAsync, which
                     // does nothing on a disposed connection, cannot be used here.
-                    await this.CloseConnectionAsync(this.connectionCancellationTokenSource, CancellationToken.None).ConfigureAwait(false);
+                    await this.CloseConnectionAsync(this.GetSessionTokenSource(), CancellationToken.None).ConfigureAwait(false);
                 }
                 else
                 {
@@ -1388,7 +1388,16 @@ public abstract class Connection : IAsyncDisposable
     /// </summary>
     private void CancelConnection()
     {
-        this.connectionCancellationTokenSource.Cancel();
+        this.GetSessionTokenSource().Cancel();
+    }
+
+    // Read under the lock a start replaces it under, so that a disposal cancels the start it raced with.
+    private CancellationTokenSource GetSessionTokenSource()
+    {
+        lock (this.startLock)
+        {
+            return this.connectionCancellationTokenSource;
+        }
     }
 
     /// <summary>
