@@ -205,6 +205,12 @@ public class BiDiDriver032AnalyzerTests
     [InlineData("try { Run(); } catch (InvalidOperationException) { connection.OnDataReceived.AddObserver(e => { }); } catch (Exception) { Transport transport = new(connection); }")]
     [InlineData("connection.OnDataReceived.AddObserver(e => { }); connection = new WebSocketConnection(); Transport transport = new(connection);")]
     [InlineData("while (true) { if (flag) { Transport transport = new(connection); break; } connection.OnDataReceived.AddObserver(e => { }); flag = true; }")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer; observer = connection.OnDataReceived.AddObserver(e => { }); observer.Dispose(); Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer; if (flag) { observer = connection.OnDataReceived.AddObserver(e => { }); observer.Unobserve(); } Transport transport = new(connection);")]
+    [InlineData("connection.OnDataReceived.AddObserver(e => { }).Dispose(); Transport transport = new(connection);")]
+    [InlineData("(connection.OnDataReceived.AddObserver(e => { }))!.Dispose(); Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { }); connection.OnDataReceived.RemoveObserver(observer.Id); Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer; observer = connection.OnDataReceived.AddObserver(e => { }); connection.OnDataReceived.RemoveObserver(observer!.Id); Transport transport = new(connection);")]
     [InlineData("using (System.IO.MemoryStream scope = new()) { EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { }); observer.Dispose(); } Transport transport = new(connection);")]
     public async Task ObserverTheTransportCannotMeet_ReportsNothing(string statements)
     {
@@ -219,6 +225,12 @@ public class BiDiDriver032AnalyzerTests
     /// <param name="statements">The statements, with the reported call marked.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Theory]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer; EventObserver<ConnectionDataReceivedEventArgs> other = new WebSocketConnection().OnDataReceived.AddObserver(e => { }); observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; other.Dispose(); Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; connection.OnDataReceived.RemoveObserver(\"other\"); Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; connection.OnDataReceived.{|CS7036:RemoveObserver|}(); Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; connection.OnDataReceived.RemoveObserver(connection.OnDataReceived.EventName); Transport transport = new(connection);")]
+    [InlineData("string text = {|#0:connection.OnDataReceived.AddObserver(e => { })|}.ToString()!; Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; Action later = () => observer.Dispose(); Transport transport = new(connection);")]
     [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; Transport transport = new(connection); observer.Dispose();")]
     [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; observer.ToString(); Transport transport = new(connection);")]
     [InlineData("if (flag) { {|#0:connection.OnDataReceived.AddObserver(e => { })|}; } Transport transport = new(connection);")]
