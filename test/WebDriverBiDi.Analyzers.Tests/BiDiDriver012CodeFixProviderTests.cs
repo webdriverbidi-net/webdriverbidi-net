@@ -1874,4 +1874,69 @@ public class BiDiDriver012CodeFixProviderTests
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
         Assert.EndsWith(expected, string.Join(" ", fixedText.Split((char[]?)null, System.StringSplitOptions.RemoveEmptyEntries)));
     }
+
+    /// <summary>
+    /// Tests that the fix is offered ahead of a returned expression only where the expression cannot use the driver.
+    /// </summary>
+    /// <param name="expression">The returned expression.</param>
+    /// <param name="isOffered">Whether the fix is offered.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("page.Title", false)]
+    [InlineData("page[0]", false)]
+    [InlineData("new Snapshot(page)", false)]
+    [InlineData("page.Name", true)]
+    [InlineData("page.Count", true)]
+    [InlineData("text[0]", true)]
+    [InlineData("new Exception(text)", true)]
+    [InlineData("new Plain()", true)]
+    public async Task ReturnedExpressionThatMayUseTheDriver_OffersNoCodeFix(string expression, bool isOffered)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class Page
+            {
+                private readonly BiDiDriver driver;
+
+                public int Count;
+
+                public Page(BiDiDriver driver) => this.driver = driver;
+
+                public string Name { get; } = "page";
+
+                public string Title => this.driver.Session.ToString();
+
+                public string this[int index] => this.driver.Session.ToString();
+            }
+
+            public class Snapshot
+            {
+                public Snapshot(Page page) => this.Title = page.Title;
+
+                public string Title { get; }
+            }
+
+            public class Plain
+            {
+            }
+
+            public class TestClass
+            {
+                public async Task<object> TestMethod(string text)
+                {
+                    await using BiDiDriver driver = new BiDiDriver();
+                    await driver.StartAsync(text);
+                    Page page = new Page(driver);
+                    return {{expression}};
+                }
+            }
+            """;
+
+        AnalyzerTestHelpers.CodeActionsResult result = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        Assert.Equal(isOffered ? 1 : 0, result.Actions.Count);
+    }
 }

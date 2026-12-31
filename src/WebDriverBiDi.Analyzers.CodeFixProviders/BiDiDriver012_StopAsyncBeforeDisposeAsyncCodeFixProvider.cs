@@ -258,7 +258,8 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
     /// both runs and preserves the result, so no fix is offered and the diagnostic is left for the
     /// author to resolve. The driver may also be reached without being named, through a module or a
     /// wrapper held in another variable (<c>return await page.GetTitleAsync();</c>), so an expression
-    /// that calls or awaits anything is treated the same way.
+    /// that calls or awaits anything, or runs a property, an indexer or a constructor of the project, is treated the
+    /// same way.
     /// </remarks>
     private static bool CanInsertStopAsyncIntoScope(SemanticModel semanticModel, SyntaxNode reportedNode, ExpressionSyntax receiver)
     {
@@ -294,7 +295,17 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
         string driverName = receiver.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Last().Identifier.ValueText;
         return exitExpression is null
             || !exitExpression.DescendantNodesAndSelf().Any(node => node is InvocationExpressionSyntax or AwaitExpressionSyntax
-                || (node is IdentifierNameSyntax identifier && identifier.Identifier.ValueText == driverName));
+                || (node is IdentifierNameSyntax identifier && identifier.Identifier.ValueText == driverName)
+                || RunsCodeOfTheProject(semanticModel, node));
+    }
+
+    // A property, an indexer or a constructor the project declares may use the driver: return page.Title;
+    private static bool RunsCodeOfTheProject(SemanticModel semanticModel, SyntaxNode node)
+    {
+        return node is IdentifierNameSyntax or ElementAccessExpressionSyntax or BaseObjectCreationExpressionSyntax
+            && semanticModel.GetSymbolInfo(node).Symbol is { DeclaringSyntaxReferences.IsEmpty: false } symbol
+            && (symbol is IMethodSymbol
+                || (symbol is IPropertySymbol property && !property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property))));
     }
 
     /// <summary>

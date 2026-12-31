@@ -461,6 +461,7 @@ public class BiDiDriver006CodeFixProviderTests
     [Theory]
     [InlineData("return second;", 0)]
     [InlineData("this.kept = second; return null;", 0)]
+    [InlineData("second.Dispose(); return null;", 0)]
     [InlineData("return null;", 2)]
     public async Task CodeFix_DeclarationOfSeveralVariables_OfferedOnlyWhenAllAreReported(string use, int actionCount)
     {
@@ -483,5 +484,77 @@ public class BiDiDriver006CodeFixProviderTests
         (IReadOnlyList<CodeAction> actions, Document _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver006_ObserverDisposalAnalyzer, BiDiDriver006_ObserverDisposalCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
 
         Assert.Equal(actionCount, actions.Count);
+    }
+
+    /// <summary>
+    /// Tests that the fix is offered only where nothing that outlives the scope of the handle may still use it.
+    /// </summary>
+    /// <param name="statements">The statements after the declaration of the handle.</param>
+    /// <param name="isOffered">Whether the fix is offered.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("return observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.Zero);", false)]
+    [InlineData("return flag ? (observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.Zero)) : null;", false)]
+    [InlineData("Task wait = observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.Zero).WaitAsync(TimeSpan.Zero); return wait;", false)]
+    [InlineData("this.pending = observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.Zero); return null;", false)]
+    [InlineData("this.Pending = observer?.WaitForCapturedTasksCompleteAsync(1, TimeSpan.Zero); return null;", false)]
+    [InlineData("this.all.Add(observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.Zero)); return null;", false)]
+    [InlineData("Task[] waits = { observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.Zero) }; return null;", false)]
+    [InlineData("Func<Task> wait = () => observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.Zero); return wait();", false)]
+    [InlineData("async Task WaitAsync() { await Task.Yield(); observer.StopCapturingTasks(); } return WaitAsync();", false)]
+    [InlineData("Task wait; wait = observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.Zero); return null;", true)]
+    [InlineData("observer.StartCapturingTasks(); return null;", true)]
+    [InlineData("return observer.IsCapturing;", true)]
+    [InlineData("return observer.ToString();", true)]
+    [InlineData("return Task.FromResult(observer.IsCapturing);", true)]
+    [InlineData("Console.WriteLine(observer.GetType()); return null;", true)]
+    [InlineData("this.all.Add(null); observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.Zero); return null;", true)]
+    public async Task HandleThatMayBeUsedAfterItsScope_OffersNoCodeFix(string statements, bool isOffered)
+    {
+        string source = CreateScopeSource("object TestMethod(BiDiDriver driver, bool flag)", statements);
+        AnalyzerTestHelpers.CodeActionsResult result = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver006_ObserverDisposalAnalyzer, BiDiDriver006_ObserverDisposalCodeFixProvider>(source, referenceWebDriverBiDi: true);
+        Assert.Equal(isOffered ? 1 : 0, result.Actions.Count);
+    }
+
+    /// <summary>
+    /// Tests that the fix is offered where the work that uses the handle is awaited in its scope.
+    /// </summary>
+    /// <param name="statements">The statements after the declaration of the handle.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.Zero);")]
+    [InlineData("return await observer.WaitForCapturedTasksAsync(1, TimeSpan.Zero);")]
+    [InlineData("await Task.WhenAll(observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.Zero), Task.Delay(1));")]
+    [InlineData("Task wait = observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.Zero); await wait;")]
+    public async Task HandleUsedByAwaitedWork_OffersTheFix(string statements)
+    {
+        string source = CreateScopeSource("async Task<object> TestMethod(BiDiDriver driver, bool flag)", statements + " return null;");
+        AnalyzerTestHelpers.CodeActionsResult result = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver006_ObserverDisposalAnalyzer, BiDiDriver006_ObserverDisposalCodeFixProvider>(source, referenceWebDriverBiDi: true);
+        Assert.Single(result.Actions);
+    }
+
+    private static string CreateScopeSource(string signature, string statements)
+    {
+        return $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            public class TestClass
+            {
+                private readonly List<Task> all = new List<Task>();
+                private Task pending;
+
+                private Task Pending { get; set; }
+
+                public {{signature}}
+                {
+                    EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                    {{statements}}
+                }
+            }
+            """;
     }
 }

@@ -143,7 +143,62 @@ public class BiDiDriver006_ObserverDisposalCodeFixProvider : CodeFixProvider
             }
         }
 
-        return true;
+        return !declaredVariables.Any(variable => IsUsedAfterItsScope(variable, scope, semanticModel, cancellationToken));
+    }
+
+    /// <summary>
+    /// Determines whether something that outlives a variable's scope may still use the object it holds, which a
+    /// <c>using</c> declaration would have disposed by then: a nested function, or an unfinished task or a view of the
+    /// object that is returned, stored or handed on.
+    /// </summary>
+    /// <param name="variable">The variable.</param>
+    /// <param name="scope">The code to search.</param>
+    /// <param name="semanticModel">The semantic model for the document.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns><see langword="true"/> if the object may be used after the scope ends; otherwise, <see langword="false"/>.</returns>
+    private static bool IsUsedAfterItsScope(ISymbol variable, SyntaxNode scope, SemanticModel semanticModel, CancellationToken cancellationToken)
+    {
+        SyntaxNode? GetFunction(SyntaxNode node) => node.Ancestors().FirstOrDefault(ancestor => ancestor is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax);
+
+        SyntaxNode? declaringFunction = GetFunction(variable.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken));
+        return scope.DescendantNodes()
+            .OfType<IdentifierNameSyntax>()
+            .Where(name => name.Identifier.ValueText == variable.Name && SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(name, cancellationToken).Symbol, variable))
+            .Any(name => GetFunction(name) != declaringFunction || Outlives(name));
+
+        bool Outlives(IdentifierNameSyntax name)
+        {
+            // What the code obtains from the object: observer.WaitForCapturedTasksAsync(1, timeout).ConfigureAwait(false).
+            ExpressionSyntax value = name;
+            while (value.Parent is MemberAccessExpressionSyntax or InvocationExpressionSyntax or ConditionalAccessExpressionSyntax or ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax)
+            {
+                value = (ExpressionSyntax)value.Parent;
+            }
+
+            // A value of its own does not depend on the object, and neither does what awaiting it gave.
+            if (semanticModel.GetTypeInfo(value, cancellationToken).Type is not { SpecialType: SpecialType.None, IsReferenceType: true } type)
+            {
+                return false;
+            }
+
+            StatementSyntax statement = value.FirstAncestorOrSelf<StatementSyntax>()!;
+            foreach (SyntaxNode ancestor in value.Ancestors().TakeWhile(ancestor => ancestor != statement))
+            {
+                switch (ancestor)
+                {
+                    case AwaitExpressionSyntax:
+                        return false;
+                    case ArgumentSyntax or CollectionElementSyntax or InitializerExpressionSyntax when type.Name == "Task":
+                        return !ancestor.Ancestors().TakeWhile(outer => outer != statement).Any(outer => outer is AwaitExpressionSyntax);
+                    case AssignmentExpressionSyntax assignment:
+                        return semanticModel.GetSymbolInfo(assignment.Left, cancellationToken).Symbol is IFieldSymbol or IPropertySymbol;
+                    case VariableDeclaratorSyntax local:
+                        return IsUsedAfterItsScope(semanticModel.GetDeclaredSymbol(local, cancellationToken)!, scope, semanticModel, cancellationToken);
+                }
+            }
+
+            return statement is ReturnStatementSyntax;
+        }
     }
 
     private static Document AddUsingDeclaration(Document document, SyntaxNode root, LocalDeclarationStatementSyntax declaration)
