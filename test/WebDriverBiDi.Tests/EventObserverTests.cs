@@ -10,6 +10,65 @@ using WebDriverBiDi.TestUtilities;
 public class EventObserverTests
 {
     [Fact]
+    public async Task TestStopCapturingTasksLeavesAWaitTheTasksThatSatisfyIt()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ObservableEventSource<TestEventArgs> eventSource = new("test.event");
+        eventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reported.TrySetResult(errorInfo);
+            return Task.CompletedTask;
+        });
+        int invocationCount = 0;
+        EventObserver<TestEventArgs> observer = eventSource.Event.AddObserver(
+            _ => Interlocked.Increment(ref invocationCount) == 1 ? Task.CompletedTask : Task.FromException(new InvalidOperationException("second failure")),
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+        Task<Task[]> waitTask = observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, cancellationToken);
+
+        // The first event satisfies the wait, whether or not the wait has yet resumed when the capture is stopped.
+        await eventSource.NotifyObserversAsync(new TestEventArgs());
+        await eventSource.NotifyObserversAsync(new TestEventArgs());
+        observer.StopCapturingTasks();
+
+        Assert.Same(Task.CompletedTask, Assert.Single(await waitTask));
+
+        // The other task reached no caller, so its failure is reported.
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        Assert.Equal("second failure", errorInfo.Exception.Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestInvocationIsNotCapturedByASessionStartedWhileItRuns(bool isEarlierSessionActive)
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource handlerEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ObservableEventSource<TestEventArgs> eventSource = new("test.event");
+        EventObserver<TestEventArgs> observer = eventSource.Event.AddObserver(async _ =>
+        {
+            handlerEntered.TrySetResult();
+            await releaseHandler.Task;
+        });
+        if (isEarlierSessionActive)
+        {
+            observer.StartCapturingTasks();
+        }
+
+        Task notifyTask = eventSource.NotifyObserversAsync(new TestEventArgs());
+        await handlerEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        observer.StopCapturingTasks();
+        observer.StartCapturingTasks();
+        releaseHandler.TrySetResult();
+        await notifyTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+
+        Assert.Empty(observer.GetCapturedTasks());
+    }
+
+    [Fact]
     public async Task TestFailureOfTaskCapturedInASuppressedFlowIsReported()
     {
         TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
