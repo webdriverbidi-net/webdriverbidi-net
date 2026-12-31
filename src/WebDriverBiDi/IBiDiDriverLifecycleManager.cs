@@ -38,6 +38,11 @@ public interface IBiDiDriverLifecycleManager : IAsyncDisposable
     /// </summary>
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <remarks>
+    /// Do not await this method, or disposal, in an event handler that runs synchronously. Stopping waits for the handlers
+    /// of the messages already received, so such a handler would wait for itself until
+    /// <see cref="Protocol.ITransportConfiguration.ShutdownTimeout"/> elapses. Signal the code that owns the driver instead.
+    /// </remarks>
     /// <exception cref="AggregateException">Thrown when errors were collected during the session under <see cref="Protocol.TransportErrorBehavior.Collect"/>.</exception>
     /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the transport's connection is not obtained within <see cref="Protocol.ITransportConfiguration.ConnectionLockTimeout"/>.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>

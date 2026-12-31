@@ -198,6 +198,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     // TransportState.Disconnected, matching the field's default.
     private int transportStateValue = (int)TransportState.Disconnected;
     private int isDisposedFlag = 0;
+    private long disposalTimestamp = ElapsedTimeUtilities.TimestampNotSet;
+    private Task<bool>? disposalLockWait;
     private int collectedErrorsReportedFlag = 0;
 
     private TimeSpan shutdownTimeout = TimeSpan.FromSeconds(10);
@@ -1064,6 +1066,79 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
+    /// Refuses further use of the connection, and waits, bounded by <see cref="ShutdownTimeout"/>, for the operation
+    /// that holds it to finish. The waits of the disposal that follows are measured from the first call.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> if the session can be ended by an ordinary disconnect; <see langword="false"/> if a
+    /// disconnect would wait for an operation that has not finished.
+    /// </returns>
+    /// <remarks>
+    /// <see cref="BiDiDriver"/> calls this before it stops, so that its disposal is bounded as this transport's is.
+    /// </remarks>
+    internal async Task<bool> BeginDisposalAsync()
+    {
+        if (Volatile.Read(ref this.disposalLockWait) is Task<bool> finishedLockWait)
+        {
+            return await finishedLockWait.ConfigureAwait(false);
+        }
+
+        // The wait here and the wait for message processing share one shutdown budget.
+        Interlocked.CompareExchange(ref this.disposalTimestamp, this.TimeProvider.GetTimestamp(), ElapsedTimeUtilities.TimestampNotSet);
+
+        // Ends an attempt to connect, which would otherwise hold the lock for as long as the remote end is silent.
+        this.disposalStartedTokenSource.Cancel();
+
+        // The request is never withdrawn, as nothing may be sent from here on.
+        _ = this.RequestDisconnect(out bool isSendInProgress);
+        if (isSendInProgress)
+        {
+            await this.InterruptSendAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+
+        // An operation that holds the connection lock -- a connect attempt, a disconnect, or the
+        // teardown after a connection loss -- is actively using the connection, and each publishes
+        // its outcome in State only as it goes. Tearing the connection down under it would race that
+        // operation: a disconnect or loss teardown would still be closing the connection while it
+        // was disposed, and a connect attempt could publish Connected over a disposed transport.
+        // Serialize with whichever operation holds the lock by acquiring and releasing the lock,
+        // which cannot succeed until that operation has finished; then tear down whichever state
+        // resulted. An operation that has not yet acquired the lock cannot run afterwards: the
+        // transport is already marked disposed, which ConnectAsync checks once it holds the lock,
+        // and a disconnect finds nothing left to do. The wait is bounded by ShutdownTimeout so a
+        // pathological disposal from code the lock holder itself invoked (such as a synchronous
+        // log observer) degrades to a logged, time-bounded wait rather than a deadlock; on timeout,
+        // disposal proceeds without the serialization, and must not wait for the lock again. That is
+        // safe because only one caller can end the connected state, and because the lock itself is
+        // never disposed (see below). The wait goes through AcquireConnectionLockAsync,
+        // which is also bounded by ConnectionLockTimeout and reports that bound as a
+        // WebDriverBiDiTimeoutException rather than a cancellation; when that timeout is the
+        // shorter of the two (including TimeSpan.Zero, which never waits), it is the one that
+        // ends the wait, and disposal must proceed on that path exactly as on the other.
+        // Letting it escape would abandon the teardown below and leave the connection
+        // undisposed, with no second attempt possible because disposal has already been
+        // recorded.
+        bool isLockAvailable = true;
+        TimeSpan lockWaitTimeout = TimeoutUtilities.GetRemainingTimeout(this.ShutdownTimeout, this.GetElapsedDisposalTime());
+        using (CancellationTokenSource lockWaitCancellationTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.TimeProvider, lockWaitTimeout))
+        {
+            try
+            {
+                await this.AcquireConnectionLockAsync(lockWaitCancellationTokenSource.Token).ConfigureAwait(false);
+                this.ReleaseConnectionLock();
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or WebDriverBiDiTimeoutException)
+            {
+                isLockAvailable = false;
+                await this.LogAsync("Timed out waiting for an in-progress connection operation to complete during disposal", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+            }
+        }
+
+        Volatile.Write(ref this.disposalLockWait, Task.FromResult(isLockAvailable));
+        return isLockAvailable;
+    }
+
+    /// <summary>
     /// Reports an error thrown by an event handler to this transport's unhandled-error pipeline,
     /// optionally without raising <see cref="OnEventHandlerErrorOccurred"/>.
     /// </summary>
@@ -1278,57 +1353,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// </remarks>
     protected virtual async ValueTask DisposeAsyncCore()
     {
-        // Account for the two potential waits, one for a concurrent attempt to connect,
-        // and one for message processing to complete. Use one shutdown budget for both.
-        long disposalTimestamp = this.TimeProvider.GetTimestamp();
         this.sessionFlow.Value = null;
-
-        // Ends an attempt to connect, which would otherwise hold the lock for as long as the remote end is silent.
-        this.disposalStartedTokenSource.Cancel();
-
-        // The request is never withdrawn, as nothing may be sent from here on.
-        _ = this.RequestDisconnect(out bool isSendInProgress);
-        if (isSendInProgress)
-        {
-            await this.InterruptSendAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-
-        // An operation that holds the connection lock -- a connect attempt, a disconnect, or the
-        // teardown after a connection loss -- is actively using the connection, and each publishes
-        // its outcome in State only as it goes. Tearing the connection down under it would race that
-        // operation: a disconnect or loss teardown would still be closing the connection while it
-        // was disposed, and a connect attempt could publish Connected over a disposed transport.
-        // Serialize with whichever operation holds the lock by acquiring and releasing the lock,
-        // which cannot succeed until that operation has finished; then tear down whichever state
-        // resulted. An operation that has not yet acquired the lock cannot run afterwards: the
-        // transport is already marked disposed, which ConnectAsync checks once it holds the lock,
-        // and a disconnect finds nothing left to do. The wait is bounded by ShutdownTimeout so a
-        // pathological disposal from code the lock holder itself invoked (such as a synchronous
-        // log observer) degrades to a logged, time-bounded wait rather than a deadlock; on timeout,
-        // disposal proceeds without the serialization, and must not wait for the lock again. That is
-        // safe because only one caller can end the connected state, and because the lock itself is
-        // never disposed (see below). The wait goes through AcquireConnectionLockAsync,
-        // which is also bounded by ConnectionLockTimeout and reports that bound as a
-        // WebDriverBiDiTimeoutException rather than a cancellation; when that timeout is the
-        // shorter of the two (including TimeSpan.Zero, which never waits), it is the one that
-        // ends the wait, and disposal must proceed on that path exactly as on the other.
-        // Letting it escape would abandon the teardown below and leave the connection
-        // undisposed, with no second attempt possible because disposal has already been
-        // recorded.
-        bool isLockAvailable = true;
-        using (CancellationTokenSource lockWaitCancellationTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.TimeProvider, this.ShutdownTimeout))
-        {
-            try
-            {
-                await this.AcquireConnectionLockAsync(lockWaitCancellationTokenSource.Token).ConfigureAwait(false);
-                this.ReleaseConnectionLock();
-            }
-            catch (Exception ex) when (ex is OperationCanceledException or WebDriverBiDiTimeoutException)
-            {
-                isLockAvailable = false;
-                await this.LogAsync("Timed out waiting for an in-progress connection operation to complete during disposal", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
-            }
-        }
+        bool isLockAvailable = await this.BeginDisposalAsync().ConfigureAwait(false);
 
         if (this.State == TransportState.Connected)
         {
@@ -1349,7 +1375,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // not wait for message processing. A disconnect that never finished has not
             // closed it, and its reader would otherwise wait for messages forever.
             this.session.CloseMessageQueue();
-            await this.WaitForMessageProcessingCompletionAsync(this.session.MessageQueueProcessingTask, TimeoutUtilities.GetRemainingTimeout(this.ShutdownTimeout, this.TimeProvider.GetElapsedTime(disposalTimestamp)), "Timed out waiting for message processing to complete during disposal", CancellationToken.None).ConfigureAwait(false);
+            await this.WaitForMessageProcessingCompletionAsync(this.session.MessageQueueProcessingTask, TimeoutUtilities.GetRemainingTimeout(this.ShutdownTimeout, this.GetElapsedDisposalTime()), "Timed out waiting for message processing to complete during disposal", CancellationToken.None).ConfigureAwait(false);
         }
 
         // Whichever way the session ended, nothing can answer a command still pending, so end its wait here.
@@ -1693,6 +1719,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// Marks this <see cref="Transport"/> as disposed.
     /// </summary>
     /// <returns><see langword="true"/> if the object was not already disposed before calling this method; otherwise, <see langword="false"/>.</returns>
+    private TimeSpan GetElapsedDisposalTime()
+    {
+        return this.TimeProvider.GetElapsedTime(Interlocked.Read(ref this.disposalTimestamp));
+    }
+
     private bool SetDisposed()
     {
         return Interlocked.Exchange(ref this.isDisposedFlag, 1) == 0;
@@ -1850,6 +1881,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             Task timeoutTask = TimeoutUtilities.DelayAsync(this.TimeProvider, this.ShutdownTimeout, timeoutCancelTokenSource.Token);
             bool isWaitAbandoned = false;
 
+            // Cancel every pending command that nothing received can still complete. An event handler may be waiting for
+            // one, and would hold up the messages queued behind its own until the wait below timed out.
+            this.PendingCommands.ClearExcept(this.session.GetUnprocessedReplyCommandIds());
+
             // Mark the incoming message queue as closed for writing, indicating
             // no further messages will be written to the queue. Existing messages
             // currently in the queue, however should still be processed. Then,
@@ -1866,14 +1901,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                 await this.LogAbandonedWaitAsync(timeoutTask, "Timed out waiting for the message queue to empty during shutdown").ConfigureAwait(false);
             }
 
-            // Clear the pending command collection. This will also cancel any tasks
-            // associated with the remaining pending commands, except the one whose
-            // reply is being processed, which that processing completes. Clearing the
-            // others ends any wait on them in an event handler. Then wait for the
-            // message processor to complete processing of the messages received from
-            // the message queue, but with a timeout to prevent hanging if an
-            // in-process event handler is stuck.
-            this.PendingCommands.ClearExcept(this.session.GetProcessingReplyCommandIds());
+            // Then wait for the last message taken from the queue to be processed.
             Task messageQueueProcessingTask = this.session.MessageQueueProcessingTask;
             Task messageProcessingShutdownCompletedTask = await Task.WhenAny(messageQueueProcessingTask, timeoutTask).ConfigureAwait(false);
             if (messageProcessingShutdownCompletedTask != messageQueueProcessingTask)
@@ -3009,13 +3037,18 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         public bool TryEnqueueMessage(IncomingMessage message)
         {
             Interlocked.Increment(ref this.queuedMessageCount);
-            if (!this.messageChannel.Writer.TryWrite(message))
+
+            // GetUnprocessedReplyCommandIds empties and refills the queue, which must not reorder it.
+            lock (this.dequeueLock)
             {
-                Interlocked.Decrement(ref this.queuedMessageCount);
-                return false;
+                if (this.messageChannel.Writer.TryWrite(message))
+                {
+                    return true;
+                }
             }
 
-            return true;
+            Interlocked.Decrement(ref this.queuedMessageCount);
+            return false;
         }
 
         /// <summary>
@@ -3051,20 +3084,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
                 this.processingReplyCommandId = GetReplyCommandId(message);
                 return true;
-            }
-        }
-
-        /// <summary>
-        /// Gets the ID of the command whose reply the processing loop dequeued last, if the message it dequeued
-        /// last was a reply. Unlike <see cref="GetUnprocessedReplyCommandIds"/>, this can be used once the queue
-        /// is closed.
-        /// </summary>
-        /// <returns>A set holding the command ID, or an empty set.</returns>
-        public HashSet<long> GetProcessingReplyCommandIds()
-        {
-            lock (this.dequeueLock)
-            {
-                return this.processingReplyCommandId is long commandId ? [commandId] : [];
             }
         }
 
