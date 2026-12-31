@@ -23,6 +23,23 @@ public class BigIntegerRemoteValueTests
     }
 
     [Fact]
+    public void TestCanUseImplicitConversionToBigInteger()
+    {
+        string json = """
+                      {
+                        "type": "bigint",
+                        "value": "123456789012345678901234567890"
+                      }
+                      """;
+
+        BigIntegerRemoteValue? result = JsonSerializer.Deserialize<BigIntegerRemoteValue>(json);
+
+        Assert.NotNull(result);
+        BigInteger bigIntegerValue = result;
+        Assert.Equal(BigInteger.Parse("123456789012345678901234567890"), bigIntegerValue);
+    }
+
+    [Fact]
     public void TestCanConvertToLocalValue()
     {
         string json = """

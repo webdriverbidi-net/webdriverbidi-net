@@ -1283,6 +1283,23 @@ public class WebDriverBiDiConventionTests
     }
 
     /// <summary>
+    /// A remote value that holds one value converts to it implicitly.
+    /// </summary>
+    [Fact]
+    public void TestRemoteValuesHoldingOneValueConvertToItImplicitly()
+    {
+        List<Type> remoteValueTypes = [.. LibraryAssemblies.Types.Where(type => type.BaseType is { IsGenericType: true } baseType && baseType.GetGenericTypeDefinition() == typeof(Script.ValueHoldingRemoteValue<>))];
+        Assert.NotEmpty(remoteValueTypes);
+
+        IEnumerable<string> typesWithoutConversion = remoteValueTypes
+            .Where(type => !type.GetMethods(BindingFlags.Public | BindingFlags.Static).Any(method =>
+                method.Name == "op_Implicit" && method.ReturnType == type.BaseType!.GetGenericArguments()[0]))
+            .Select(type => type.Name);
+
+        Assert.Empty(typesWithoutConversion);
+    }
+
+    /// <summary>
     /// Gets every <see cref="double"/> or nullable <see cref="double"/> property that the serializer writes, declared on
     /// any of the given types or on any of their base types in the library.
     /// </summary>

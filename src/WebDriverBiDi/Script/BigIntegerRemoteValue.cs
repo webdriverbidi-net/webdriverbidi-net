@@ -35,6 +35,13 @@ public record BigIntegerRemoteValue : ValueHoldingRemoteValue<BigInteger>
     public override BigInteger Value { get; internal set; } = BigInteger.Zero;
 
     /// <summary>
+    /// Defines an implicit conversion from a BigIntegerRemoteValue to a BigInteger, allowing
+    /// for easy access to the BigInteger value of this remote value.
+    /// </summary>
+    /// <param name="value">The value to convert.</param>
+    public static implicit operator BigInteger(BigIntegerRemoteValue value) => value.Value;
+
+    /// <summary>
     /// Converts this remote value to a local value for use as an argument for script execution on the remote end.
     /// </summary>
     /// <returns>A LocalValue representing the bigint value.</returns>
