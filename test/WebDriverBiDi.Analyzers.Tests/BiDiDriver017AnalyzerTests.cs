@@ -2175,6 +2175,42 @@ public class BiDiDriver017AnalyzerTests
     [InlineData("if (other.Headers != null) { {|#0:parameters.Headers|}.Add(header); }")]
     [InlineData("if (null != other.Headers) { {|#0:parameters.Headers|}.Add(header); }")]
     [InlineData("if (parameters.Headers != null) { Action later = () => { {|#0:parameters.Headers|}.Add(header); }; }")]
+    [InlineData("if (!(parameters.Headers is null)) { parameters.Headers.Add(header); }")]
+    [InlineData("if (!(parameters.Headers == null)) { parameters.Headers.Add(header); }")]
+    [InlineData("if (parameters?.Headers != null) { parameters.Headers.Add(header); }")]
+    [InlineData("if (parameters.Headers is List<Header>) { parameters.Headers.Add(header); }")]
+    [InlineData("if (parameters.Headers is List<Header> held) { parameters.Headers.Add(header); }")]
+    [InlineData("if (parameters.Headers?.Count > 0) { parameters.Headers.Add(header); }")]
+    [InlineData("if (0 < parameters.Headers?.Count) { parameters.Headers.Add(header); }")]
+    [InlineData("if (parameters.Headers?.Count >= 1) { parameters.Headers.Add(header); }")]
+    [InlineData("if (2 >= parameters.Headers?.Count) { parameters.Headers.Add(header); }")]
+    [InlineData("if (parameters.Headers?.Count == 1) { parameters.Headers.Add(header); }")]
+    [InlineData("if (1 == parameters.Headers?.Count) { parameters.Headers.Add(header); }")]
+    [InlineData("if (parameters.Headers?.Count is > 0) { parameters.Headers.Add(header); }")]
+    [InlineData("if (parameters.Headers.Count < 5) { parameters.Headers.Add(header); }")]
+    [InlineData("if (!(parameters.Headers != null)) { return; } parameters.Headers.Add(header);")]
+    [InlineData("if (parameters.Headers is not List<Header>) { return; } parameters.Headers.Add(header);")]
+    [InlineData("if (parameters?.Headers is null) { return; } parameters.Headers.Add(header);")]
+    [InlineData("if (!(parameters.Headers?.Count > 0)) { return; } parameters.Headers.Add(header);")]
+    [InlineData("parameters = new ContinueRequestCommandParameters(\"id\") { Headers = new List<Header>() }; parameters.Headers.Add(header);")]
+    [InlineData("this.field = new ContinueRequestCommandParameters(\"id\") { Headers = Create() }; this.field.Headers.Add(header);")]
+    [InlineData("if (parameters.Headers?.Count != 1) { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if (parameters.Headers?.Count == count) { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if (count == parameters.Headers?.Count) { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if (parameters.Headers?.Count == null) { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if (default == parameters.Headers?.Count) { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if (other.Headers?.Count > 0) { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if (count > 0) { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if ((parameters.Headers ?? Create()) is List<Header>) { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if (!(parameters.Headers != null)) { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if (parameters.Headers is var held) { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if (parameters.HasHeaders()) { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if (-count > 0) { {|#0:parameters.Headers|}.Add(header); }")]
+    [InlineData("if (parameters.Headers is not null) { return; } {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("if (~count == 0) { return; } {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("parameters = new ContinueRequestCommandParameters(\"id\") { Headers = null }; {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("other = new ContinueRequestCommandParameters(\"id\") { Headers = Create() }; {|#0:parameters.Headers|}.Add(header);")]
+    [InlineData("parameters = new ContinueRequestCommandParameters(\"id\"); {|#0:parameters.Headers|}.Add(header);")]
     public async Task NullableDisabledContext_AddAfterATestOrAssignment_ReportedUnlessTheListExists(string statement)
     {
         string testCode = $$"""
@@ -2185,12 +2221,19 @@ public class BiDiDriver017AnalyzerTests
 
             public class TestClass
             {
-                public void TestMethod(ContinueRequestCommandParameters parameters, ContinueRequestCommandParameters other, Header header)
+                private ContinueRequestCommandParameters field = new ContinueRequestCommandParameters("id");
+
+                public void TestMethod(ContinueRequestCommandParameters parameters, ContinueRequestCommandParameters other, Header header, int? count = null)
                 {
                     {{statement}}
                 }
 
                 private static List<Header> Create() => new List<Header>();
+            }
+
+            public static class Extensions
+            {
+                public static bool HasHeaders(this ContinueRequestCommandParameters parameters) => parameters.Headers != null;
             }
             """;
 

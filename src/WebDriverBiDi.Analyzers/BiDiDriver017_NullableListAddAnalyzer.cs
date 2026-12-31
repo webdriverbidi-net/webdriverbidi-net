@@ -145,8 +145,8 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
         }
 
         // The list is already known to exist when the compiler's flow analysis proves it, or, where nullable analysis
-        // is off and gives no flow state, when an earlier statement of an enclosing block assigns it a list, an earlier
-        // declaration's object initializer does, or a null test guards the call or leaves before it.
+        // is off and gives no flow state, when an earlier statement of an enclosing block assigns it a list, the object
+        // initializer of an earlier declaration or assignment does, or a null test guards the call or leaves before it.
         // With nullable analysis on, a null-forgiving operator (parameters.Headers!) makes that state NotNull: the author
         // says that the list exists.
         ExpressionSyntax receiver = AnalyzerSymbolHelpers.Unwrap(memberAccess.Expression);
@@ -232,7 +232,9 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
                 return true;
             case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment } when SyntaxFactory.AreEquivalent(assignment.Left, receiver):
                 return IsListAssignment(assignment);
-            case LocalDeclarationStatementSyntax declaration when IsInitializedByDeclaration(receiver, declaration):
+            case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment } when InitializesList(assignment.Left.ToString(), assignment.Right, receiver):
+                return true;
+            case LocalDeclarationStatementSyntax declaration when declaration.Declaration.Variables.Any(variable => InitializesList(variable.Identifier.Text, variable.Initializer?.Value, receiver)):
                 return true;
             case BlockSyntax block:
                 return block.Statements.Reverse().Select(inner => ExistsAfter(inner, receiver)).FirstOrDefault(exists => exists is not null);
@@ -254,21 +256,23 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Determines whether a declaration's object initializer assigns the receiver a list:
-    /// <c>var parameters = new SetExtraHeadersCommandParameters() { Headers = new List&lt;Header&gt;() };</c>.
+    /// Determines whether a value's object initializer assigns the receiver a list:
+    /// <c>var parameters = new SetExtraHeadersCommandParameters() { Headers = new List&lt;Header&gt;() };</c>, or the same
+    /// value assigned to an existing variable.
     /// </summary>
+    /// <param name="owner">The variable that is given the value, as written.</param>
+    /// <param name="value">The value.</param>
     /// <param name="receiver">The receiver of the invocation, <c>parameters.Headers</c>.</param>
-    /// <param name="declaration">The earlier declaration.</param>
-    /// <returns><see langword="true"/> if the declaration initializes the property with a list; otherwise <see langword="false"/>.</returns>
-    private static bool IsInitializedByDeclaration(ExpressionSyntax receiver, LocalDeclarationStatementSyntax declaration)
+    /// <returns><see langword="true"/> if the value initializes the property with a list; otherwise <see langword="false"/>.</returns>
+    private static bool InitializesList(string owner, ExpressionSyntax? value, ExpressionSyntax receiver)
     {
-        return receiver is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax local, Name: var property }
-            && declaration.Declaration.Variables.Any(variable => variable.Identifier.ValueText == local.Identifier.ValueText
-                && variable.Initializer?.Value is BaseObjectCreationExpressionSyntax { Initializer: { } initializer }
-                && initializer.Expressions.OfType<AssignmentExpressionSyntax>().Any(assignment =>
-                    assignment.Left is IdentifierNameSyntax assigned
-                    && assigned.Identifier.ValueText == property.Identifier.ValueText
-                    && IsListAssignment(assignment)));
+        return receiver is MemberAccessExpressionSyntax { Name: var property } member
+            && member.Expression.ToString() == owner
+            && value is BaseObjectCreationExpressionSyntax { Initializer: { } initializer }
+            && initializer.Expressions.OfType<AssignmentExpressionSyntax>().Any(assignment =>
+                assignment.Left is IdentifierNameSyntax assigned
+                && assigned.Identifier.ValueText == property.Identifier.ValueText
+                && IsListAssignment(assignment));
     }
 
     // Whether the receiver is certainly not null where the condition is true.
@@ -277,10 +281,25 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
         return condition switch
         {
             ParenthesizedExpressionSyntax parenthesized => TestsNotNull(parenthesized.Expression, receiver),
-            BinaryExpressionSyntax logicalAnd when logicalAnd.IsKind(SyntaxKind.LogicalAndExpression) => TestsNotNull(logicalAnd.Left, receiver) || TestsNotNull(logicalAnd.Right, receiver),
-            BinaryExpressionSyntax notEquals when notEquals.IsKind(SyntaxKind.NotEqualsExpression) => ComparesToNull(notEquals, receiver),
-            IsPatternExpressionSyntax isPattern => SyntaxFactory.AreEquivalent(isPattern.Expression, receiver)
-                && (isPattern.Pattern is RecursivePatternSyntax || (isPattern.Pattern is UnaryPatternSyntax negation && IsNullPattern(negation.Pattern))),
+            PrefixUnaryExpressionSyntax negation when negation.IsKind(SyntaxKind.LogicalNotExpression) => TestsNull(negation.Operand, receiver),
+            BinaryExpressionSyntax binary => binary.Kind() switch
+            {
+                SyntaxKind.LogicalAndExpression => TestsNotNull(binary.Left, receiver) || TestsNotNull(binary.Right, receiver),
+                SyntaxKind.NotEqualsExpression => ComparesToNull(binary, receiver),
+
+                // parameters.Headers is List<Header>
+                SyntaxKind.IsExpression => ReadsReceiver(binary.Left, receiver),
+
+                // parameters.Headers?.Count > 0: a comparison with null is false.
+                SyntaxKind.GreaterThanExpression or SyntaxKind.GreaterThanOrEqualExpression or SyntaxKind.LessThanExpression or SyntaxKind.LessThanOrEqualExpression
+                    => ReadsReceiver(binary.Left, receiver) || ReadsReceiver(binary.Right, receiver),
+
+                // parameters.Headers?.Count == 1, but not a comparison with a variable, which may be null too.
+                SyntaxKind.EqualsExpression => (ReadsReceiver(binary.Left, receiver) && IsNonNullLiteral(binary.Right)) || (ReadsReceiver(binary.Right, receiver) && IsNonNullLiteral(binary.Left)),
+                _ => false,
+            },
+            IsPatternExpressionSyntax isPattern => ReadsReceiver(isPattern.Expression, receiver)
+                && (MatchesNoNull(isPattern.Pattern) || (isPattern.Pattern is UnaryPatternSyntax negation && IsNullPattern(negation.Pattern))),
             _ => false,
         };
     }
@@ -291,17 +310,54 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
         return condition switch
         {
             ParenthesizedExpressionSyntax parenthesized => TestsNull(parenthesized.Expression, receiver),
+            PrefixUnaryExpressionSyntax negation when negation.IsKind(SyntaxKind.LogicalNotExpression) => TestsNotNull(negation.Operand, receiver),
             BinaryExpressionSyntax logicalOr when logicalOr.IsKind(SyntaxKind.LogicalOrExpression) => TestsNull(logicalOr.Left, receiver) || TestsNull(logicalOr.Right, receiver),
             BinaryExpressionSyntax equals when equals.IsKind(SyntaxKind.EqualsExpression) => ComparesToNull(equals, receiver),
-            IsPatternExpressionSyntax isPattern => SyntaxFactory.AreEquivalent(isPattern.Expression, receiver) && IsNullPattern(isPattern.Pattern),
+            IsPatternExpressionSyntax isPattern => ReadsReceiver(isPattern.Expression, receiver)
+                && (IsNullPattern(isPattern.Pattern) || (isPattern.Pattern is UnaryPatternSyntax negation && MatchesNoNull(negation.Pattern))),
             _ => false,
         };
     }
 
     private static bool ComparesToNull(BinaryExpressionSyntax comparison, ExpressionSyntax receiver)
     {
-        return (SyntaxFactory.AreEquivalent(comparison.Left, receiver) && comparison.Right.IsKind(SyntaxKind.NullLiteralExpression))
-            || (SyntaxFactory.AreEquivalent(comparison.Right, receiver) && comparison.Left.IsKind(SyntaxKind.NullLiteralExpression));
+        return (ReadsReceiver(comparison.Left, receiver) && comparison.Right.IsKind(SyntaxKind.NullLiteralExpression))
+            || (ReadsReceiver(comparison.Right, receiver) && comparison.Left.IsKind(SyntaxKind.NullLiteralExpression));
+    }
+
+    /// <summary>
+    /// Determines whether an expression is null whenever the receiver is, or fails then: the receiver itself, written
+    /// with or without <c>?.</c>, or a member read from it (<c>parameters?.Headers</c>, <c>parameters.Headers?.Count</c>).
+    /// </summary>
+    /// <param name="expression">The expression.</param>
+    /// <param name="receiver">The receiver of the invocation.</param>
+    /// <returns><see langword="true"/> if a value other than null shows that the receiver is not null; otherwise <see langword="false"/>.</returns>
+    private static bool ReadsReceiver(ExpressionSyntax expression, ExpressionSyntax receiver)
+    {
+        ExpressionSyntax read = AnalyzerSymbolHelpers.Unwrap(expression);
+        if (read is not (IdentifierNameSyntax or MemberAccessExpressionSyntax or ConditionalAccessExpressionSyntax))
+        {
+            return false;
+        }
+
+        List<string> receiverTokens = GetAccessTokens(receiver);
+        return GetAccessTokens(read).Take(receiverTokens.Count).SequenceEqual(receiverTokens);
+    }
+
+    private static List<string> GetAccessTokens(ExpressionSyntax expression)
+    {
+        return expression.DescendantTokens().Where(token => token.Parent is not ConditionalAccessExpressionSyntax).Select(token => token.ValueText).ToList();
+    }
+
+    private static bool IsNonNullLiteral(ExpressionSyntax expression)
+    {
+        return expression is LiteralExpressionSyntax && !expression.IsKind(SyntaxKind.NullLiteralExpression) && !expression.IsKind(SyntaxKind.DefaultLiteralExpression);
+    }
+
+    // A type, property or relational pattern never matches null.
+    private static bool MatchesNoNull(PatternSyntax pattern)
+    {
+        return pattern is TypePatternSyntax or DeclarationPatternSyntax or RecursivePatternSyntax or RelationalPatternSyntax;
     }
 
     private static bool IsNullPattern(PatternSyntax pattern)
