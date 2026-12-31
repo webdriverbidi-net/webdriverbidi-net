@@ -17,6 +17,10 @@ public static class InputBuilderExtensions
         /// <summary>
         /// Adds a click at the center of an element, with the default pointer.
         /// </summary>
+        /// <remarks>
+        /// The browser does not scroll to the element. If it is not in view, the browser may reject the actions, or perform
+        /// them on something else.
+        /// </remarks>
         /// <param name="elementReference">The element.</param>
         /// <param name="button">The button to click.</param>
         /// <returns>The builder, for chaining.</returns>
@@ -31,6 +35,10 @@ public static class InputBuilderExtensions
         /// <summary>
         /// Adds a double click at the center of an element, with the default pointer.
         /// </summary>
+        /// <remarks>
+        /// The browser does not scroll to the element. If it is not in view, the browser may reject the actions, or perform
+        /// them on something else.
+        /// </remarks>
         /// <param name="elementReference">The element.</param>
         /// <returns>The builder, for chaining.</returns>
         public InputBuilder AddDoubleClickOnElementAction(SharedReference elementReference)
@@ -96,6 +104,10 @@ public static class InputBuilderExtensions
         /// <summary>
         /// Adds dragging one element onto another, with the default pointer.
         /// </summary>
+        /// <remarks>
+        /// The browser does not scroll to either element. If one is not in view, the browser may reject the actions, or
+        /// perform them on something else.
+        /// </remarks>
         /// <param name="sourceElement">The element to drag.</param>
         /// <param name="targetElement">The element on which to drop it.</param>
         /// <returns>The builder, for chaining.</returns>
@@ -111,6 +123,10 @@ public static class InputBuilderExtensions
         /// <summary>
         /// Adds scrolling with the default wheel, over the center of an element or over the top left of the viewport.
         /// </summary>
+        /// <remarks>
+        /// This turns the wheel over the element, and does not bring the element into view. If it is not in view already,
+        /// the browser may reject the actions, or perform them on something else.
+        /// </remarks>
         /// <param name="deltaX">The distance to scroll horizontally, in CSS pixels.</param>
         /// <param name="deltaY">The distance to scroll vertically, in CSS pixels.</param>
         /// <param name="elementReference">The element over which to scroll, or <see langword="null"/> for the viewport.</param>

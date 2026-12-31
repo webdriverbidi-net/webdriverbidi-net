@@ -16,7 +16,7 @@ public static class SessionModuleExtensions
         /// Subscribes to events, in every browsing context or in the given ones.
         /// </summary>
         /// <param name="eventNames">The names of the events, such as "log.entryAdded".</param>
-        /// <param name="browsingContextIds">The browsing contexts in which to subscribe, or <see langword="null"/> for all.</param>
+        /// <param name="browsingContextIds">The browsing contexts in which to subscribe, or <see langword="null"/> or an empty list for all.</param>
         /// <param name="timeoutOverride">The timeout override to use for the command. If omitted, the value of <see cref="BiDiDriver.DefaultCommandTimeout"/> is used.</param>
         /// <param name="cancellationToken">A token that cancels waiting for the command's response.</param>
         /// <returns>The ID of the subscription, for <see cref="UnsubscribeAsync"/>.</returns>

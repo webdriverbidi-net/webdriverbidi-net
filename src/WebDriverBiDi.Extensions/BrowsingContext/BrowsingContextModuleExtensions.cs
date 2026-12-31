@@ -80,7 +80,7 @@ public static class BrowsingContextModuleExtensions
         /// </summary>
         /// <param name="browsingContextId">The ID of the browsing context.</param>
         /// <param name="cssSelector">The CSS selector.</param>
-        /// <param name="parentNodes">The nodes within which to search, or <see langword="null"/> for the whole document.</param>
+        /// <param name="parentNodes">The nodes within which to search, or <see langword="null"/> or an empty list for the whole document.</param>
         /// <param name="timeoutOverride">The timeout override to use for the command. If omitted, the value of <see cref="BiDiDriver.DefaultCommandTimeout"/> is used.</param>
         /// <param name="cancellationToken">A token that cancels waiting for the command's response.</param>
         /// <returns>References to the matching nodes.</returns>
@@ -94,7 +94,7 @@ public static class BrowsingContextModuleExtensions
         /// </summary>
         /// <param name="browsingContextId">The ID of the browsing context.</param>
         /// <param name="xpath">The XPath expression.</param>
-        /// <param name="parentNodes">The nodes within which to search, or <see langword="null"/> for the whole document.</param>
+        /// <param name="parentNodes">The nodes within which to search, or <see langword="null"/> or an empty list for the whole document.</param>
         /// <param name="timeoutOverride">The timeout override to use for the command. If omitted, the value of <see cref="BiDiDriver.DefaultCommandTimeout"/> is used.</param>
         /// <param name="cancellationToken">A token that cancels waiting for the command's response.</param>
         /// <returns>References to the matching nodes.</returns>
@@ -109,7 +109,7 @@ public static class BrowsingContextModuleExtensions
         /// <param name="browsingContextId">The ID of the browsing context.</param>
         /// <param name="accessibleRole">The accessible role, such as "button".</param>
         /// <param name="accessibleName">The accessible name, or <see langword="null"/> to match any.</param>
-        /// <param name="parentNodes">The nodes within which to search, or <see langword="null"/> for the whole document.</param>
+        /// <param name="parentNodes">The nodes within which to search, or <see langword="null"/> or an empty list for the whole document.</param>
         /// <param name="timeoutOverride">The timeout override to use for the command. If omitted, the value of <see cref="BiDiDriver.DefaultCommandTimeout"/> is used.</param>
         /// <param name="cancellationToken">A token that cancels waiting for the command's response.</param>
         /// <returns>References to the matching nodes.</returns>
@@ -130,7 +130,7 @@ public static class BrowsingContextModuleExtensions
         /// <param name="text">The text.</param>
         /// <param name="isPartialMatch"><see langword="true"/> to match nodes whose text contains <paramref name="text"/>; <see langword="false"/> to match only nodes whose text is exactly it.</param>
         /// <param name="matchCase"><see langword="true"/> to match case.</param>
-        /// <param name="parentNodes">The nodes within which to search, or <see langword="null"/> for the whole document.</param>
+        /// <param name="parentNodes">The nodes within which to search, or <see langword="null"/> or an empty list for the whole document.</param>
         /// <param name="timeoutOverride">The timeout override to use for the command. If omitted, the value of <see cref="BiDiDriver.DefaultCommandTimeout"/> is used.</param>
         /// <param name="cancellationToken">A token that cancels waiting for the command's response.</param>
         /// <returns>References to the matching nodes.</returns>

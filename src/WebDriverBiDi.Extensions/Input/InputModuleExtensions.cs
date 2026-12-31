@@ -17,6 +17,10 @@ public static class InputModuleExtensions
         /// <summary>
         /// Clicks on the specified element.
         /// </summary>
+        /// <remarks>
+        /// The browser does not scroll to the element. If it is not in view, the browser may reject the click, or click
+        /// something else.
+        /// </remarks>
         /// <param name="browsingContextId">The ID of the browsing context containing the element to click.</param>
         /// <param name="elementReference">The <see cref="SharedReference"/> representing the element to be clicked.</param>
         /// <param name="timeoutOverride">The timeout override to use for the command. If omitted, the value of <see cref="BiDiDriver.DefaultCommandTimeout"/> is used.</param>

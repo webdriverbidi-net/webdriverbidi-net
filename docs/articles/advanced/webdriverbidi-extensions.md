@@ -37,6 +37,8 @@ dotnet add package WebDriverBiDi.Extensions
 | Input | `ClickElementAsync(contextId, element)`, `SendKeysAsync(contextId, text)` | |
 | Input | `PerformActionsAsync(contextId, builder)`, `ReleaseActionsAsync(contextId)` | |
 
+For the browsing contexts of a subscription and the nodes to search within, an empty list means the same as `null`: every context, or the whole document.
+
 Every method takes the same optional timeout override and `CancellationToken` as the command it sends.
 
 `CallFunctionAsync` awaits a returned promise. When the function throws, it throws a `ScriptException`:
@@ -54,6 +56,10 @@ The message gives the line and column counted from one; `Details` holds the zero
 The helper methods cover the common gestures:
 
 [!code-csharp[Input Helpers](../../code/advanced/ExtensionsSamples.cs#InputHelpers)]
+
+The helpers that take an element do not scroll to it. If it is not in view, the browser either rejects the actions with `ErrorCode.MoveTargetOutOfBounds` or, as Chrome sometimes does, reports success after acting on something else. Scroll to it first:
+
+[!code-csharp[Scroll with a Script](../../code/advanced/ExtensionsSamples.cs#ScrollWithScript)]
 
 ### How Ticks Work
 
@@ -73,13 +79,15 @@ Pointer coordinates are fractional CSS pixels. `PointerActionProperties` sets th
 
 Typed text is split into user-perceived characters, so an emoji (including a family, a flag, or one with a skin tone) or a letter with combining accents is sent as one key, on .NET Framework too. A line break (`\n`, `\r` or `\r\n`) is sent as `Keys.Enter` and a tab as `Keys.Tab`, so in a single-line field they can submit the form or move the focus, as they do for a user.
 
+`Keys.Enter` and `Keys.Equal` are the keys of the number pad. A page that looks only at the name of the key sees no difference, but one that looks at its position (`event.code`) does. For the main keyboard, use `Keys.Return` and `"="`.
+
 ### Scrolling an Element into View
 
 `NoneInputSource.CreateScrollIntoView` scrolls an element into the viewport as one step of a sequence. The optional `block` and `inline` arguments set where the element ends up on each axis, as `Start`, `Center`, `End`, or `Nearest`. `block` is the axis along which lines of text stack (vertical for horizontal text), and `inline` is the one along which text runs. When they are left out, the browser uses `End` for `block` and `Nearest` for `inline`. The browser scrolls only when the element is not already in view, unless `onlyIfNecessary` is `false`.
 
 [!code-csharp[Scroll into View](../../code/advanced/ExtensionsSamples.cs#InputScrollIntoView)]
 
-At the time of writing, Chrome and Firefox do not support this action, and reject the whole action sequence with an `invalid argument` error.
+At the time of writing, Chrome and Firefox do not support this action, and reject the whole action sequence with an `invalid argument` error. Until they do, scroll with a script, as shown under [Input](#input).
 
 ## See Also
 

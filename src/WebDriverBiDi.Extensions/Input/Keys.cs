@@ -46,7 +46,7 @@ public static class Keys
     public const string Return = "\uE006";
 
     /// <summary>
-    /// Represents the Enter key.
+    /// Represents the Enter key of the number pad. <see cref="Return"/> is the main one. Both have the key name <c>Enter</c>.
     /// </summary>
     public const string Enter = "\uE007";
 
@@ -171,7 +171,7 @@ public static class Keys
     public const string Semicolon = "\uE018";
 
     /// <summary>
-    /// Represents the equal sign key.
+    /// Represents the equal sign key of the number pad. For the main one, use the character <c>=</c>.
     /// </summary>
     public const string Equal = "\uE019";
 
