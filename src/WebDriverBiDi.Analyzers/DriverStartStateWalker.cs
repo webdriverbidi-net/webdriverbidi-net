@@ -632,29 +632,34 @@ internal sealed class DriverStartStateWalker
 
     private void ProcessIfStatement(IfStatementSyntax ifStatement, Dictionary<string, bool> driverStartedStatus)
     {
-        // Invocations in the condition execute unconditionally, before either branch.
-        this.ProcessNode(ifStatement.Condition, driverStartedStatus);
-
-        // The branches are mutually exclusive, so each arm is walked against its own copy of the
-        // state at the branch point. An else-if chain arrives here as an else clause whose statement
-        // is itself an if statement, which ProcessNode routes back into this method.
-        Dictionary<string, bool> thenBranchStatus = new(driverStartedStatus);
-        Dictionary<string, bool> elseBranchStatus = new(driverStartedStatus);
-
-        // A condition that tests IsStarted settles the driver's state inside each arm. Carrying the state
-        // from before the test into both arms instead would report the recovery the driver documents --
-        // after a remote disconnect IsStarted is false and StartAsync proceeds -- as a duplicate start.
-        SeedGuardedPath(ifStatement.Condition, true, thenBranchStatus);
-        SeedGuardedPath(ifStatement.Condition, false, elseBranchStatus);
-
-        this.ProcessNode(ifStatement.Statement, thenBranchStatus);
-
-        if (ifStatement.Else is not null)
+        // The branches are mutually exclusive, so each is walked against its own copy of the state at the point where its
+        // condition holds. A condition is evaluated only when every one before it was false.
+        IReadOnlyCollection<IfStatementSyntax> chain = AnalyzerSymbolHelpers.GetElseIfChain(ifStatement);
+        List<Dictionary<string, bool>> branchStatuses = [];
+        Dictionary<string, bool> elseStatus = new(driverStartedStatus);
+        foreach (IfStatementSyntax current in chain)
         {
-            this.ProcessNode(ifStatement.Else.Statement, elseBranchStatus);
+            this.ProcessNode(current.Condition, elseStatus);
+
+            Dictionary<string, bool> thenStatus = new(elseStatus);
+
+            // A condition that tests IsStarted settles the driver's state on each side of it. Without this, the recovery
+            // the driver documents -- after a remote disconnect IsStarted is false and StartAsync proceeds -- would be reported
+            // as a duplicate start.
+            SeedGuardedPath(current.Condition, true, thenStatus);
+            SeedGuardedPath(current.Condition, false, elseStatus);
+
+            this.ProcessNode(current.Statement, thenStatus);
+            branchStatuses.Add(thenStatus);
         }
 
-        MergeAllPaths(driverStartedStatus, [thenBranchStatus, elseBranchStatus]);
+        if (chain.Last().Else is { } elseClause)
+        {
+            this.ProcessNode(elseClause.Statement, elseStatus);
+        }
+
+        branchStatuses.Add(elseStatus);
+        MergeAllPaths(driverStartedStatus, branchStatuses);
     }
 
     private void ProcessLoop(

@@ -851,6 +851,25 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Gets the <c>if</c> statements of an <c>else if</c> chain, each of which nests in the one before it.
+    /// </summary>
+    /// <param name="ifStatement">The first <c>if</c> statement.</param>
+    /// <returns>The statements in the order their conditions are evaluated; only the last one's <c>else</c> clause, if it has one, holds something else.</returns>
+    /// <remarks>
+    /// Walking the chain in a loop rather than by recursion keeps a very long one from overflowing the compiler's stack.
+    /// </remarks>
+    internal static IReadOnlyCollection<IfStatementSyntax> GetElseIfChain(IfStatementSyntax ifStatement)
+    {
+        List<IfStatementSyntax> chain = [];
+        for (IfStatementSyntax? current = ifStatement; current is not null; current = current.Else?.Statement as IfStatementSyntax)
+        {
+            chain.Add(current);
+        }
+
+        return chain;
+    }
+
+    /// <summary>
     /// Gets the body syntax node for a handler expression passed to AddObserver.
     /// Returns the body of an anonymous function, or resolves a method reference to its body.
     /// </summary>

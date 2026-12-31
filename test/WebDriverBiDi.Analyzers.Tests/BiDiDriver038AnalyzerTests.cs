@@ -517,4 +517,36 @@ public class BiDiDriver038AnalyzerTests
 
         await VerifyAsync(testCode);
     }
+
+    /// <summary>
+    /// Tests that the end of a block disposes the observer that a <c>using</c> declaration in it names.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task UseAfterBlockWithUsingDeclaration_ReportsError()
+    {
+        string testCode = """
+            using System;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver)
+                {
+                    EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                    {
+                        using IDisposable resource = observer;
+                        observer.StartCapturingTasks();
+                    }
+
+                    {|#0:observer.GetCapturedTasks()|};
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver038_ObserverUseAfterDisposalAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver038_ObserverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("GetCapturedTasks", "observer"));
+    }
 }

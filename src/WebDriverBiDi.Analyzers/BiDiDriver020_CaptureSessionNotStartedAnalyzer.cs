@@ -226,31 +226,36 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
         Lazy<HashSet<ISymbol?>> untrackableVariables,
         StateWalkTracker tracker)
     {
-        // Invocations in the condition execute unconditionally, before either branch.
-        ProcessNode(ifStatement.Condition, context, reportDiagnostics, capturingState, untrackableVariables, tracker);
-
-        // The branches are mutually exclusive, so each arm is walked against its own copy of
-        // the state at the branch point: a StopCapturingTasks in one arm must not poison a
-        // wait in the other. An else-if chain arrives here as an else clause whose statement
-        // is itself an if statement, which ProcessNode routes back into this method.
-        Dictionary<string, bool> thenBranchState = new(capturingState);
-        ProcessNode(ifStatement.Statement, context, reportDiagnostics, thenBranchState, untrackableVariables, tracker);
-
-        Dictionary<string, bool> elseBranchState = new(capturingState);
-        if (ifStatement.Else is not null)
+        // The branches are mutually exclusive, so each is walked against its own copy of the state at the point where its
+        // condition holds. A condition is evaluated only when every one before it was false.
+        IReadOnlyCollection<IfStatementSyntax> chain = AnalyzerSymbolHelpers.GetElseIfChain(ifStatement);
+        List<Dictionary<string, bool>> branchStates = [];
+        Dictionary<string, bool> elseState = new(capturingState);
+        foreach (IfStatementSyntax current in chain)
         {
-            ProcessNode(ifStatement.Else.Statement, context, reportDiagnostics, elseBranchState, untrackableVariables, tracker);
+            ProcessNode(current.Condition, context, reportDiagnostics, elseState, untrackableVariables, tracker);
+
+            Dictionary<string, bool> thenState = new(elseState);
+            ProcessNode(current.Statement, context, reportDiagnostics, thenState, untrackableVariables, tracker);
+            branchStates.Add(thenState);
         }
+
+        if (chain.Last().Else is { } elseClause)
+        {
+            ProcessNode(elseClause.Statement, context, reportDiagnostics, elseState, untrackableVariables, tracker);
+        }
+
+        branchStates.Add(elseState);
 
         // After the branch, an observer counts as not capturing only when every path through
         // the branch leaves it not capturing. This rule reports waits on an observer with no
         // active capture session, so treating "capturing on some path only" as not capturing
         // would flag correct conditional stop patterns with an Error-severity false positive;
         // the Error severity demands that the wait fail on every path.
-        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, [thenBranchState, elseBranchState]);
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, branchStates);
         foreach (string observerName in capturingState.Keys.ToList())
         {
-            capturingState[observerName] = thenBranchState[observerName] || elseBranchState[observerName];
+            capturingState[observerName] = branchStates.Any(branchState => branchState[observerName]);
         }
     }
 

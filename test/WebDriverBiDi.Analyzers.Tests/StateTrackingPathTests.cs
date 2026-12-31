@@ -43,6 +43,8 @@ public class StateTrackingPathTests
         "CHANGE; if (flag) { USE; }",
         "CHANGE; if (flag) { } else { USE; }",
         "if (flag) { CHANGE; } else { CHANGE; } USE;",
+        "CHANGE; if (flag) { } else if (kind == 0) { USE; }",
+        "if (flag) { CHANGE; } else if (kind == 0) { CHANGE; } else { CHANGE; } USE;",
         "CHANGE; switch (kind) { case 0: USE; break; }",
         "switch (kind) { case 0: CHANGE; break; default: CHANGE; break; } USE;",
         "CHANGE; try { USE; } finally { }",
@@ -83,6 +85,10 @@ public class StateTrackingPathTests
         "if (flag) { } else { CHANGE; } USE;",
         "if (flag) { CHANGE; return; } USE;",
         "if (flag) { CHANGE; } else { USE; }",
+        "if (flag) { CHANGE; } else if (kind == 0) { CHANGE; } USE;",
+        "if (flag) { CHANGE; } else if (kind == 0) { } else { CHANGE; } USE;",
+        "if (flag) { CHANGE; } else if (kind == 0) { USE; } else { CHANGE; }",
+        "CHANGE; if (flag) { } else if (kind == 0) { RESET; } else { } USE;",
         "switch (kind) { case 0: CHANGE; break; } USE;",
         "switch (kind) { case 0: CHANGE; break; default: break; } USE;",
         "switch (kind) { case 0: CHANGE; break; default: USE; break; }",
@@ -170,6 +176,7 @@ public class StateTrackingPathTests
         "bool done = CALL.IsCompleted switch { _ => flag }; USE;",
         "bool done = kind switch { 0 => CALL.IsCompleted, _ => CALL.IsCompleted }; USE;",
         "if (CALL.IsCompleted) { } USE;",
+        "if (flag) { CHANGE; } else if (CALL.IsCompleted) { } USE;",
         "switch (CALL.IsCompleted) { default: break; } USE;",
         "while (CALL.IsCompleted) { } USE;",
         "do { } while (CALL.IsCompleted); USE;",
@@ -185,6 +192,7 @@ public class StateTrackingPathTests
         "bool done = flag ? CALL.IsCompleted : false; USE;",
         "bool done = flag ? false : CALL.IsCompleted; USE;",
         "bool done = flag && CALL.IsCompleted; USE;",
+        "if (flag) { } else if (CALL.IsCompleted) { } USE;",
         "bool done = flag || CALL.IsCompleted; USE;",
         "object result = text ?? (object)CALL; USE;",
         "object result = text; result ??= CALL; USE;",
@@ -211,6 +219,9 @@ public class StateTrackingPathTests
         { "if (driver.IsStarted) { } else { USE; }", false },
         { "if (!driver.IsStarted) { USE; }", false },
         { "if (!driver.IsStarted) { } else { USE; }", true },
+        { "if (driver.IsStarted) { } else if (flag) { USE; }", false },
+        { "if (flag) { } else if (driver.IsStarted) { USE; }", true },
+        { "if (flag) { } else if (driver.IsStarted) { } else { USE; }", false },
         { "if ((!(driver.IsStarted))) { USE; }", false },
         { "if ((!(driver.IsStarted))) { } else { USE; }", true },
         { "if (driver.IsStarted == true) { USE; }", true },
@@ -526,5 +537,18 @@ public class StateTrackingPathTests
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(
             CreateSource("driver.DisposeAsync()", "await {|#0:driver.StartAsync(url)|}"),
             new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "driver"));
+    }
+
+    /// <summary>
+    /// Tests that an <c>else if</c> chain far longer than the stack could hold as nested calls is walked by every rule.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task VeryLongElseIfChain_IsWalkedByEveryRule()
+    {
+        string chain = string.Concat(Enumerable.Range(0, 1500).Select(index => $"if (kind == {index}) {{ CHANGE; }} else "));
+
+        await VerifyDriverRulesAsync(chain + "{ CHANGE; } USE;", true);
+        await VerifyObserverRulesAsync(chain + "{ CHANGE; } USE;", true);
     }
 }

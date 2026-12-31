@@ -2913,6 +2913,12 @@ public class BiDiDriver029AnalyzerTests
     [InlineData("BiDiDriver driver = new(); await using ((driver!).ConfigureAwait(false)) { } await {|#0:driver.StartAsync(url)|};")]
     [InlineData("BiDiDriver driver; await using ((driver = new BiDiDriver()).ConfigureAwait(false)) { } await {|#0:driver.StartAsync(url)|};")]
     [InlineData("BiDiDriver driver = new(); await using (ConfiguredAsyncDisposable resource = driver.ConfigureAwait(false)) { } await {|#0:driver.StartAsync(url)|};")]
+    [InlineData("BiDiDriver driver = new(); { await using ConfiguredAsyncDisposable resource = driver.ConfigureAwait(false); } await {|#0:driver.StartAsync(url)|};")]
+    [InlineData("BiDiDriver driver = new(); { await using IAsyncDisposable resource = driver; await driver.StartAsync(url); } await {|#0:driver.StartAsync(url)|};")]
+    [InlineData("BiDiDriver driver = new(); { await using IAsyncDisposable resource = (driver = new BiDiDriver()); } await {|#0:driver.StartAsync(url)|};")]
+    [InlineData("BiDiDriver driver = new(); { driver = new(); await using ConfiguredAsyncDisposable resource = driver.ConfigureAwait(false); } await {|#0:driver.StartAsync(url)|};")]
+    [InlineData("BiDiDriver driver = new(); try { await using ConfiguredAsyncDisposable resource = driver.ConfigureAwait(false); } finally { } await {|#0:driver.StartAsync(url)|};")]
+    [InlineData("BiDiDriver driver = new(); if (url.Length > 1) { await using ConfiguredAsyncDisposable resource = driver.ConfigureAwait(false); } else { await driver.DisposeAsync(); } await {|#0:driver.StartAsync(url)|};")]
     public async Task UseAfterConfiguredAwaitUsing_ReportsError(string statements)
     {
         string testCode = $$"""
@@ -2937,5 +2943,38 @@ public class BiDiDriver029AnalyzerTests
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(
             testCode,
             new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "driver"));
+    }
+
+    /// <summary>
+    /// Tests a use that the end of a block holding a <c>using</c> declaration over the driver does not certainly precede.
+    /// </summary>
+    /// <param name="statements">The statements after the driver's declaration.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("{ await using ConfiguredAsyncDisposable resource = driver.ConfigureAwait(false); await driver.StartAsync(url); }")]
+    [InlineData("{ await using ConfiguredAsyncDisposable resource = driver.ConfigureAwait(false); driver = new(); } await driver.StartAsync(url);")]
+    [InlineData("{ await using ConfiguredAsyncDisposable resource = driver.ConfigureAwait(false); } driver = new(); await driver.StartAsync(url);")]
+    [InlineData("{ await using BiDiDriver scoped = new(); } await driver.StartAsync(url);")]
+    [InlineData("if (url.Length > 1) { await using ConfiguredAsyncDisposable resource = driver.ConfigureAwait(false); } await driver.StartAsync(url);")]
+    [InlineData("try { await using ConfiguredAsyncDisposable resource = driver.ConfigureAwait(false); } catch (Exception) { await driver.StartAsync(url); }")]
+    public async Task UseNotCertainlyAfterUsingDeclaration_NoDiagnostic(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Runtime.CompilerServices;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(string url)
+                {
+                    BiDiDriver driver = new();
+                    {{statements}}
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
     }
 }
