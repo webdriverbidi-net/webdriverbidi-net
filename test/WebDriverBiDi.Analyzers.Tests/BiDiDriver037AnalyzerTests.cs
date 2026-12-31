@@ -465,6 +465,38 @@ public class BiDiDriver037AnalyzerTests
     }
 
     [Fact]
+    public async Task JsonConstructorBesidePublicParameterlessConstructor_ReportsNothing()
+    {
+        // The serializer prefers the constructor with the attribute, even over a public one with no parameters.
+        string testCode = """
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                public record MyResult : CommandResult
+                {
+                    public MyResult()
+                        : this(string.Empty)
+                    {
+                    }
+
+                    [JsonConstructor]
+                    internal MyResult(string value)
+                    {
+                        this.Value = value;
+                    }
+
+                    [JsonPropertyName("value")]
+                    public string Value { get; private set; }
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode);
+    }
+
+    [Fact]
     public async Task SinglePublicConstructorParameter_ReportsNothing()
     {
         string testCode = """
