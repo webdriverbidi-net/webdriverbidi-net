@@ -128,4 +128,27 @@ public class BiDiDriver035AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver035_MismatchedToEventArgsTypeAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that event args that name a type parameter are not judged, since the caller may make the two the same.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task EventArgsNamingATypeParameter_NoDiagnostic()
+    {
+        string testCode = """
+            using WebDriverBiDi;
+
+            public record Envelope<T> : WebDriverBiDiEventArgs;
+
+            public class TestClass
+            {
+                public static Envelope<TItem> Convert<TItem>(EventInfo<Envelope<int>> info) => info.ToEventArgs<Envelope<TItem>>();
+
+                public static Envelope<int> ConvertOpen<TItem>(EventInfo<Envelope<TItem>> info) => info.ToEventArgs<Envelope<int>>();
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver035_MismatchedToEventArgsTypeAnalyzer>(testCode);
+    }
 }

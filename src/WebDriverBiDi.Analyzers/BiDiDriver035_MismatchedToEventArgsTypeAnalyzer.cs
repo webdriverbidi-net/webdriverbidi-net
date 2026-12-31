@@ -82,8 +82,8 @@ public class BiDiDriver035_MismatchedToEventArgsTypeAnalyzer : DiagnosticAnalyze
         ITypeSymbol requestedType = method.TypeArguments[0];
 
         // A type parameter may be bound to the same type at the call site that closes it, which this call cannot see.
-        if (eventDataType is ITypeParameterSymbol
-            || requestedType is ITypeParameterSymbol
+        if (AnalyzerSymbolHelpers.ContainsTypeParameter(eventDataType)
+            || AnalyzerSymbolHelpers.ContainsTypeParameter(requestedType)
             || SymbolEqualityComparer.Default.Equals(eventDataType, requestedType))
         {
             return;

@@ -1101,6 +1101,19 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Determines whether a type is or names a type parameter (<c>T</c>, <c>T[]</c>, <c>Envelope&lt;T&gt;</c>), so that
+    /// what it stands for is not known here.
+    /// </summary>
+    /// <param name="type">The type to inspect.</param>
+    /// <returns><see langword="true"/> if the type depends on a type parameter; otherwise <see langword="false"/>.</returns>
+    internal static bool ContainsTypeParameter(ITypeSymbol type)
+    {
+        return type is ITypeParameterSymbol
+            || (type is IArrayTypeSymbol array && ContainsTypeParameter(array.ElementType))
+            || (type is INamedTypeSymbol named && (named.TypeArguments.Any(ContainsTypeParameter) || (named.ContainingType is not null && ContainsTypeParameter(named.ContainingType))));
+    }
+
+    /// <summary>
     /// Determines whether a type is a library module: it derives from the abstract <c>Module</c> base
     /// class, whatever it is named — a custom <c>class GoogleCdp : Module</c> is registered and used
     /// exactly as one named <c>GoogleCdpModule</c> would be — or it is a <c>"*Module"</c> type
