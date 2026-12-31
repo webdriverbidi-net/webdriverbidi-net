@@ -69,6 +69,7 @@ public class TypedCharacterTests
     [InlineData("a\rb", new[] { "a", Keys.Enter, "b" })]
     [InlineData("a\r\nb", new[] { "a", Keys.Enter, "b" })]
     [InlineData("\r\n\r\n\n\r", new[] { Keys.Enter, Keys.Enter, Keys.Enter, Keys.Enter })]
+    [InlineData("a\r\r\nb", new[] { "a", Keys.Enter, Keys.Enter, "b" })]
     [InlineData("a\tb", new[] { "a", Keys.Tab, "b" })]
     [InlineData("a\n" + MediumSkinTone, new[] { "a", Keys.Enter, MediumSkinTone })]
     [InlineData("\t" + Joiner, new[] { Keys.Tab, Joiner })]
