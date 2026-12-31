@@ -729,9 +729,10 @@ internal sealed class DriverStartStateWalker
         ExpressionSyntax? entryCondition = bodyAlwaysRuns ? null : condition;
         Dictionary<string, bool> conditionStatus = new(driverStartedStatus);
         bool reports = this.reportFilter(body);
+        Func<SyntaxNode, bool> runsOnEveryIteration = AnalyzerSymbolHelpers.GetEveryIterationTest(body);
         if (entryCondition is not null)
         {
-            this.ProcessNode(entryCondition, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, driverStartedStatus);
+            this.ProcessNode(entryCondition, reports ? runsOnEveryIteration : ReportNothing, driverStartedStatus);
         }
 
         // With nothing tracked coming in, a driver the body declares is declared afresh on every iteration, so one walk
@@ -761,7 +762,7 @@ internal sealed class DriverStartStateWalker
         // A call that runs on every iteration runs on the first, from the state on entry, and if it throws there no
         // later iteration is reached, so it is judged against that state alone.
         Dictionary<string, bool> iterationStatus = new(entryStatus);
-        this.WalkLoopIteration(afterBody, body, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, iterationStatus);
+        this.WalkLoopIteration(afterBody, body, reports ? runsOnEveryIteration : ReportNothing, iterationStatus);
 
         // Any other call may first run on a later iteration, entered from the end of an earlier one, so what that walk
         // leaves joins the state on entry for the walk that hands those over.
@@ -772,11 +773,11 @@ internal sealed class DriverStartStateWalker
 
         Dictionary<string, bool> bodyStatus = new(entryStatus);
         StateWalkTracker.MergeAllPaths(bodyStatus, [bodyStatus, iterationStatus]);
-        this.WalkLoopIteration(afterBody, body, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, bodyStatus);
+        this.WalkLoopIteration(afterBody, body, reports ? node => !runsOnEveryIteration(node) : ReportNothing, bodyStatus);
         if (reports && entryCondition is not null)
         {
             StateWalkTracker.MergeAllPaths(conditionStatus, [new Dictionary<string, bool>(conditionStatus), bodyStatus]);
-            this.ProcessNode(entryCondition, node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body), conditionStatus);
+            this.ProcessNode(entryCondition, node => !runsOnEveryIteration(node), conditionStatus);
         }
 
         StateWalkTracker.MergeAllPaths(driverStartedStatus, bodyAlwaysRuns ? [bodyStatus] : [bodyStatus, driverStartedStatus]);

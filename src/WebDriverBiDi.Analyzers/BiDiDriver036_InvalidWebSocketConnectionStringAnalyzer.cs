@@ -120,10 +120,7 @@ public class BiDiDriver036_InvalidWebSocketConnectionStringAnalyzer : Diagnostic
         }
 
         // A local that is assigned again, or passed by reference, may hold a driver built some other way by the time it
-        // is started. Such a rebinding can only be written in the scope the local was declared in: the nearest enclosing
-        // block, which also holds a local declared by a using or for statement, or the whole file for a top-level
-        // program, whose statements have no enclosing block.
-        SyntaxNode scope = declarator.Ancestors().OfType<BlockSyntax>().FirstOrDefault() ?? declarator.SyntaxTree.GetRoot();
-        return scope.DescendantNodes().Any(node => AnalyzerSymbolHelpers.MayRebind(node, local, semanticModel)) ? null : initializer;
+        // is started.
+        return AnalyzerSymbolHelpers.GetLocalScope(declarator).MayRebind(local, semanticModel) ? null : initializer;
     }
 }

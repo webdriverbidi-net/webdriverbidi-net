@@ -254,11 +254,10 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Gets the descendant nodes of the scope a local variable is declared in, which is everywhere the local can be
-    /// mentioned.
+    /// Gets the index of the scope a local variable is declared in, which is everywhere the local can be mentioned.
     /// </summary>
     /// <param name="declarator">The local's declarator.</param>
-    /// <returns>The descendant nodes of the local's scope.</returns>
+    /// <returns>The index of the local's scope.</returns>
     /// <remarks>
     /// A local's scope is the block that declares it; for a local declared in a switch section it is the whole switch
     /// block, and for a top-level statement it is the program's global statements. A local declared by a
@@ -266,7 +265,7 @@ internal static class AnalyzerSymbolHelpers
     /// which contains its real scope. Searching the scope rather than the whole member keeps a same-named local in a
     /// sibling scope from being mistaken for this one.
     /// </remarks>
-    internal static IEnumerable<SyntaxNode> GetLocalScopeDescendantNodes(VariableDeclaratorSyntax declarator)
+    internal static ScopeIndex GetLocalScope(VariableDeclaratorSyntax declarator)
     {
         // declarator → variable declaration → declaring statement → the statement's container. Every local is
         // declared inside a statement, and every statement has a container, so the chain is always complete.
@@ -283,7 +282,7 @@ internal static class AnalyzerSymbolHelpers
             scope = scope.Parent!;
         }
 
-        return scope is CompilationUnitSyntax ? GetBodyDescendantNodes(scope) : scope.DescendantNodes();
+        return ScopeIndex.Of(scope);
     }
 
     private static AnonymousFunctionExpressionSyntax? GetLambdaHeldInLocal(ILocalSymbol local, SemanticModel semanticModel)
@@ -294,7 +293,7 @@ internal static class AnalyzerSymbolHelpers
             return null;
         }
 
-        return GetLocalScopeDescendantNodes(declarator).Any(node => MayRebind(node, local, semanticModel)) ? null : anonymousFunction;
+        return GetLocalScope(declarator).MayRebind(local, semanticModel) ? null : anonymousFunction;
     }
 
     /// <summary>
@@ -418,35 +417,17 @@ internal static class AnalyzerSymbolHelpers
         return GetAssignedTargets(target).OfType<IdentifierNameSyntax>();
     }
 
-    private static IEnumerable<ExpressionSyntax> GetAssignedTargets(ExpressionSyntax target)
+    /// <summary>
+    /// Gets what an assignment to an expression writes: the expression, or each element of a tuple.
+    /// </summary>
+    /// <param name="target">The left side of the assignment.</param>
+    /// <returns>The expressions written, without the parentheses around them.</returns>
+    internal static IEnumerable<ExpressionSyntax> GetAssignedTargets(ExpressionSyntax target)
     {
         ExpressionSyntax unwrapped = Unwrap(target);
         return unwrapped is TupleExpressionSyntax tuple
             ? tuple.Arguments.SelectMany(argument => GetAssignedTargets(argument.Expression))
             : [unwrapped];
-    }
-
-    /// <summary>
-    /// Determines whether a node is a construct that may give a variable another value: an assignment or a
-    /// deconstruction to it, or a reference taken to it (<c>Replace(ref driver)</c>, <c>ref BiDiDriver alias = ref driver</c>).
-    /// </summary>
-    /// <param name="node">The node.</param>
-    /// <param name="variable">The variable.</param>
-    /// <param name="semanticModel">The semantic model for the node.</param>
-    /// <returns><see langword="true"/> if the node itself may rebind the variable; otherwise <see langword="false"/>.</returns>
-    internal static bool MayRebind(SyntaxNode node, ISymbol variable, SemanticModel semanticModel)
-    {
-        IEnumerable<ExpressionSyntax> targets = node switch
-        {
-            AssignmentExpressionSyntax assignment => GetAssignedTargets(assignment.Left),
-            ArgumentSyntax argument when !argument.RefKindKeyword.IsKind(SyntaxKind.None) => [argument.Expression],
-            RefExpressionSyntax reference => [reference.Expression],
-            _ => [],
-        };
-        // The names are compared first because binding costs far more.
-        return targets.Select(Unwrap).Any(target =>
-            (target is not IdentifierNameSyntax identifier || identifier.Identifier.ValueText == variable.Name)
-            && SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(target).Symbol, variable));
     }
 
     /// <summary>
@@ -771,30 +752,26 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Determines whether a node in a loop's body runs on every iteration that is entered, because no branch inside the
-    /// body encloses it.
+    /// Gets a test of whether a node in a loop's body runs on every iteration that is entered, because no branch inside
+    /// the body encloses it.
     /// </summary>
-    /// <param name="node">The node.</param>
     /// <param name="loopBody">The body of the loop.</param>
-    /// <returns><see langword="true"/> if the node runs on every iteration; otherwise <see langword="false"/>.</returns>
+    /// <returns>A function that returns <see langword="true"/> for a node that runs on every iteration; otherwise <see langword="false"/>.</returns>
     /// <remarks>
     /// Such a node runs on the first iteration, and if it throws there no later iteration is reached, so a rule judging
     /// it needs only the state the first iteration reaches it with. A node after a <c>continue</c> does not: the first
     /// iterations may skip it.
     /// </remarks>
-    internal static bool RunsOnEveryIteration(SyntaxNode node, StatementSyntax loopBody)
+    internal static Func<SyntaxNode, bool> GetEveryIterationTest(StatementSyntax loopBody)
     {
-        // The body itself may be a branch: while (...) if (...) ... else ...;
-        return !node.Ancestors().TakeWhile(ancestor => ancestor != loopBody.Parent).Any(IsBranchingConstruct)
-            && !IsAfterContinue(node, loopBody);
-    }
+        // The increments of a for loop and the condition of a do...while loop run after a continue as well, but are outside
+        // the body, which is searched for one only once.
+        Lazy<int> firstContinue = new(() => loopBody.DescendantNodesAndSelf().OfType<ContinueStatementSyntax>()
+            .FirstOrDefault(jump => jump.Ancestors().First(IsLoop) == loopBody.Parent)?.SpanStart ?? int.MaxValue);
 
-    // The increments of a for loop and the condition of a do...while loop run after a continue as well, but are outside the body.
-    private static bool IsAfterContinue(SyntaxNode node, StatementSyntax loopBody)
-    {
-        return loopBody.Span.Contains(node.Span)
-            && loopBody.DescendantNodes().OfType<ContinueStatementSyntax>().Any(jump =>
-                jump.SpanStart < node.SpanStart && jump.Ancestors().First(IsLoop) == loopBody.Parent);
+        // The body itself may be a branch: while (...) if (...) ... else ...;
+        return node => !node.Ancestors().TakeWhile(ancestor => ancestor != loopBody.Parent).Any(IsBranchingConstruct)
+            && !(loopBody.Span.Contains(node.Span) && firstContinue.Value < node.SpanStart);
     }
 
     /// <summary>
@@ -1743,24 +1720,8 @@ internal static class AnalyzerSymbolHelpers
         }
 
         // Rebinding either the alias or the driver variable separates the two.
-        bool isRebound = GetBodyDescendantNodes(body)
-            .Any(node => MayRebind(node, local, semanticModel) || MayRebind(node, driver, semanticModel));
-
-        return isRebound ? null : driver.Name;
-    }
-
-    /// <summary>
-    /// Determines whether an identifier names the given local, rather than another variable of the same name.
-    /// </summary>
-    /// <param name="identifier">The identifier.</param>
-    /// <param name="local">The local.</param>
-    /// <param name="semanticModel">The semantic model for the identifier.</param>
-    /// <returns><see langword="true"/> if the identifier names the local; otherwise <see langword="false"/>.</returns>
-    internal static bool IsMentionOf(IdentifierNameSyntax identifier, ISymbol local, SemanticModel semanticModel)
-    {
-        // The names are compared first because binding costs far more.
-        return identifier.Identifier.ValueText == local.Name
-            && SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(identifier).Symbol, local);
+        ScopeIndex scope = ScopeIndex.Of(body);
+        return scope.MayRebind(local, semanticModel) || scope.MayRebind(driver, semanticModel) ? null : driver.Name;
     }
 
     /// <summary>

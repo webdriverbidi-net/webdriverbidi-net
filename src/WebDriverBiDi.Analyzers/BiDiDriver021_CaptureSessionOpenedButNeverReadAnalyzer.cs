@@ -89,6 +89,9 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
         // body and only an observer declaration asks for its result, so it is deferred until one does.
         Lazy<HashSet<ISymbol?>> escapedVariables = new(() => AnalyzerSymbolHelpers.FindObserversHandedToOtherCode(context.Node, semanticModel));
 
+        // Whether the member jumps with goto is asked of the whole member too, for each StartCapturingTasks.
+        Lazy<bool> hasGoto = new(() => AnalyzerSymbolHelpers.GetBodyDescendantNodes(context.Node).Any(node => node.IsKind(SyntaxKind.GotoStatement)));
+
         foreach (StatementSyntax statement in AnalyzerSymbolHelpers.GetTopLevelStatements(context.Node))
         {
             // Observer declarations are registered wherever they appear: a local declaration
@@ -146,7 +149,7 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                 {
                     case "StartCapturingTasks" when !insideNestedFunction:
                         pendingStartCapturingTasks[receiver] = invocation.GetLocation();
-                        hasRead[receiver] = IsReadInEnclosingLoop(invocation, context.Node, receiver.Name);
+                        hasRead[receiver] = IsReadInEnclosingLoop(invocation, context.Node, hasGoto, receiver.Name);
                         break;
 
                     case "WaitForCapturedTasksAsync":
@@ -185,11 +188,12 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
     /// </summary>
     /// <param name="startInvocation">The <c>StartCapturingTasks</c> call.</param>
     /// <param name="member">The member containing the call.</param>
+    /// <param name="hasGoto">Whether the member has a <c>goto</c>.</param>
     /// <param name="observerName">The observer variable.</param>
     /// <returns><see langword="true"/> if an enclosing loop reads the session; otherwise <see langword="false"/>.</returns>
-    private static bool IsReadInEnclosingLoop(InvocationExpressionSyntax startInvocation, SyntaxNode member, string observerName)
+    private static bool IsReadInEnclosingLoop(InvocationExpressionSyntax startInvocation, SyntaxNode member, Lazy<bool> hasGoto, string observerName)
     {
-        IEnumerable<SyntaxNode> loops = AnalyzerSymbolHelpers.GetBodyDescendantNodes(member).Any(node => node.IsKind(SyntaxKind.GotoStatement))
+        IEnumerable<SyntaxNode> loops = hasGoto.Value
             ? AnalyzerSymbolHelpers.GetTopLevelStatements(member)
             : startInvocation.Ancestors().TakeWhile(ancestor => ancestor != member).Where(AnalyzerSymbolHelpers.IsLoop);
         return loops.Any(loop => ReadMethodNames.Any(methodName => AnalyzerSymbolHelpers.ContainsCallOnVariable(loop, observerName, methodName)));

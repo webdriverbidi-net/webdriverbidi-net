@@ -412,6 +412,7 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         // leaves when nothing is depends only on the state it is entered with, so it is walked once for each such state,
         // which keeps nested loops linear.
         bool reports = reportDiagnostics(body);
+        Func<SyntaxNode, bool> runsOnEveryIteration = AnalyzerSymbolHelpers.GetEveryIterationTest(body);
         string entryKey = StateWalkTracker.GetEntryKey(body, capturingState);
         if (!reports && tracker.TryRestoreExit(entryKey, capturingState))
         {
@@ -421,13 +422,13 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         // A start that runs on every iteration runs on the first, from the state on entry, and if it throws there no
         // later iteration is reached, so it is judged against that state alone.
         Dictionary<string, bool> iterationState = new(capturingState);
-        WalkLoopIteration(afterBody, body, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, iterationState, untrackableVariables, tracker);
+        WalkLoopIteration(afterBody, body, context, reports ? runsOnEveryIteration : ReportNothing, iterationState, untrackableVariables, tracker);
 
         // Any other start may first run on a later iteration, entered from the end of an earlier one, so what that walk
         // leaves joins the state on entry for the walk that reports them.
         Dictionary<string, bool> bodyState = new(capturingState);
         StateWalkTracker.MergeAllPaths(bodyState, [bodyState, iterationState]);
-        WalkLoopIteration(afterBody, body, context, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, bodyState, untrackableVariables, tracker);
+        WalkLoopIteration(afterBody, body, context, reports ? node => !runsOnEveryIteration(node) : ReportNothing, bodyState, untrackableVariables, tracker);
 
         List<Dictionary<string, bool>> exitStates = [bodyState, .. tracker.TakeBreakStates(body.Parent!)];
         if (!bodyAlwaysRuns)

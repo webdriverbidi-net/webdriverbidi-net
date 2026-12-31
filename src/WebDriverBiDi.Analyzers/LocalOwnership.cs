@@ -13,7 +13,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 /// <summary>
-/// Decides, from the nodes of a local's scope, whether a disposable local is disposed there or handed to another
+/// Decides, from a local's scope, whether a disposable local is disposed there or handed to another
 /// owner. Shared by the rules that report a local left undisposed.
 /// </summary>
 internal static class LocalOwnership
@@ -23,7 +23,7 @@ internal static class LocalOwnership
     /// group to code that takes over calling it (passed, returned, stored in a field, subscribed to an event), or by a
     /// classic <c>using (local)</c> statement, whose resource may be <c>local as IDisposable</c>.
     /// </summary>
-    /// <param name="scopeNodes">The nodes of the local's scope.</param>
+    /// <param name="scope">The local's scope.</param>
     /// <param name="variableName">The local's name.</param>
     /// <param name="disposalMethodNames">The methods that dispose it.</param>
     /// <returns><see langword="true"/> if the local is disposed; otherwise <see langword="false"/>.</returns>
@@ -31,23 +31,18 @@ internal static class LocalOwnership
     /// A disposal call counts through the receiver wrappers <c>local!</c>, <c>local?.</c>, parentheses and casts. A
     /// disposal delegate kept in a local disposes nothing until that local is used.
     /// </remarks>
-    internal static bool IsDisposed(IEnumerable<SyntaxNode> scopeNodes, string variableName, IReadOnlyCollection<string> disposalMethodNames)
+    internal static bool IsDisposed(ScopeIndex scope, string variableName, IReadOnlyCollection<string> disposalMethodNames)
     {
-        return scopeNodes.Any(node => node switch
-        {
-            MemberAccessExpressionSyntax memberAccess => IsDisposalOf(memberAccess, memberAccess.Name, variableName, disposalMethodNames)
-                && (memberAccess.Parent is InvocationExpressionSyntax || IsMethodGroupHandedOn(memberAccess, scopeNodes)),
-            MemberBindingExpressionSyntax memberBinding => IsDisposalOf(memberBinding, memberBinding.Name, variableName, disposalMethodNames),
-            IdentifierNameSyntax identifier => identifier.Identifier.ValueText == variableName && AnalyzerSymbolHelpers.PeelValueWrappers(identifier, out _).Parent is UsingStatementSyntax,
-            _ => false,
-        });
+        return scope.GetMembersOf(variableName).Any(member => disposalMethodNames.Contains(GetMemberName(member))
+                && (member is MemberBindingExpressionSyntax or { Parent: InvocationExpressionSyntax } || IsMethodGroupHandedOn(member, scope)))
+            || scope.GetMentions(variableName).Any(identifier => AnalyzerSymbolHelpers.PeelValueWrappers(identifier, out _).Parent is UsingStatementSyntax);
     }
 
     /// <summary>
     /// Determines whether a local is handed to something else in its scope, so that disposing it is no longer this
     /// scope's business.
     /// </summary>
-    /// <param name="scopeNodes">The nodes of the local's scope.</param>
+    /// <param name="scope">The local's scope.</param>
     /// <param name="variableName">The local's name.</param>
     /// <param name="isOwnershipTransfer">Determines whether passing the local as an argument hands it over.</param>
     /// <returns><see langword="true"/> if the local is returned, stored, passed, or placed in a collection; otherwise <see langword="false"/>.</returns>
@@ -57,10 +52,9 @@ internal static class LocalOwnership
     /// peeled first. A local given another name is handed on: whatever happens to it happens under that name. A
     /// mention that merely uses the local has a parent outside the list below.
     /// </remarks>
-    internal static bool IsHandedOff(IEnumerable<SyntaxNode> scopeNodes, string variableName, Func<ArgumentSyntax, bool> isOwnershipTransfer)
+    internal static bool IsHandedOff(ScopeIndex scope, string variableName, Func<ArgumentSyntax, bool> isOwnershipTransfer)
     {
-        return scopeNodes.OfType<IdentifierNameSyntax>().Any(identifier =>
-            identifier.Identifier.ValueText == variableName && AnalyzerSymbolHelpers.IsHandedToOtherCode(identifier, isOwnershipTransfer));
+        return scope.GetMentions(variableName).Any(identifier => AnalyzerSymbolHelpers.IsHandedToOtherCode(identifier, isOwnershipTransfer));
     }
 
     /// <summary>
@@ -68,15 +62,13 @@ internal static class LocalOwnership
     /// asks library code to write: <c>await using (local.ConfigureAwait(false))</c> or
     /// <c>await using ConfiguredAsyncDisposable resource = local.ConfigureAwait(false);</c>.
     /// </summary>
-    /// <param name="scopeNodes">The nodes of the local's scope.</param>
+    /// <param name="scope">The local's scope.</param>
     /// <param name="variableName">The local's name.</param>
     /// <returns><see langword="true"/> if the local is disposed that way; otherwise <see langword="false"/>.</returns>
-    internal static bool IsDisposedThroughConfigureAwait(IEnumerable<SyntaxNode> scopeNodes, string variableName)
+    internal static bool IsDisposedThroughConfigureAwait(ScopeIndex scope, string variableName)
     {
-        return scopeNodes.OfType<InvocationExpressionSyntax>().Any(invocation =>
-            AnalyzerSymbolHelpers.GetInvokedName(invocation)?.Identifier.ValueText == "ConfigureAwait"
-            && AnalyzerSymbolHelpers.GetMemberChainRoot(invocation.Expression, out int memberDepth)?.Identifier.ValueText == variableName
-            && memberDepth == 1
+        return scope.GetMembersOf(variableName).Any(member => GetMemberName(member) == "ConfigureAwait"
+            && AnalyzerSymbolHelpers.PeelExpressionWrappers(member).Parent is InvocationExpressionSyntax invocation
             && IsUsingHeader(AnalyzerSymbolHelpers.PeelExpressionWrappers(invocation).Parent));
     }
 
@@ -84,16 +76,13 @@ internal static class LocalOwnership
     /// Determines whether the local is used through a member neither the library nor the framework declares, which may
     /// dispose it: a derived type's own method or task-returning property, or a consumer's extension method or property.
     /// </summary>
-    /// <param name="scopeNodes">The nodes of the local's scope.</param>
+    /// <param name="scope">The local's scope.</param>
     /// <param name="variableName">The local's name.</param>
     /// <param name="semanticModel">The semantic model.</param>
     /// <returns><see langword="true"/> if such a member of the local is used; otherwise <see langword="false"/>.</returns>
-    internal static bool IsReceiverOfNonLibraryMember(IEnumerable<SyntaxNode> scopeNodes, string variableName, SemanticModel semanticModel)
+    internal static bool IsReceiverOfNonLibraryMember(ScopeIndex scope, string variableName, SemanticModel semanticModel)
     {
-        return scopeNodes.Where(node => node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax).Any(member =>
-            AnalyzerSymbolHelpers.GetMemberChainRoot((ExpressionSyntax)member, out int memberDepth)?.Identifier.ValueText == variableName
-            && memberDepth == 1
-            && IsUnknownToLibrary(member, semanticModel));
+        return scope.GetMembersOf(variableName).Any(member => IsUnknownToLibrary(member, semanticModel));
     }
 
     /// <summary>
@@ -142,30 +131,26 @@ internal static class LocalOwnership
     /// Determines whether a disposal method taken as a method group reaches code that may call it. One kept in a local
     /// does when that local is mentioned again, other than to give it another value.
     /// </summary>
-    private static bool IsMethodGroupHandedOn(MemberAccessExpressionSyntax methodGroup, IEnumerable<SyntaxNode> scopeNodes)
+    private static bool IsMethodGroupHandedOn(ExpressionSyntax methodGroup, ScopeIndex scope)
     {
         return AnalyzerSymbolHelpers.PeelValueWrappers(methodGroup, out _).Parent switch
         {
-            EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax holder } => IsUsed(holder.Identifier.ValueText, scopeNodes),
-            AssignmentExpressionSyntax assignment when AnalyzerSymbolHelpers.Unwrap(assignment.Left) is IdentifierNameSyntax target => IsUsed(target.Identifier.ValueText, scopeNodes)
-                || !scopeNodes.OfType<VariableDeclaratorSyntax>().Any(local => local.Identifier.ValueText == target.Identifier.ValueText),
+            EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax holder } => IsUsed(holder.Identifier.ValueText, scope),
+            AssignmentExpressionSyntax assignment when AnalyzerSymbolHelpers.Unwrap(assignment.Left) is IdentifierNameSyntax target => IsUsed(target.Identifier.ValueText, scope)
+                || !scope.Declares(target.Identifier.ValueText),
             _ => AnalyzerSymbolHelpers.IsHandedToOtherCode(methodGroup),
         };
     }
 
-    private static bool IsUsed(string variableName, IEnumerable<SyntaxNode> scopeNodes)
+    private static bool IsUsed(string variableName, ScopeIndex scope)
     {
-        return scopeNodes.OfType<IdentifierNameSyntax>().Any(identifier =>
-            identifier.Identifier.ValueText == variableName
-            && !AnalyzerSymbolHelpers.IsAssignedTo(identifier));
+        return scope.GetMentions(variableName).Any(identifier => !AnalyzerSymbolHelpers.IsAssignedTo(identifier));
     }
 
-    private static bool IsDisposalOf(ExpressionSyntax member, SimpleNameSyntax methodName, string variableName, IReadOnlyCollection<string> disposalMethodNames)
+    // The member is one the scope's index gives, which is an access or a binding.
+    private static string GetMemberName(ExpressionSyntax member)
     {
-        return disposalMethodNames.Contains(methodName.Identifier.ValueText)
-            && AnalyzerSymbolHelpers.GetMemberChainRoot(member, out int memberDepth) is { } receiver
-            && memberDepth == 1
-            && receiver.Identifier.ValueText == variableName;
+        return member is MemberAccessExpressionSyntax memberAccess ? memberAccess.Name.Identifier.ValueText : ((MemberBindingExpressionSyntax)member).Name.Identifier.ValueText;
     }
 
     private static bool IsInSystemNamespace(INamedTypeSymbol type)

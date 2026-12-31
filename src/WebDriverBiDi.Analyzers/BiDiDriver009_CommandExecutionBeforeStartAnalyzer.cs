@@ -594,9 +594,10 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         ExpressionSyntax? entryCondition = bodyAlwaysRuns ? null : condition;
         Dictionary<string, bool> conditionStatus = new(driverStartedStatus);
         bool reports = reportDiagnostics(body);
+        Func<SyntaxNode, bool> runsOnEveryIteration = AnalyzerSymbolHelpers.GetEveryIterationTest(body);
         if (entryCondition is not null)
         {
-            ProcessNode(entryCondition, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, driverStartedStatus, escapedVariables, tracker);
+            ProcessNode(entryCondition, context, reports ? runsOnEveryIteration : ReportNothing, semanticModel, driverStartedStatus, escapedVariables, tracker);
         }
 
         // With nothing tracked coming in, a driver the body declares is declared afresh on every iteration, so one walk
@@ -626,7 +627,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         // A command that runs on every iteration runs on the first, from the state on entry, and if it throws there no
         // later iteration is reached, so it is judged against that state alone.
         Dictionary<string, bool> iterationStatus = new(entryStatus);
-        WalkLoopIteration(afterBody, body, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, iterationStatus, escapedVariables, tracker);
+        WalkLoopIteration(afterBody, body, context, reports ? runsOnEveryIteration : ReportNothing, semanticModel, iterationStatus, escapedVariables, tracker);
 
         // Any other command may first run on a later iteration, entered from the end of an earlier one, so what that
         // walk leaves joins the state on entry for the walk that reports them.
@@ -641,11 +642,11 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             bodyStatus[driverName] = bodyStatus[driverName] || iterationStatus[driverName];
         }
 
-        WalkLoopIteration(afterBody, body, context, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, bodyStatus, escapedVariables, tracker);
+        WalkLoopIteration(afterBody, body, context, reports ? node => !runsOnEveryIteration(node) : ReportNothing, semanticModel, bodyStatus, escapedVariables, tracker);
         if (reports && entryCondition is not null)
         {
             StateWalkTracker.MergeAnyPath(conditionStatus, [new Dictionary<string, bool>(conditionStatus), bodyStatus]);
-            ProcessNode(entryCondition, context, node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body), semanticModel, conditionStatus, escapedVariables, tracker);
+            ProcessNode(entryCondition, context, node => !runsOnEveryIteration(node), semanticModel, conditionStatus, escapedVariables, tracker);
         }
 
         foreach (string driverName in DropDriversUntrackedOnAnyPath(driverStartedStatus, [bodyStatus]))

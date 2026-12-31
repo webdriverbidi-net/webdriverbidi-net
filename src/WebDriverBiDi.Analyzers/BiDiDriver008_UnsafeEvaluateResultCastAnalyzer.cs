@@ -284,7 +284,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
     {
         return AnalyzerSymbolHelpers.Unwrap(castExpression.Expression) is IdentifierNameSyntax operand
             && semanticModel.GetSymbolInfo(operand).Symbol is (ILocalSymbol or IParameterSymbol) and { } variable
-            && !castExpression.SyntaxTree.GetRoot().DescendantNodes().Any(node => AnalyzerSymbolHelpers.MayRebind(node, variable, semanticModel));
+            && !ScopeIndex.Of(castExpression.SyntaxTree).MayRebind(variable, semanticModel);
     }
 
     /// <summary>

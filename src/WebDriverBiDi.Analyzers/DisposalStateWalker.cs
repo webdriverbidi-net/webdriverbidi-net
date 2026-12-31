@@ -489,9 +489,10 @@ internal static class DisposalStateWalker
         // below, once what an iteration leaves is known.
         Dictionary<string, bool> conditionStatus = new(disposedStatus);
         bool reports = reportDiagnostics(body);
+        Func<SyntaxNode, bool> runsOnEveryIteration = AnalyzerSymbolHelpers.GetEveryIterationTest(body);
         if (entryCondition is not null)
         {
-            ProcessNode(entryCondition, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
+            ProcessNode(entryCondition, context, reports ? runsOnEveryIteration : ReportNothing, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
         }
 
         // With nothing tracked coming in, a variable the body declares is declared afresh on every iteration, so one walk
@@ -515,17 +516,17 @@ internal static class DisposalStateWalker
         // A use that runs on every iteration runs on the first, from the state on entry, and if it throws there no
         // later iteration is reached, so it is judged against that state alone.
         Dictionary<string, bool> iterationStatus = new(disposedStatus);
-        WalkLoopIteration(incrementors, body, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, iterationStatus, untrackableVariables, rules, handler, tracker);
+        WalkLoopIteration(incrementors, body, context, reports ? runsOnEveryIteration : ReportNothing, semanticModel, iterationStatus, untrackableVariables, rules, handler, tracker);
 
         // Any other use may first run on a later iteration, entered from the end of an earlier one, which may have
         // rebound the variable, so what that walk leaves joins the state on entry for the walk that reports them.
         Dictionary<string, bool> bodyStatus = new(disposedStatus);
         StateWalkTracker.MergeAllPaths(bodyStatus, [bodyStatus, iterationStatus]);
-        WalkLoopIteration(incrementors, body, context, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, bodyStatus, untrackableVariables, rules, handler, tracker);
+        WalkLoopIteration(incrementors, body, context, reports ? node => !runsOnEveryIteration(node) : ReportNothing, semanticModel, bodyStatus, untrackableVariables, rules, handler, tracker);
         if (reports && entryCondition is not null)
         {
             StateWalkTracker.MergeAllPaths(conditionStatus, [new Dictionary<string, bool>(conditionStatus), bodyStatus]);
-            ProcessNode(entryCondition, context, node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body), semanticModel, conditionStatus, untrackableVariables, rules, handler, tracker);
+            ProcessNode(entryCondition, context, node => !runsOnEveryIteration(node), semanticModel, conditionStatus, untrackableVariables, rules, handler, tracker);
         }
 
         List<Dictionary<string, bool>> exitStatuses = [bodyStatus, .. tracker.TakeBreakStates(body.Parent!)];
