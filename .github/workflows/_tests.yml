@@ -147,7 +147,7 @@ jobs:
         run: >
           dotnet pack src/WebDriverBiDi.Analyzers/WebDriverBiDi.Analyzers.csproj --configuration Release
           -o test/package -p:GeneratePackageOnBuild=true
-          -p:AssemblyVersion=9.9.9.9 -p:FileVersion=9.9.9.9 -p:InformationalVersion=9.9.9-packprobe
+          -p:AssemblyVersion=9.9.9.9 -p:FileVersion=9.9.9.10 -p:InformationalVersion=9.9.9-packprobe
 
       - name: Verify the analyzer package layout
         run: |
@@ -179,6 +179,15 @@ jobs:
                 status=1
               else
                 echo "OK   $variant/cs/$assembly (version stamped)"
+              fi
+
+              # Each version property is forwarded on its own, so each is checked.
+              versions=$(dotnet run scripts/print-assembly-version.cs -- "$directory/$assembly")
+              if [ "$versions" != "9.9.9.9 9.9.9.10" ]; then
+                echo "FAIL $variant/cs/$assembly has the assembly and file versions $versions, not 9.9.9.9 9.9.9.10"
+                status=1
+              else
+                echo "OK   $variant/cs/$assembly (assembly and file versions $versions)"
               fi
 
               # The same child build selects the Roslyn version from the RoslynVersion property the pack
