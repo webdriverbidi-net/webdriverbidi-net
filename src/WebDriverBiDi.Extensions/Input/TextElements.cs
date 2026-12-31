@@ -9,16 +9,33 @@ using System.Globalization;
 
 /// <summary>
 /// Splits text into the keys that type it: its user-perceived characters, with line breaks and tabs replaced by the
-/// Enter and Tab keys, because browsers do not type them reliably as characters. The runtime's segmentation does this on .NET 5 and later; .NET
-/// Framework follows older Unicode rules, which make separate characters of the zero-width joiner and what it joins,
-/// the zero-width non-joiner, emoji modifiers, tag characters, each regional indicator, each letter of a Hangul
-/// syllable, and a few Thai, Lao and halfwidth katakana marks, so the netstandard2.0 build joins those again.
+/// Enter and Tab keys, because browsers do not type them reliably as characters. The runtime's segmentation finds the
+/// characters on .NET 5 and later. .NET Framework follows older Unicode rules, so the netstandard2.0 build applies the
+/// current ones (Unicode Standard Annex #29, extended grapheme clusters) itself, as the .NET 11 runtime does.
 /// </summary>
 internal static class TextElements
 {
 #if NETSTANDARD2_0
     private const int ZeroWidthJoiner = 0x200D;
     private const int ZeroWidthNonJoiner = 0x200C;
+
+    // The first and last code point of each range of Extended_Pictographic, from Unicode's emoji data.
+    private static readonly int[] PictographicRanges =
+    [
+        0x00A9, 0x00A9, 0x00AE, 0x00AE, 0x203C, 0x203C, 0x2049, 0x2049, 0x2122, 0x2122, 0x2139, 0x2139,
+        0x2194, 0x2199, 0x21A9, 0x21AA, 0x231A, 0x231B, 0x2328, 0x2328, 0x2388, 0x2388, 0x23CF, 0x23CF,
+        0x23E9, 0x23F3, 0x23F8, 0x23FA, 0x24C2, 0x24C2, 0x25AA, 0x25AB, 0x25B6, 0x25B6, 0x25C0, 0x25C0,
+        0x25FB, 0x25FE, 0x2600, 0x2605, 0x2607, 0x2612, 0x2614, 0x2685, 0x2690, 0x2705, 0x2708, 0x2712,
+        0x2714, 0x2714, 0x2716, 0x2716, 0x271D, 0x271D, 0x2721, 0x2721, 0x2728, 0x2728, 0x2733, 0x2734,
+        0x2744, 0x2744, 0x2747, 0x2747, 0x274C, 0x274C, 0x274E, 0x274E, 0x2753, 0x2755, 0x2757, 0x2757,
+        0x2763, 0x2767, 0x2795, 0x2797, 0x27A1, 0x27A1, 0x27B0, 0x27B0, 0x27BF, 0x27BF, 0x2934, 0x2935,
+        0x2B05, 0x2B07, 0x2B1B, 0x2B1C, 0x2B50, 0x2B50, 0x2B55, 0x2B55, 0x3030, 0x3030, 0x303D, 0x303D,
+        0x3297, 0x3297, 0x3299, 0x3299, 0x1F000, 0x1F0FF, 0x1F10D, 0x1F10F, 0x1F12F, 0x1F12F, 0x1F16C, 0x1F171,
+        0x1F17E, 0x1F17F, 0x1F18E, 0x1F18E, 0x1F191, 0x1F19A, 0x1F1AD, 0x1F1E5, 0x1F201, 0x1F20F, 0x1F21A, 0x1F21A,
+        0x1F22F, 0x1F22F, 0x1F232, 0x1F23A, 0x1F23C, 0x1F23F, 0x1F249, 0x1F3FA, 0x1F400, 0x1F53D, 0x1F546, 0x1F64F,
+        0x1F680, 0x1F6FF, 0x1F774, 0x1F77F, 0x1F7D5, 0x1F7FF, 0x1F80C, 0x1F80F, 0x1F848, 0x1F84F, 0x1F85A, 0x1F85F,
+        0x1F888, 0x1F88F, 0x1F8AE, 0x1F8FF, 0x1F90C, 0x1F93A, 0x1F93C, 0x1F945, 0x1F947, 0x1FAFF, 0x1FC00, 0x1FFFD,
+    ];
 #endif
 
     /// <summary>
@@ -28,19 +45,8 @@ internal static class TextElements
     /// <returns>The keys, each a character of one or more code points.</returns>
     public static List<string> Split(string text)
     {
-        List<string> elements = [];
-
-        // .NET Framework splits a CR LF pair in two, so it is made one line break first.
-        TextElementEnumerator enumerator = StringInfo.GetTextElementEnumerator(text.Replace("\r\n", "\n"));
-        while (enumerator.MoveNext())
-        {
-            elements.Add(enumerator.GetTextElement());
-        }
-
-#if NETSTANDARD2_0
-        elements = Join(elements);
-#endif
-        return elements.ConvertAll(element => element switch
+        // A CR LF pair is one line break.
+        return SplitIntoCharacters(text.Replace("\r\n", "\n")).ConvertAll(element => element switch
         {
             "\n" or "\r" => Keys.Enter,
             "\t" => Keys.Tab,
@@ -49,99 +55,150 @@ internal static class TextElements
     }
 
 #if NETSTANDARD2_0
-    /// <summary>
-    /// Joins the characters that older Unicode rules split out of one user-perceived character.
-    /// </summary>
-    /// <param name="elements">The characters, as the runtime's segmentation split them.</param>
-    /// <returns>The characters, joined where they are one.</returns>
-    internal static List<string> Join(IReadOnlyList<string> elements)
+    private static List<string> SplitIntoCharacters(string text)
     {
-        List<string> joined = [];
-        foreach (string element in elements)
+        List<string> characters = [];
+        int start = 0;
+        int previous = 0;
+
+        // The last code point that is not an extender, or that follows a joiner. It decides whether a joiner joins.
+        int extended = 0;
+        bool isFlagComplete = false;
+        int index = 0;
+        while (index < text.Length)
         {
-            if (joined.Count > 0 && Continues(joined[joined.Count - 1], element))
+            int current = char.IsSurrogatePair(text, index) ? char.ConvertToUtf32(text, index) : text[index];
+            bool continues = index > start && Continues(previous, extended, isFlagComplete, current);
+            if (index > start && !continues)
             {
-                joined[joined.Count - 1] += element;
+                characters.Add(text.Substring(start, index - start));
+                start = index;
             }
-            else
+
+            isFlagComplete = continues && IsRegionalIndicator(previous) && IsRegionalIndicator(current);
+            if (!continues || !IsExtender(current) || previous == ZeroWidthJoiner)
             {
-                joined.Add(element);
+                extended = current;
             }
+
+            previous = current;
+            index += current > char.MaxValue ? 2 : 1;
         }
 
-        return joined;
+        if (index > start)
+        {
+            characters.Add(text.Substring(start));
+        }
+
+        return characters;
     }
 
-    private static bool Continues(string previous, string next)
+    private static bool Continues(int previous, int extended, bool isFlagComplete, int next)
     {
-        // Nothing extends a control character, such as a line break or a tab.
-        if (char.IsControl(previous[0]))
+        // Nothing extends a control or format character, and neither extends anything.
+        if (IsControl(previous) || IsControl(next))
         {
             return false;
         }
 
-        int first = FirstCodePoint(next);
-
-        // A joiner, a non-joiner, an emoji modifier, or a tag character extends the character before it.
-        if (first == ZeroWidthJoiner || first == ZeroWidthNonJoiner || first is >= 0x1F3FB and <= 0x1F3FF || first is >= 0xE0020 and <= 0xE007F)
-        {
-            return true;
-        }
-
-        // So does a combining mark, which the runtime splits off only after a joiner or a non-joiner, and so do the
-        // Thai and Lao vowel sign am and the halfwidth katakana sound marks, which are letters by category.
-        if (IsCombiningMark(next) || first is 0x0E33 or 0x0EB3 or 0xFF9E or 0xFF9F)
-        {
-            return true;
-        }
-
-        if (ContinuesHangulSyllable(previous[previous.Length - 1], first))
+        if (IsExtender(next) || IsSpacingMark(next) || IsPrepended(previous) || ContinuesHangulSyllable(previous, next))
         {
             return true;
         }
 
         // A joiner between two pictographs makes them one, as in a family emoji.
-        if (previous[previous.Length - 1] == ZeroWidthJoiner && IsPictographic(FirstCodePoint(previous)) && IsPictographic(first))
+        if (previous == ZeroWidthJoiner)
         {
-            return true;
+            return IsPictographic(extended) && IsPictographic(next);
         }
 
         // Regional indicators pair into flags.
-        return IsRegionalIndicator(first) && previous.Length == 2 && IsRegionalIndicator(FirstCodePoint(previous));
+        return IsRegionalIndicator(previous) && IsRegionalIndicator(next) && !isFlagComplete;
     }
 
     // A syllable is leading consonants, then vowels, then trailing consonants, any of which a precomposed syllable may
     // already hold.
-    private static bool ContinuesHangulSyllable(char previous, int next)
+    private static bool ContinuesHangulSyllable(int previous, int next)
     {
-        bool isPreviousSyllable = previous is >= '\uAC00' and <= '\uD7A3';
+        bool isPreviousSyllable = IsHangulSyllable(previous);
         bool endsInVowel = IsHangulVowel(previous) || (isPreviousSyllable && (previous - 0xAC00) % 28 == 0);
         if (IsHangulLeadingConsonant(previous))
         {
-            return IsHangulLeadingConsonant(next) || IsHangulVowel(next) || next is >= 0xAC00 and <= 0xD7A3;
+            return IsHangulLeadingConsonant(next) || IsHangulVowel(next) || IsHangulSyllable(next);
         }
 
         return (endsInVowel && IsHangulVowel(next))
             || ((endsInVowel || isPreviousSyllable || IsHangulTrailingConsonant(previous)) && IsHangulTrailingConsonant(next));
     }
 
+    private static bool IsHangulSyllable(int codePoint) => codePoint is >= 0xAC00 and <= 0xD7A3;
+
     private static bool IsHangulLeadingConsonant(int codePoint) => codePoint is (>= 0x1100 and <= 0x115F) or (>= 0xA960 and <= 0xA97C);
 
-    private static bool IsHangulVowel(int codePoint) => codePoint is (>= 0x1160 and <= 0x11A7) or (>= 0xD7B0 and <= 0xD7C6);
+    // Unicode gives the vowels of the Kirat Rai script the same rule.
+    private static bool IsHangulVowel(int codePoint) => codePoint is (>= 0x1160 and <= 0x11A7) or (>= 0xD7B0 and <= 0xD7C6)
+        or 0x16D63 or (>= 0x16D67 and <= 0x16D6A);
 
     private static bool IsHangulTrailingConsonant(int codePoint) => codePoint is (>= 0x11A8 and <= 0x11FF) or (>= 0xD7CB and <= 0xD7FB);
 
-    private static bool IsCombiningMark(string text) => CharUnicodeInfo.GetUnicodeCategory(text, 0) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
+    private static bool IsControl(int codePoint) => GetCategory(codePoint) switch
+    {
+        UnicodeCategory.Control or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator => true,
+        UnicodeCategory.Format => !IsExtender(codePoint) && !IsPrepended(codePoint),
 
-    // Text may hold a lone surrogate, which is its own character.
-    private static int FirstCodePoint(string text) => char.IsSurrogatePair(text, 0) ? char.ConvertToUtf32(text, 0) : text[0];
+        // Code points that Unicode reserves for more of the same.
+        UnicodeCategory.OtherNotAssigned => codePoint is 0x2065 or (>= 0xFFF0 and <= 0xFFF8) or (>= 0xE0000 and <= 0xE0FFF),
+        _ => false,
+    };
 
-    // Extended_Pictographic from Unicode's emoji data, compacted into ranges; it only decides whether a joiner joins.
-    private static bool IsPictographic(int codePoint) => codePoint is 0x00A9 or 0x00AE or 0x203C or 0x2049 or 0x2122 or 0x2139
-        or (>= 0x2194 and <= 0x21AA) or (>= 0x231A and <= 0x23FF) or 0x24C2 or (>= 0x25AA and <= 0x25FE) or (>= 0x2600 and <= 0x27BF)
-        or 0x2934 or 0x2935 or (>= 0x2B05 and <= 0x2B55) or 0x3030 or 0x303D or 0x3297 or 0x3299
-        or (>= 0x1F000 and <= 0x1F1E5) or (>= 0x1F200 and <= 0x1F3FA) or (>= 0x1F400 and <= 0x1FAFF) or (>= 0x1FC00 and <= 0x1FFFD);
+    // A joiner, a non-joiner, a halfwidth katakana sound mark, an emoji modifier, a tag character, or a mark that takes
+    // no space of its own.
+    private static bool IsExtender(int codePoint) => codePoint is ZeroWidthJoiner or ZeroWidthNonJoiner or 0xFF9E or 0xFF9F
+        or (>= 0x1F3FB and <= 0x1F3FF) or (>= 0xE0020 and <= 0xE007F)
+        || GetCategory(codePoint) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark;
+
+    // The Thai and Lao vowel sign am are letters by category. The marks left out, mostly Burmese and Shan vowels and
+    // tones, are characters of their own.
+    private static bool IsSpacingMark(int codePoint) => codePoint is 0x0E33 or 0x0EB3
+        || (GetCategory(codePoint) == UnicodeCategory.SpacingCombiningMark
+            && codePoint is not (0x102B or 0x102C or 0x1038 or (>= 0x1062 and <= 0x1064) or (>= 0x1067 and <= 0x106D) or 0x1083
+                or (>= 0x1087 and <= 0x108C) or 0x108F or (>= 0x109A and <= 0x109C) or 0x1A61 or 0x1A63 or 0x1A64
+                or 0xAA7B or 0xAA7D or 0x11720 or 0x11721));
+
+    // A sign written before the character it belongs to, such as the Arabic number sign.
+    private static bool IsPrepended(int codePoint) => codePoint is (>= 0x0600 and <= 0x0605) or 0x06DD or 0x070F or 0x0890 or 0x0891
+        or 0x08E2 or 0x0D4E or 0x110BD or 0x110CD or 0x111C2 or 0x111C3 or 0x113D1 or 0x1193F or 0x11941 or 0x11A3A
+        or (>= 0x11A84 and <= 0x11A89) or 0x11D46 or 0x11F02;
+
+    private static bool IsPictographic(int codePoint)
+    {
+        for (int i = 0; i < PictographicRanges.Length; i += 2)
+        {
+            if (codePoint >= PictographicRanges[i] && codePoint <= PictographicRanges[i + 1])
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static bool IsRegionalIndicator(int codePoint) => codePoint is >= 0x1F1E6 and <= 0x1F1FF;
+
+    private static UnicodeCategory GetCategory(int codePoint) => codePoint > char.MaxValue
+        ? CharUnicodeInfo.GetUnicodeCategory(char.ConvertFromUtf32(codePoint), 0)
+        : CharUnicodeInfo.GetUnicodeCategory((char)codePoint);
+#else
+    private static List<string> SplitIntoCharacters(string text)
+    {
+        List<string> characters = [];
+        TextElementEnumerator enumerator = StringInfo.GetTextElementEnumerator(text);
+        while (enumerator.MoveNext())
+        {
+            characters.Add(enumerator.GetTextElement());
+        }
+
+        return characters;
+    }
 #endif
 }
