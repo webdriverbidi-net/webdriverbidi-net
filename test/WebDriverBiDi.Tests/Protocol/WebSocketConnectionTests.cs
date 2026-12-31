@@ -1105,6 +1105,66 @@ public class WebSocketConnectionTests : IAsyncDisposable
         Assert.True(connection.IsActive);
     }
 
+    [Fact]
+    public async Task TestRemoteCloseThatCannotBeAcknowledgedIsReportedAsARemoteDisconnect()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        await using Server server = this.CreateServer();
+        await server.StartAsync();
+        TaskCompletionSource<string> endReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new() { BypassStart = false };
+        connection.ReceiveHandler = async (buffer, cancellationToken, callCount) =>
+        {
+            // The socket sends one Close frame only, so the answer to this one fails.
+            await connection.CreatedClientWebSockets[0].CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Closing", cancellationToken);
+            return new WebSocketReceiveResult(0, WebSocketMessageType.Close, true);
+        };
+        connection.OnConnectionError.AddObserver(_ => endReported.TrySetResult("error"));
+        connection.OnRemoteDisconnected.AddObserver(_ => endReported.TrySetResult("remote disconnect"));
+
+        await connection.StartAsync($"ws://127.0.0.1:{server.Port}", testCancellationToken);
+
+        Assert.Equal("remote disconnect", await endReported.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken));
+        await connection.DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task TestReadThatFailsDuringAStopIsNotReportedAsAnError(bool isCloseHandshakeSkipped, bool isWebSocketException)
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        await using Server server = this.CreateServer();
+        await server.StartAsync();
+        TaskCompletionSource closeFrameSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource readEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int errorCount = 0;
+        await using TestWebSocketConnection connection = new()
+        {
+            BypassStart = false,
+            BypassStop = isCloseHandshakeSkipped,
+            CloseFrameSentSignal = closeFrameSent,
+            ReceiveHandler = async (buffer, cancellationToken, callCount) =>
+            {
+                readEntered.TrySetResult();
+                await Task.WhenAny(closeFrameSent.Task, Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken));
+                throw isWebSocketException ? new WebSocketException("read failure") : new InvalidOperationException("read failure");
+            },
+        };
+        connection.OnConnectionError.AddObserver(_ =>
+        {
+            Interlocked.Increment(ref errorCount);
+        });
+        await connection.StartAsync($"ws://127.0.0.1:{server.Port}", testCancellationToken);
+        await readEntered.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+
+        await connection.StopAsync(testCancellationToken);
+
+        Assert.Equal(0, errorCount);
+    }
+
     /// <summary>
     /// A stop that finds the connection not yet open must still leave it closed when the connect completes before
     /// the stop cancels it.

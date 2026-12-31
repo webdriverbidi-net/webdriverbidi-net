@@ -151,6 +151,29 @@ public class SessionEndingTests
     }
 
     [Fact]
+    public async Task TestStopDuringASendIsNotReportedAsALostConnection()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        int lossCount = 0;
+        StallingSendConnection connection = new() { IsLossReportedWhenStopped = true };
+        Transport transport = new(connection);
+        transport.OnConnectionLost.AddObserver(_ =>
+        {
+            Interlocked.Increment(ref lossCount);
+        });
+        await transport.ConnectAsync("custom://remote", cancellationToken);
+        connection.IsSendStalled = true;
+        Task blockedSendTask = transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
+        await connection.SendStalled.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+
+        await transport.DisconnectAsync(cancellationToken).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+
+        await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await blockedSendTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
+        await transport.DisposeAsync();
+        Assert.Equal(0, lossCount);
+    }
+
+    [Fact]
     public async Task TestStopLeavesACommandWhoseReplyIsQueuedToBeCompleted()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -194,6 +217,8 @@ public class SessionEndingTests
 
         public bool IsSendStalled { get; set; }
 
+        public bool IsLossReportedWhenStopped { get; set; }
+
         public Task SendStalled => this.sendStalled.Task;
 
         protected override bool IsConnectionOpen => this.isOpen;
@@ -209,10 +234,14 @@ public class SessionEndingTests
             return Task.CompletedTask;
         }
 
-        protected override Task StopConnectionAsync(CancellationToken cancellationToken)
+        protected override async Task StopConnectionAsync(CancellationToken cancellationToken)
         {
             this.isOpen = false;
-            return Task.CompletedTask;
+            if (this.IsLossReportedWhenStopped && this.DataReceiveTask is not null)
+            {
+                this.LoseConnection(false);
+                await this.DataReceiveTask;
+            }
         }
 
         protected override async Task SendConnectionDataAsync(ReadOnlyMemory<byte> messageBuffer, CancellationToken cancellationToken = default)

@@ -2232,6 +2232,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             if (isSendInProgress)
             {
+                // A connection may report its own stop as a loss.
+                this.disconnectOwnedSignal.TrySetResult(1);
                 await this.InterruptSendAsync(cancellationToken).ConfigureAwait(false);
             }
 
@@ -2377,6 +2379,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // unconditionally is a cycle. Race the wait against DisconnectAsync's ownership
         // signal instead.
         Task disconnectOwnershipTask = Interlocked.CompareExchange(ref this.disconnectOwnedSignal, null!, null!).Task;
+        if (disconnectOwnershipTask.IsCompleted)
+        {
+            return;
+        }
+
         Task lockAcquisitionTask = this.AcquireConnectionLockAsync(CancellationToken.None);
         Task firstCompletedTask = await Task.WhenAny(lockAcquisitionTask, disconnectOwnershipTask).ConfigureAwait(false);
         if (firstCompletedTask != lockAcquisitionTask)
