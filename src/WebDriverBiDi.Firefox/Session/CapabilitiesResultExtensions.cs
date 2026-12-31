@@ -46,7 +46,7 @@ public static class CapabilitiesResultExtensions
         /// <summary>
         /// Gets the time to wait for Firefox to shut down before ending its process.
         /// </summary>
-        public TimeSpan? ShutdownTimeout => AdditionalDataValues.Get(capabilities.AdditionalCapabilities, "moz:shutdownTimeout") is long milliseconds ? TimeSpan.FromMilliseconds(milliseconds) : null;
+        public TimeSpan? ShutdownTimeout => AdditionalDataValues.Get(capabilities.AdditionalCapabilities, "moz:shutdownTimeout") is long and >= long.MinValue / TimeSpan.TicksPerMillisecond and <= long.MaxValue / TimeSpan.TicksPerMillisecond and long milliseconds ? TimeSpan.FromMilliseconds(milliseconds) : null;
 
         /// <summary>
         /// Gets the ID of the user context that the session is limited to, if any.

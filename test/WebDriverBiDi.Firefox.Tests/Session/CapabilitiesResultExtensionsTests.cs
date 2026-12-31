@@ -48,5 +48,27 @@ public class CapabilitiesResultExtensionsTests
         Assert.Null(target.UserContextId);
     }
 
+    [Theory]
+    [InlineData(922337203685477)]
+    [InlineData(-922337203685477)]
+    public void TestShutdownTimeoutCanBeLargestRepresentableTime(long milliseconds)
+    {
+        CapabilitiesResult? target = JsonSerializer.Deserialize<CapabilitiesResult>(CreateJson($""","moz:shutdownTimeout":{milliseconds} """), new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
+        Assert.NotNull(target);
+        Assert.Equal(new TimeSpan(milliseconds * TimeSpan.TicksPerMillisecond), target.ShutdownTimeout);
+    }
+
+    [Theory]
+    [InlineData(922337203685478)]
+    [InlineData(-922337203685478)]
+    [InlineData(long.MaxValue)]
+    [InlineData(long.MinValue)]
+    public void TestShutdownTimeoutIsNullWhenTooLargeForTimeSpan(long milliseconds)
+    {
+        CapabilitiesResult? target = JsonSerializer.Deserialize<CapabilitiesResult>(CreateJson($""","moz:shutdownTimeout":{milliseconds} """), new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
+        Assert.NotNull(target);
+        Assert.Null(target.ShutdownTimeout);
+    }
+
     private static string CreateJson(string additionalMembers) => $$"""{"acceptInsecureCerts":false,"browserName":"firefox","browserVersion":"162.0","platformName":"mac","setWindowRect":true,"userAgent":"myUserAgent"{{additionalMembers}}}""";
 }
