@@ -213,6 +213,19 @@ public class ObservableEventTests
     }
 
     [Fact]
+    public async Task TestAllExceptionsOfSynchronouslyRunHandlerTaskAreThrownWithoutErrorReporter()
+    {
+        TestWebDriverBiDiEventSource testEventSource = new();
+        testEventSource.TestObservableEvent.AddObserver(e => Task.WhenAll(
+            Task.FromException(new InvalidOperationException("first failure")),
+            Task.FromException(new ArgumentException("second failure"))));
+
+        AggregateException exception = await Assert.ThrowsAsync<AggregateException>(async () => await testEventSource.RaiseTestEventAsync("myValue"));
+
+        Assert.Equal(["first failure", "second failure"], exception.InnerExceptions.Select(inner => inner.Message));
+    }
+
+    [Fact]
     public async Task TestThrowingAsyncObserverDoesNotPreventSubsequentObserversFromBeingNotified()
     {
         string? observedValue = null;
