@@ -2907,4 +2907,35 @@ public class BiDiDriver029AnalyzerTests
             testCode,
             new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "driver"));
     }
+
+    [Theory]
+    [InlineData("BiDiDriver driver = new(); await using (driver.ConfigureAwait(false)) { } await {|#0:driver.StartAsync(url)|};")]
+    [InlineData("BiDiDriver driver = new(); await using ((driver!).ConfigureAwait(false)) { } await {|#0:driver.StartAsync(url)|};")]
+    [InlineData("BiDiDriver driver; await using ((driver = new BiDiDriver()).ConfigureAwait(false)) { } await {|#0:driver.StartAsync(url)|};")]
+    [InlineData("BiDiDriver driver = new(); await using (ConfiguredAsyncDisposable resource = driver.ConfigureAwait(false)) { } await {|#0:driver.StartAsync(url)|};")]
+    public async Task UseAfterConfiguredAwaitUsing_ReportsError(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using System.Runtime.CompilerServices;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url)
+                    {
+                        {{statements}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "driver"));
+    }
 }

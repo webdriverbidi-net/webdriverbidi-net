@@ -1026,6 +1026,19 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Gets the expression a trailing <c>ConfigureAwait</c> is called on: <c>driver</c> for
+    /// <c>driver.ConfigureAwait(false)</c>.
+    /// </summary>
+    /// <param name="expression">The expression, such as the resource of an <c>await using</c>.</param>
+    /// <returns>The configured expression, or <paramref name="expression"/> itself when nothing configures it.</returns>
+    internal static ExpressionSyntax UnwrapConfigureAwait(ExpressionSyntax expression)
+    {
+        return Unwrap(expression) is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax configured } && configured.Name.Identifier.ValueText == "ConfigureAwait"
+            ? configured.Expression
+            : expression;
+    }
+
+    /// <summary>
     /// Gets the handler an expression passes as a delegate, inside the wrappers <see cref="Unwrap"/> removes and any
     /// delegate construction: <c>e =&gt; { }</c> for <c>new Action&lt;EntryAddedEventArgs&gt;(e =&gt; { })</c>.
     /// </summary>

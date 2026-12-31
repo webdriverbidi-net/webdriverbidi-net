@@ -1823,4 +1823,38 @@ public class BiDiDriver012CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that the fix stops a driver disposed through ConfigureAwait or a null-conditional access, the latter only
+    /// when it is not null.
+    /// </summary>
+    /// <param name="statements">The statements that dispose the driver.</param>
+    /// <param name="expected">The statements the fix produces.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await using (driver.ConfigureAwait(false)) { await driver.StartAsync(url); }", "await using (driver.ConfigureAwait(false)) { await driver.StartAsync(url); await driver.StopAsync(); }")]
+    [InlineData("await using (var resource = driver.ConfigureAwait(false)) { }", "await using (var resource = driver.ConfigureAwait(false)) { await driver.StopAsync(); }")]
+    [InlineData("await using var resource = driver.ConfigureAwait(false); await driver.StartAsync(url);", "await using var resource = driver.ConfigureAwait(false); await driver.StartAsync(url); await driver.StopAsync();")]
+    [InlineData("await (driver?.DisposeAsync() ?? default);", "if (driver != null) { await driver.StopAsync(); } await (driver?.DisposeAsync() ?? default);")]
+    [InlineData("if (url is null) await (driver?.DisposeAsync() ?? default);", "if (url is null) { if (driver != null) { await driver.StopAsync(); } await (driver?.DisposeAsync() ?? default); }")]
+    public async Task ConfiguredOrConditionalDisposal_CodeFixInsertsStopAsync(string statements, string expected)
+    {
+        string testCode = $$"""
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver, string url)
+                {
+                    {{statements}}
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains(expected, string.Join(" ", fixedText.Split((char[]?)null, System.StringSplitOptions.RemoveEmptyEntries)));
+    }
 }
