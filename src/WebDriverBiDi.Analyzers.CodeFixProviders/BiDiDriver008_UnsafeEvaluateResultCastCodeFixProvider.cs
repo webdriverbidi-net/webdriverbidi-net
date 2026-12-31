@@ -5,6 +5,7 @@
 
 namespace WebDriverBiDi.Analyzers;
 
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Composition;
@@ -336,7 +337,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
     /// <summary>
     /// Determines whether any statement that would move into the <c>if</c> block has code for the declared variable
     /// being null: an <c>if</c> on a null test with a branch the null case takes, any other null test, a conditional
-    /// access, or a coalescing.
+    /// access, a coalescing, or a null guard or assertion.
     /// </summary>
     /// <param name="containingBlock">The block holding the declaration.</param>
     /// <param name="declarationIndex">The index of the declaration.</param>
@@ -370,6 +371,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
                         => test.Parent is not IfStatementSyntax ifStatement || ifStatement.Condition != test || trueWhenNull || ifStatement.Else is not null,
                     ConditionalAccessExpressionSyntax conditionalAccess => IsVariable(conditionalAccess.Expression),
                     BinaryExpressionSyntax coalesce when coalesce.IsKind(SyntaxKind.CoalesceExpression) => IsVariable(coalesce.Left),
+                    InvocationExpressionSyntax call => IsNullGuard(call, IsVariable),
                     _ => false,
                 };
 
@@ -381,6 +383,19 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Determines whether a call checks a variable for null, told by its names: <c>ArgumentNullException.ThrowIfNull(success)</c>,
+    /// <c>Assert.NotNull(success)</c>, <c>Assert.That(success, Is.Not.Null)</c> or <c>success.Should().NotBeNull()</c>.
+    /// </summary>
+    /// <param name="call">The call.</param>
+    /// <param name="isVariable">Determines whether an expression is the variable.</param>
+    /// <returns><see langword="true"/> if the call names null and is given the variable itself; otherwise, <see langword="false"/>.</returns>
+    private static bool IsNullGuard(InvocationExpressionSyntax call, Func<ExpressionSyntax, bool> isVariable)
+    {
+        return call.DescendantNodes().OfType<SimpleNameSyntax>().Any(name => name.Identifier.ValueText.Contains("Null"))
+            && call.DescendantNodes().OfType<ExpressionSyntax>().Any(expression => expression.Parent is ArgumentSyntax or MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax } && isVariable(expression));
     }
 
     /// <summary>
