@@ -9,7 +9,9 @@ analysis or memory of this project before performing your analysis in this pass.
 This also means you **must** ignore any ANALYSIS.md or similar documents you
 may find that already exist in the source tree. You must also ignore any items
 in the `prompts` directory, as the documents contained therein are outside
-the scope of your analysis.
+the scope of your analysis. An earlier analysis report may be opened for one purpose
+only, the comparison made after your findings are final (see
+[Comparison with the previous pass](#comparison-with-the-previous-pass)).
 
 After performing this analysis, make suggestions for how to make the library
 better, and where defective issues may occur. Note carefully that the code in
@@ -33,7 +35,10 @@ to the public-facing API design, and make suggestions for improvements there. Pl
 also pay attention to the documentation in the `docs` directory, as many of the
 design decisions you may find questionable could be fully documented there. 
 
-Be very thorough in your exploration of the code and documentation.
+Be very thorough in your exploration of the code and documentation. What "thorough"
+means here is defined in [Search method](#search-method): every item of a fixed
+checklist is examined, and every defect is followed to all the places that share it.
+The goal is that the next pass finds nothing in code that has not changed since this one.
 
 ## Assumptions and design invariants
 
@@ -259,6 +264,89 @@ exposure to the Unix-domain-socket `sun_path` length limit that is the usual sou
 macOS-only failures. Do not flag the absence of a macOS runner as a matrix gap or
 recommend adding one.
 
+## Search method
+
+Search first and judge afterwards. This section says how to find candidates; the
+[verification rules](#verification-rules) say which of them become findings.
+
+### The checklist
+
+Build the inventory of each surface from the source with a command, not from memory, and
+record the command and the number of items it returned. Then ask every question of every item.
+Generated files, `bin`, `obj` and `docs/_site` are excluded throughout.
+
+| Surface | Inventory | Questions for each item |
+|---|---|---|
+| **S1. Asynchronous operations** | Every public or protected method returning a task, in every shippable library | What does the caller see when it is canceled before it starts, while it waits for a lock, and while it does its work? Does the exception carry the caller's token? What happens on timeout, on disposal, on connection loss, when called twice, and when called from an event handler? Does the outcome match its XML documentation? |
+| **S2. Lifecycle** | Every operation that reads or changes the state of the driver, transport, connection, observer or collector, against every state it can be in (every member of `TransportState`, plus "connection lost, messages still being delivered") | Is the outcome right and documented for each pair? Is any message, event or collected error lost or reported twice? Does each path that ends early do what the full path does? |
+| **S3. Waits and shared state** | Every lock, semaphore, `Interlocked` call, channel, `WhenAny`, `WhenAll` and field used by more than one thread | What ends each wait, and is it bounded? What happens between a check and the action that relies on it? Is each failure observed exactly once, by the right party? |
+| **S4. Failure reporting** | Every `catch`, every task continuation, and every use of a `TransportErrorBehavior` property | Does each failure reach the caller, the error pipeline or the log, as documented? Are faulted, canceled and synchronous failures treated alike? With several failures, is each one reported once? |
+| **S5. Reading JSON** | Every converter, every hand-written read of a JSON value, and every type that can appear in a received message | What happens with a missing member, `null`, the wrong JSON type, the wrong or missing discriminator, text that is not valid Unicode, the numeric limits, and deep nesting? Is the failure contained to one message? |
+| **S6. Writing JSON** | Every type that can appear in a sent message | Does what is sent match the CDDL and the value the user set, including empty lists, `null`, special numbers, dates in any time zone and text that is not valid Unicode? Is anything changed or dropped silently? |
+| **S7. Protocol coverage** | Every command, event, type and enumeration value in the raw CDDL of each specification | Is it present, with the right name, type, optionality and limits? |
+| **S8. Public members** | Every public and protected member of every shippable library | Is its XML documentation true, including exceptions, defaults and units? Does it follow the convention its siblings follow? Can it be used wrongly in a way that a better signature would prevent, within the design invariants? |
+| **S9. Platform differences** | Every `NETSTANDARD2_0` conditional, and every use of culture, time zone, line endings, process handles or file paths | Do both branches behave the same? Is the result independent of the machine? |
+| **S10. Tests** | Every shippable library's source, and every test file | See [Whether the tests protect the behavior](#whether-the-tests-protect-the-behavior) |
+| **S11. Documentation** | Every article, README and sample | Is each statement about behavior true of the code? Does each sample do what the text says? Do two pages contradict each other? |
+| **S12. Build and packaging** | Every workflow, script and package | Does each step check what its name says? Can it pass when what it checks is broken? |
+| **S13. Analyzers** | Every rule and every code fix | Does it crash, report correct code, offer a fix that does not compile or changes the meaning, or break a promise made in `analyzers.md`? What does it cost on a large file, or on deeply nested or very long code? |
+| **S14. Performance** | Every step a command, a reply and an event pass through, and every benchmark | Is any work repeated, any copy made or any collection grown without need? Does the cost stay in proportion to the size of the message and the number of observers and pending commands? A finding needs a measurement. |
+
+Do not skip a question. If the search shows that one is missing, answer it for its whole surface in this
+pass, and propose it at the end of the report, so that the user can add it to this prompt; do not edit the
+table yourself. A new question can produce findings
+in old code; that is a cost to be taken once and on purpose, not rediscovered by chance.
+
+### Whether the tests protect the behavior
+
+Coverage shows that a line ran, not that a test would fail if the line were wrong. Check all three:
+* **Mutation.** In a copy outside the working tree, change the code one place at a time (invert a condition,
+  remove a call, remove an assignment, change a boundary) and run the tests that load it. Cover every file with
+  logic of its own in every shippable library, not a sample. Read each change that no test caught and decide
+  whether a user could see the difference. Report the numbers made, caught and not caught, and how many of the
+  last had a visible effect.
+* **Conditions.** For the culture, time zone and test order that CI uses, ask whether the tests would fail if the
+  library were wrong, not only whether they pass now.
+* **Names.** Confirm that each test that could pass for another reason (it asserts a timeout, an exception type
+  shared by several causes, or that nothing happened) fails when the behavior it names is removed.
+
+### Leads
+
+Write down everything that might be wrong as soon as you notice it, in a working list kept outside the source tree.
+Do not judge a lead while searching. Afterwards, give every lead one of three outcomes:
+* **Confirmed:** it passed the verification rules and becomes a finding.
+* **Refuted:** it was checked and is not a defect. Record the reason in one line. If a later reader is likely to
+  raise it again, add it to Non-Issues.
+* **Unresolved:** it could not be settled, for example because it needs a platform you do not have. List it under
+  Limitations with what would settle it. It is not a finding and deducts nothing.
+
+Never drop a lead without an outcome. Report the number of leads with each one.
+
+### From an instance to its class
+
+A confirmed defect is evidence about every place like it. Before filing it:
+1. State the rule that was broken, in general terms: "every operation the caller cancels reports the caller's
+   token", not "`SendCommandAsync` reports the wrong token".
+2. List every place the rule applies, with a command, and widen the search in each of these directions: the same
+   method's other paths, sibling types and overloads, other callers of the same helper, the opposite direction
+   (send and receive, start and stop), the same input at other entry points, and the same state in other operations.
+3. Check each place, and record its result.
+4. File one finding for the class, listing every place that breaks the rule. The places that keep it are the
+   control, and show that the rule is the library's own.
+
+If the places cannot be listed by a command, say how they were found. A finding that names one place without this
+search is incomplete.
+
+### Rounds, and when the search is finished
+
+Search in rounds. In each round after the first, go through the checklist again without using the earlier rounds'
+leads: give it to a fresh reader where you can (a separate agent told nothing about what was found), and otherwise
+take the surfaces in a different order. Mutation, coverage and other mechanical checks need only one run.
+
+The search is finished when a round adds no confirmed finding in code quality, API design, concurrency or
+performance for any library other than the analyzers. Run at least two rounds and at most four. If the fourth still
+adds one, stop and say plainly that the search did not converge, and on which surfaces. Report what each round added.
+
 ## Verification rules
 
 **Before suggesting any documentation improvement or gap**, search the `docs`
@@ -340,13 +428,13 @@ methods lacks a feature (e.g., CancellationToken, timeout overrides), inspect
 the actual method signatures in the module files. Do not rely on assumptions
 or outdated documentation.
 
-**Unverified suspicions must be omitted, not softened.** If you notice
-something that might be incorrect but have not yet verified it against
-source code, you have two options: read the source and verify it, or omit
-it entirely. Writing hedged notes like "verify this", "ensure this is
+**Unverified suspicions must be resolved, not softened.** If you notice
+something that might be incorrect, record it as a [lead](#leads) and then settle
+it against the source code. A lead that cannot be settled is listed as unresolved
+under Limitations, and never as a finding. Writing hedged notes like "verify this", "ensure this is
 accurate", or "keep this up to date" without first confirming there is
-actually a discrepancy is prohibited. A finding must be either confirmed or
-dropped, never filed as a vague suggestion.
+actually a discrepancy is prohibited. A finding must be confirmed,
+never filed as a vague suggestion.
 
 **Before recommending that deserialization of remote-end data be made more lenient** (tolerating
 unknown enum values, missing required properties, unexpected discriminators, or other
@@ -539,8 +627,10 @@ defect. All four together indicate the refactor delivers indirection without ben
 
 False positives (recommending changes for things already present, or without
 verification) damage trust and waste maintainer time. They are worse than
-missing a real improvement. When in doubt, omit the recommendation. Only
-recommend after verification.
+missing a real improvement. When in doubt, keep checking until the doubt is settled;
+if it cannot be, the item is an unresolved lead and not a recommendation. Only
+recommend after verification. This standard applies to what is filed, not to what
+is looked at: do not pass over a lead because it might turn out to be nothing.
 
 ## Editing project code
 
@@ -566,6 +656,20 @@ used with `dotnet test` do not apply. When running tests for a specific project,
 you will need to supply the project with the `--project` command line argument.
 Code coverage is generated using the `--coverlet` command line argument, **not**
 `--collect:"XPlat Code Coverage"`.
+
+### Fixing a finding
+
+* **Fix the class.** List the places the broken rule applies again before starting, since the code may have changed,
+and fix every one that breaks it in the same change. If one is left, say which and why.
+* **Guard the class.** Where the rule can be checked by a program, add a test that lists the places itself and fails
+for a new one that breaks the rule, as those in `test/WebDriverBiDi.Tests/Conventions` do. Include a check that the
+list is not empty. Where it cannot, write one table-driven test with a row for each place. These tests are the
+project's lasting record of what was found, so do not commit analysis reports. They belong in the existing test
+projects, and need no new CI job.
+* **Prove the test.** Confirm that each new test fails without the fix, for the reason it names.
+* **Check the change.** Ask the questions of the [checklist](#the-checklist) of every member the change touches, and of its
+callers. A fix is new code, and in this library's lifecycle code a fix has often left or caused a neighboring defect.
+* **Report what turns up.** A defect found while fixing is a new finding: search for its class before moving on.
 
 ## Output
 
@@ -638,6 +742,17 @@ exists for that artifact's category but its severity is minor. Do not deduct poi
 deductions for precluded suggestions are treated as false positives with the same
 severity as recommending changes for things already present.
 
+**Two areas are open-ended, so what counts as a deduction in them is limited.** Source code can be written in endless
+ways, and prose can always be improved. Without a limit, neither could ever be finished.
+* **Analyzers.** For what a rule or fix does, deduct only when it crashes, reports correct code, offers a fix that does
+  not compile or changes the meaning, or does not do what `analyzers.md` or the rule's own message says. The other
+  categories, such as performance and testing, are scored as for any artifact. A mistake that a rule misses in a code
+  shape the documentation does not promise is an observation: list it under Non-Issues, with no deduction, however
+  easy the fix looks.
+* **Documentation.** Deduct only for a statement that is false, a sample that does not do what the text says, two
+  passages that contradict each other, or an omission that would lead a user to write code that fails. Wording, order,
+  emphasis and extra detail are observations.
+
 **Before assigning any score below 100**, write out the specific actionable
 recommendation that justifies the deduction and confirm it appears in the Action
 Plan under the same artifact. If you cannot write that sentence, the score is 100. A category score below
@@ -675,7 +790,14 @@ Write the report in this order, so that a reader meets the main library's findin
 6. **Extensions library.** Its verified findings by category, then its Action Plan.
 7. **Analyzers.** Its verified findings by category, then its Action Plan, then the proposed new analyzers.
 8. **Non-issues and observations**, grouped by artifact in the same order.
-9. **Verification log** (the commands run and their results) and the **limitations** of the analysis.
+9. **Verification log and limitations.** The commands run and their results, and then:
+   * the checklist, one row for each surface: the inventory command, the number of items, the number checked, and the
+     items not checked, with the reason. "Checked" means that every question was answered for the item. A surface
+     that was sampled is reported as sampled;
+   * the number of leads confirmed, refuted and unresolved, and what each round added;
+   * the limitations, including every unresolved lead;
+   * questions proposed for the checklist, if any.
+10. **Comparison with the previous pass**, as described below.
 
 Prefix each finding's ID with its artifact, so that an ID is unambiguous wherever it is quoted: `LIB-` for the
 main library, `VND-` for the vendor-specific libraries, `LOG-` for the logging library, `EXT-` for the extensions
@@ -685,6 +807,24 @@ library, and `ANA-` for the analyzers, followed by the category and a number (`L
 Keep each analyzer finding in proportion to its importance. State the defect, a reproduction, the fix and the
 evidence; do not reproduce the analyzer's implementation or restate its documented behavior at length. Where
 several analyzer defects share a cause or a fix, file them as one numbered finding.
+
+### Comparison with the previous pass
+
+Do this last, when the findings, the Action Plan and the scores are final. Only then open the most recent earlier
+report in `.local`, if there is one. The comparison measures the search. It must not add, remove or rescore a finding,
+with one exception: if it shows that an earlier finding was never fixed or has returned, verify that and file it.
+
+Label each finding with exactly one origin:
+* **New code:** the defect was introduced after the commit the earlier report analyzed. Name the commit.
+* **Same class:** the earlier report has a finding that breaks the same rule elsewhere. Name it.
+* **New question:** it was found by a question that the earlier pass did not ask.
+* **Missed:** the code is unchanged, and none of the above applies.
+
+Establish when the defect was introduced from the history of the behavior, not only from `git blame`, which names the last
+commit to touch a line. Report the number of each origin for each artifact, with the main library's code quality, API
+design, concurrency and performance findings counted separately. "Same class" and "missed" are the numbers that should
+fall to zero. For each finding of those two origins, say in one sentence which part of the search method should have
+caught it. If there is no earlier report, say so.
 
 ### Action plan verification
 
@@ -703,13 +843,17 @@ recommendation made without reading the declaration is a false positive.
 
 For each action item in the action plan, include:
 - **Artifact:** [main library, vendor-specific libraries (naming the package), logging library, extensions library, or analyzers, per the ownership rules above]
-- **Recommendation:** [what to do]
+- **Rule:** [the general rule that is broken]
+- **Places:** [how the places the rule applies to were listed, how many there are, and which of them break it]
+- **Recommendation:** [what to do, for every place that breaks the rule, and the test that will guard the class]
 - **Evidence:** [file path and line range, or grep output, showing current state]
 - **Verification:** [one-sentence confirmation that you read the declaration before recommending]
 
 Once your analysis is complete, write it to `.local/ANALYSIS.md` in the root of the
 project so that it can be referred to in future sessions. If the `.local/ANALYSIS.md`
-file already exists, overwrite it with your current findings. Before writing
+file already exists, first rename it, without reading it, to `ANALYSIS-<date>.md` in the same directory, where
+`<date>` is the date it was last modified, and add a number if that name is taken. `.local` is ignored by git;
+never add an analysis report to the source tree. Before writing
 ANALYSIS.md, for each planned recommendation, confirm:
 
 [] I read the declaration/source for the affected symbol
@@ -718,7 +862,16 @@ ANALYSIS.md, for each planned recommendation, confirm:
 [] For a finding about a type's shape or semantics, I listed every sibling type that shares the shape,
    named the call sites that exercise the behavior, and checked that the types containing it would not
    nullify the fix
+[] I stated the rule the finding breaks, and checked every place that rule applies to
 [] I filed the finding under exactly one artifact, by what its fix changes, and deducted it from that
    artifact's scorecard only
 
-If any item is unchecked, perform the verification or remove the recommendation.
+If any item is unchecked, perform the verification or remove the recommendation. A recommendation
+removed because it could not be verified is listed as an unresolved lead.
+
+Then confirm, for the report as a whole:
+
+[] Every surface of the checklist has a row, with its inventory count and what was not checked
+[] Every lead has an outcome
+[] The last round added no finding that keeps the search open, or the report says that the search did not converge
+[] Every finding has an origin, and the comparison changed no score, except for an earlier finding that was never fixed or has returned
