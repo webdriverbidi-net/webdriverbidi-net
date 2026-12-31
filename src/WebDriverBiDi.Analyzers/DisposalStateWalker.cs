@@ -198,6 +198,8 @@ internal static class DisposalStateWalker
         // its body rather than before it.
         foreach (SyntaxNode descendant in node.DescendantNodesAndSelf(descendIntoChildren: child =>
             AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(child) &&
+            child is not AssignmentExpressionSyntax &&
+            child is not ConditionalAccessExpressionSyntax &&
             !AnalyzerSymbolHelpers.IsShortCircuitOperation(child) &&
             child is not ConditionalExpressionSyntax &&
             child is not SwitchExpressionSyntax &&
@@ -265,7 +267,14 @@ internal static class DisposalStateWalker
             }
             else if (descendant is AssignmentExpressionSyntax assignment)
             {
+                // The variable is rebound only once the right side has been evaluated.
+                ProcessNode(assignment.Left, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
+                ProcessNode(assignment.Right, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
                 CheckAssignment(assignment, disposedStatus);
+            }
+            else if (descendant is ConditionalAccessExpressionSyntax conditionalAccess)
+            {
+                ProcessConditionalAccess(conditionalAccess, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is SingleVariableDesignationSyntax designation)
             {
@@ -414,6 +423,33 @@ internal static class DisposalStateWalker
         foreach (string driverName in disposedStatus.Keys.ToList())
         {
             disposedStatus[driverName] = disposedStatus[driverName] && rightStatus[driverName];
+        }
+    }
+
+    private static void ProcessConditionalAccess(
+        ConditionalAccessExpressionSyntax conditionalAccess,
+        SyntaxNodeAnalysisContext context,
+        Func<SyntaxNode, bool> reportDiagnostics,
+        SemanticModel semanticModel,
+        Dictionary<string, bool> disposedStatus,
+        Lazy<HashSet<ISymbol?>> untrackableVariables,
+        DisposalRules rules,
+        DisposedUseHandler handler,
+        StateWalkTracker tracker)
+    {
+        ProcessNode(conditionalAccess.Expression, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
+
+        // What follows ?. is walked as a path that may not run: logger?.Log(driver.DisposeAsync()) disposes nothing when
+        // logger is null. The receiver itself is the exception. After driver?.DisposeAsync(), the driver is either
+        // disposed or null, and a null driver has no later use that succeeds.
+        Dictionary<string, bool> whenNotNullStatus = new(disposedStatus);
+        ProcessNode(conditionalAccess.WhenNotNull, context, reportDiagnostics, semanticModel, whenNotNullStatus, untrackableVariables, rules, handler, tracker);
+
+        string? receiverName = (AnalyzerSymbolHelpers.Unwrap(conditionalAccess.Expression) as IdentifierNameSyntax)?.Identifier.ValueText;
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, [whenNotNullStatus]);
+        foreach (string variableName in disposedStatus.Keys.ToList())
+        {
+            disposedStatus[variableName] = whenNotNullStatus[variableName] && (disposedStatus[variableName] || variableName == receiverName);
         }
     }
 

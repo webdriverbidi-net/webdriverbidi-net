@@ -2001,4 +2001,32 @@ public class BiDiDriver030AnalyzerTests
             testCode,
             new DiagnosticResult(BiDiDriver030_DuplicateCaptureSessionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("observer"));
     }
+
+    [Theory]
+    [InlineData("for (int i = 0; i < 2; observer = driver.Log.OnEntryAdded.AddObserver(e => { }), i++) { if (i == 0) { continue; } observer.StartCapturingTasks(); }")]
+    public async Task StartSkippedByContinueUntilObserverIsReplaced_ReportsNothing(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        observer.StartCapturingTasks();
+                        {{statements}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode);
+    }
 }
