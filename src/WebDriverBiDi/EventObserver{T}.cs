@@ -87,14 +87,8 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         this.timeProvider = timeProvider;
         this.Priority = priority;
         this.Sequence = sequence;
-        if (string.IsNullOrEmpty(description))
-        {
-            this.Description = $"EventObserver<{typeof(T).Name}> (id: {this.Id})";
-        }
-        else
-        {
-            this.Description = description;
-        }
+        string kind = priority == EventObserverPriority.DataCollectorObserverPriority ? "EventDataCollector" : "EventObserver";
+        this.Description = string.IsNullOrEmpty(description) ? $"{kind}<{typeof(T).Name}> (id: {this.Id})" : description;
     }
 
     /// <summary>
@@ -127,26 +121,9 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     internal uint Sequence { get; private set; }
 
     /// <summary>
-    /// Gets or sets the description of this observer.
+    /// Gets the description of this observer.
     /// </summary>
-    internal string Description
-    {
-        get
-        {
-            lock (this.captureLock)
-            {
-                return field;
-            }
-        }
-
-        set
-        {
-            lock (this.captureLock)
-            {
-                field = value;
-            }
-        }
-    }
+    internal string Description { get; }
 
     /// <summary>
     /// Stops observing the event.
