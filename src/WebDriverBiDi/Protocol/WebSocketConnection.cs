@@ -401,10 +401,10 @@ public class WebSocketConnection : Connection
             // The connection is being stopped, so this is a normal end. Any other cancellation, such as the socket
             // aborting itself when a keep-alive goes unanswered, is a lost connection and is reported below.
         }
-        catch (WebSocketException e) when (this.IsLocalCloseInitiated)
+        catch (Exception e) when (connectionCancellationToken.IsCancellationRequested || this.IsLocalCloseInitiated)
         {
-            // The remote end dropped the connection instead of answering the close this end started. The caller
-            // asked for the connection to end, so this is not a connection error.
+            // The connection is being stopped, as the caller asked, so however the read failed -- the remote end may
+            // have dropped the connection instead of answering the close -- it is not a connection error.
             await this.LogAsync($"The connection ended before the remote end completed the close handshake: {e.Message}", WebDriverBiDiLogLevel.Debug).ConfigureAwait(false);
         }
         catch (WebSocketException e)
@@ -691,6 +691,11 @@ public class WebSocketConnection : Connection
             // that the disconnection is reported instead of waiting on a remote end that has already closed.
             this.client.Abort();
             await this.LogAsync($"Could not acknowledge the Close frame from the remote end within {this.ShutdownTimeout}; the connection was aborted", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+        }
+        catch (WebSocketException ex)
+        {
+            // The remote end closed the connection, whether or not it could be answered, so that is what is reported.
+            await this.LogAsync($"Could not acknowledge the Close frame from the remote end: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
         }
     }
 
