@@ -84,7 +84,12 @@ jobs:
           --results-directory test/coverage --coverlet-file-prefix lcov-analyzers
 
       - name: Enforce analyzer coverage thresholds
-        run: ./scripts/check-lcov-thresholds.sh --min-line 95 --min-branch 95 --min-method 95 test/coverage/lcov-analyzers.*.info
+        # One report covers two assemblies, and the figures alone would not show that one is missing.
+        run: >
+          ./scripts/check-lcov-thresholds.sh --min-line 95 --min-branch 95 --min-method 95
+          --require-source /src/WebDriverBiDi.Analyzers/
+          --require-source /src/WebDriverBiDi.Analyzers.CodeFixProviders/
+          test/coverage/lcov-analyzers.*.info
 
       - name: Test structured logging library (with coverage)
         run: >
@@ -273,7 +278,12 @@ jobs:
           --results-directory test/coverage-debug --coverlet-file-prefix lcov-analyzers
 
       - name: Enforce analyzer coverage thresholds
-        run: ./scripts/check-lcov-thresholds.sh --min-line 95 --min-branch 95 --min-method 95 test/coverage-debug/lcov-analyzers.*.info
+        # One report covers two assemblies, and the figures alone would not show that one is missing.
+        run: >
+          ./scripts/check-lcov-thresholds.sh --min-line 95 --min-branch 95 --min-method 95
+          --require-source /src/WebDriverBiDi.Analyzers/
+          --require-source /src/WebDriverBiDi.Analyzers.CodeFixProviders/
+          test/coverage-debug/lcov-analyzers.*.info
 
       - name: Test structured logging library (with coverage)
         run: >
