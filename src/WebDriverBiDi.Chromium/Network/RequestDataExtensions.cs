@@ -19,13 +19,14 @@ public static class RequestDataExtensions
     extension(RequestData request)
     {
         /// <summary>
-        /// Gets a value indicating whether the request has a body. It can be <see langword="true"/> while
-        /// <c>PostData</c> is <see langword="null"/>, when the body is too long to include.
+        /// Gets a value indicating whether the request has a body. It is <see langword="null"/>, not
+        /// <see langword="false"/>, if the request has none. It can be <see langword="true"/> while <c>PostData</c> is
+        /// <see langword="null"/>, because Chromium leaves out some bodies, such as those holding a <c>Blob</c> or a file.
         /// </summary>
         public bool? HasPostData => AdditionalDataValues.Get(request.AdditionalData, "goog:hasPostData") as bool?;
 
         /// <summary>
-        /// Gets the body of the request.
+        /// Gets the body of the request as text. A body that is not valid UTF-8 has one character for each byte.
         /// </summary>
         public string? PostData => AdditionalDataValues.Get(request.AdditionalData, "goog:postData") as string;
 

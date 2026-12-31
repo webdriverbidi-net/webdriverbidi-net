@@ -123,9 +123,9 @@ This example asks Firefox for its own windows rather than its pages, which also 
 
 A property that you read is `null` if the browser did not send the field, or sent a value the package does not know. Setting one to `null` stops it from being sent. You do not need to create a module to use these properties.
 
-They are C# extension properties, which need C# 14 or later, the default for projects that target .NET 10 or later. The properties only read and write the object's `AdditionalData`, so with an earlier version, use that directly. The API reference lists each property as a `get_` method and, if you can set it, a `set_` method.
+They are C# extension properties, which need C# 14 or later, the default for projects that target .NET 10 or later. The properties only read and write the object's `AdditionalData`, or for `CapabilitiesResult` its `AdditionalCapabilities`, so with an earlier version, use that directly. The API reference lists each property as a `get_` method and, if you can set it, a `set_` method.
 
-Use `AdditionalData` for every other vendor field too. This example sets a Chromium cookie's priority without its property, and reads a field that has none:
+Use the same dictionary for every other vendor field too. This example sets a Chromium cookie's priority without its property, and reads a field that has none:
 
 [!code-csharp[Vendor Fields in AdditionalData](../../code/modules/VendorExtensionsSamples.cs#VendorFieldsInAdditionalData)]
 
