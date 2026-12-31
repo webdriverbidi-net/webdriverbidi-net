@@ -45,10 +45,9 @@ internal static class TextElements
     /// <returns>The keys, each a character of one or more code points.</returns>
     public static List<string> Split(string text)
     {
-        // A CR LF pair is one line break.
-        return SplitIntoCharacters(text.Replace("\r\n", "\n")).ConvertAll(element => element switch
+        return SplitIntoCharacters(text).ConvertAll(element => element switch
         {
-            "\n" or "\r" => Keys.Enter,
+            "\n" or "\r" or "\r\n" => Keys.Enter,
             "\t" => Keys.Tab,
             _ => element,
         });
@@ -95,7 +94,12 @@ internal static class TextElements
 
     private static bool Continues(int previous, int extended, bool isFlagComplete, int next)
     {
-        // Nothing extends a control or format character, and neither extends anything.
+        if (previous == '\r' && next == '\n')
+        {
+            return true;
+        }
+
+        // Nothing else extends a control or format character, and neither extends anything.
         if (IsControl(previous) || IsControl(next))
         {
             return false;
