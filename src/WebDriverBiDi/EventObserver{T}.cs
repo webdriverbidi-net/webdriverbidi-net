@@ -557,7 +557,15 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             {
                 // Notification waits for a synchronously-run handler, so its task has completed by the
                 // time it reaches the capture buffer, and one that failed never reaches it.
-                await executingTask.ConfigureAwait(false);
+                try
+                {
+                    await executingTask.ConfigureAwait(false);
+                }
+                catch (Exception) when (executingTask.Exception is { InnerExceptions.Count: > 1 })
+                {
+                    // Awaiting a task throws only the first of its exceptions.
+                    throw executingTask.Exception;
+                }
             }
         }
         catch (Exception ex) when (isHandlerRunAsynchronously)

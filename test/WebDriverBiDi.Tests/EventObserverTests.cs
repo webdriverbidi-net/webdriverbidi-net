@@ -2327,6 +2327,27 @@ public class EventObserverTests
     }
 
     [Fact]
+    public async Task TestAllExceptionsOfSynchronouslyRunHandlerTaskAreReported()
+    {
+        EventObserverErrorInfo? reportedErrorInfo = null;
+        TestWebDriverBiDiEventSource testEventSource = new();
+        testEventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reportedErrorInfo = errorInfo with { };
+            return Task.CompletedTask;
+        });
+        testEventSource.TestObservableEvent.AddObserver(e => Task.WhenAll(
+            Task.FromException(new InvalidOperationException("first failure")),
+            Task.FromException(new ArgumentException("second failure"))));
+
+        await testEventSource.RaiseTestEventAsync("myValue");
+
+        Assert.NotNull(reportedErrorInfo);
+        AggregateException exception = Assert.IsType<AggregateException>(reportedErrorInfo.Exception);
+        Assert.Equal(["first failure", "second failure"], exception.InnerExceptions.Select(inner => inner.Message));
+    }
+
+    [Fact]
     public async Task TestSynchronousHandlerReturningNullTaskIsReported()
     {
         // The synchronously-run path awaited the null task, so the failure was a
