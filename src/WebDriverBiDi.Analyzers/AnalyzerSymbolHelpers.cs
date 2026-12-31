@@ -140,7 +140,7 @@ internal static class AnalyzerSymbolHelpers
     {
         return GetConsumerTypes(type).Any(consumerType => consumerType.DeclaringSyntaxReferences.IsEmpty
             || consumerType.DeclaringSyntaxReferences
-                .SelectMany(declaration => declaration.GetSyntax().DescendantNodes().OfType<IdentifierNameSyntax>())
+                .SelectMany(declaration => declaration.GetSyntax().DescendantNodes().OfType<SimpleNameSyntax>())
                 .Any(mention => mention.Identifier.ValueText.StartsWith("Subscribe", StringComparison.Ordinal)));
     }
 
@@ -149,7 +149,7 @@ internal static class AnalyzerSymbolHelpers
         return visitedNames.Add(memberName)
             && type.GetMembers(memberName)
                 .SelectMany(member => member.DeclaringSyntaxReferences)
-                .SelectMany(declaration => declaration.GetSyntax().DescendantNodes().OfType<IdentifierNameSyntax>())
+                .SelectMany(declaration => declaration.GetSyntax().DescendantNodes().OfType<SimpleNameSyntax>())
                 .Any(mention => mention.Identifier.ValueText == "StartAsync" || MentionsStart(type, mention.Identifier.ValueText, visitedNames));
     }
 
