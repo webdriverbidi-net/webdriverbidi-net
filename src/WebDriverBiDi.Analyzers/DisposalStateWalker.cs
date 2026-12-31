@@ -705,16 +705,24 @@ internal static class DisposalStateWalker
 
         ProcessNode(usingStatement.Statement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
 
-        // `await using (driver) { ... }` over an already-declared driver, or `await using (driver = ...)`, leaves
-        // it disposed for the statements that follow, unless the body gave the variable another driver. The
+        // `await using (driver) { ... }` over an already-declared driver, `await using (driver = ...)`, or either
+        // of them with ConfigureAwait, whose result may be declared as the resource, leaves it disposed for the statements that follow, unless the body gave the variable another driver. The
         // variable a using statement declares itself goes out of scope here, so marking it disposed can never
         // report anything.
-        ExpressionSyntax? resourceVariable = usingStatement.Expression is AssignmentExpressionSyntax assignment ? assignment.Left : usingStatement.Expression;
-        if (resourceVariable is IdentifierNameSyntax resourceIdentifier &&
-            disposedStatus.ContainsKey(resourceIdentifier.Identifier.ValueText) &&
-            !AnalyzerSymbolHelpers.ContainsRebinding(usingStatement.Statement, resourceIdentifier.Identifier.ValueText))
+        // A using statement without a declaration has an expression.
+        IEnumerable<ExpressionSyntax> resourceExpressions = usingStatement.Declaration?.Variables
+            .Select(variable => variable.Initializer)
+            .OfType<EqualsValueClauseSyntax>()
+            .Select(initializer => initializer.Value) ?? [usingStatement.Expression!];
+        foreach (ExpressionSyntax resourceExpression in resourceExpressions)
         {
-            disposedStatus[resourceIdentifier.Identifier.ValueText] = true;
+            ExpressionSyntax resource = AnalyzerSymbolHelpers.Unwrap(AnalyzerSymbolHelpers.UnwrapConfigureAwait(resourceExpression));
+            if ((resource is AssignmentExpressionSyntax assignment ? assignment.Left : resource) is IdentifierNameSyntax resourceIdentifier &&
+                disposedStatus.ContainsKey(resourceIdentifier.Identifier.ValueText) &&
+                !AnalyzerSymbolHelpers.ContainsRebinding(usingStatement.Statement, resourceIdentifier.Identifier.ValueText))
+            {
+                disposedStatus[resourceIdentifier.Identifier.ValueText] = true;
+            }
         }
     }
 

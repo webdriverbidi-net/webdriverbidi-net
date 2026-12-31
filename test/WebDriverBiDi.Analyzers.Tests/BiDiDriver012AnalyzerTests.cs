@@ -1890,4 +1890,96 @@ public class BiDiDriver012AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
+
+    [Theory]
+    [InlineData("await using ({|#0:driver|}.ConfigureAwait(false)) { await driver.StartAsync(url); }")]
+    [InlineData("await using (({|#0:this.field|}.ConfigureAwait(false))) { await this.field.StartAsync(url); }")]
+    [InlineData("await using (ConfiguredAsyncDisposable resource = {|#0:driver|}.ConfigureAwait(false)) { await driver.StartAsync(url); }")]
+    [InlineData("await using ConfiguredAsyncDisposable resource = {|#0:driver|}.ConfigureAwait(false); await driver.StartAsync(url);")]
+    [InlineData("await (driver?{|#0:.DisposeAsync()|} ?? default);")]
+    [InlineData("await (this.field?{|#0:.DisposeAsync()|} ?? default);")]
+    public async Task ConfiguredOrConditionalDisposalWithoutStopAsync_ReportsInfo(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using System.Runtime.CompilerServices;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, string url)
+                    {
+                        {{statements}}
+                    }
+
+                    private readonly BiDiDriver field = new();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Info).WithLocation(0));
+    }
+
+    [Theory]
+    [InlineData("await using (driver.ConfigureAwait(false)) { await driver.StopAsync(); }")]
+    [InlineData("await using (ConfiguredAsyncDisposable resource = driver.ConfigureAwait(false)) { await driver.StopAsync(); }")]
+    [InlineData("await using ConfiguredAsyncDisposable resource = driver.ConfigureAwait(false); await driver.StopAsync();")]
+    [InlineData("await using (new BiDiDriver().ConfigureAwait(false)) { }")]
+    [InlineData("await using (stream.ConfigureAwait(false)) { }")]
+    [InlineData("static BiDiDriver Create() => new(); await using (Create()) { }")]
+    [InlineData("await driver.StopAsync(); await (driver?.DisposeAsync() ?? default);")]
+    [InlineData("await (stream?.DisposeAsync() ?? default);")]
+    public async Task ConfiguredOrConditionalDisposalAfterStopAsync_ReportsNothing(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using System.IO;
+            using System.Runtime.CompilerServices;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver, Stream stream)
+                    {
+                        {{statements}}
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a call that binds to no method, as while its arguments are being typed, is not reported.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DisposeAsyncBoundToNoMethod_ReportsNothing()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver)
+                {
+                    await driver.{|CS1501:DisposeAsync|}(1);
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+    }
 }

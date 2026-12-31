@@ -87,20 +87,35 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
         // enclosing statement, if there is one, belongs to the code that declares the function.
         // A statement that declares the driver itself has nothing before it that could name the driver.
         if (GetDisposeStatement(invocation) is not { } disposeStatement
-            || CodeFixHelpers.FollowsConditionalDirective(disposeStatement.GetFirstToken())
-            || CodeFixHelpers.DeclaresRootOf(disposeStatement, invocation.Expression))
+            || CodeFixHelpers.FollowsConditionalDirective(disposeStatement.GetFirstToken()))
         {
             return;
         }
 
         // The analyzer reports only a receiver that is a simple identifier or a `this.` member, so
-        // the receiver expression is reused as written: `this.driver` stays `this.driver`.
-        ExpressionSyntax disposedReceiver = ((MemberAccessExpressionSyntax)invocation.Expression).Expression;
+        // the receiver expression is reused as written: `this.driver` stays `this.driver`. A driver disposed
+        // through ?. may be null, so it is stopped only when it is not.
+        ConditionalAccessExpressionSyntax? conditionalAccess = invocation.Expression is MemberBindingExpressionSyntax
+            ? invocation.FirstAncestorOrSelf<ConditionalAccessExpressionSyntax>()
+            : null;
+        ExpressionSyntax disposedReceiver = conditionalAccess?.Expression ?? ((MemberAccessExpressionSyntax)invocation.Expression).Expression;
+        if (CodeFixHelpers.DeclaresRootOf(disposeStatement, disposedReceiver))
+        {
+            return;
+        }
+
+        StatementSyntax stopAsyncStatement = CreateStopAsyncStatement(disposedReceiver);
+        if (conditionalAccess is not null)
+        {
+            stopAsyncStatement = SyntaxFactory.IfStatement(
+                SyntaxFactory.BinaryExpression(SyntaxKind.NotEqualsExpression, disposedReceiver.WithoutTrivia(), SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression)),
+                SyntaxFactory.Block(stopAsyncStatement));
+        }
 
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: "Insert StopAsync before DisposeAsync",
-                createChangedDocument: c => InsertStopAsyncBeforeDisposeAsync(context.Document, disposeStatement, disposedReceiver, c),
+                createChangedDocument: c => InsertStopAsyncBeforeDisposeAsync(context.Document, disposeStatement, stopAsyncStatement, c),
                 equivalenceKey: "InsertStopAsyncBeforeDisposeAsync"),
             diagnostic);
     }
@@ -119,12 +134,10 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
     private static async Task<Document> InsertStopAsyncBeforeDisposeAsync(
         Document document,
         StatementSyntax disposeStatement,
-        ExpressionSyntax receiver,
+        StatementSyntax stopAsyncStatement,
         CancellationToken cancellationToken)
     {
         SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
-
-        StatementSyntax stopAsyncStatement = CreateStopAsyncStatement(receiver);
 
         // A DisposeAsync in a top-level statement has a global statement, not a block, as the
         // statement's parent; the new statement must be wrapped the same way to sit beside it.
@@ -145,17 +158,9 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
 
         // An `await using (...) statement` form, spelled with either a declaration or an expression:
         // the disposal happens when the embedded statement finishes, so StopAsync goes at the end of
-        // that statement (wrapping it in a block if needed). The relationship is tested directly
-        // rather than by searching the ancestors, so that a declaration nested inside some other
-        // using statement's block is not mistaken for this form.
-        UsingStatementSyntax? usingStatement = reportedNode switch
-        {
-            VariableDeclaratorSyntax { Parent.Parent: UsingStatementSyntax statement } => statement,
-            ExpressionSyntax { Parent: UsingStatementSyntax statement } => statement,
-            _ => null,
-        };
-
-        if (usingStatement is not null)
+        // that statement (wrapping it in a block if needed).
+        StatementSyntax disposingStatement = GetDisposingStatement(reportedNode);
+        if (disposingStatement is UsingStatementSyntax usingStatement)
         {
             // The disposal happens when the embedded statement finishes, so StopAsync goes at its end
             // (wrapping it in a block if needed) — but before a closing return or throw, which would
@@ -182,7 +187,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
         // An `await using var driver = ...;` declaration: the disposal happens at the end of the
         // enclosing block, or of the top-level program. Append StopAsync as its last statement, or
         // just before a final return/throw so that the inserted statement is reachable.
-        LocalDeclarationStatementSyntax declaration = (LocalDeclarationStatementSyntax)reportedNode.Parent!.Parent!;
+        LocalDeclarationStatementSyntax declaration = (LocalDeclarationStatementSyntax)disposingStatement;
         if (declaration.Parent is BlockSyntax enclosingBlock)
         {
             StatementSyntax lastStatement = enclosingBlock.Statements.Last();
@@ -330,15 +335,9 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
     /// <returns>The last statement, or <see langword="null"/> if the scope has none.</returns>
     private static StatementSyntax? FindLastScopeStatement(SyntaxNode reportedNode)
     {
-        UsingStatementSyntax? usingStatement = reportedNode switch
-        {
-            VariableDeclaratorSyntax { Parent.Parent: UsingStatementSyntax statement } => statement,
-            ExpressionSyntax { Parent: UsingStatementSyntax statement } => statement,
-            _ => null,
-        };
-
+        StatementSyntax disposingStatement = GetDisposingStatement(reportedNode);
         StatementSyntax? lastStatement;
-        if (usingStatement is not null)
+        if (disposingStatement is UsingStatementSyntax usingStatement)
         {
             lastStatement = usingStatement.Statement is BlockSyntax body
                 ? body.Statements.LastOrDefault()
@@ -348,13 +347,23 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
         {
             // An `await using var driver = ...;` declaration: the scope is the enclosing block, or the
             // top-level program's global statements.
-            LocalDeclarationStatementSyntax declaration = (LocalDeclarationStatementSyntax)reportedNode.Parent!.Parent!;
+            LocalDeclarationStatementSyntax declaration = (LocalDeclarationStatementSyntax)disposingStatement;
             lastStatement = declaration.Parent is BlockSyntax enclosingBlock
                 ? enclosingBlock.Statements.Last()
                 : ((CompilationUnitSyntax)declaration.Parent!.Parent!).Members.OfType<GlobalStatementSyntax>().Last().Statement;
         }
 
         return lastStatement;
+    }
+
+    /// <summary>
+    /// Gets the <c>await using</c> declaration or statement a driver is reported in.
+    /// </summary>
+    /// <param name="reportedNode">The declarator or receiver expression the diagnostic is on.</param>
+    /// <returns>The nearest enclosing statement: both forms are statements, and the reported node is in the header.</returns>
+    private static StatementSyntax GetDisposingStatement(SyntaxNode reportedNode)
+    {
+        return reportedNode.Ancestors().OfType<StatementSyntax>().First();
     }
 
     private static StatementSyntax CreateStopAsyncStatement(ExpressionSyntax receiver)
