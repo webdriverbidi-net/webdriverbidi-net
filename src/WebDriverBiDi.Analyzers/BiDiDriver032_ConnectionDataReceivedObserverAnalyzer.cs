@@ -47,6 +47,8 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
 
     private static readonly string[] ObserverAddingMethodNames = ["AddObserver", "AddDataCollector", "ToObservable"];
 
+    private static readonly string[] ObserverReleasingMethodNames = ["Dispose", "DisposeAsync", "Unobserve"];
+
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
 
@@ -107,7 +109,7 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
             // body reassigns may not be the one either was given.
             if (GetObserverAddingInvocation(eventAccess) is { } invocation
                 && !IsReassigned(context.Node, connection, semanticModel)
-                && transportCreations.Any(creation => !AreMutuallyExclusive(invocation, creation) && !IsReleasedBefore(invocation, creation)))
+                && transportCreations.Any(creation => !AreMutuallyExclusive(invocation, creation) && !IsReleasedBefore(invocation, creation, semanticModel)))
             {
                 context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), AnalyzerSymbolHelpers.GetInvokedMethodName(invocation), connectionIdentifier.Identifier.ValueText));
             }
@@ -223,7 +225,7 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
     /// <param name="observerCall">The call that adds the observer.</param>
     /// <param name="transportCreation">The construction of the transport.</param>
     /// <returns><see langword="true"/> if the observer is released before the transport claims the event; otherwise <see langword="false"/>.</returns>
-    private static bool IsReleasedBefore(InvocationExpressionSyntax observerCall, BaseObjectCreationExpressionSyntax transportCreation)
+    private static bool IsReleasedBefore(InvocationExpressionSyntax observerCall, BaseObjectCreationExpressionSyntax transportCreation, SemanticModel semanticModel)
     {
         if (observerCall.SpanStart > transportCreation.SpanStart)
         {
@@ -236,25 +238,52 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
             return holdingUsing.Span.End <= creationStart;
         }
 
-        // A call whose grandparent is a declarator is that declarator's initializer.
-        if (observerCall.Parent!.Parent is not VariableDeclaratorSyntax handle || handle.Parent!.Parent is not LocalDeclarationStatementSyntax declaration)
+        // connection.OnDataReceived.AddObserver(...).Dispose() keeps no observer.
+        if (GetCallOn(observerCall) is { } chainedCall && ObserverReleasingMethodNames.Contains(AnalyzerSymbolHelpers.GetInvokedMethodName(chainedCall)))
+        {
+            return true;
+        }
+
+        if (observerCall.Parent is EqualsValueClauseSyntax { Parent.Parent.Parent: LocalDeclarationStatementSyntax declaration } && declaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword))
+        {
+            // A top-level statement's scope is the whole program.
+            SyntaxNode scope = declaration.Parent is GlobalStatementSyntax globalStatement ? globalStatement.Parent! : declaration.Parent!;
+            return scope.Span.End <= creationStart;
+        }
+
+        // The observer is held by the variable the call initializes, or is assigned to.
+        ISymbol? handle = observerCall.Parent switch
+        {
+            EqualsValueClauseSyntax initializer => semanticModel.GetDeclaredSymbol(initializer.Parent!),
+            AssignmentExpressionSyntax { Left: IdentifierNameSyntax target } => semanticModel.GetSymbolInfo(target).Symbol,
+            _ => null,
+        };
+        if (handle is null)
         {
             return false;
         }
 
-        // A top-level statement's scope is the whole program.
-        SyntaxNode scope = declaration.Parent is GlobalStatementSyntax globalStatement ? globalStatement.Parent! : declaration.Parent!;
-        if (declaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword))
-        {
-            return scope.Span.End <= creationStart;
-        }
-
-        string handleName = handle.Identifier.ValueText;
-        return scope.DescendantNodes(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction).OfType<InvocationExpressionSyntax>().Any(release =>
+        // Only a call in the same function runs between the two.
+        SyntaxNode function = observerCall.Ancestors().TakeWhile(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction).Last();
+        return function.DescendantNodes(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction).OfType<InvocationExpressionSyntax>().Any(release =>
             release.SpanStart > observerCall.SpanStart
             && release.SpanStart < creationStart
-            && AnalyzerSymbolHelpers.GetInvokedName(release)?.Identifier.ValueText is "Dispose" or "DisposeAsync" or "Unobserve"
-            && AnalyzerSymbolHelpers.GetMemberChainRoot(release.Expression, out int memberDepth)?.Identifier.ValueText == handleName
-            && memberDepth == 1);
+            && GetReleasedObserver(release) is { } released
+            && AnalyzerSymbolHelpers.IsMentionOf(released, handle, semanticModel));
+    }
+
+    /// <summary>
+    /// Gets the variable holding the observer that a call releases: <c>observer</c> for <c>observer.Dispose()</c> and
+    /// <c>connection.OnDataReceived.RemoveObserver(observer.Id)</c>.
+    /// </summary>
+    /// <param name="call">The call.</param>
+    /// <returns>The variable, or <see langword="null"/> when the call releases none.</returns>
+    private static IdentifierNameSyntax? GetReleasedObserver(InvocationExpressionSyntax call)
+    {
+        string methodName = AnalyzerSymbolHelpers.GetInvokedMethodName(call);
+        ExpressionSyntax? member = ObserverReleasingMethodNames.Contains(methodName) ? call.Expression
+            : methodName == "RemoveObserver" ? call.ArgumentList.Arguments.FirstOrDefault()?.Expression
+            : null;
+        return member is not null && AnalyzerSymbolHelpers.GetMemberChainRoot(member, out int memberDepth) is { } observer && memberDepth == 1 ? observer : null;
     }
 }
