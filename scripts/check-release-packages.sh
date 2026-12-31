@@ -34,6 +34,13 @@ for id in "${allowed[@]}"; do
     echo "FAIL no package for $id was produced."
     status=1
   fi
+
+  # The analyzers have no symbol package; see WebDriverBiDi.Analyzers.csproj.
+  symbols=("$directory/$id".[0-9]*.snupkg)
+  if [[ "$id" != WebDriverBiDi.Analyzers ]] && (( ${#symbols[@]} != ${#matches[@]} )); then
+    echo "FAIL $id has ${#matches[@]} package(s) and ${#symbols[@]} symbol package(s)."
+    status=1
+  fi
 done
 
 exit "$status"

@@ -15,7 +15,8 @@
 #   1 — at least one threshold not met
 #   2 — configuration or input error
 
-[CmdletBinding()]
+# Without positional binding, a file name can never be taken for the value of a threshold.
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [double] $MinLine   = 100,
     [double] $MinBranch = 100,
