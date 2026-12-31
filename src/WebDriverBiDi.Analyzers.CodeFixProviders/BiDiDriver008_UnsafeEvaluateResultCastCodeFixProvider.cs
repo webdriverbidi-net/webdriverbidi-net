@@ -485,22 +485,22 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
 
         // The pattern variable takes over the local's name when the conversion initializes it
         // directly; otherwise a name derived from the type is introduced.
-        string variableName = directDeclaration is not null
-            ? directDeclaration.Declaration.Variables[0].Identifier.Text
-            : GenerateVariableName(semanticModel.GetTypeInfo(targetType, cancellationToken).Type!.Name, statement, semanticModel, cancellationToken);
+        SyntaxToken variable = directDeclaration is not null
+            ? directDeclaration.Declaration.Variables[0].Identifier.WithoutTrivia()
+            : SyntaxFactory.Identifier(GenerateVariableName(semanticModel.GetTypeInfo(targetType, cancellationToken).Type!.Name, statement, semanticModel, cancellationToken));
 
         // What follows a replaced conversion, a comment say, stays behind it.
         IsPatternExpressionSyntax isPattern = SyntaxFactory.IsPatternExpression(
             directDeclaration is null ? operand.WithoutTrailingTrivia() : operand,
             SyntaxFactory.DeclarationPattern(
                 targetType,
-                SyntaxFactory.SingleVariableDesignation(SyntaxFactory.Identifier(variableName))));
+                SyntaxFactory.SingleVariableDesignation(variable)));
 
         if (statement is not LocalDeclarationStatementSyntax declaration || statement.Parent is not BlockSyntax containingBlock)
         {
             // An expression statement declares nothing that later statements could use, so wrapping
             // just that statement keeps every name in scope.
-            StatementSyntax newStatement = statement.ReplaceNode(replaced, SyntaxFactory.IdentifierName(variableName).WithTriviaFrom(replaced));
+            StatementSyntax newStatement = statement.ReplaceNode(replaced, SyntaxFactory.IdentifierName(variable).WithTriviaFrom(replaced));
             StatementSyntax wrapped = SyntaxFactory.IfStatement(
                 isPattern,
                 SyntaxFactory.Block(SyntaxFactory.SingletonList(newStatement.WithoutLeadingTrivia().WithoutTrailingTrivia())));
@@ -532,7 +532,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
         List<StatementSyntax> ifBlockStatements = [];
         if (directDeclaration is null)
         {
-            ifBlockStatements.Add(declaration.ReplaceNode(replaced, SyntaxFactory.IdentifierName(variableName).WithTriviaFrom(replaced)).WithoutLeadingTrivia());
+            ifBlockStatements.Add(declaration.ReplaceNode(replaced, SyntaxFactory.IdentifierName(variable).WithTriviaFrom(replaced)).WithoutLeadingTrivia());
         }
 
         for (int i = declarationIndex + 1; i <= lastReferencingIndex; i++)

@@ -625,4 +625,36 @@ public class BiDiDriver010CodeFixProviderTests
             }
             """;
     }
+
+    /// <summary>
+    /// Tests that a call in the header of a for statement is awaited, in parentheses where the header could declare a variable.
+    /// </summary>
+    /// <param name="code">The code before the fix.</param>
+    /// <param name="expected">The code after it.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("""for (driver.StopAsync(); driver.IsStarted;) { }""", """for (await (driver.StopAsync()); driver.IsStarted;) { }""")]
+    [InlineData("""for (; driver.IsStarted; driver.StopAsync()) { }""", """for (; driver.IsStarted; await driver.StopAsync()) { }""")]
+    public async Task FireAndForgetInForStatement_IsAwaited(string code, string expected)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver)
+                {
+                    {{code}}
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer, BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains(expected, string.Join(" ", fixedText.Split((char[]?)null, System.StringSplitOptions.RemoveEmptyEntries)));
+    }
 }

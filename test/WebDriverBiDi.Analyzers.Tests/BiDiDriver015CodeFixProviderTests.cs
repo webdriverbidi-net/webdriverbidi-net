@@ -274,4 +274,31 @@ public class BiDiDriver015CodeFixProviderTests
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>
+    /// Tests that no fix is offered where the driver has no value yet.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DriverNotAssignedYet_OffersNoCodeFix()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task TestMethod()
+                {
+                    BiDiDriver driver;
+                    SubscribeCommandParameters parameters = new("log.entryAdded");
+                    driver = new BiDiDriver();
+                    await driver.Session.SubscribeAsync(parameters);
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer, BiDiDriver015_StringLiteralInsteadOfEventNameCodeFixProvider>(testCode);
+    }
 }

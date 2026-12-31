@@ -1469,6 +1469,7 @@ public class BiDiDriver005CodeFixProviderTests
     [InlineData("\"network.beforeRequestSent\", \"browsingContext.load\"", "\"network.beforeRequestSent\", \"browsingContext.load\", driver.Log.OnEntryAdded.EventName")]
     [InlineData("\"network.beforeRequestSent\", new[] { \"browsingContext.load\" }", "\"network.beforeRequestSent\", new[] { \"browsingContext.load\", driver.Log.OnEntryAdded.EventName }")]
     [InlineData("eventName: \"network.beforeRequestSent\"", "eventName: \"network.beforeRequestSent\", driver.Log.OnEntryAdded.EventName")]
+    [InlineData("new string[1] { \"network.beforeRequestSent\" }", "new string[] { \"network.beforeRequestSent\", driver.Log.OnEntryAdded.EventName }")]
     [InlineData("events: new[] { \"network.beforeRequestSent\" }", "events: new[] { \"network.beforeRequestSent\", driver.Log.OnEntryAdded.EventName }")]
     [InlineData("additionalEventNames: new[] { \"browsingContext.load\" }, eventName: \"network.beforeRequestSent\"", "additionalEventNames: new[] { \"browsingContext.load\", driver.Log.OnEntryAdded.EventName }, eventName: \"network.beforeRequestSent\"")]
     [InlineData("additionalEventNames: [\"browsingContext.load\"], eventName: \"network.beforeRequestSent\"", "additionalEventNames: [\"browsingContext.load\", driver.Log.OnEntryAdded.EventName], eventName: \"network.beforeRequestSent\"")]

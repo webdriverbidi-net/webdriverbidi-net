@@ -8,7 +8,6 @@ namespace WebDriverBiDi.Analyzers;
 using System.Collections.Immutable;
 using System.Composition;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
@@ -46,21 +45,27 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameCodeFixProvider : Code
         // Get the event path from diagnostic properties
         string eventPath = diagnostic.Properties["EventPath"]!;
 
-        // Register a code action
+        // The driver may be declared but not assigned yet where the literal is (CS0165).
+        SemanticModel semanticModel = (await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
+        Document fixedDocument = ReplaceStringLiteralWithEventName(context.Document, root, literalExpression, eventPath);
+        if (await CodeFixHelpers.IntroducesCompileErrorsAsync(semanticModel, fixedDocument, context.CancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: $"Replace with {eventPath}",
-                createChangedDocument: c => ReplaceStringLiteralWithEventName(context.Document, root, literalExpression, eventPath, c),
+                createChangedDocument: _ => Task.FromResult(fixedDocument),
                 equivalenceKey: nameof(BiDiDriver015_StringLiteralInsteadOfEventNameCodeFixProvider)),
             diagnostic);
     }
 
-    private static Task<Document> ReplaceStringLiteralWithEventName(
+    private static Document ReplaceStringLiteralWithEventName(
         Document document,
         SyntaxNode root,
         LiteralExpressionSyntax literalExpression,
-        string eventPath,
-        CancellationToken cancellationToken)
+        string eventPath)
     {
         // Create the member access expression: driver.Module.OnEvent.EventName
         ExpressionSyntax replacementExpression = SyntaxFactory.ParseExpression(eventPath)
@@ -69,6 +74,6 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameCodeFixProvider : Code
         // Replace the string literal with the member access expression
         SyntaxNode newRoot = root.ReplaceNode(literalExpression, replacementExpression);
 
-        return Task.FromResult(document.WithSyntaxRoot(newRoot));
+        return document.WithSyntaxRoot(newRoot);
     }
 }

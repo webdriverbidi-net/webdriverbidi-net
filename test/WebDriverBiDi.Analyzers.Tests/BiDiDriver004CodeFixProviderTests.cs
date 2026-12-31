@@ -1257,4 +1257,75 @@ public class BiDiDriver004CodeFixProviderTests
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions, action => action.Title == "Add cancellationToken parameter"), document);
         Assert.Contains("StatusAsync(cancellationToken: cancellationToken)", fixedText);
     }
+
+    /// <summary>
+    /// Tests that a token whose name is a keyword is passed under its escaped name.
+    /// </summary>
+    /// <param name="code">The code before the fix.</param>
+    /// <param name="expected">The code after it.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("""CancellationToken @params""", """cancellationToken: @params)""")]
+    [InlineData("""CancellationToken @default""", """cancellationToken: @default)""")]
+    [InlineData("""CancellationToken @await""", """cancellationToken: @await)""")]
+    public async Task TokenNamedAsAKeyword_IsEscaped(string code, string expected)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver, {{code}})
+                {
+                    await driver.Session.StatusAsync();
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions, action => action.Title != "Add CancellationToken.None parameter"), document);
+        Assert.Contains(expected, string.Join(" ", fixedText.Split((char[]?)null, System.StringSplitOptions.RemoveEmptyEntries)));
+    }
+
+    /// <summary>
+    /// Tests that a token parameter whose name is a keyword is named with its escape.
+    /// </summary>
+    /// <param name="code">The code before the fix.</param>
+    /// <param name="expected">The code after it.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("""CancellationToken @default""", """DoAsync(@default: CancellationToken.None)""")]
+    public async Task TokenParameterNamedAsAKeyword_IsEscaped(string code, string expected)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(CustomModule module)
+                {
+                    await module.DoAsync();
+                }
+            }
+
+            public class CustomModule(IBiDiCommandExecutor driver) : Module(driver)
+            {
+                public override string ModuleName => "custom";
+
+                public Task DoAsync({{code}} = default) => Task.CompletedTask;
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains(expected, string.Join(" ", fixedText.Split((char[]?)null, System.StringSplitOptions.RemoveEmptyEntries)));
+    }
 }
