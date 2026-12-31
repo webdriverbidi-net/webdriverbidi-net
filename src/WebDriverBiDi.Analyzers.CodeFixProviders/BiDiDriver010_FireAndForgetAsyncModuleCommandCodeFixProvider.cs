@@ -133,7 +133,13 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandCodeFixProvider : Code
                 SyntaxFactory.BinaryExpression(SyntaxKind.CoalesceExpression, operand, coalesceOperator, completedAwaitable));
         }
 
-        // The diagnostic fires only where the call stands alone as an expression statement, so the
+        else if (target.Parent is ForStatementSyntax forStatement && forStatement.Initializers.Contains(target))
+        {
+            // `for (await driver.StopAsync(); ...)` would parse as the declaration of a variable named driver.
+            operand = SyntaxFactory.ParenthesizedExpression(operand);
+        }
+
+        // The diagnostic fires only where the call stands alone as a statement's expression, so the
         // awaited node carries the statement's leading trivia; move it to the await so the indentation
         // and any preceding comment stay put.
         AwaitExpressionSyntax awaitExpression = SyntaxFactory.AwaitExpression(operand)

@@ -69,13 +69,13 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
         // and the name used is the one actually in scope rather than an assumed "cancellationToken".
         string? tokenName = FindCancellationTokenInScope(semanticModel, tokenType, invocation.SpanStart);
 
-        // Each action is offered only when the call it produces binds. On a user-written Module subclass the token
+        // Each action is offered only when the call it produces compiles. On a user-written Module subclass the token
         // may belong to an overload the existing arguments do not fit, so each overload's token parameter is tried
         // in turn, and a token that lookup finds may still not be nameable at the call, as an instance field is not
         // in a field initializer.
         foreach (string tokenParameterName in FindTokenParameterNames(semanticModel, invocation, context.CancellationToken))
         {
-            Document? withNone = await TryAddTokenArgumentAsync(context.Document, root, invocation, noneExpression, tokenParameterName, context.CancellationToken).ConfigureAwait(false);
+            Document? withNone = await TryAddTokenArgumentAsync(context.Document, root, semanticModel, invocation, noneExpression, tokenParameterName, context.CancellationToken).ConfigureAwait(false);
             if (withNone is null)
             {
                 continue;
@@ -89,7 +89,7 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
                 diagnostic);
 
             if (tokenName is not null
-                && await TryAddTokenArgumentAsync(context.Document, root, invocation, SyntaxFactory.IdentifierName(tokenName), tokenParameterName, context.CancellationToken).ConfigureAwait(false) is { } withToken)
+                && await TryAddTokenArgumentAsync(context.Document, root, semanticModel, invocation, SyntaxFactory.ParseExpression(EscapeKeyword(tokenName)), tokenParameterName, context.CancellationToken).ConfigureAwait(false) is { } withToken)
             {
                 context.RegisterCodeFix(
                     CodeAction.Create(
@@ -265,10 +265,21 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
     }
 
     /// <summary>
-    /// Adds the token argument to the call, and binds the result.
+    /// Writes a name so that it parses as an identifier: <c>@params</c> for a symbol named <c>params</c>.
+    /// </summary>
+    /// <param name="name">The symbol's name.</param>
+    /// <returns>The name, escaped when it is a keyword anywhere, as <c>await</c> is in an async method.</returns>
+    private static string EscapeKeyword(string name)
+    {
+        return SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None && SyntaxFacts.GetContextualKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
+    }
+
+    /// <summary>
+    /// Adds the token argument to the call, and compiles the result.
     /// </summary>
     /// <param name="document">The document being fixed.</param>
     /// <param name="root">The document's syntax root.</param>
+    /// <param name="semanticModel">The semantic model for the document.</param>
     /// <param name="invocation">The call being fixed.</param>
     /// <param name="tokenExpression">The token to pass.</param>
     /// <param name="tokenParameterName">The name of the parameter the token is passed to.</param>
@@ -277,6 +288,7 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
     private static async Task<Document?> TryAddTokenArgumentAsync(
         Document document,
         SyntaxNode root,
+        SemanticModel semanticModel,
         InvocationExpressionSyntax invocation,
         ExpressionSyntax tokenExpression,
         string tokenParameterName,
@@ -287,18 +299,14 @@ public class BiDiDriver004_CancellationTokenSuggestionCodeFixProvider : CodeFixP
         // would bind to that parameter and fail to compile; naming the argument targets the token
         // parameter regardless of the intervening optional parameters.
         ArgumentSyntax tokenArgument = SyntaxFactory.Argument(tokenExpression)
-            .WithNameColon(SyntaxFactory.NameColon(tokenParameterName));
+            .WithNameColon(SyntaxFactory.NameColon((IdentifierNameSyntax)SyntaxFactory.ParseExpression(EscapeKeyword(tokenParameterName))));
 
-        SyntaxAnnotation rewritten = new();
-        InvocationExpressionSyntax newInvocation = invocation
-            .WithArgumentList(invocation.ArgumentList.AddArguments(tokenArgument))
-            .WithAdditionalAnnotations(rewritten);
-
+        InvocationExpressionSyntax newInvocation = invocation.WithArgumentList(invocation.ArgumentList.AddArguments(tokenArgument));
         Document changedDocument = document.WithSyntaxRoot(root.ReplaceNode(invocation, newInvocation));
-        SyntaxNode changedRoot = (await changedDocument.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
-        SemanticModel changedModel = (await changedDocument.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
-        TextSpan rewrittenSpan = changedRoot.GetAnnotatedNodes(rewritten).Single().Span;
-        return changedModel.GetDiagnostics(rewrittenSpan, cancellationToken).Any(compilerDiagnostic => compilerDiagnostic.Severity == DiagnosticSeverity.Error)
+
+        // A call that does not compile as it stands does not compile with a token added either.
+        return semanticModel.GetDiagnostics(invocation.Span, cancellationToken).Any(compilerDiagnostic => compilerDiagnostic.Severity == DiagnosticSeverity.Error)
+            || await CodeFixHelpers.IntroducesCompileErrorsAsync(semanticModel, changedDocument, cancellationToken).ConfigureAwait(false)
             ? null
             : changedDocument;
     }

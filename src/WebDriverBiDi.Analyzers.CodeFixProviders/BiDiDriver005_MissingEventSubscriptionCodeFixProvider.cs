@@ -200,7 +200,12 @@ public class BiDiDriver005_MissingEventSubscriptionCodeFixProvider : CodeFixProv
         {
             SeparatedSyntaxList<ExpressionSyntax> newExpressions = arrayCreation.Initializer.Expressions.Add(newElement);
             InitializerExpressionSyntax newInitializer = arrayCreation.Initializer.WithExpressions(newExpressions);
-            return arrayCreation.WithInitializer(newInitializer);
+
+            // The size of new string[1] { "event1" } has to match the number of elements, so it is left out.
+            ExpressionSyntax size = arrayCreation.Type.RankSpecifiers[0].Sizes[0];
+            return arrayCreation
+                .WithType(arrayCreation.Type.ReplaceNode(size, SyntaxFactory.OmittedArraySizeExpression()))
+                .WithInitializer(newInitializer);
         }
 
         // Handle: ["event1", "event2"] (C# 12 collection expressions)

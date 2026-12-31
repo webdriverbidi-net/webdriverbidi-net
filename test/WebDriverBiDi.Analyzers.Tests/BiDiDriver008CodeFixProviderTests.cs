@@ -2451,4 +2451,37 @@ public class BiDiDriver008CodeFixProviderTests
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
         Assert.Contains("result is EvaluateResultSuccess success1", fixedText);
     }
+
+    /// <summary>
+    /// Tests that a local whose name is a keyword keeps its escape as the pattern variable.
+    /// </summary>
+    /// <param name="code">The code before the fix.</param>
+    /// <param name="expected">The code after it.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("""var @event = (EvaluateResultSuccess)result; Console.WriteLine(@event.Result);""", """if (result is EvaluateResultSuccess @event) { Console.WriteLine(@event.Result); }""")]
+    [InlineData("""var @event = result as EvaluateResultSuccess; Console.WriteLine(@event.Result);""", """if (result is EvaluateResultSuccess @event) { Console.WriteLine(@event.Result); }""")]
+    public async Task CodeFix_EscapedLocalName_IsKept(string code, string expected)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Script;
+
+            public class TestClass
+            {
+                public void TestMethod(EvaluateResult result)
+                {
+                    {{code}}
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains(expected, string.Join(" ", fixedText.Split((char[]?)null, System.StringSplitOptions.RemoveEmptyEntries)));
+    }
 }

@@ -67,11 +67,19 @@ internal static class CodeFixHelpers
     /// <returns><see langword="true"/> if the rewrite adds a compile error; otherwise <see langword="false"/>.</returns>
     /// <remarks>
     /// For a fix whose effect on the code around the edit cannot be read from the syntax alone: a statement moved out
-    /// of the scope of something a later statement names, or a declaration a jump may no longer cross.
+    /// of the scope of something a later statement names, or a declaration a jump may no longer cross. The text the user
+    /// receives is what is compiled, since text may parse as something other than the tree it was written from.
     /// </remarks>
     internal static async Task<bool> IntroducesCompileErrorsAsync(SemanticModel originalSemanticModel, Document changedDocument, CancellationToken cancellationToken)
     {
-        SemanticModel changedSemanticModel = (await changedDocument.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
+        // Generated nodes have no spaces between their tokens until they are formatted, as the host does on applying the fix.
+        Document formattedDocument = await Formatter.FormatAsync(changedDocument, Formatter.Annotation, null, cancellationToken).ConfigureAwait(false);
+        formattedDocument = await Formatter.FormatAsync(formattedDocument, SyntaxAnnotation.ElasticAnnotation, null, cancellationToken).ConfigureAwait(false);
+        SourceText changedText = await formattedDocument.GetTextAsync(cancellationToken).ConfigureAwait(false);
+
+        SyntaxTree originalTree = originalSemanticModel.SyntaxTree;
+        SyntaxTree changedTree = CSharpSyntaxTree.ParseText(changedText, (CSharpParseOptions)originalTree.Options, originalTree.FilePath, cancellationToken);
+        SemanticModel changedSemanticModel = originalSemanticModel.Compilation.ReplaceSyntaxTree(originalTree, changedTree).GetSemanticModel(changedTree);
         return CountErrors(changedSemanticModel, cancellationToken) > CountErrors(originalSemanticModel, cancellationToken);
     }
 
