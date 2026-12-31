@@ -61,11 +61,13 @@ Every CDP event arrives through `OnEventReceived`, with the CDP name in `CdpEven
 
 Pass a top-level browsing context. The tree leaves out the documents of its frames. To use a node with a standard command, create a `SharedReference` from its `SharedId`, which is `null` for a node that does not come from an element or other DOM node.
 
+The command comes from chromium-bidi, which is built into chromedriver. As of December 2026, the stable chromedriver, version 159, does not have it yet and rejects it as an unknown command. chromium-bidi 160 has it.
+
 To find elements by role or name, prefer the standard `AccessibilityLocator`, which works in other browsers too.
 
 ## Debugging Scripts
 
-`DebuggingModule`, in the `WebDriverBiDi.Firefox.Debugging` namespace, pauses scripts in Firefox and inspects them. Enable the debugger first. Until you do, Firefox rejects `ListScriptsAsync` and `GetScriptSourceAsync`, and accepts a breakpoint without ever pausing at it. A script then pauses at each breakpoint and at each `debugger;` statement. The first line of a script is line 1, and its first column is column 1. `RemoveBreakpointAsync` removes a breakpoint.
+`DebuggingModule`, in the `WebDriverBiDi.Firefox.Debugging` namespace, pauses scripts in Firefox and inspects them. Enable the debugger first. Until you do, Firefox rejects `ListScriptsAsync` and `GetScriptSourceAsync`, and accepts a breakpoint without ever pausing at it. A script then pauses at each breakpoint and at each `debugger;` statement. Lines and columns count from 1. For a script inside an HTML page, they count from the start of the page, not of the script, so use the line on which the code appears in the page's source. `RemoveBreakpointAsync` removes a breakpoint.
 
 [!code-csharp[Debug Script](../../code/modules/VendorExtensionsSamples.cs#DebugScript)]
 
@@ -123,7 +125,7 @@ A property that you read is `null` if the browser did not send the field, or sen
 
 They are C# extension properties, which need C# 14 or later, the default for projects that target .NET 10 or later. The properties only read and write the object's `AdditionalData`, so with an earlier version, use that directly. The API reference lists each property as a `get_` method and, if you can set it, a `set_` method.
 
-Use `AdditionalData` for every other vendor field too:
+Use `AdditionalData` for every other vendor field too. This example sets a Chromium cookie's priority without its property, and reads a field that has none:
 
 [!code-csharp[Vendor Fields in AdditionalData](../../code/modules/VendorExtensionsSamples.cs#VendorFieldsInAdditionalData)]
 

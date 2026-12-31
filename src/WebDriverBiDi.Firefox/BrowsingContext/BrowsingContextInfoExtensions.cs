@@ -20,7 +20,7 @@ public static class BrowsingContextInfoExtensions
     extension(BrowsingContextInfo info)
     {
         /// <summary>
-        /// Gets the name that Firefox gives the browsing context.
+        /// Gets the name of the browsing context, which a page can set: <c>window.name</c>, or the <c>name</c> of its frame.
         /// </summary>
         public string? Name => AdditionalDataValues.Get(info.AdditionalData, "moz:name") as string;
 

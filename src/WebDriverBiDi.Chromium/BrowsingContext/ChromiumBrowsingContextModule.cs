@@ -39,6 +39,10 @@ public sealed class ChromiumBrowsingContextModule : Module
     /// Gets the accessibility tree of the active document of a top-level browsing context. The tree leaves out the
     /// documents of child browsing contexts.
     /// </summary>
+    /// <remarks>
+    /// As of December 2026, the stable chromedriver, version 159, does not support this command yet and rejects it as
+    /// unknown. chromium-bidi, which chromedriver contains, has it in version 160.
+    /// </remarks>
     /// <param name="commandParameters">The parameters for the command.</param>
     /// <param name="timeoutOverride">The timeout override to use for the command. If omitted, the value of <see cref="BiDiDriver.DefaultCommandTimeout"/> is used.</param>
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled. Omitting this argument is the equivalent of using <see cref="CancellationToken.None"/>.</param>

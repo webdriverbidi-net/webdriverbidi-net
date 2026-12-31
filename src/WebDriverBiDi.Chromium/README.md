@@ -3,7 +3,7 @@
 The extensions that Chrome, Edge and other Chromium-based browsers add to the WebDriver BiDi protocol, for the [WebDriverBiDi](https://www.nuget.org/packages/WebDriverBiDi) .NET client library.
 
 - `CdpModule` sends Chrome DevTools Protocol (CDP) commands and receives CDP events over the WebDriver BiDi connection you already have.
-- `ChromiumBrowsingContextModule` gets the accessibility tree of a page.
+- `ChromiumBrowsingContextModule` gets the accessibility tree of a page. As of December 2026, the stable chromedriver (version 159) does not support this yet; chromium-bidi 160 does.
 - Extension properties on the standard types give access to Chromium's own fields of requests, cookies and user contexts, in C# 14 and later.
 - Works on .NET Standard 2.0, .NET 10 and later, and with native AOT.
 

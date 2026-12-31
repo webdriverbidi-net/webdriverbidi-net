@@ -2704,7 +2704,7 @@ public class TransportTests
         // is bounded by ConnectionLockTimeout as well as by ShutdownTimeout, and reports the former
         // bound as a WebDriverBiDiTimeoutException rather than a cancellation. With a zero lock
         // timeout the wait ends at once on that path, and disposal must still proceed: log the same
-        // warning, tear the transport down, and dispose the connection and the semaphore.
+        // warning, tear the transport down, and dispose the connection.
         List<LogMessageEventArgs> logs = [];
         TaskCompletionSource startBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestTimeProvider timeProvider = new();
@@ -3366,11 +3366,10 @@ public class TransportTests
     public async Task TestDoubleDisposeDoesNotThrowWhenTheFirstDisposalLeftAConnectAttemptInFlight()
     {
         // A connect attempt that does not complete within ShutdownTimeout leaves the transport in the
-        // Connecting state after disposal, because disposal gives up waiting for it and proceeds. The
-        // teardown that ran disposed the semaphore that guards the connection, so a second disposal
-        // that repeated the teardown would wait on a disposed semaphore and throw
-        // ObjectDisposedException out of a method that IAsyncDisposable requires to ignore repeated
-        // calls. Disposal is therefore performed once and once only.
+        // Connecting state after disposal, because disposal gives up waiting for it and proceeds. That
+        // attempt still holds the connection lock, so a second disposal that repeated the teardown would
+        // wait for it again, although IAsyncDisposable requires repeated calls to be ignored. Disposal is
+        // therefore performed once and once only.
         TaskCompletionSource startBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource startReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestTimeProvider timeProvider = new();

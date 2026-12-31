@@ -40,6 +40,9 @@ public record PausedEventArgs : WebDriverBiDiEventArgs
     /// <summary>
     /// Gets the line of the script, where the first line is 1.
     /// </summary>
+    /// <remarks>
+    /// For a script inside an HTML page, lines count from the start of the page.
+    /// </remarks>
     [JsonPropertyName("line")]
     [JsonRequired]
     [JsonInclude]

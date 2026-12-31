@@ -17,8 +17,10 @@ using WebDriverBiDi.Firefox.BrowsingContext;
 using WebDriverBiDi.Firefox.Debugging;
 using WebDriverBiDi.Firefox.Profiler;
 using WebDriverBiDi.Firefox.WebExtension;
+using WebDriverBiDi.Network;
 using WebDriverBiDi.Script;
 using WebDriverBiDi.Session;
+using WebDriverBiDi.Storage;
 
 /// <summary>
 /// Snippets for the vendor extensions documentation. Compiled at build time to prevent API drift.
@@ -201,15 +203,17 @@ public static class VendorExtensionsSamples
     }
 
     /// <summary>
-    /// Sending and receiving vendor fields that have no property.
+    /// Sending and receiving vendor fields through the additional data.
     /// </summary>
-    public static async Task VendorFieldsInAdditionalData(BiDiDriver driver, string contextId)
+    public static async Task VendorFieldsInAdditionalData(BiDiDriver driver)
     {
         #region VendorFieldsInAdditionalData
-        EvaluateCommandParameters parameters = new EvaluateCommandParameters(
-            "document.title", new ContextTarget(contextId), true);
-        parameters.AdditionalData["goog:useSandboxWorld"] = true;
-        await driver.Script.EvaluateAsync(parameters);
+        // The same as setting the Priority property to CookiePriority.High
+        PartialCookie cookie = new PartialCookie("theme", BytesValue.FromString("dark"), "example.com");
+        cookie.AdditionalData["goog:priority"] = "High";
+        await driver.Storage.SetCookieAsync(new SetCookieCommandParameters(cookie));
+
+        // A field that has no property
 
         driver.Network.OnResponseCompleted.AddObserver(e =>
         {

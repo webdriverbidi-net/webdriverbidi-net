@@ -15,7 +15,7 @@ public class SetBreakpointCommandParameters : CommandParameters<SetBreakpointCom
     /// <summary>
     /// Initializes a new instance of the <see cref="SetBreakpointCommandParameters"/> class.
     /// </summary>
-    /// <param name="lineNumber">The line of the script, where the first line is 1.</param>
+    /// <param name="lineNumber">The line of the script, where the first line is 1. For a script inside an HTML page, lines count from the start of the page.</param>
     /// <param name="url">The URL of the script.</param>
     public SetBreakpointCommandParameters(ulong lineNumber, string url)
     {
@@ -32,6 +32,9 @@ public class SetBreakpointCommandParameters : CommandParameters<SetBreakpointCom
     /// <summary>
     /// Gets or sets the line of the script at which to set the breakpoint, where the first line is 1.
     /// </summary>
+    /// <remarks>
+    /// For a script inside an HTML page, lines count from the start of the page.
+    /// </remarks>
     [JsonIgnore]
     public ulong LineNumber { get; set; }
 

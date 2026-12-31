@@ -1295,9 +1295,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // WebDriverBiDiTimeoutException rather than a cancellation; when that timeout is the
         // shorter of the two (including TimeSpan.Zero, which never waits), it is the one that
         // ends the wait, and disposal must proceed on that path exactly as on the other.
-        // Letting it escape would abandon the teardown below and leave the connection and
-        // the semaphore undisposed, with no second attempt possible because disposal has
-        // already been recorded.
+        // Letting it escape would abandon the teardown below and leave the connection
+        // undisposed, with no second attempt possible because disposal has already been
+        // recorded.
         bool isLockAvailable = true;
         using (CancellationTokenSource lockWaitCancellationTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.TimeProvider, this.ShutdownTimeout))
         {
