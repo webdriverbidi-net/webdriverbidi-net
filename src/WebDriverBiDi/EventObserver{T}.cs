@@ -60,8 +60,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     private readonly ObservableEventHandlerOptions handlerOptions;
     private readonly ObservableEvent<T> observableEvent;
     private readonly TimeProvider timeProvider;
-    private Channel<CapturedTask>? capturedTaskQueue;
-    private int waitingReaderCount;
+    private CaptureSession? captureSession;
     private int isDisposedFlag = 0;
 
     /// <summary>
@@ -107,7 +106,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         {
             lock (this.captureLock)
             {
-                return this.capturedTaskQueue is not null;
+                return this.captureSession is not null;
             }
         }
     }
@@ -159,7 +158,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// Begins an unbounded capture session on this observer. Every handler invocation
-    /// that occurs while the capture is active produces a <see cref="Task"/> that can be
+    /// that begins while the capture is active produces a <see cref="Task"/> that can be
     /// retrieved via <see cref="WaitForCapturedTasksAsync"/>, <see cref="WaitForCapturedTasksCompleteAsync"/>,
     /// or <see cref="GetCapturedTasks"/>. The session ends automatically when
     /// <see cref="WaitForCapturedTasksAsync"/> or <see cref="WaitForCapturedTasksCompleteAsync"/> collects the
@@ -203,25 +202,19 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         lock (this.captureLock)
         {
             this.ThrowIfDisposed();
-            if (this.capturedTaskQueue is not null)
+            if (this.captureSession is not null)
             {
                 throw new WebDriverBiDiException("This observer already has an active capture session. Call StopCapturingTasks before starting a new one.");
             }
 
-            this.capturedTaskQueue = Channel.CreateUnbounded<CapturedTask>(new UnboundedChannelOptions()
-            {
-                // Closing the session drains what is left in the buffer, and it can do so while a wait still holds
-                // the read semaphore, so the channel must allow more than one reader.
-                SingleReader = false,
-                SingleWriter = true,
-                AllowSynchronousContinuations = false,
-            });
+            this.captureSession = new CaptureSession();
         }
     }
 
     /// <summary>
     /// Ends the active capture session. Any tasks still in the capture buffer can no longer
-    /// be retrieved via <see cref="WaitForCapturedTasksAsync"/> or <see cref="GetCapturedTasks"/> after this call.
+    /// be retrieved via <see cref="WaitForCapturedTasksAsync"/> or <see cref="GetCapturedTasks"/> after this call,
+    /// except by a wait already in progress, which still takes as many of them as it was asked for.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -239,7 +232,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         CapturedTask[] unretrievedTasks;
         lock (this.captureLock)
         {
-            unretrievedTasks = this.CloseCaptureChannel();
+            unretrievedTasks = this.CloseCaptureSession();
         }
 
         this.ReportUnreturnedTasks(unretrievedTasks);
@@ -485,14 +478,14 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// </example>
     public Task[] GetCapturedTasks()
     {
-        Channel<CapturedTask>? channel;
+        CaptureSession? session;
         lock (this.captureLock)
         {
             this.ThrowIfDisposed();
-            channel = this.capturedTaskQueue;
+            session = this.captureSession;
         }
 
-        if (channel is null)
+        if (session is null)
         {
             return [];
         }
@@ -501,7 +494,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         try
         {
             List<Task> collected = [];
-            while (channel.Reader.TryRead(out CapturedTask capturedTask))
+            while (session.TryTakeTask(out CapturedTask capturedTask))
             {
                 collected.Add(capturedTask.Task);
             }
@@ -558,6 +551,14 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
 
         // Read once: a producer installs its reporter at most once, and never removes it.
         Func<EventObserverErrorInfo, Task>? observerErrorReporter = this.observableEvent.ObserverErrorReporter;
+
+        // An invocation belongs to the capture session active when it began, not to one started while it ran.
+        CaptureSession? invocationSession;
+        lock (this.captureLock)
+        {
+            invocationSession = this.captureSession;
+        }
+
         Task executingTask;
         try
         {
@@ -613,7 +614,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         // drain in WaitForCapturedTasksAsync — is attributed to the concrete protocol
         // event that produced this invocation, regardless of which path reports it.
         string reportedEventName = GetObserverErrorEventName(notifyData, this.observableEvent.EventName);
-        bool isCaptured = this.CaptureTask(executingTask, reportedEventName);
+        bool isCaptured = this.CaptureTask(invocationSession, executingTask, reportedEventName);
         if (isHandlerRunAsynchronously)
         {
             // A failure of the task returned by an asynchronously-run handler is never thrown
@@ -713,21 +714,21 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         List<CapturedTask> collectedTasks = [];
 
         // Create the cancellation token sources, which can throw, before taking the lock that
-        // increments waitingReaderCount.
+        // counts this wait.
         using CancellationTokenSource timeoutCancellationTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.timeProvider, timeout);
         using CancellationTokenSource linkedCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCancellationTokenSource.Token);
 
-        Channel<CapturedTask> channel;
+        CaptureSession session;
         lock (this.captureLock)
         {
             this.ThrowIfDisposed();
-            if (this.capturedTaskQueue is null)
+            if (this.captureSession is null)
             {
                 throw new InvalidOperationException("No capture session is active. Call StartCapturingTasks before calling WaitForCapturedTasksAsync or WaitForCapturedTasksCompleteAsync.");
             }
 
-            channel = this.capturedTaskQueue;
-            this.waitingReaderCount++;
+            session = this.captureSession;
+            session.WaitCount++;
         }
 
         bool isCountedAsWaiting = true;
@@ -747,7 +748,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             {
                 while (collectedTasks.Count < count)
                 {
-                    while (collectedTasks.Count < count && channel.Reader.TryRead(out CapturedTask capturedTask))
+                    while (collectedTasks.Count < count && session.TryTakeTask(out CapturedTask capturedTask))
                     {
                         collectedTasks.Add(capturedTask);
                     }
@@ -757,7 +758,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
                         break;
                     }
 
-                    bool hasData = await channel.Reader.WaitToReadAsync(linkedCancellationTokenSource.Token).ConfigureAwait(false);
+                    bool hasData = await session.WaitForTaskAsync(linkedCancellationTokenSource.Token).ConfigureAwait(false);
                     if (!hasData)
                     {
                         // Channel was completed externally (StopCapturingTasks called while we were
@@ -771,26 +772,13 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             {
                 // This wait stops counting as active before it lets the next one read. Otherwise the last wait
                 // could still see this one counted, and leave the session open with no wait left to close it.
-                CapturedTask[] racedTasks = [];
-                lock (this.captureLock)
-                {
-                    this.waitingReaderCount--;
-                    isCountedAsWaiting = false;
-
-                    // Close the session if this wait was fulfilled, so that subsequent handler invocations are
-                    // not queued into it, but only if no other wait is active, as a waiter queued behind the
-                    // semaphore is entitled to what remains, and the channel is still the one this wait
-                    // started with (StopCapturingTasks might have already closed it).
-                    if (collectedTasks.Count == count && this.waitingReaderCount == 0 && ReferenceEquals(this.capturedTaskQueue, channel))
-                    {
-                        racedTasks = this.CloseCaptureChannel();
-                    }
-                }
+                isCountedAsWaiting = false;
+                CapturedTask[] racedTasks = this.EndWait(session, collectedTasks.Count == count);
 
                 this.captureReadSemaphore.Release();
 
-                // Closing the channel takes the tasks that raced into the buffer after the last read; they
-                // are not returned to the caller, so they are given back to the observer-error pipeline.
+                // Tasks that reached the buffer after the last read are not returned to the caller, so they are
+                // given back to the observer-error pipeline.
                 this.ReportUnreturnedTasks(racedTasks);
             }
         }
@@ -808,10 +796,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             // A wait that ended before it could read has not been uncounted above.
             if (isCountedAsWaiting)
             {
-                lock (this.captureLock)
-                {
-                    this.waitingReaderCount--;
-                }
+                this.ReportUnreturnedTasks(this.EndWait(session, false));
             }
         }
 
@@ -866,34 +851,41 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         return Interlocked.Exchange(ref this.isDisposedFlag, 1) == 0;
     }
 
+    private CapturedTask[] EndWait(CaptureSession session, bool isFulfilled)
+    {
+        lock (this.captureLock)
+        {
+            session.WaitCount--;
+
+            // A session ends with the wait it fulfills, so that later invocations are not captured by it, unless
+            // another wait is still entitled to what remains.
+            if (isFulfilled && session.WaitCount == 0 && session == this.captureSession)
+            {
+                return this.CloseCaptureSession();
+            }
+
+            return session == this.captureSession ? [] : session.TakeUnclaimedTasks();
+        }
+    }
+
     /// <summary>
-    /// Ends the active capture session, if any, and takes the tasks still in its buffer. Called under the capture lock.
+    /// Ends the active capture session, if any, and takes the tasks in its buffer that no wait has a claim to. Called
+    /// under the capture lock.
     /// </summary>
     /// <returns>
-    /// The tasks no caller retrieved, which the caller gives back to the observer-error pipeline after releasing the
+    /// The tasks no caller will receive, which the caller gives back to the observer-error pipeline after releasing the
     /// lock, so that no reporter runs while the lock is held.
     /// </returns>
-    /// <remarks>
-    /// Every write to the buffer is made under the capture lock, so once the channel is completed here nothing more
-    /// can arrive, and the drain is complete.
-    /// </remarks>
-    private CapturedTask[] CloseCaptureChannel()
+    private CapturedTask[] CloseCaptureSession()
     {
-        Channel<CapturedTask>? channel = this.capturedTaskQueue;
-        if (channel is null)
+        if (this.captureSession is not CaptureSession session)
         {
             return [];
         }
 
-        channel.Writer.TryComplete();
-        this.capturedTaskQueue = null;
-        List<CapturedTask> unretrievedTasks = [];
-        while (channel.Reader.TryRead(out CapturedTask capturedTask))
-        {
-            unretrievedTasks.Add(capturedTask);
-        }
-
-        return [.. unretrievedTasks];
+        this.captureSession = null;
+        session.Close();
+        return session.TakeUnclaimedTasks();
     }
 
     private void DisposeObserver()
@@ -903,7 +895,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         CapturedTask[] unretrievedTasks;
         lock (this.captureLock)
         {
-            unretrievedTasks = this.CloseCaptureChannel();
+            unretrievedTasks = this.CloseCaptureSession();
         }
 
         this.ReportUnreturnedTasks(unretrievedTasks);
@@ -933,11 +925,11 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             TaskScheduler.Default);
     }
 
-    private bool CaptureTask(Task executingTask, string reportedEventName)
+    private bool CaptureTask(CaptureSession? session, Task executingTask, string reportedEventName)
     {
         lock (this.captureLock)
         {
-            return this.capturedTaskQueue is not null && this.capturedTaskQueue.Writer.TryWrite(new CapturedTask(executingTask, reportedEventName, ExecutionContext.Capture()));
+            return session is not null && session.TryAddTask(new CapturedTask(executingTask, reportedEventName, ExecutionContext.Capture()));
         }
     }
 
@@ -998,6 +990,59 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         /// Gets the execution context of the invocation, or <see langword="null"/> if its flow was suppressed.
         /// </summary>
         public ExecutionContext? InvocationContext { get; }
+    }
+
+    /// <summary>
+    /// One capture session: the tasks captured in it, and the number of waits on it. The observer's capture lock guards
+    /// everything but reading, which waits also do under the read semaphore.
+    /// </summary>
+    private sealed class CaptureSession
+    {
+        // Every write is made under the capture lock, so there is a single writer.
+        private readonly Channel<CapturedTask> tasks = Channel.CreateUnbounded<CapturedTask>(new UnboundedChannelOptions()
+        {
+            SingleReader = false,
+            SingleWriter = true,
+            AllowSynchronousContinuations = false,
+        });
+
+        public int WaitCount { get; set; }
+
+        public bool TryAddTask(CapturedTask capturedTask)
+        {
+            return this.tasks.Writer.TryWrite(capturedTask);
+        }
+
+        public bool TryTakeTask(out CapturedTask capturedTask)
+        {
+            return this.tasks.Reader.TryRead(out capturedTask);
+        }
+
+        public ValueTask<bool> WaitForTaskAsync(CancellationToken cancellationToken)
+        {
+            return this.tasks.Reader.WaitToReadAsync(cancellationToken);
+        }
+
+        public void Close()
+        {
+            this.tasks.Writer.TryComplete();
+        }
+
+        /// <summary>
+        /// Takes what is left in a closed session, unless a wait on it may still take it. The last such wait calls this
+        /// again as it ends.
+        /// </summary>
+        /// <returns>The tasks no wait will take.</returns>
+        public CapturedTask[] TakeUnclaimedTasks()
+        {
+            List<CapturedTask> unclaimedTasks = [];
+            while (this.WaitCount == 0 && this.TryTakeTask(out CapturedTask capturedTask))
+            {
+                unclaimedTasks.Add(capturedTask);
+            }
+
+            return [.. unclaimedTasks];
+        }
     }
 
     /// <summary>
