@@ -207,7 +207,10 @@ in one session, including a fault in a handler run for that message, even one ru
 later, is collected by that session alone. If the transport has reconnected by the time the error arises, that session
 has ended: its collected errors can no longer be thrown by stopping it, and it can no longer be terminated. The error is
 therefore not collected by the new session, under `Collect` or `Terminate`; it is logged at `Warn` level through
-`OnLogMessage` instead, so it cannot fail or terminate a session it has nothing to do with.
+`OnLogMessage` instead, so it cannot fail or terminate a session it has nothing to do with. The one exception is the
+failure of an `OnLogMessage` observer itself: logging it would call the failing observer again, so it is only raised
+through `OnEventHandlerErrorOccurred`. An operation you call from an event handler, such as sending a command, works for
+the session that is current when you call it, even if the handler was run for an earlier one.
 
 ### Terminate Mode
 
