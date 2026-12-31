@@ -1857,4 +1857,21 @@ public class BiDiDriver012CodeFixProviderTests
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
         Assert.Contains(expected, string.Join(" ", fixedText.Split((char[]?)null, System.StringSplitOptions.RemoveEmptyEntries)));
     }
+
+    /// <summary>
+    /// Tests that a program written on one line, which has no line break to copy, is fixed.
+    /// </summary>
+    /// <param name="disposal">The statements that dispose the driver.</param>
+    /// <param name="expected">The end of the program after the fix.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("BiDiDriver driver = new(); await driver.DisposeAsync();", "await driver.StopAsync(); await driver.DisposeAsync();")]
+    [InlineData("await using BiDiDriver driver = new();", "await using BiDiDriver driver = new(); await driver.StopAsync();")]
+    public async Task ProgramOnOneLine_IsFixed(string disposal, string expected)
+    {
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>($"using WebDriverBiDi; {disposal}", referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.EndsWith(expected, string.Join(" ", fixedText.Split((char[]?)null, System.StringSplitOptions.RemoveEmptyEntries)));
+    }
 }

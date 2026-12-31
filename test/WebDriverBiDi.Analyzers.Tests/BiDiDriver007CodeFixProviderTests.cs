@@ -1732,4 +1732,23 @@ public class BiDiDriver007CodeFixProviderTests
             }
             """;
     }
+
+    /// <summary>
+    /// Tests that a handler in a program written on one line, which has no line break to copy, is fixed.
+    /// </summary>
+    /// <param name="handler">The handler.</param>
+    /// <param name="expected">The handler after the fix.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("e => { Thread.Sleep(1); return Task.CompletedTask; }", "async e => { await Task.Yield(); Thread.Sleep(1); }")]
+    [InlineData("async e => Thread.Sleep(1)", "async e => { await Task.Yield(); Thread.Sleep(1); }")]
+    public async Task ProgramOnOneLine_IsFixed(string handler, string expected)
+    {
+        string testCode = $"using System; using System.Threading; using System.Threading.Tasks; using WebDriverBiDi; BiDiDriver driver = new(); driver.Log.OnEntryAdded.AddObserver({handler});";
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains($"AddObserver({expected}", string.Join(" ", fixedText.Split((char[]?)null, System.StringSplitOptions.RemoveEmptyEntries)));
+    }
 }

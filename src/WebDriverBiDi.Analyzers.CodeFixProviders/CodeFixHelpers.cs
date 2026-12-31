@@ -59,6 +59,16 @@ internal static class CodeFixHelpers
     }
 
     /// <summary>
+    /// Gets the line break to use for the lines a fix adds: the file's own, so that the fix never mixes styles.
+    /// </summary>
+    /// <param name="root">The root of the document.</param>
+    /// <returns>The file's first line break, or, for a file written on one line, one the formatter may replace.</returns>
+    internal static SyntaxTrivia GetEndOfLine(SyntaxNode root)
+    {
+        return root.DescendantTrivia().Where(trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia)).DefaultIfEmpty(SyntaxFactory.ElasticLineFeed).First();
+    }
+
+    /// <summary>
     /// Determines whether a rewritten document has compile errors the original does not.
     /// </summary>
     /// <param name="originalSemanticModel">The semantic model of the document before the rewrite.</param>
@@ -307,11 +317,9 @@ internal static class CodeFixHelpers
 
         if (convertToAsync || awaitYieldFirst)
         {
-            // Every compilable file has at least one line break (the usings, if nothing else); reuse
-            // the file's own line ending so the fix never mixes styles. It is taken from the document
-            // root rather than from the rewritten argument list, which is a detached tree that holds
-            // no line break at all when the handler is a single-line expression-bodied lambda.
-            SyntaxTrivia endOfLine = root.DescendantTrivia().First(trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia));
+            // Taken from the document root rather than from the rewritten argument list, which is a detached tree
+            // that holds no line break at all when the handler is a single-line expression-bodied lambda.
+            SyntaxTrivia endOfLine = GetEndOfLine(root);
 
             // The indentation of the line the lambda starts on is likewise read from the original,
             // attached lambda: in the detached tree the first line has none.
