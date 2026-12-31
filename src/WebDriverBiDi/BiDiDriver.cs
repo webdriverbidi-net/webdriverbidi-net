@@ -318,6 +318,8 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// outside the observer, or from one added with <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/>.
     /// It is not raised when the driver is stopped, nor for a
     /// connection lost while it is being established, which fails <see cref="StartAsync(string, CancellationToken)"/> instead.
+    /// If the driver has been started again before the loss could be reported, because an observer held up the loop for
+    /// longer than <see cref="ITransportConfiguration.ShutdownTimeout"/>, a warning is logged instead.
     /// </remarks>
     public ObservableEvent<ConnectionLostEventArgs> OnConnectionLost => this.connectionLostEventSource.Event;
 

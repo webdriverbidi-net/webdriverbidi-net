@@ -605,6 +605,10 @@ public class WebSocketConnection : Connection
     /// <returns>The task object representing the asynchronous operation.</returns>
     private async Task CloseClientWebSocketAsync(CancellationToken cancellationToken)
     {
+        // Another stop may end the session while this one waits, and a new session replaces both of these.
+        ClientWebSocket closingClient = this.client;
+        TaskCompletionSource<int> closeFrameSentSignal = this.localCloseFrameSentSignal;
+
         // Close the socket first, because ReceiveAsync leaves an invalid socket (state = aborted) when the token is cancelled
         using CancellationTokenSource timeoutTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.TimeProvider, this.ShutdownTimeout);
         using CancellationTokenSource linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutTokenSource.Token);
@@ -619,7 +623,7 @@ public class WebSocketConnection : Connection
             {
                 // The receive loop waits for this once it has read the remote end's answer, and this method
                 // waits for the receive loop next, so the signal is raised however the send ended.
-                this.localCloseFrameSentSignal.TrySetResult(0);
+                closeFrameSentSignal.TrySetResult(0);
             }
 
             // Wait for the receive loop to process the server's close response, which will transition the
@@ -635,7 +639,7 @@ public class WebSocketConnection : Connection
                 await Task.WhenAny(this.DataReceiveTask, TimeoutUtilities.DelayAsync(this.TimeProvider, Timeout.InfiniteTimeSpan, linkedTokenSource.Token)).ConfigureAwait(false);
             }
 
-            await this.LogAsync($"Client state is {this.client.State}").ConfigureAwait(false);
+            await this.LogAsync($"Client state is {closingClient.State}").ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -648,7 +652,7 @@ public class WebSocketConnection : Connection
             // but no handshake can happen now: abort the socket, which also ends any read the receive loop has in
             // progress. Relying on the cancellation that follows would leave the socket reporting itself open
             // whenever the loop was between reads, and so exited on the token without touching the socket.
-            this.client.Abort();
+            closingClient.Abort();
             await this.LogAsync($"Could not send the Close frame to the remote end; the connection was closed without the close handshake: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
         }
     }

@@ -232,7 +232,8 @@ reconnect from outside the observer, or from one added with `ObservableEventHand
 `Exception` property is a `WebDriverBiDiConnectionException` whose message says whether the remote end closed
 the connection or the connection failed; for a failure, its `InnerException` is the connection's error.
 `StopAsync` does not raise it, and neither does a connection lost while `StartAsync` is still connecting,
-which fails `StartAsync` instead. See [Recovering From a Remote Disconnect](advanced/connection-management.md#recovering-from-a-remote-disconnect)
+which fails `StartAsync` instead. If the driver has already been started again, because a handler held up the
+loop for longer than `Transport.ShutdownTimeout`, the loss is logged at `Warn` level rather than raised. See [Recovering From a Remote Disconnect](advanced/connection-management.md#recovering-from-a-remote-disconnect)
 for reconnecting afterwards.
 
 ### Event Names
