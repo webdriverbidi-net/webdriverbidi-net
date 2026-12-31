@@ -58,6 +58,24 @@ public static class ExtensionsSamples
     }
 
     /// <summary>
+    /// Scrolling to an element with a script before clicking it.
+    /// </summary>
+    /// <param name="driver">A connected driver.</param>
+    /// <param name="contextId">The browsing context.</param>
+    /// <param name="button">The element to scroll to and click.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static async Task ScrollWithScript(BiDiDriver driver, string contextId, SharedReference button)
+    {
+        #region ScrollWithScript
+        await driver.Script.CallFunctionAsync(
+            contextId,
+            "(element) => element.scrollIntoView({ block: 'center', behavior: 'instant' })",
+            [button]);
+        await driver.Input.ClickElementAsync(contextId, button);
+        #endregion
+    }
+
+    /// <summary>
     /// Scrolling an element into view before clicking it.
     /// </summary>
     /// <param name="driver">A connected driver.</param>
