@@ -10,6 +10,35 @@ using WebDriverBiDi.TestUtilities;
 public class EventObserverTests
 {
     [Fact]
+    public async Task TestFailureOfTaskCapturedInASuppressedFlowIsReported()
+    {
+        TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ObservableEventSource<TestEventArgs> eventSource = new("test.event");
+        eventSource.SetObserverErrorReporter(errorInfo =>
+        {
+            reported.TrySetResult(errorInfo);
+            return Task.CompletedTask;
+        });
+        EventObserver<TestEventArgs> observer = eventSource.Event.AddObserver(
+            _ => Task.FromException(new InvalidOperationException("handler failure")),
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+
+        // There is no context to restore when the task is handed back.
+        Task notifyTask;
+        using (ExecutionContext.SuppressFlow())
+        {
+            notifyTask = eventSource.NotifyObserversAsync(new TestEventArgs());
+        }
+
+        await notifyTask;
+        observer.StopCapturingTasks();
+
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.Equal("handler failure", errorInfo.Exception.Message);
+    }
+
+    [Fact]
     public async Task TestObserverCanHandleObservableEvent()
     {
         string? observedValue = null;

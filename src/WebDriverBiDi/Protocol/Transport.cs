@@ -134,12 +134,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     // a disconnect that only waited for the lock could not end a send the remote end has stopped reading.
     private readonly object sendInterruptionLock = new();
 
-    // The ID of the session whose reader is running in the current asynchronous flow. The reader
-    // sets it, and it flows to everything the reader runs or starts, including handlers run
-    // asynchronously and the reporting of their faults, however late. It is null in a flow no
-    // reader started, and in what a connect starts, wherever the connect was called from. It is an
-    // instance member, so a flow started by another transport's reader carries no value for this one.
-    private readonly AsyncLocal<string?> sessionId = new();
+    // The session the current asynchronous flow works for. The session's reader sets it, as does raising a log
+    // message, and it flows to the handlers they run, and to the reporting of those handlers' faults, however late.
+    // Each operation on this transport clears it, because the operation works for the session it acts on,
+    // whichever session's handler called it. It is an instance member, so another transport's reader sets nothing here.
+    private readonly AsyncLocal<SessionFlow?> sessionFlow = new();
 
     private readonly EventObserver<ConnectionDataReceivedEventArgs> connectionDataReceivedObserver;
     private readonly EventObserver<ConnectionErrorEventArgs> connectionErrorObserver;
@@ -589,10 +588,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     internal string ConnectionId => this.Connection.Id;
 
     /// <summary>
-    /// Gets the identifier of the session a diagnostic event belongs to: the one the calling reader is
-    /// draining, or the transport's current session.
+    /// Gets the identifier of the session a diagnostic event belongs to: the one the calling flow works for, or
+    /// the transport's current session.
     /// </summary>
-    internal string CurrentSessionId => this.sessionId.Value ?? this.session.Id;
+    internal string CurrentSessionId => this.sessionFlow.Value?.SessionId ?? this.session.Id;
 
     /// <summary>
     /// Gets the identifier of the transport's session, for the diagnostic events of an operation on it. Unlike
@@ -825,6 +824,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             throw new WebDriverBiDiConnectionException("Transport must be connected to a remote end to execute commands.");
         }
 
+        // A log observer's failure belongs to the session the command is sent in, whoever sends it.
+        this.sessionFlow.Value = null;
+
         // Capture the current session to allow us to detect if the connection has been
         // disconnected and reconnected before we actually send the command down the wire.
         TransportSession currentSession = this.session;
@@ -835,6 +837,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // execution and prevent modification of the parameters while the
         // command is being sent.
         Command command = this.CreateCommand(commandData);
+        command.SessionId = currentSession.Id;
         byte[] commandJson;
         try
         {
@@ -1226,9 +1229,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // throw at the end of this method. This is the only remaining opportunity
         // to surface Collect-mode errors to a caller of StopAsync/DisconnectAsync
         // for that session.
+        SessionFlow? callerFlow = this.sessionFlow.Value;
+        this.sessionFlow.Value = null;
         if (this.State != TransportState.Connected)
         {
-            await this.SurfaceCollectedExceptionsAsync(throwCollectedExceptions, cancellationToken).ConfigureAwait(false);
+            await this.SurfaceCollectedExceptionsAsync(throwCollectedExceptions, callerFlow, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -1241,7 +1246,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                 return;
             }
 
-            await this.TearDownSessionAsync(throwCollectedExceptions, cancellationToken).ConfigureAwait(false);
+            await this.TearDownSessionAsync(throwCollectedExceptions, callerFlow, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -1276,6 +1281,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // Account for the two potential waits, one for a concurrent attempt to connect,
         // and one for message processing to complete. Use one shutdown budget for both.
         long disposalTimestamp = this.TimeProvider.GetTimestamp();
+        this.sessionFlow.Value = null;
 
         // Ends an attempt to connect, which would otherwise hold the lock for as long as the remote end is silent.
         this.disposalStartedTokenSource.Cancel();
@@ -1328,7 +1334,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             try
             {
-                Task disconnectTask = isLockAvailable ? this.DisconnectAsync(false) : this.TearDownSessionAsync(false, CancellationToken.None);
+                Task disconnectTask = isLockAvailable ? this.DisconnectAsync(false) : this.TearDownSessionAsync(false, null, CancellationToken.None);
                 await disconnectTask.ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -1809,9 +1815,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// waiting for it.
     /// </summary>
     /// <param name="throwCollectedExceptions"><see langword="true"/> to throw any collected exceptions; otherwise, <see langword="false"/>.</param>
+    /// <param name="callerFlow">What the flow that called the disconnect works for.</param>
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
     /// <returns>A task that represents the asynchronous teardown.</returns>
-    private async Task TearDownSessionAsync(bool throwCollectedExceptions, CancellationToken cancellationToken)
+    private async Task TearDownSessionAsync(bool throwCollectedExceptions, SessionFlow? callerFlow, CancellationToken cancellationToken)
     {
         // Mark disconnected before performing teardown so that any
         // re-entrant calls (e.g., from event handlers still executing
@@ -1820,7 +1827,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // If another thread has already disconnected, we can safely return.
         if (!this.TryEndConnectedState())
         {
-            await this.SurfaceCollectedExceptionsAsync(throwCollectedExceptions, cancellationToken).ConfigureAwait(false);
+            await this.SurfaceCollectedExceptionsAsync(throwCollectedExceptions, callerFlow, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -1984,6 +1991,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <returns>The task object representing the asynchronous operation.</returns>
     private async Task EstablishSessionAsync(string connectionString, CancellationToken disconnectRequestedToken, CancellationToken cancellationToken)
     {
+        // What this attempt starts, its connection's receive loop included, must not belong to the session of a
+        // handler that called it. The caller's own flow is unaffected.
+        this.sessionFlow.Value = null;
         await this.AcquireConnectionLockAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -2010,7 +2020,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             }
 
             WebDriverBiDiEventSource.RaiseEvent.ConnectionOpening(this.ConnectionId, string.Empty, connectionString);
-            await this.LogAsync("Transport connecting", WebDriverBiDiLogLevel.Info).ConfigureAwait(false);
 
             // When reconnecting after disconnect, the message processing of the previous
             // connection may not be complete, even if the queue is closed during
@@ -2025,14 +2034,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // An adopted connection can deliver before the first connect. Those messages belong to no
             // session, so discard them, draining to return their pooled buffers. Only a queue no
             // reader ever ran over is drained; a reader the wait above gave up on owns its own.
-            if (!this.session.IsMessageQueueProcessingStarted)
-            {
-                int discardedMessageCount = this.session.DrainMessageQueue();
-                if (discardedMessageCount > 0)
-                {
-                    await this.LogAsync($"Discarded {discardedMessageCount} message(s) that arrived before the transport connected; they belong to no session and were not dispatched", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
-                }
-            }
+            int discardedMessageCount = this.session.IsMessageQueueProcessingStarted ? 0 : this.session.DrainMessageQueue();
 
             // Replacing the session and clearing what the previous one collected happen together,
             // under the lock that attributes errors to sessions, so an error from the previous
@@ -2053,11 +2055,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                 this.TerminationReason = NormalShutdownReason;
             }
 
-            // A reconnect made from a handler the previous session's reader started runs in that session's flow.
-            // What this session starts, its connection's receive loop included, must not inherit it. The
-            // caller's own flow is unaffected.
-            this.sessionId.Value = null;
-
             previousSession.PendingCommands.Dispose();
             Interlocked.Exchange(ref this.disconnectOwnedSignal, new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously));
 
@@ -2065,6 +2062,13 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // only by what happens to its own connection. This must precede Connection.StartAsync
             // below, because a loss reported from the moment that call begins belongs to this attempt.
             Interlocked.Exchange(ref this.connectionLostWhileConnecting, null);
+
+            // Logged only now, so that the failure of a log observer is collected by this session.
+            await this.LogAsync("Transport connecting", WebDriverBiDiLogLevel.Info).ConfigureAwait(false);
+            if (discardedMessageCount > 0)
+            {
+                await this.LogAsync($"Discarded {discardedMessageCount} message(s) that arrived before the transport connected; they belong to no session and were not dispatched", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+            }
 
             if (!this.Connection.IsActive)
             {
@@ -2155,19 +2159,19 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // UnobservedTaskException on GC) and yields it for reporting.
             _ = messageQueueProcessingTask.ContinueWith(
                 this.LogMessageProcessingFault,
-                state: null,
+                connectedSession,
                 CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
 
-            WebDriverBiDiEventSource.RaiseEvent.ConnectionOpened(this.ConnectionId, this.CurrentSessionId, connectionString);
-            WebDriverBiDiEventSource.RaiseEvent.TransportStarted(this.ConnectionId, this.CurrentSessionId);
+            WebDriverBiDiEventSource.RaiseEvent.ConnectionOpened(this.ConnectionId, connectedSession.Id, connectionString);
+            WebDriverBiDiEventSource.RaiseEvent.TransportStarted(this.ConnectionId, connectedSession.Id);
         }
         catch (Exception ex) when (this.State == TransportState.Connecting)
         {
             // The attempt raised ConnectionOpening as it published Connecting, so its failure is raised too,
             // rather than leaving an opening with no outcome.
-            WebDriverBiDiEventSource.RaiseEvent.ConnectionError(this.ConnectionId, this.CurrentSessionId, ex.Message);
+            WebDriverBiDiEventSource.RaiseEvent.ConnectionError(this.ConnectionId, this.ActiveSessionId, ex.Message);
             throw;
         }
         finally
@@ -2223,7 +2227,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private async Task OnConnectionErrorAsync(ConnectionErrorEventArgs e)
     {
         Exception connectionError = e.Exception;
-        WebDriverBiDiEventSource.RaiseEvent.ConnectionError(this.ConnectionId, this.CurrentSessionId, connectionError.Message);
+        WebDriverBiDiEventSource.RaiseEvent.ConnectionError(this.ConnectionId, this.ActiveSessionId, connectionError.Message);
         string logMessage = $"Connection error; pending commands failed: {connectionError.Message}";
         await this.HandleConnectionDisconnectionAsync(() => new WebDriverBiDiConnectionException($"Unexpected connection error: {connectionError.Message}", connectionError), logMessage, WebDriverBiDiLogLevel.Error, $"Connection error: {connectionError.Message}").ConfigureAwait(false);
     }
@@ -2244,7 +2248,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // Mark everything this loop runs or starts as belonging to its session, so that an error it
         // gives rise to, even one surfacing after a reconnect, is attributed to this session. The
         // value is scoped to this method's flow, and is restored when the method returns.
-        this.sessionId.Value = session.Id;
+        this.sessionFlow.Value = session.ReaderFlow;
 
         // Dequeuing goes through the session rather than over the channel directly, so an
         // `await foreach` on ChannelReader.ReadAllAsync() is not available here: the pair of methods
@@ -2286,7 +2290,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private async Task ReportConnectionLostAsync(TransportSession session, WebDriverBiDiConnectionException lostConnection)
     {
         // An observer's fault is attributed to the session that was lost.
-        this.sessionId.Value = session.Id;
+        this.sessionFlow.Value = session.ReaderFlow;
 
         // A command is left here only if processing the reply it was kept for failed.
         session.PendingCommands.FailAllPendingCommands(() => new WebDriverBiDiConnectionException(lostConnection.Message, lostConnection));
@@ -2454,9 +2458,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
         // Use EventSource rather than LogAsync to avoid the async path on this
         // fire-and-forget fault handler. Capture onto the unhandled-error pipeline
-        // for symmetry with per-message failures in ReadIncomingMessagesAsync.
-        WebDriverBiDiEventSource.RaiseEvent.ProtocolError(this.ConnectionId, this.CurrentSessionId, exception.Message, "Message processing loop faulted");
-        this.CaptureUnhandledError(UnhandledErrorKind.ProtocolError, exception, "Message processing loop faulted");
+        // for symmetry with per-message failures in ReadIncomingMessagesAsync. The state is
+        // always the session the reader was started for.
+        TransportSession session = (TransportSession)state!;
+        WebDriverBiDiEventSource.RaiseEvent.ProtocolError(this.ConnectionId, session.Id, exception.Message, "Message processing loop faulted");
+        this.TryCaptureSessionError(session.Id, UnhandledErrorKind.ProtocolError, exception, "Message processing loop faulted");
     }
 
     private async Task<bool> ProcessCommandResponseMessageAsync(IncomingMessage packet, PendingCommandCollection pendingCommands)
@@ -2637,28 +2643,31 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <returns>A task representing the asynchronous operation.</returns>
     /// <remarks>
     /// An error that arises while a session's reader processes a message, or in a handler the reader ran
-    /// or started, belongs to that session, and is identified by the session ID the reader placed in the
-    /// asynchronous flow. Once a reconnect has replaced that session, its errors can no longer be thrown
+    /// or started, belongs to that session, which the reader placed in the asynchronous flow. Once a reconnect has replaced that session, its errors can no longer be thrown
     /// by stopping it or terminate it, and collecting them would attribute them to a session they do not
     /// belong to, so they are logged instead. An error arising in no reader's flow, such as the failure
     /// of an observer of the connection's own events, is attributed to the current session.
     /// </remarks>
     private async Task CaptureSessionErrorAsync(UnhandledErrorKind errorType, Exception ex, string terminalReason, bool logIfDiscarded = true)
     {
-        string? originSessionId = this.sessionId.Value;
-        bool isCaptured;
-        lock (this.sessionErrorLock)
-        {
-            isCaptured = originSessionId is null || originSessionId == this.session.Id;
-            if (isCaptured)
-            {
-                this.CaptureUnhandledError(errorType, ex, terminalReason);
-            }
-        }
-
-        if (!isCaptured && logIfDiscarded)
+        string originSessionId = this.CurrentSessionId;
+        if (!this.TryCaptureSessionError(originSessionId, errorType, ex, terminalReason) && logIfDiscarded)
         {
             await this.LogAsync($"Discarded {errorType} error from session {originSessionId}, which has ended; it is not collected by the current session: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+        }
+    }
+
+    private bool TryCaptureSessionError(string originSessionId, UnhandledErrorKind errorType, Exception ex, string terminalReason)
+    {
+        lock (this.sessionErrorLock)
+        {
+            if (originSessionId != this.session.Id)
+            {
+                return false;
+            }
+
+            this.CaptureUnhandledError(errorType, ex, terminalReason);
+            return true;
         }
     }
 
@@ -2682,13 +2691,16 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         await this.NotifyLogMessageObserversAsync(new LogMessageEventArgs(message, level, LoggerComponentName)).ConfigureAwait(false);
     }
 
-    private Task NotifyLogMessageObserversAsync(LogMessageEventArgs e)
+    private async Task NotifyLogMessageObserversAsync(LogMessageEventArgs e)
     {
+        // An observer that fails later does so for the session that was current when the message was raised.
+        this.sessionFlow.Value ??= this.session.OperationFlow;
+
         // A failing log observer is reported by the observer itself, through the event's reporter, so it
         // does not propagate into whatever operation happened to emit the log message, and is governed by
         // EventHandlerExceptionBehavior like any other observer. ReportEventObserverErrorAsync logs nothing
         // for the failure of a log observer, so reporting such a failure cannot recurse.
-        return this.logMessageEventSource.NotifyObserversAsync(e);
+        await this.logMessageEventSource.NotifyObserversAsync(e).ConfigureAwait(false);
     }
 
     private Exception CreateTerminationException(IList<Exception> exceptions, TransportErrorBehavior errorBehavior = TransportErrorBehavior.Terminate)
@@ -2707,9 +2719,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// connection loss or a canceled disconnect, the reader goes on processing the messages already received.
     /// </summary>
     /// <param name="throwCollectedExceptions"><see langword="true"/> to throw any collected exceptions; <see langword="false"/> to do nothing.</param>
+    /// <param name="callerFlow">What the flow that called the disconnect works for.</param>
     /// <param name="cancellationToken">A token that ends the wait early, leaving the collected errors unclaimed.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    private async Task SurfaceCollectedExceptionsAsync(bool throwCollectedExceptions, CancellationToken cancellationToken)
+    private async Task SurfaceCollectedExceptionsAsync(bool throwCollectedExceptions, SessionFlow? callerFlow, CancellationToken cancellationToken)
     {
         if (!throwCollectedExceptions)
         {
@@ -2718,7 +2731,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
         // In the flow of the session's own reader, the reader may be waiting for the caller.
         TransportSession endedSession = this.session;
-        if (endedSession.IsMessageQueueProcessingStarted && this.sessionId.Value != endedSession.Id)
+        if (endedSession.IsMessageQueueProcessingStarted && callerFlow != endedSession.ReaderFlow)
         {
             Task messageQueueProcessingTask = endedSession.MessageQueueProcessingTask;
             await this.WaitForMessageProcessingCompletionAsync(messageQueueProcessingTask, this.ShutdownTimeout, "Timed out waiting for message processing to complete after the session ended", cancellationToken).ConfigureAwait(false);
@@ -2804,6 +2817,20 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
+    /// What an asynchronous flow works for. A session has one instance for its reader's flow, and another for
+    /// everything else, because only the reader's flow can be what a disconnect would wait for.
+    /// </summary>
+    private sealed class SessionFlow
+    {
+        public SessionFlow(string sessionId)
+        {
+            this.SessionId = sessionId;
+        }
+
+        public string SessionId { get; }
+    }
+
+    /// <summary>
     /// The state of one session of the transport: the queue of messages received on its connection,
     /// its pending commands, and its message statistics.
     /// </summary>
@@ -2839,6 +2866,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// </param>
         public TransportSession(uint maxTrackedCanceledCommands, Task previousMessageQueueProcessingTask)
         {
+            this.ReaderFlow = new SessionFlow(this.Id);
+            this.OperationFlow = new SessionFlow(this.Id);
             this.PendingCommands = new PendingCommandCollection(maxTrackedCanceledCommands);
             this.previousMessageQueueProcessingTask = previousMessageQueueProcessingTask;
 
@@ -2862,6 +2891,16 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// Gets the unique ID of this session.
         /// </summary>
         public string Id { get; } = Guid.NewGuid().ToString();
+
+        /// <summary>
+        /// Gets the flow of this session's reader and of the handlers it runs.
+        /// </summary>
+        public SessionFlow ReaderFlow { get; }
+
+        /// <summary>
+        /// Gets the flow of an operation on this session.
+        /// </summary>
+        public SessionFlow OperationFlow { get; }
 
         /// <summary>
         /// Gets a task that completes once this session's queue has been closed and every

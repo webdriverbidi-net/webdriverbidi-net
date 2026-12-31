@@ -148,6 +148,11 @@ public class Command
     }
 
     /// <summary>
+    /// Gets or sets the ID of the transport session this command was sent in, or an empty string if it has not been sent.
+    /// </summary>
+    internal string SessionId { get; set; } = string.Empty;
+
+    /// <summary>
     /// Waits for the command to complete or until the specified timeout elapses.
     /// </summary>
     /// <param name="timeout">

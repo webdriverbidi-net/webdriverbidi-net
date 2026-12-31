@@ -626,7 +626,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
                 // exactly like any other completion.
                 if (this.transport.CancelCommand(command, CommandCancellationReason.TimedOut))
                 {
-                    WebDriverBiDiEventSource.RaiseEvent.CommandTimeout(this.transport.ConnectionId, this.transport.ActiveSessionId, command.CommandId, commandParameters.MethodName, Convert.ToInt64(commandTimeout.Value.TotalMilliseconds));
+                    WebDriverBiDiEventSource.RaiseEvent.CommandTimeout(this.transport.ConnectionId, command.SessionId, command.CommandId, commandParameters.MethodName, Convert.ToInt64(commandTimeout.Value.TotalMilliseconds));
                     throw new WebDriverBiDiTimeoutException($"Timed out executing command {commandParameters.MethodName} after {commandTimeout.Value.TotalMilliseconds} milliseconds");
                 }
             }
@@ -996,7 +996,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
                 Command command = await sendTask.ConfigureAwait(false);
                 if (this.transport.CancelCommand(command, reason) && reason == CommandCancellationReason.TimedOut)
                 {
-                    WebDriverBiDiEventSource.RaiseEvent.CommandTimeout(this.transport.ConnectionId, this.transport.ActiveSessionId, command.CommandId, commandParameters.MethodName, Convert.ToInt64(commandTimeout.TotalMilliseconds));
+                    WebDriverBiDiEventSource.RaiseEvent.CommandTimeout(this.transport.ConnectionId, command.SessionId, command.CommandId, commandParameters.MethodName, Convert.ToInt64(commandTimeout.TotalMilliseconds));
                 }
             }
             catch (Exception)
