@@ -725,14 +725,22 @@ internal static class AnalyzerSymbolHelpers
     /// <returns><see langword="true"/> if the node runs on every iteration; otherwise <see langword="false"/>.</returns>
     /// <remarks>
     /// Such a node runs on the first iteration, and if it throws there no later iteration is reached, so a rule judging
-    /// it needs only the state the first iteration reaches it with. A <c>continue</c> before it needs no special
-    /// treatment: the walks carry the state at a <c>continue</c> on to the code after its branch, as they do at the
-    /// end of any branch.
+    /// it needs only the state the first iteration reaches it with. A node after a <c>continue</c> does not: the first
+    /// iterations may skip it.
     /// </remarks>
     internal static bool RunsOnEveryIteration(SyntaxNode node, StatementSyntax loopBody)
     {
         // The body itself may be a branch: while (...) if (...) ... else ...;
-        return !node.Ancestors().TakeWhile(ancestor => ancestor != loopBody.Parent).Any(IsBranchingConstruct);
+        return !node.Ancestors().TakeWhile(ancestor => ancestor != loopBody.Parent).Any(IsBranchingConstruct)
+            && !IsAfterContinue(node, loopBody);
+    }
+
+    // The increments of a for loop and the condition of a do...while loop run after a continue as well, but are outside the body.
+    private static bool IsAfterContinue(SyntaxNode node, StatementSyntax loopBody)
+    {
+        return loopBody.Span.Contains(node.Span)
+            && loopBody.DescendantNodes().OfType<ContinueStatementSyntax>().Any(jump =>
+                jump.SpanStart < node.SpanStart && jump.Ancestors().First(IsLoop) == loopBody.Parent);
     }
 
     /// <summary>

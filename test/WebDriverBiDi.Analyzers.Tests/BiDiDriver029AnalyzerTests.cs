@@ -2833,4 +2833,78 @@ public class BiDiDriver029AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
     }
+
+    [Theory]
+    [InlineData("driver = Replace(driver.DisposeAsync()); await driver.StartAsync(url);")]
+    [InlineData("notes?.Note(driver.DisposeAsync()); await driver.StartAsync(url);")]
+    [InlineData("notes?.Note(null)?.Equals(driver.DisposeAsync()); await driver.StartAsync(url);")]
+    [InlineData("driver?.Equals(other.DisposeAsync()); await other.StartAsync(url);")]
+    [InlineData("await driver.DisposeAsync(); for (int i = 0; i < 2; driver = new BiDiDriver(), i++) { if (i == 0) { continue; } await driver.StartAsync(url); }")]
+    [InlineData("await driver.DisposeAsync(); notes?.Note(driver = new BiDiDriver()); await driver.StartAsync(url);")]
+    public async Task UseOfDriverThatMayNotBeDisposed_ReportsNothing(string statements)
+    {
+        // In each, a replacement, a continue or a null receiver keeps the disposal from certainly applying to the driver used.
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, TestClass notes)
+                    {
+                        BiDiDriver driver = new();
+                        BiDiDriver other = new();
+                        {{statements}}
+                    }
+
+                    public static BiDiDriver Replace(object disposal) => new();
+
+                    public object Note(object disposal) => disposal;
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(testCode);
+    }
+
+    [Theory]
+    [InlineData("await driver.DisposeAsync(); driver = Replace({|#0:driver.StartAsync(url)|});")]
+    [InlineData("if (driver?.DisposeAsync() is not null) { } await {|#0:driver.StartAsync(url)|};")]
+    [InlineData("(driver!)?.DisposeAsync(); await {|#0:driver.StartAsync(url)|};")]
+    [InlineData("await driver.DisposeAsync(); notes?.Note({|#0:driver.StartAsync(url)|});")]
+    [InlineData("await driver.DisposeAsync(); for (int i = 0; i < 2; i++) { if (i == 0) { continue; } await {|#0:driver.StartAsync(url)|}; }")]
+    [InlineData("await driver.DisposeAsync(); while (true) { while (url is null) { continue; } await {|#0:driver.StartAsync(url)|}; driver = new BiDiDriver(); }")]
+    public async Task UseOfDriverCertainlyDisposed_ReportsError(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(string url, TestClass notes)
+                    {
+                        BiDiDriver driver = new();
+                        {{statements}}
+                    }
+
+                    public static BiDiDriver Replace(object disposal) => new();
+
+                    public object Note(object disposal) => disposal;
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver029_DriverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StartAsync", "driver"));
+    }
 }
