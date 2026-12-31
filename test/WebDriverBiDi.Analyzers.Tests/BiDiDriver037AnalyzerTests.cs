@@ -627,4 +627,46 @@ public class BiDiDriver037AnalyzerTests
             }
             """;
     }
+
+    /// <summary>
+    /// Tests that a property the serializer adds to, rather than assigns, is not reported.
+    /// </summary>
+    /// <param name="typeAttribute">The attribute on the type.</param>
+    /// <param name="propertyAttribute">The attribute on the property.</param>
+    /// <param name="property">The property, marked if it is reported.</param>
+    /// <param name="reason">The reason reported, or empty if nothing is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("", "[JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)] ", "public List<string> Values { get; private set; } = [];", "")]
+    [InlineData("[JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)] ", "", "public List<string> Values { get; private set; } = [];", "")]
+    [InlineData("[JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)] ", "[JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)] ", "public List<string> Values { get; private set; } = [];", "")]
+    [InlineData("[JsonObjectCreationHandling(JsonObjectCreationHandling.Replace)] ", "[JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)] ", "public List<string> Values { get; private set; } = [];", "")]
+    [InlineData("[JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)] ", "[JsonObjectCreationHandling(JsonObjectCreationHandling.Replace)] ", "public List<string> {|#0:Values|} { get; private set; } = [];", "its setter is not public")]
+    [InlineData("[JsonObjectCreationHandling(JsonObjectCreationHandling.Replace)] ", "", "public List<string> {|#0:Values|} { get; private set; } = [];", "its setter is not public")]
+    [InlineData("[JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)] ", "", "public string {|#0:Values|} { get; private set; } = string.Empty;", "its setter is not public")]
+    [InlineData("[JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)] ", "", "public object? {|#0:Values|} { get; private set; }", "its setter is not public")]
+    [InlineData("[JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)] ", "", "public int {|#0:Values|} { get; private set; }", "its setter is not public")]
+    [InlineData("[JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)] ", "", "public string[] {|#0:Values|} { get; private set; } = [];", "its setter is not public")]
+    [InlineData("", "[JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)] ", "internal List<string> {|#0:Values|} { get; set; } = [];", "the property is not public")]
+    public async Task PopulatedProperty_ReportsNothing(string typeAttribute, string propertyAttribute, string property, string reason)
+    {
+        string testCode = $$"""
+            using System.Collections.Generic;
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi;
+
+            namespace TestApp
+            {
+                {{typeAttribute}}
+                public record MyResult : CommandResult
+                {
+                    {{propertyAttribute}}
+                    [JsonPropertyName("values")]
+                    {{property}}
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, reason.Length > 0 ? [Expect("Values", "values", reason, "MyResult")] : []);
+    }
 }

@@ -34,6 +34,8 @@ public class BiDiDriver037_UnsettableDeserializedPropertyAnalyzer : DiagnosticAn
 
     private const int JsonIgnoreConditionWhenReading = 5;
 
+    private const int JsonObjectCreationHandlingPopulate = 1;
+
     private static readonly LocalizableString Title = "Deserialized property the serializer cannot set";
 
     private static readonly LocalizableString MessageFormat = "'{0}' is mapped to the JSON name '{1}', but {2}, so deserializing {3} leaves it at its default value. Mark it with [JsonInclude].";
@@ -113,6 +115,11 @@ public class BiDiDriver037_UnsettableDeserializedPropertyAnalyzer : DiagnosticAn
             return;
         }
 
+        if (property.DeclaredAccessibility == Accessibility.Public && IsPopulated(property, symbols))
+        {
+            return;
+        }
+
         // The serializer binds a constructor parameter only to a public property. An abstract type is built through a
         // type that derives from it, whose constructor may carry the value.
         INamedTypeSymbol type = property.ContainingType;
@@ -168,21 +175,39 @@ public class BiDiDriver037_UnsettableDeserializedPropertyAnalyzer : DiagnosticAn
     /// <param name="symbols">The types this rule matches against.</param>
     /// <returns><see langword="true"/> if a constructor parameter carries the property's value.</returns>
     /// <remarks>
-    /// A parameter whose name matches the property, case insensitively, is bound to it. The serializer
-    /// takes the constructor marked <c>[JsonConstructor]</c>; failing that a public parameterless one,
-    /// which assigns nothing; failing that the type's only public constructor, which is a record's
-    /// primary constructor in the shape this rule meets most often.
+    /// A parameter whose name matches the property, case insensitively, is bound to it.
     /// </remarks>
     private static bool IsSetByConstructor(INamedTypeSymbol type, string propertyName, DeserializedTypeSymbols symbols)
     {
-        ImmutableArray<IMethodSymbol> constructors = type.InstanceConstructors;
-        ImmutableArray<IMethodSymbol> publicConstructors = constructors.Where(constructor => constructor.DeclaredAccessibility == Accessibility.Public).ToImmutableArray();
-        IMethodSymbol? chosen = constructors.FirstOrDefault(constructor => GetAttribute(constructor, symbols.Constructor) is not null)
-            ?? publicConstructors.FirstOrDefault(constructor => constructor.Parameters.Length == 0)
-            ?? (publicConstructors.Length == 1 ? publicConstructors[0] : null);
+        return SerializableTypeReader.GetDeserializationConstructor(type, symbols.Constructor) is { } constructor
+            && constructor.Parameters.Any(parameter => string.Equals(parameter.Name, propertyName, StringComparison.OrdinalIgnoreCase));
+    }
 
-        return chosen is not null
-            && chosen.Parameters.Any(parameter => string.Equals(parameter.Name, propertyName, StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// Determines whether the serializer adds to the value a property already holds, rather than assigning it another.
+    /// </summary>
+    /// <param name="property">The property.</param>
+    /// <param name="symbols">The types this rule matches against.</param>
+    /// <returns><see langword="true"/> if <c>[JsonObjectCreationHandling]</c> asks for that; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// The attribute on the property decides over one on its type, which applies only to the properties whose value can
+    /// be added to: a string, an array, a value type and <see cref="object"/> cannot.
+    /// </remarks>
+    private static bool IsPopulated(IPropertySymbol property, DeserializedTypeSymbols symbols)
+    {
+        if (GetAttribute(property, symbols.CreationHandling) is { } propertyHandling)
+        {
+            return AsksToPopulate(propertyHandling);
+        }
+
+        return property.Type is { IsReferenceType: true, TypeKind: not TypeKind.Array, SpecialType: not (SpecialType.System_String or SpecialType.System_Object) }
+            && GetAttribute(property.ContainingType, symbols.CreationHandling) is { } typeHandling
+            && AsksToPopulate(typeHandling);
+    }
+
+    private static bool AsksToPopulate(AttributeData creationHandling)
+    {
+        return creationHandling.ConstructorArguments.Any(handling => handling.Value is JsonObjectCreationHandlingPopulate);
     }
 
     private static IEnumerable<INamedTypeSymbol> GetDeclaredTypes(INamespaceOrTypeSymbol container)
@@ -243,6 +268,7 @@ public class BiDiDriver037_UnsettableDeserializedPropertyAnalyzer : DiagnosticAn
             this.EventArgs = compilation.GetTypeByMetadataName("WebDriverBiDi.WebDriverBiDiEventArgs");
             this.Constructor = compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonConstructorAttribute");
             this.Converter = compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonConverterAttribute");
+            this.CreationHandling = compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonObjectCreationHandlingAttribute");
             this.Ignore = compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonIgnoreAttribute");
             this.Include = compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonIncludeAttribute");
             this.PropertyName = compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonPropertyNameAttribute");
@@ -255,6 +281,8 @@ public class BiDiDriver037_UnsettableDeserializedPropertyAnalyzer : DiagnosticAn
         public INamedTypeSymbol? Constructor { get; }
 
         public INamedTypeSymbol? Converter { get; }
+
+        public INamedTypeSymbol? CreationHandling { get; }
 
         public INamedTypeSymbol? Ignore { get; }
 

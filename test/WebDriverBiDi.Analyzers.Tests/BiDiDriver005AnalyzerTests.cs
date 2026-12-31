@@ -1191,7 +1191,7 @@ public class BiDiDriver005AnalyzerTests
                     public async Task TestMethod()
                     {
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
-                        {|#0:driver.Log.OnEntryAdded.AddObserver(async (e) => { })|};
+                        driver.Log.OnEntryAdded.AddObserver(async (e) => { });
 
                         Func<SubscribeCommandParameters, Task<SubscribeCommandResult>> subscribeFunc = driver.Session.SubscribeAsync;
                         await subscribeFunc(new SubscribeCommandParameters(new[] { "log.entryAdded" }));
@@ -1200,16 +1200,11 @@ public class BiDiDriver005AnalyzerTests
             }
             """;
 
-        DiagnosticResult expected = new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
-            .WithLocation(0)
-            .WithArguments("log.entryAdded");
-
         CSharpAnalyzerTest<BiDiDriver005_MissingEventSubscriptionAnalyzer, DefaultVerifier> testState = new()
         {
             TestCode = test,
             ReferenceAssemblies = ReferenceAssemblies.Net.Net100,
         };
-        testState.ExpectedDiagnostics.Add(expected);
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
@@ -4710,6 +4705,124 @@ public class BiDiDriver005AnalyzerTests
                 public static Task SubscribeToAsync<T>(BiDiDriver driver) => PrepareAsync(driver);
 
                 public static Task PrepareAsync(BiDiDriver driver) => driver.Session.SubscribeAsync(new SubscribeCommandParameters("log.entryAdded"));
+            }
+            """;
+    }
+
+    /// <summary>
+    /// Tests that a driver is not judged when a subscription names its events in a type of the consumer's own, or when
+    /// what can subscribe is handed on in a form other than the driver's session property.
+    /// </summary>
+    /// <param name="statements">The statements that may subscribe.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await driver.Session.SubscribeAsync(new LogSubscription());")]
+    [InlineData("await driver.Session.SubscribeAsync(new LogSubscription(\"custom\"));")]
+    [InlineData("await driver.ExecuteCommandAsync<CommandResult>(new LogSubscription());")]
+    [InlineData("await Preparation.SubscribeWithAsync<LogSubscription>(driver.Session);")]
+    [InlineData("Preparation.Use(driver.GetModule<SessionModule>(\"session\"));")]
+    [InlineData("Preparation.Use(driver?.GetModule<SessionModule>(\"session\"));")]
+    [InlineData("SessionModule session = driver.GetModule<SessionModule>(\"session\"); Preparation.Use(session);")]
+    [InlineData("Preparation.Use(driver.Session.SubscribeAsync);")]
+    [InlineData("Preparation.Use((driver.Session.SubscribeAsync));")]
+    [InlineData("Func<CommandParameters, TimeSpan?, CancellationToken, Task<SubscribeCommandResult>> execute = driver.ExecuteCommandAsync<SubscribeCommandResult>;")]
+    [InlineData("SessionModule session = driver.Session; Preparation.Use(session.SubscribeAsync);")]
+    [InlineData("Func<SubscribeCommandParameters, TimeSpan?, CancellationToken, Task<SubscribeCommandResult>> subscribe = driver.Session.SubscribeAsync;")]
+    public async Task SubscriptionInAnotherForm_NoDiagnostic(string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(CreateOtherFormsSource(statements, "driver.Log.OnEntryAdded.AddObserver(e => { })"));
+    }
+
+    /// <summary>
+    /// Tests that handing on something that cannot subscribe for the driver leaves it judged.
+    /// </summary>
+    /// <param name="statements">The statements that do not subscribe.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("Preparation.Use(driver.GetModule<LogModule>(\"log\"));")]
+    [InlineData("await driver.GetModule<SessionModule>(\"session\").StatusAsync(new StatusCommandParameters());")]
+    [InlineData("await (driver?.GetModule<SessionModule>(\"session\")).StatusAsync(new StatusCommandParameters());")]
+    [InlineData("await ((driver.ExecuteCommandAsync<StatusCommandResult>))(new StatusCommandParameters(), null, default);")]
+    [InlineData("Preparation.Use(new BiDiDriver().Session.SubscribeAsync);")]
+    [InlineData("Preparation.Use(driver.Session.UnsubscribeAsync);")]
+    public async Task OtherMemberInTheSameForm_ReportsWarning(string statements)
+    {
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver005_MissingEventSubscriptionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
+            .WithLocation(0)
+            .WithArguments("log.entryAdded");
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(CreateOtherFormsSource(statements, "{|#0:driver.Log.OnEntryAdded.AddObserver(e => { })|}"), expected);
+    }
+
+    /// <summary>
+    /// Tests that a subscription whose parameters are of a type the caller chooses is not read.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task ParametersOfATypeParameter_NoDiagnostic()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task TestMethod<TParameters>()
+                    where TParameters : SubscribeCommandParameters, new()
+                {
+                    BiDiDriver driver = new();
+                    driver.Log.OnEntryAdded.AddObserver(e => { });
+                    await driver.Session.SubscribeAsync(new TParameters());
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer>(testCode);
+    }
+
+    private static string CreateOtherFormsSource(string statements, string observation)
+    {
+        return $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task TestMethod()
+                {
+                    BiDiDriver driver = new();
+                    {{observation}};
+                    {{statements}}
+                    await Task.Yield();
+                }
+            }
+
+            public class LogSubscription : SubscribeCommandParameters
+            {
+                public LogSubscription()
+                    : base("log.entryAdded")
+                {
+                }
+
+                public LogSubscription(string name)
+                    : base("log.entryAdded")
+                {
+                }
+            }
+
+            public static class Preparation
+            {
+                public static void Use(object? value)
+                {
+                }
+
+                public static Task SubscribeWithAsync<T>(SessionModule session)
+                    where T : SubscribeCommandParameters, new() => session.SubscribeAsync(new T());
             }
             """;
     }
