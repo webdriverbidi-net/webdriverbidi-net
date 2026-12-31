@@ -121,6 +121,25 @@ public class ObservableEventExtensionsTests
     }
 
     [Fact]
+    public async Task TestOnCompletedNotCalledAfterOnError()
+    {
+        TestWebDriverBiDiEventSource testEventSource = new();
+        bool isCompletedCalled = false;
+        TaskCompletionSource errorReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IDisposable subscription = testEventSource.TestObservableEvent.ToObservable().Subscribe(new DelegateObserver<TestObservableEventArgs>(
+            onNext: _ => throw new InvalidOperationException("observer failure"),
+            onError: _ => errorReceived.TrySetResult(),
+            onCompleted: () => isCompletedCalled = true));
+
+        await testEventSource.RaiseTestEventAsync("value");
+        await errorReceived.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        // Once the delivery loop has ended, no further call can be made.
+        await Assert.IsType<ObservableEventSubscription<TestObservableEventArgs>>(subscription).CompletionTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.False(isCompletedCalled);
+    }
+
+    [Fact]
     public async Task TestSubscriptionIsRemovedFromTheEventWhenOnNextThrows()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
