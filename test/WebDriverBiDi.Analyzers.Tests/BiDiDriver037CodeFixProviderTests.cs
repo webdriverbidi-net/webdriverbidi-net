@@ -89,6 +89,39 @@ public class BiDiDriver037CodeFixProviderTests
         await VerifyFixAsync(testCode, fixedCode, "Value", "value", "its setter is not public", "MyResult");
     }
 
+    /// <summary>
+    /// Tests that the attribute is qualified where only the name attribute is imported, under an alias.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CodeFix_QualifiesTheAttributeWhenOnlyTheNameAttributeIsImported()
+    {
+        string testCode = """
+            using WebDriverBiDi;
+            using JsonPropertyName = System.Text.Json.Serialization.JsonPropertyNameAttribute;
+
+            public record MyResult : CommandResult
+            {
+                [JsonPropertyName("value")]
+                public string {|#0:Value|} { get; internal set; } = string.Empty;
+            }
+            """;
+
+        string fixedCode = """
+            using WebDriverBiDi;
+            using JsonPropertyName = System.Text.Json.Serialization.JsonPropertyNameAttribute;
+
+            public record MyResult : CommandResult
+            {
+                [JsonPropertyName("value")]
+                [System.Text.Json.Serialization.JsonInclude]
+                public string Value { get; internal set; } = string.Empty;
+            }
+            """;
+
+        await VerifyFixAsync(testCode, fixedCode, "Value", "value", "its setter is not public", "MyResult");
+    }
+
     [Fact]
     public async Task CodeFix_KeepsTheDocumentationCommentAboveTheProperty()
     {

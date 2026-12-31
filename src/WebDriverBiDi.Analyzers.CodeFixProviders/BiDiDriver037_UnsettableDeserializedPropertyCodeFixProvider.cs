@@ -66,12 +66,10 @@ public class BiDiDriver037_UnsettableDeserializedPropertyCodeFixProvider : CodeF
     {
         SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
 
-        // The property carries [JsonPropertyName], which is what the rule reports on. Written as a
-        // simple name, it proves the attribute namespace is in scope here and the new attribute can be
-        // written the same way; written any other way, the fix qualifies it rather than add a using.
-        bool namespaceInScope = property.AttributeLists
-            .SelectMany(attributeList => attributeList.Attributes)
-            .Any(attribute => attribute.Name is IdentifierNameSyntax { Identifier.ValueText: "JsonPropertyName" or "JsonPropertyNameAttribute" });
+        // Where the simple name does not name the attribute, the fix qualifies it rather than add a using.
+        SemanticModel semanticModel = (await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
+        bool namespaceInScope = semanticModel.LookupNamespacesAndTypes(property.SpanStart, name: "JsonIncludeAttribute")
+            .Any(type => type.ContainingNamespace.ToDisplayString() == "System.Text.Json.Serialization");
 
         AttributeListSyntax includeList = SyntaxFactory.AttributeList(
             SyntaxFactory.SingletonSeparatedList(
