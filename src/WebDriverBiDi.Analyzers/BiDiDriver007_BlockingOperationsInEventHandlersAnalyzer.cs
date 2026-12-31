@@ -353,14 +353,19 @@ public class BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer : Diagnosti
     private static bool AwaitsTask(StatementSyntax statement, string taskName)
     {
         // Only an await the statement makes unconditionally: as its expression, or as a declaration's initializer.
-        ExpressionSyntax? awaited = statement switch
+        AwaitExpressionSyntax? await = statement switch
         {
-            ExpressionStatementSyntax { Expression: AwaitExpressionSyntax await } => await.Expression,
-            LocalDeclarationStatementSyntax declaration => (declaration.Declaration.Variables.Last().Initializer?.Value as AwaitExpressionSyntax)?.Expression,
+            ExpressionStatementSyntax expressionStatement => expressionStatement.Expression as AwaitExpressionSyntax,
+            LocalDeclarationStatementSyntax declaration => declaration.Declaration.Variables.Last().Initializer?.Value as AwaitExpressionSyntax,
             _ => null,
         };
+        if (await is null)
+        {
+            return false;
+        }
 
-        return PeelParentheses(awaited) switch
+        // await task.ConfigureAwait(false) completes the task as await task does.
+        return PeelParentheses(AnalyzerSymbolHelpers.UnwrapConfigureAwait(await.Expression)) switch
         {
             IdentifierNameSyntax identifier => identifier.Identifier.ValueText == taskName,
             InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "WhenAll" } } whenAll
