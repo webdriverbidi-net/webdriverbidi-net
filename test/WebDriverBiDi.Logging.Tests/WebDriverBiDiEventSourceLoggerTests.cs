@@ -284,6 +284,25 @@ public class WebDriverBiDiEventSourceLoggerTests
     }
 
     [Fact]
+    public void OnEventWritten_LogsEachEventSourceErrorWithItsOwnText()
+    {
+        TestLogger fakeLogger = new();
+        using (WebDriverBiDiEventSourceLogger eventSourceLogger = new(fakeLogger, EventLevel.Informational))
+        using (FailingListener failingListener = new())
+        {
+            WebDriverBiDiEventSource.RaiseEvent.ConnectionClosed("conn-1", "session-1");
+            WebDriverBiDiEventSource.RaiseEvent.TransportStarted("conn-1", "session-1");
+        }
+
+        // The runtime reports the listener's failures as events of the source itself, with ID 0.
+        TestLogger.LogEntry[] entries = fakeLogger.Entries.Where(e => e.EventId.Id == 0).ToArray();
+        Assert.Equal(2, entries.Length);
+        Assert.EndsWith("ConnectionClosed failed", entries[0].Message);
+        Assert.EndsWith("TransportStarted failed", entries[1].Message);
+        Assert.All(entries, entry => Assert.Equal("{message}", GetState(entry)["{OriginalFormat}"]));
+    }
+
+    [Fact]
     public void OnEventWritten_RespectsMinimumLevel_WhenSetToWarning()
     {
         TestLogger fakeLogger = new();
@@ -805,6 +824,25 @@ public class WebDriverBiDiEventSourceLoggerTests
     /// <summary>
     /// A second listener on the same source, enabling it at a concrete level.
     /// </summary>
+    private sealed class FailingListener : EventListener
+    {
+        protected override void OnEventSourceCreated(EventSource eventSource)
+        {
+            if (eventSource.Name == "WebDriverBiDi")
+            {
+                this.EnableEvents(eventSource, EventLevel.Informational);
+            }
+        }
+
+        protected override void OnEventWritten(EventWrittenEventArgs eventData)
+        {
+            if (eventData.EventId != 0)
+            {
+                throw new InvalidOperationException($"{eventData.EventName} failed");
+            }
+        }
+    }
+
     private sealed class LevelEnablingListener : EventListener
     {
         private readonly EventLevel level;
