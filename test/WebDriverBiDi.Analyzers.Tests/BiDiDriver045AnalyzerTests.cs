@@ -42,6 +42,8 @@ public class BiDiDriver045AnalyzerTests
     [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:((ICollection<string>)list).Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "list", "List<string>", "Add()")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:linked.AddAfter(linked.First!, \"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "linked", "LinkedList<string>", "AddAfter()")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:linked.AddBefore(linked.First!, \"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "linked", "LinkedList<string>", "AddBefore()")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:list.Reverse()|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "list", "List<string>", "Reverse()")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:sorted.Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "sorted", "SortedSet<string>", "Add()")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:counts![\"k\"]|} = 1; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "counts", "Dictionary<string, int>", "the indexer")]
     public async Task CapturedCollectionMutatedInDetachedHandler_ReportsWarning(string statements, string collectionName, string collectionType, string operation)
     {
@@ -132,6 +134,10 @@ public class BiDiDriver045AnalyzerTests
     [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { await gate2.WaitAsync(); list.Add(\"x\"); }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { using (await asyncLock.LockAsync()) { list.Add(\"x\"); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(async e => { using (await asyncLock.EnterAsync()) { list.Add(\"x\"); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { IEnumerable<string> reversed = sorted.Reverse(); }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { if (readerWriter.TryEnterWriteLock(1)) { list.Add(\"x\"); readerWriter.ExitWriteLock(); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { readerWriter.EnterUpgradeableReadLock(); list.Add(\"x\"); readerWriter.ExitUpgradeableReadLock(); }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { if (readerWriter.TryEnterUpgradeableReadLock(1)) { list.Add(\"x\"); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { using (asyncLock.Lock()) { list.Add(\"x\"); } }, ObservableEventHandlerOptions.RunHandlerAsynchronously);")]
     public async Task NoProvableRace_NoDiagnostic(string statements)
     {
@@ -165,6 +171,8 @@ public class BiDiDriver045AnalyzerTests
                         Dictionary<string, int> counts = new();
                         HashSet<string> seen = new();
                         LinkedList<string> linked = new();
+                        SortedSet<string> sorted = new();
+                        ReaderWriterLockSlim readerWriter = new();
                         ConcurrentBag<string> bag = new();
                         IList<string> abstraction = new List<string>();
                         Custom.List<string> custom = new();

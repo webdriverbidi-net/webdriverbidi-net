@@ -58,7 +58,7 @@ public class BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer : Diagnosti
 
     // Calls that suggest the handler serializes its own work some other way than a lock statement. Task has a Wait and a
     // WaitAsync too, which do not. The async lock types of other libraries use Lock, LockAsync and EnterAsync.
-    private static readonly string[] SynchronizationMethodNames = ["Enter", "EnterAsync", "TryEnter", "EnterScope", "EnterWriteLock", "Lock", "LockAsync", "Wait", "WaitAsync", "WaitOne"];
+    private static readonly string[] SynchronizationMethodNames = ["Enter", "EnterAsync", "TryEnter", "EnterScope", "EnterUpgradeableReadLock", "EnterWriteLock", "Lock", "LockAsync", "TryEnterUpgradeableReadLock", "TryEnterWriteLock", "Wait", "WaitAsync", "WaitOne"];
 
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
@@ -173,11 +173,13 @@ public class BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer : Diagnosti
         operation = "the indexer";
         if (node is InvocationExpressionSyntax call)
         {
-            // The collection must declare the method itself: an extension method of the same name builds a new sequence.
+            // The collection must declare the method itself: an extension method of the same name builds a new sequence,
+            // and so does SortedSet<T>.Reverse, the only collection method of these names that does.
             string methodName = AnalyzerSymbolHelpers.GetInvokedName(call)?.Identifier.ValueText ?? string.Empty;
             operation = methodName + "()";
             return MutatingMethodNames.Contains(methodName)
-                && semanticModel.GetSymbolInfo(call).Symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary }
+                && semanticModel.GetSymbolInfo(call).Symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary } method
+                && (methodName != "Reverse" || method.ContainingType.Name == "List")
                 ? AnalyzerSymbolHelpers.GetDirectReceiver(call)
                 : null;
         }
