@@ -250,26 +250,35 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         Lazy<HashSet<ISymbol?>> untrackableVariables,
         StateWalkTracker tracker)
     {
-        // Invocations in the condition execute unconditionally, before either branch.
-        ProcessNode(ifStatement.Condition, context, reportDiagnostics, capturingState, untrackableVariables, tracker);
-
-        Dictionary<string, bool> thenBranchState = new(capturingState);
-        ProcessNode(ifStatement.Statement, context, reportDiagnostics, thenBranchState, untrackableVariables, tracker);
-
-        Dictionary<string, bool> elseBranchState = new(capturingState);
-        if (ifStatement.Else is not null)
+        // The branches are mutually exclusive, so each is walked against its own copy of the state at the point where its
+        // condition holds. A condition is evaluated only when every one before it was false.
+        IReadOnlyCollection<IfStatementSyntax> chain = AnalyzerSymbolHelpers.GetElseIfChain(ifStatement);
+        List<Dictionary<string, bool>> branchStates = [];
+        Dictionary<string, bool> elseState = new(capturingState);
+        foreach (IfStatementSyntax current in chain)
         {
-            ProcessNode(ifStatement.Else.Statement, context, reportDiagnostics, elseBranchState, untrackableVariables, tracker);
+            ProcessNode(current.Condition, context, reportDiagnostics, elseState, untrackableVariables, tracker);
+
+            Dictionary<string, bool> thenState = new(elseState);
+            ProcessNode(current.Statement, context, reportDiagnostics, thenState, untrackableVariables, tracker);
+            branchStates.Add(thenState);
         }
+
+        if (chain.Last().Else is { } elseClause)
+        {
+            ProcessNode(elseClause.Statement, context, reportDiagnostics, elseState, untrackableVariables, tracker);
+        }
+
+        branchStates.Add(elseState);
 
         // After the branch an observer counts as capturing only when every path through the branch
         // leaves a session active. This is the mirror image of the merge in BIDI020, and the polarity
         // follows from what is reported: a second start is a mistake only when a session is certainly
         // active already, so a conditional start must not condemn a later one.
-        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, [thenBranchState, elseBranchState]);
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(capturingState, branchStates);
         foreach (string observerName in capturingState.Keys.ToList())
         {
-            capturingState[observerName] = thenBranchState[observerName] && elseBranchState[observerName];
+            capturingState[observerName] = branchStates.All(branchState => branchState[observerName]);
         }
     }
 

@@ -195,7 +195,7 @@ internal static class DisposalStateWalker
         // using statements — including one that is itself the root, which the barrier yields without
         // descending into — and processes them recursively below, so that each mutually exclusive branch
         // is walked against its own copy of the state and a using statement's disposal is applied after
-        // its body rather than before it.
+        // its body rather than before it, and likewise at a block that holds a using declaration.
         foreach (SyntaxNode descendant in node.DescendantNodesAndSelf(descendIntoChildren: child =>
             AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(child) &&
             child is not AssignmentExpressionSyntax &&
@@ -207,6 +207,7 @@ internal static class DisposalStateWalker
             child is not SwitchStatementSyntax &&
             child is not TryStatementSyntax &&
             child is not UsingStatementSyntax &&
+            !HoldsUsingDeclaration(child) &&
             child is not ForStatementSyntax &&
             child is not CommonForEachStatementSyntax &&
             child is not WhileStatementSyntax &&
@@ -244,6 +245,10 @@ internal static class DisposalStateWalker
             else if (descendant is UsingStatementSyntax usingStatement)
             {
                 ProcessUsingStatement(usingStatement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
+            }
+            else if (HoldsUsingDeclaration(descendant))
+            {
+                ProcessBlockWithUsingDeclarations((BlockSyntax)descendant, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is ConditionalExpressionSyntax conditional)
             {
@@ -309,27 +314,32 @@ internal static class DisposalStateWalker
         DisposedUseHandler handler,
         StateWalkTracker tracker)
     {
-        // Invocations in the condition execute unconditionally, before either branch.
-        ProcessNode(ifStatement.Condition, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
-
-        Dictionary<string, bool> thenBranchStatus = new(disposedStatus);
-        ProcessNode(ifStatement.Statement, context, reportDiagnostics, semanticModel, thenBranchStatus, untrackableVariables, rules, handler, tracker);
-
-        Dictionary<string, bool> elseBranchStatus = new(disposedStatus);
-        if (ifStatement.Else is not null)
+        // The branches are mutually exclusive, so each is walked against its own copy of the state at the point where its
+        // condition holds. A condition is evaluated only when every one before it was false.
+        IReadOnlyCollection<IfStatementSyntax> chain = AnalyzerSymbolHelpers.GetElseIfChain(ifStatement);
+        List<Dictionary<string, bool>> branchStatuses = [];
+        Dictionary<string, bool> elseStatus = new(disposedStatus);
+        foreach (IfStatementSyntax current in chain)
         {
-            ProcessNode(ifStatement.Else.Statement, context, reportDiagnostics, semanticModel, elseBranchStatus, untrackableVariables, rules, handler, tracker);
+            ProcessNode(current.Condition, context, reportDiagnostics, semanticModel, elseStatus, untrackableVariables, rules, handler, tracker);
+
+            Dictionary<string, bool> thenStatus = new(elseStatus);
+            ProcessNode(current.Statement, context, reportDiagnostics, semanticModel, thenStatus, untrackableVariables, rules, handler, tracker);
+            branchStatuses.Add(thenStatus);
         }
+
+        if (chain.Last().Else is { } elseClause)
+        {
+            ProcessNode(elseClause.Statement, context, reportDiagnostics, semanticModel, elseStatus, untrackableVariables, rules, handler, tracker);
+        }
+
+        branchStatuses.Add(elseStatus);
 
         // After the branch a driver counts as disposed only when every path through it disposed the
         // driver. This is the mirror image of the merge in BIDI009, and the polarity follows from what
         // is reported: a use is an error only if the driver is certainly disposed on every path that
         // reaches it, so a conditional dispose must not condemn the code that follows.
-        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, [thenBranchStatus, elseBranchStatus]);
-        foreach (string driverName in disposedStatus.Keys.ToList())
-        {
-            disposedStatus[driverName] = thenBranchStatus[driverName] && elseBranchStatus[driverName];
-        }
+        MergeAllPaths(disposedStatus, branchStatuses);
     }
 
     private static void ProcessConditionalExpression(
@@ -698,9 +708,7 @@ internal static class DisposalStateWalker
         StateWalkTracker tracker)
     {
         // A classic using statement disposes its resource when the body finishes, so the body is walked
-        // against the state as it stands and the disposal is applied afterwards. A using *declaration*
-        // needs none of this: it disposes at the end of the enclosing block, after every statement the
-        // walk can reach, and it arrives here as an ordinary variable declaration.
+        // against the state as it stands and the disposal is applied afterwards.
         foreach (SyntaxNode resource in GetUsingResources(usingStatement))
         {
             ProcessNode(resource, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
@@ -708,21 +716,68 @@ internal static class DisposalStateWalker
 
         ProcessNode(usingStatement.Statement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
 
-        // `await using (driver) { ... }` over an already-declared driver, `await using (driver = ...)`, or either
-        // of them with ConfigureAwait, whose result may be declared as the resource, leaves it disposed for the statements that follow, unless the body gave the variable another driver. The
-        // variable a using statement declares itself goes out of scope here, so marking it disposed can never
-        // report anything.
         // A using statement without a declaration has an expression.
-        IEnumerable<ExpressionSyntax> resourceExpressions = usingStatement.Declaration?.Variables
-            .Select(variable => variable.Initializer)
-            .OfType<EqualsValueClauseSyntax>()
-            .Select(initializer => initializer.Value) ?? [usingStatement.Expression!];
-        foreach (ExpressionSyntax resourceExpression in resourceExpressions)
+        IEnumerable<ExpressionSyntax> resources = usingStatement.Declaration is null ? [usingStatement.Expression!] : GetInitializers(usingStatement.Declaration);
+        MarkResourcesDisposed(resources, [usingStatement.Statement], disposedStatus);
+    }
+
+    private static bool HoldsUsingDeclaration(SyntaxNode node)
+    {
+        return node is BlockSyntax block && block.Statements.Any(IsUsingDeclaration);
+    }
+
+    private static bool IsUsingDeclaration(StatementSyntax statement)
+    {
+        return statement is LocalDeclarationStatementSyntax declaration && declaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword);
+    }
+
+    private static void ProcessBlockWithUsingDeclarations(
+        BlockSyntax block,
+        SyntaxNodeAnalysisContext context,
+        Func<SyntaxNode, bool> reportDiagnostics,
+        SemanticModel semanticModel,
+        Dictionary<string, bool> disposedStatus,
+        Lazy<HashSet<ISymbol?>> untrackableVariables,
+        DisposalRules rules,
+        DisposedUseHandler handler,
+        StateWalkTracker tracker)
+    {
+        foreach (StatementSyntax statement in block.Statements)
+        {
+            ProcessNode(statement, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
+        }
+
+        // A using declaration disposes its resource when the block it stands in finishes. The block a member consists of
+        // is not walked as one, since nothing follows it.
+        foreach (LocalDeclarationStatementSyntax declaration in block.Statements.OfType<LocalDeclarationStatementSyntax>().Where(IsUsingDeclaration))
+        {
+            MarkResourcesDisposed(GetInitializers(declaration.Declaration), block.Statements.Where(statement => statement.SpanStart > declaration.SpanStart), disposedStatus);
+        }
+    }
+
+    private static IEnumerable<ExpressionSyntax> GetInitializers(VariableDeclarationSyntax declaration)
+    {
+        return declaration.Variables.Select(variable => variable.Initializer).OfType<EqualsValueClauseSyntax>().Select(initializer => initializer.Value);
+    }
+
+    /// <summary>
+    /// Marks each variable whose instance a <c>using</c> has disposed: one declared before it, as in
+    /// <c>await using (driver)</c>, <c>await using (driver = ...)</c> or either of them with <c>ConfigureAwait</c>.
+    /// </summary>
+    /// <param name="resources">The resources of the <c>using</c>.</param>
+    /// <param name="scope">The statements that run before the disposal; a variable they give another instance is not marked.</param>
+    /// <param name="disposedStatus">The state after those statements, updated in place.</param>
+    /// <remarks>
+    /// A variable the <c>using</c> declares itself goes out of scope with the disposal, so it needs no mark.
+    /// </remarks>
+    private static void MarkResourcesDisposed(IEnumerable<ExpressionSyntax> resources, IEnumerable<StatementSyntax> scope, Dictionary<string, bool> disposedStatus)
+    {
+        foreach (ExpressionSyntax resourceExpression in resources)
         {
             ExpressionSyntax resource = AnalyzerSymbolHelpers.Unwrap(AnalyzerSymbolHelpers.UnwrapConfigureAwait(resourceExpression));
             if ((resource is AssignmentExpressionSyntax assignment ? assignment.Left : resource) is IdentifierNameSyntax resourceIdentifier &&
                 disposedStatus.ContainsKey(resourceIdentifier.Identifier.ValueText) &&
-                !AnalyzerSymbolHelpers.ContainsRebinding(usingStatement.Statement, resourceIdentifier.Identifier.ValueText))
+                !scope.Any(statement => AnalyzerSymbolHelpers.ContainsRebinding(statement, resourceIdentifier.Identifier.ValueText)))
             {
                 disposedStatus[resourceIdentifier.Identifier.ValueText] = true;
             }

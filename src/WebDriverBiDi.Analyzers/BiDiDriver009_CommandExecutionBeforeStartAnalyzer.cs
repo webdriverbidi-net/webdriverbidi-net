@@ -324,37 +324,41 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         Lazy<HashSet<ISymbol?>> escapedVariables,
         StateWalkTracker tracker)
     {
-        // Invocations in the condition execute unconditionally, before either branch.
-        ProcessNode(ifStatement.Condition, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
-
-        // The branches are mutually exclusive, so each arm is walked against its own copy of
-        // the state at the branch point: a StopAsync in one arm must not poison a command in
-        // the other. An else-if chain arrives here as an else clause whose statement is itself
-        // an if statement, which ProcessNode routes back into this method.
-        Dictionary<string, bool> thenBranchStatus = new(driverStartedStatus);
-        Dictionary<string, bool> elseBranchStatus = new(driverStartedStatus);
-
-        // A condition that tests IsStarted settles the driver's state inside each arm, as it does for
-        // the walker-based lifecycle rules. Without this, a command written under the guard that makes
-        // it safe -- `if (driver.IsStarted) { await driver.Session.StatusAsync(); }` -- is reported.
-        DriverStartStateWalker.SeedGuardedPath(ifStatement.Condition, true, thenBranchStatus);
-        DriverStartStateWalker.SeedGuardedPath(ifStatement.Condition, false, elseBranchStatus);
-
-        ProcessNode(ifStatement.Statement, context, reportDiagnostics, semanticModel, thenBranchStatus, escapedVariables, tracker);
-
-        if (ifStatement.Else is not null)
+        // The branches are mutually exclusive, so each is walked against its own copy of the state at the point where its
+        // condition holds. A condition is evaluated only when every one before it was false.
+        IReadOnlyCollection<IfStatementSyntax> chain = AnalyzerSymbolHelpers.GetElseIfChain(ifStatement);
+        List<Dictionary<string, bool>> branchStatuses = [];
+        Dictionary<string, bool> elseStatus = new(driverStartedStatus);
+        foreach (IfStatementSyntax current in chain)
         {
-            ProcessNode(ifStatement.Else.Statement, context, reportDiagnostics, semanticModel, elseBranchStatus, escapedVariables, tracker);
+            ProcessNode(current.Condition, context, reportDiagnostics, semanticModel, elseStatus, escapedVariables, tracker);
+
+            Dictionary<string, bool> thenStatus = new(elseStatus);
+
+            // A condition that tests IsStarted settles the driver's state on each side of it. Without this, a command
+            // under the guard that makes it safe (if (driver.IsStarted) { ... }) would be reported.
+            DriverStartStateWalker.SeedGuardedPath(current.Condition, true, thenStatus);
+            DriverStartStateWalker.SeedGuardedPath(current.Condition, false, elseStatus);
+
+            ProcessNode(current.Statement, context, reportDiagnostics, semanticModel, thenStatus, escapedVariables, tracker);
+            branchStatuses.Add(thenStatus);
         }
+
+        if (chain.Last().Else is { } elseClause)
+        {
+            ProcessNode(elseClause.Statement, context, reportDiagnostics, semanticModel, elseStatus, escapedVariables, tracker);
+        }
+
+        branchStatuses.Add(elseStatus);
 
         // After the branch, a driver counts as not started only when every path through the
         // branch leaves it not started. This rule reports commands on a driver that has not
         // been started, so treating "started on some path only" as not started would flag
         // correct conditional stop/restart patterns with an Error-severity false positive;
         // the Error severity demands that the command fail on every path.
-        foreach (string driverName in DropDriversUntrackedOnAnyPath(driverStartedStatus, [thenBranchStatus, elseBranchStatus]))
+        foreach (string driverName in DropDriversUntrackedOnAnyPath(driverStartedStatus, branchStatuses))
         {
-            driverStartedStatus[driverName] = thenBranchStatus[driverName] || elseBranchStatus[driverName];
+            driverStartedStatus[driverName] = branchStatuses.Any(branchStatus => branchStatus[driverName]);
         }
     }
 
