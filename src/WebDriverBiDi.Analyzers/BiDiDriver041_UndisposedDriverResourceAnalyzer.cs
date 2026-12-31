@@ -112,7 +112,7 @@ public class BiDiDriver041_UndisposedDriverResourceAnalyzer : DiagnosticAnalyzer
         if (LocalOwnership.IsDisposed(scopeNodes, variableName, DisposalMethodNames)
             || LocalOwnership.IsDisposedThroughConfigureAwait(scopeNodes, variableName)
             || LocalOwnership.IsHandedOff(scopeNodes, variableName, argument => IsOwnershipTransfer(argument, context.SemanticModel))
-            || LocalOwnership.IsReceiverOfNonLibraryMethod(scopeNodes, variableName, context.SemanticModel))
+            || LocalOwnership.IsReceiverOfNonLibraryMember(scopeNodes, variableName, context.SemanticModel))
         {
             return;
         }

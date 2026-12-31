@@ -1998,6 +1998,9 @@ internal static class AnalyzerSymbolHelpers
             // Returned by a lambda: () => observer.
             AnonymousFunctionExpressionSyntax function => function.ExpressionBody == mention,
 
+            // Yielded or named by a query: from item in items let kept = observer select observer.
+            SelectClauseSyntax or LetClauseSyntax or GroupClauseSyntax => true,
+
             // Returned by an expression-bodied local function, or placed in an anonymous object: new { observer }.
             ArrowExpressionClauseSyntax or AnonymousObjectMemberDeclaratorSyntax => true,
 

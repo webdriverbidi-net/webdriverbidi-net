@@ -350,6 +350,8 @@ public class StateTrackingPathTests
         "switch (kind) { case 0 when driver.StartAsync(text).IsCompleted: await driver.StopAsync(); break; } await driver.Session.StatusAsync();",
         "driver = Create(); await driver.Session.StatusAsync();",
         "driver = new SelfStartingDriver(); await driver.Session.StatusAsync();",
+        "PropertyStartedDriver other = new PropertyStartedDriver(); await other.Started; await other.Session.StatusAsync();",
+        "PropertyStartedDriver other = new PropertyStartedDriver(); await (other?.Started ?? Task.CompletedTask); await other.Session.StatusAsync();",
         "{ BiDiDriver inner = new BiDiDriver(); } bool done = (object)source switch { BiDiDriver inner => inner.Session.StatusAsync().IsCompleted, _ => false };",
     ];
 
@@ -581,6 +583,11 @@ public class StateTrackingPathTests
                     private static BiDiDriver Create() => new BiDiDriver();
 
                     private static EventObserver<EntryAddedEventArgs> CreateObserver(BiDiDriver source) => source.Log.OnEntryAdded.AddObserver(e => { });
+                }
+
+                public class PropertyStartedDriver : BiDiDriver
+                {
+                    public Task Started => this.StartAsync(string.Empty);
                 }
 
                 public class SelfStartingDriver : BiDiDriver

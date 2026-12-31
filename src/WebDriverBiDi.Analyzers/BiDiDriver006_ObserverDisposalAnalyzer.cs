@@ -152,7 +152,7 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
         return LocalOwnership.IsDisposed(scopeNodes, variableName, HandleDisposalMethodNames)
             || LocalOwnership.IsDisposedThroughConfigureAwait(scopeNodes, variableName)
             || LocalOwnership.IsHandedOff(scopeNodes, variableName, argument => true)
-            || LocalOwnership.IsReceiverOfNonLibraryMethod(scopeNodes, variableName, semanticModel)
+            || LocalOwnership.IsReceiverOfNonLibraryMember(scopeNodes, variableName, semanticModel)
             || IsIdHandedOn(scopeNodes, variableName);
     }
 

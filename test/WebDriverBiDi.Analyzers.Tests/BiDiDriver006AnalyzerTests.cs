@@ -2556,6 +2556,57 @@ public class BiDiDriver006AnalyzerTests
             new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EventObserver", "observer"));
     }
 
+    /// <summary>
+    /// Tests that a handle disposed through a delegate kept in a local, or that a query or a consumer's extension property
+    /// takes over, is not reported.
+    /// </summary>
+    /// <param name="returnType">The method's return type.</param>
+    /// <param name="statements">The statements after the handle is created.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("void", "Action dispose = observer.Dispose; dispose();")]
+    [InlineData("void", "var dispose = (Action)observer.Dispose; Run(dispose);")]
+    [InlineData("void", "Action dispose; dispose = observer.Dispose; dispose();")]
+    [InlineData("object", "return from item in new[] { 1 } select observer;")]
+    [InlineData("object", "return from item in new[] { 1 } let kept = observer select kept.Id;")]
+    [InlineData("object", "return from item in new[] { 1 } group observer by item;")]
+    [InlineData("void", "_ = observer.Gone;")]
+    [InlineData("void", "_ = observer?.Gone;")]
+    public async Task EventObserver_DisposedOrHandedOnInAnotherForm_NoDiagnostic(string returnType, string statements)
+    {
+        string source = CreateWrapperSource(returnType, $"EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => {{ }}); {statements}")
+            .Replace("using WebDriverBiDi.Log;", "using System.Linq;\nusing WebDriverBiDi.Log;");
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(source + """
+
+            namespace TestApp
+            {
+                public static class ObserverExtensions
+                {
+                    extension(EventObserver<EntryAddedEventArgs> observer)
+                    {
+                        public bool Gone { get { observer.Dispose(); return true; } }
+                    }
+                }
+            }
+            """);
+    }
+
+    /// <summary>
+    /// Tests that a disposal delegate that is only ever given another value, and a property of the library's own, dispose
+    /// nothing.
+    /// </summary>
+    /// <param name="statements">The statements after the handle is created.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("Action kept = observer.Dispose; kept = () => { };")]
+    [InlineData("_ = observer.IsCapturing;")]
+    public async Task EventObserver_NotDisposedByWhatFollows_ReportsWarning(string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver006_ObserverDisposalAnalyzer>(
+            CreateWrapperSource("void", $"EventObserver<EntryAddedEventArgs> {{|#0:observer|}} = driver.Log.OnEntryAdded.AddObserver(e => {{ }}); {statements}"),
+            new DiagnosticResult(BiDiDriver006_ObserverDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EventObserver", "observer"));
+    }
+
     private static string CreateWrapperSource(string returnType, string statements)
     {
         return $$"""
