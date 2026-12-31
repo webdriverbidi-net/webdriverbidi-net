@@ -76,10 +76,12 @@ public class BiDiDriver044_SubscriptionBeforeObserverAnalyzer : DiagnosticAnalyz
             return;
         }
 
+        ExpressionSyntax ReadModule(ExpressionSyntax module) => GetModuleHeldInLocal(context, module) ?? module;
+
         List<LocalSubscription> localSubscriptions = [];
         foreach (InvocationExpressionSyntax invocation in invocations)
         {
-            if (EventSubscriptionReader.ReadLocalSubscription(context, invocation) is { } subscription
+            if (EventSubscriptionReader.ReadLocalSubscription(context, invocation, ReadModule) is { } subscription
                 && GetDriverSymbol(context, subscription.DriverExpression) is { } driver)
             {
                 localSubscriptions.Add(new LocalSubscription(subscription, driver));
@@ -154,6 +156,27 @@ public class BiDiDriver044_SubscriptionBeforeObserverAnalyzer : DiagnosticAnalyz
             && context.SemanticModel.GetSymbolInfo(expression).Symbol is (ILocalSymbol or IParameterSymbol or IFieldSymbol or IPropertySymbol) and { } symbol
             ? symbol
             : null;
+    }
+
+    /// <summary>
+    /// Gets the module access a local is initialized with: <c>driver.Log</c> for <c>LogModule log = driver.Log;</c>.
+    /// </summary>
+    /// <param name="context">The analysis context.</param>
+    /// <param name="module">The expression an event is read from.</param>
+    /// <returns>The module access, or <see langword="null"/> when the expression names no such local, or when the local or the driver may be given another value.</returns>
+    private static ExpressionSyntax? GetModuleHeldInLocal(SyntaxNodeAnalysisContext context, ExpressionSyntax module)
+    {
+        if (module is not IdentifierNameSyntax
+            || context.SemanticModel.GetSymbolInfo(module).Symbol is not ILocalSymbol local
+            || local.DeclaringSyntaxReferences[0].GetSyntax() is not VariableDeclaratorSyntax { Initializer.Value: var initializer }
+            || EventSubscriptionReader.GetReceiver(AnalyzerSymbolHelpers.Unwrap(initializer)) is not { } driverExpression
+            || GetDriverSymbol(context, driverExpression) is not { } driver
+            || AnalyzerSymbolHelpers.GetBodyDescendantNodes(context.Node).Any(node => AnalyzerSymbolHelpers.MayRebind(node, local, context.SemanticModel) || AnalyzerSymbolHelpers.MayRebind(node, driver, context.SemanticModel)))
+        {
+            return null;
+        }
+
+        return AnalyzerSymbolHelpers.Unwrap(initializer);
     }
 
     private static SyntaxNode? GetEnclosingNestedFunction(SyntaxNode node)
