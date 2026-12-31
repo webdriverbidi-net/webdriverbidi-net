@@ -1734,6 +1734,19 @@ public class BiDiDriver008CodeFixProviderTests
     [InlineData("var success = result as EvaluateResultSuccess; Console.WriteLine(success?.Result?.ToString() ?? \"failed\");")]
     [InlineData("var success = result as EvaluateResultSuccess; RemoteValue value = success ?? throw new InvalidOperationException();")]
     [InlineData("RemoteValue value; value = ((EvaluateResultSuccess)result).Result; Console.WriteLine(value);")]
+    [InlineData("var success = result as EvaluateResultSuccess; if (success is { }) { Console.WriteLine(success.Result); } else { Console.WriteLine(\"failed\"); }")]
+    [InlineData("var success = result as EvaluateResultSuccess; if (success is not { } present) { Console.WriteLine(\"failed\"); return; } Console.WriteLine(present.Result);")]
+    [InlineData("var success = result as EvaluateResultSuccess; if (success is not EvaluateResultSuccess present) { Console.WriteLine(\"failed\"); return; } Console.WriteLine(present.Result);")]
+    [InlineData("var success = result as EvaluateResultSuccess; if (success is (null)) { Console.WriteLine(\"failed\"); }")]
+    [InlineData("var success = result as EvaluateResultSuccess; if (success is null or { RealmId: null }) { Console.WriteLine(\"failed\"); }")]
+    [InlineData("var success = result as EvaluateResultSuccess; if (success is object) { Console.WriteLine(success.Result); } else { Console.WriteLine(\"failed\"); }")]
+    [InlineData("var success = result as EvaluateResultSuccess; if (success is { RealmId: var id }) { Console.WriteLine(id); } else { Console.WriteLine(\"failed\"); }")]
+    [InlineData("var success = result as EvaluateResultSuccess; if (success == default) { Console.WriteLine(\"failed\"); }")]
+    [InlineData("var success = result as EvaluateResultSuccess; if (null == success) { Console.WriteLine(\"failed\"); }")]
+    [InlineData("var success = result as EvaluateResultSuccess; if (success is not EvaluateResultSuccess) { Console.WriteLine(\"failed\"); }")]
+    [InlineData("var success = result as EvaluateResultSuccess; if (ReferenceEquals(success, null)) { Console.WriteLine(\"failed\"); }")]
+    [InlineData("var success = result as EvaluateResultSuccess; switch (success) { case null: Console.WriteLine(\"failed\"); break; default: Console.WriteLine(success.Result); break; }")]
+    [InlineData("var success = result as EvaluateResultSuccess; Console.WriteLine(success switch { null => \"failed\", _ => success.RealmId });")]
     public async Task CodeFix_WhereWrappingChangesTheFailingCase_NotOffered(string statements)
     {
         string testCode = $$"""
@@ -1753,6 +1766,121 @@ public class BiDiDriver008CodeFixProviderTests
             """;
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that the fix is offered where a null test of the variable only wraps what is done with it.
+    /// </summary>
+    /// <param name="test">The test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("success != null")]
+    [InlineData("default != success")]
+    [InlineData("success is not null")]
+    [InlineData("success is { }")]
+    [InlineData("success is not (null)")]
+    [InlineData("success is not (null or { RealmId: null })")]
+    [InlineData("success is object")]
+    [InlineData("success is EvaluateResultSuccess present")]
+    public async Task CodeFix_WhereANullTestOnlyWrapsTheWork_Offered(string test)
+    {
+        string statements = $"var success = result as EvaluateResultSuccess; if ({test}) {{ Console.WriteLine(success.Result); }}";
+        Assert.Single((await GetActionsForOrderTestAsync(statements)).Actions);
+    }
+
+    /// <summary>
+    /// Tests that the fix is offered only where testing the operand ahead of the statement cannot give another result
+    /// than reading it where the cast is written.
+    /// </summary>
+    /// <param name="statements">The statements.</param>
+    /// <param name="isOffered">Whether the fix is offered.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("Use(Next(), (EvaluateResultSuccess)Get());", false)]
+    [InlineData("Use(new object().GetHashCode(), (EvaluateResultSuccess)results[0]);", false)]
+    [InlineData("Use(index++, (EvaluateResultSuccess)results[index]);", false)]
+    [InlineData("Use(--index, (EvaluateResultSuccess)results[index]);", false)]
+    [InlineData("Use(index = 1, (EvaluateResultSuccess)results[index]);", false)]
+    [InlineData("Use(Replace(ref result), (EvaluateResultSuccess)result);", false)]
+    [InlineData("Use(this.Change(), (EvaluateResultSuccess)this.current);", false)]
+    [InlineData("Use(this.count, (EvaluateResultSuccess)this.Load());", false)]
+    [InlineData("Use(index, (EvaluateResultSuccess)results[index++]);", false)]
+    [InlineData("Compare(await GetAsync(1), (EvaluateResultSuccess)await GetAsync(2));", false)]
+    [InlineData("int first = Next(), second = ((EvaluateResultSuccess)Get()).RealmId.Length;", false)]
+    [InlineData("Use(result is null ? throw new Exception() : 1, (EvaluateResultSuccess)result);", false)]
+    [InlineData("Use(Next(), (EvaluateResultSuccess)result);", true)]
+    [InlineData("Use(index, (EvaluateResultSuccess)results[index]);", true)]
+    [InlineData("Use(1, (EvaluateResultSuccess)Get());", true)]
+    [InlineData("this.count = ((EvaluateResultSuccess)this.Load()).RealmId.Length;", true)]
+    [InlineData("holder.count = ((EvaluateResultSuccess)Get()).RealmId.Length;", true)]
+    [InlineData("results[index++] = (EvaluateResultSuccess)results[index];", false)]
+    [InlineData("results[0] = (EvaluateResultSuccess)results[index];", true)]
+    public async Task CodeFix_IsOfferedOnlyWhereTheOrderOfEvaluationDoesNotMatter(string statements, bool isOffered)
+    {
+        AnalyzerTestHelpers.CodeActionsResult result = await GetActionsForOrderTestAsync(statements);
+        Assert.Equal(isOffered ? 1 : 0, result.Actions.Count);
+    }
+
+    /// <summary>
+    /// Tests that the fix is not offered where a <c>using</c> declaration holds the cast, whose resource would be
+    /// disposed ahead of the statements after it.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CodeFix_ForUsingDeclarationHoldingTheCast_NotOffered()
+    {
+        Assert.Empty((await GetActionsForOrderTestAsync("using IDisposable scope = Begin(((EvaluateResultSuccess)result).RealmId); Next();")).Actions);
+    }
+
+    private static async Task<AnalyzerTestHelpers.CodeActionsResult> GetActionsForOrderTestAsync(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.IO;
+            using System.Threading.Tasks;
+            using WebDriverBiDi.Script;
+
+            public class TestClass
+            {
+                private EvaluateResult current;
+                private int count;
+
+                public async Task TestMethod(EvaluateResult result, EvaluateResult[] results, int index, TestClass holder)
+                {
+                    await Task.Yield();
+                    {{statements}}
+                }
+
+                private static int Next() => 1;
+
+                private static EvaluateResult Get() => null;
+
+                private static int Replace(ref EvaluateResult result) => 1;
+
+                private static Task<EvaluateResult> GetAsync(int value) => Task.FromResult<EvaluateResult>(null);
+
+                private static void Use(int value, EvaluateResultSuccess success) { }
+
+                private static void Compare(EvaluateResult first, EvaluateResult second) { }
+
+                private static IDisposable Begin(string name) => new MemoryStream();
+
+                private int Change()
+                {
+                    this.current = null;
+                    return this.count;
+                }
+
+                private EvaluateResult Load()
+                {
+                    this.count++;
+                    return this.current;
+                }
+            }
+            """;
+        AnalyzerTestHelpers.CodeActionsResult result = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        Assert.Empty((await result.Document.GetSemanticModelAsync(TestContext.Current.CancellationToken))!.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        return result;
     }
 
     [Fact]
