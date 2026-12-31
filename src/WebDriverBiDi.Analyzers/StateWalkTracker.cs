@@ -13,8 +13,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 /// <summary>
 /// What one walk of a member body keeps beside the state of the path it is on: the state at each
-/// <c>break</c> and <c>continue</c>, until the statement the jump leaves collects it, and what each loop leaves for
-/// each state it has been entered with.
+/// <c>break</c> and <c>continue</c>, until the statement the jump leaves collects it, and what each loop and
+/// <c>finally</c> block leaves for each state it has been entered with.
 /// </summary>
 /// <remarks>
 /// The walks follow a member's statements in source order, forking the state at each branch and joining the
@@ -28,7 +28,7 @@ internal sealed class StateWalkTracker
     private readonly SyntaxNode member;
     private readonly Dictionary<SyntaxNode, List<RecordedJump>> breakStates = [];
     private readonly Dictionary<SyntaxNode, List<RecordedJump>> continueStates = [];
-    private readonly Dictionary<string, Dictionary<string, bool>> loopExitStates = [];
+    private readonly Dictionary<string, Dictionary<string, bool>> exitStates = [];
     private bool? containsGoto;
 
     /// <summary>
@@ -73,25 +73,25 @@ internal sealed class StateWalkTracker
     }
 
     /// <summary>
-    /// Gets the states recorded at each <c>break</c> and <c>continue</c> that leaves a <c>try</c> statement, and
-    /// so runs its <c>finally</c> block on the way, for the caller to walk that block from. Each is given once.
+    /// Finds what a <c>finally</c> block leaves on each way out of its statement that goes on to other code: the
+    /// statement completing, and each <c>break</c> and <c>continue</c> that leaves it.
     /// </summary>
-    /// <param name="tryStatement">The <c>try</c> statement, whose blocks have been walked.</param>
-    /// <returns>The states, which the caller updates in place.</returns>
-    internal List<Dictionary<string, bool>> GetStatesOfJumpsLeaving(TryStatementSyntax tryStatement)
+    /// <param name="tryStatement">The <c>try</c> statement, whose other blocks have been walked.</param>
+    /// <param name="finallyBlock">The <c>finally</c> block of the statement.</param>
+    /// <param name="completionState">The state the statement completes with, updated in place.</param>
+    /// <param name="walk">Walks the block from a state, updating it in place, without reporting.</param>
+    internal void ApplyFinallyBlock(TryStatementSyntax tryStatement, BlockSyntax finallyBlock, Dictionary<string, bool> completionState, Action<Dictionary<string, bool>> walk)
     {
-        List<Dictionary<string, bool>> states = [];
-        // A loop or a switch inside the statement has collected its own jumps by now, so every jump still recorded
-        // lands on a statement around this one, and leaves it when it is written inside it.
-        foreach (RecordedJump jump in this.breakStates.Values.Concat(this.continueStates.Values).SelectMany(jumps => jumps))
+        // The block is walked once for each state, or nested blocks would be walked twice as often at each level.
+        foreach (Dictionary<string, bool> state in this.GetStatesOfJumpsLeaving(tryStatement).Prepend(completionState))
         {
-            if (tryStatement.Span.Contains(jump.Jump.Span) && jump.FinallyBlocksRun.Add(tryStatement))
+            string entryKey = GetEntryKey(finallyBlock, state);
+            if (!this.TryRestoreExit(entryKey, state))
             {
-                states.Add(jump.State);
+                walk(state);
+                this.SaveExit(entryKey, state);
             }
         }
-
-        return states;
     }
 
     /// <summary>
@@ -116,27 +116,28 @@ internal sealed class StateWalkTracker
     }
 
     /// <summary>
-    /// Gets a key naming a loop together with the state it is entered with, which is all that what it leaves depends on.
+    /// Gets a key naming a loop or a <c>finally</c> block together with the state it is entered with, which is all that
+    /// what it leaves depends on.
     /// </summary>
-    /// <param name="loopBody">The body of the loop.</param>
-    /// <param name="state">The state on entry to the loop, after whatever runs before its first iteration.</param>
+    /// <param name="body">The body of the loop, or the <c>finally</c> block.</param>
+    /// <param name="state">The state on entry, for a loop after whatever runs before its first iteration.</param>
     /// <returns>The key.</returns>
-    internal static string GetLoopEntryKey(StatementSyntax loopBody, Dictionary<string, bool> state)
+    internal static string GetEntryKey(StatementSyntax body, Dictionary<string, bool> state)
     {
         // An identifier holds neither separator.
         IEnumerable<string> entries = state.OrderBy(entry => entry.Key, StringComparer.Ordinal).Select(entry => entry.Key + (entry.Value ? "+" : "-"));
-        return loopBody.SpanStart + ":" + string.Join(";", entries);
+        return body.SpanStart + ":" + string.Join(";", entries);
     }
 
     /// <summary>
-    /// Replaces a state with what a loop left when it was last walked from it, if it has been.
+    /// Replaces a state with what a loop or a <c>finally</c> block left when it was last walked from it, if it has been.
     /// </summary>
-    /// <param name="entryKey">The key from <see cref="GetLoopEntryKey"/>.</param>
-    /// <param name="state">The state on entry to the loop, replaced by the state after it.</param>
-    /// <returns><see langword="true"/> if the loop has been walked from this state; otherwise <see langword="false"/>.</returns>
-    internal bool TryRestoreLoopExit(string entryKey, Dictionary<string, bool> state)
+    /// <param name="entryKey">The key from <see cref="GetEntryKey"/>.</param>
+    /// <param name="state">The state on entry, replaced by the state after it.</param>
+    /// <returns><see langword="true"/> if it has been walked from this state; otherwise <see langword="false"/>.</returns>
+    internal bool TryRestoreExit(string entryKey, Dictionary<string, bool> state)
     {
-        if (!this.loopExitStates.TryGetValue(entryKey, out Dictionary<string, bool>? exitState))
+        if (!this.exitStates.TryGetValue(entryKey, out Dictionary<string, bool>? exitState))
         {
             return false;
         }
@@ -151,13 +152,30 @@ internal sealed class StateWalkTracker
     }
 
     /// <summary>
-    /// Records what a loop leaves when it is entered with a state.
+    /// Records what a loop or a <c>finally</c> block leaves when it is entered with a state.
     /// </summary>
-    /// <param name="entryKey">The key from <see cref="GetLoopEntryKey"/>.</param>
-    /// <param name="exitState">The state after the loop, which is copied.</param>
-    internal void SaveLoopExit(string entryKey, Dictionary<string, bool> exitState)
+    /// <param name="entryKey">The key from <see cref="GetEntryKey"/>.</param>
+    /// <param name="exitState">The state after it, which is copied.</param>
+    internal void SaveExit(string entryKey, Dictionary<string, bool> exitState)
     {
-        this.loopExitStates[entryKey] = new Dictionary<string, bool>(exitState);
+        this.exitStates[entryKey] = new Dictionary<string, bool>(exitState);
+    }
+
+    // The states at each jump that leaves a try statement, and so runs its finally block on the way. Each is given once.
+    private List<Dictionary<string, bool>> GetStatesOfJumpsLeaving(TryStatementSyntax tryStatement)
+    {
+        List<Dictionary<string, bool>> states = [];
+        // A loop or a switch inside the statement has collected its own jumps by now, so every jump still recorded
+        // lands on a statement around this one, and leaves it when it is written inside it.
+        foreach (RecordedJump jump in this.breakStates.Values.Concat(this.continueStates.Values).SelectMany(jumps => jumps))
+        {
+            if (tryStatement.Span.Contains(jump.Jump.Span) && jump.FinallyBlocksRun.Add(tryStatement))
+            {
+                states.Add(jump.State);
+            }
+        }
+
+        return states;
     }
 
     private static List<Dictionary<string, bool>> Take(Dictionary<SyntaxNode, List<RecordedJump>> jumpStates, SyntaxNode target)

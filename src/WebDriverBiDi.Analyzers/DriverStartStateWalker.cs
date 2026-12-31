@@ -696,8 +696,8 @@ internal sealed class DriverStartStateWalker
         // leaves when nothing is depends only on the state it is entered with, so it is walked once for each such state,
         // which keeps nested loops linear.
         bool reports = this.reportFilter(body);
-        string entryKey = StateWalkTracker.GetLoopEntryKey(body, driverStartedStatus);
-        if (!reports && this.tracker.TryRestoreLoopExit(entryKey, driverStartedStatus))
+        string entryKey = StateWalkTracker.GetEntryKey(body, driverStartedStatus);
+        if (!reports && this.tracker.TryRestoreExit(entryKey, driverStartedStatus))
         {
             return;
         }
@@ -726,7 +726,7 @@ internal sealed class DriverStartStateWalker
 
         MergeAllPaths(driverStartedStatus, bodyAlwaysRuns ? [bodyStatus] : [bodyStatus, driverStartedStatus]);
         MergeAllPaths(driverStartedStatus, GetLoopExitStatuses(condition, driverStartedStatus, this.tracker.TakeBreakStates(body.Parent!)));
-        this.tracker.SaveLoopExit(entryKey, driverStartedStatus);
+        this.tracker.SaveExit(entryKey, driverStartedStatus);
     }
 
     private void WalkLoopIteration(IEnumerable<SyntaxNode> afterBody, StatementSyntax body, Func<SyntaxNode, bool> filter, Dictionary<string, bool> iterationStatus)
@@ -937,13 +937,12 @@ internal sealed class DriverStartStateWalker
             this.reportFilter = ReportNothing;
             try
             {
-                this.ProcessNode(tryStatement.Finally.Block, driverStartedStatus);
-
                 // A break or a continue that leaves the statement runs the finally block on its way.
-                foreach (Dictionary<string, bool> jumpStatus in this.tracker.GetStatesOfJumpsLeaving(tryStatement))
-                {
-                    this.ProcessNode(tryStatement.Finally.Block, jumpStatus);
-                }
+                this.tracker.ApplyFinallyBlock(
+                    tryStatement,
+                    tryStatement.Finally.Block,
+                    driverStartedStatus,
+                    state => this.ProcessNode(tryStatement.Finally.Block, state));
             }
             finally
             {

@@ -439,13 +439,12 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             }
 
             ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, semanticModel, finallyEntryStatus, escapedVariables, tracker);
-            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, semanticModel, driverStartedStatus, escapedVariables, tracker);
-
             // A break or a continue that leaves the statement runs the finally block on its way.
-            foreach (Dictionary<string, bool> jumpStatus in tracker.GetStatesOfJumpsLeaving(tryStatement))
-            {
-                ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, semanticModel, jumpStatus, escapedVariables, tracker);
-            }
+            tracker.ApplyFinallyBlock(
+                tryStatement,
+                tryStatement.Finally.Block,
+                driverStartedStatus,
+                state => ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, semanticModel, state, escapedVariables, tracker));
         }
     }
 
@@ -581,8 +580,8 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         // leaves when nothing is depends only on the state it is entered with, so it is walked once for each such state,
         // which keeps nested loops linear.
         bool reports = reportDiagnostics(body);
-        string entryKey = StateWalkTracker.GetLoopEntryKey(body, driverStartedStatus);
-        if (!reports && tracker.TryRestoreLoopExit(entryKey, driverStartedStatus))
+        string entryKey = StateWalkTracker.GetEntryKey(body, driverStartedStatus);
+        if (!reports && tracker.TryRestoreExit(entryKey, driverStartedStatus))
         {
             return;
         }
@@ -625,7 +624,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             driverStartedStatus[driverName] = exitStatuses.Any(exitStatus => exitStatus[driverName]);
         }
 
-        tracker.SaveLoopExit(entryKey, driverStartedStatus);
+        tracker.SaveExit(entryKey, driverStartedStatus);
     }
 
     private static void WalkLoopIteration(

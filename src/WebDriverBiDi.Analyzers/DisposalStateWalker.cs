@@ -503,8 +503,8 @@ internal static class DisposalStateWalker
         // leaves when nothing is depends only on the state it is entered with, so it is walked once for each such state,
         // which keeps nested loops linear.
         bool reports = reportDiagnostics(body);
-        string entryKey = StateWalkTracker.GetLoopEntryKey(body, disposedStatus);
-        if (!reports && tracker.TryRestoreLoopExit(entryKey, disposedStatus))
+        string entryKey = StateWalkTracker.GetEntryKey(body, disposedStatus);
+        if (!reports && tracker.TryRestoreExit(entryKey, disposedStatus))
         {
             return;
         }
@@ -527,7 +527,7 @@ internal static class DisposalStateWalker
         }
 
         MergeAllPaths(disposedStatus, exitStatuses);
-        tracker.SaveLoopExit(entryKey, disposedStatus);
+        tracker.SaveExit(entryKey, disposedStatus);
     }
 
     private static void WalkLoopIteration(
@@ -686,13 +686,12 @@ internal static class DisposalStateWalker
             }
 
             ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, semanticModel, finallyEntryStatus, untrackableVariables, rules, handler, tracker);
-            ProcessNode(tryStatement.Finally.Block, context, ReportNothing, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
-
             // A break or a continue that leaves the statement runs the finally block on its way.
-            foreach (Dictionary<string, bool> jumpStatus in tracker.GetStatesOfJumpsLeaving(tryStatement))
-            {
-                ProcessNode(tryStatement.Finally.Block, context, ReportNothing, semanticModel, jumpStatus, untrackableVariables, rules, handler, tracker);
-            }
+            tracker.ApplyFinallyBlock(
+                tryStatement,
+                tryStatement.Finally.Block,
+                disposedStatus,
+                state => ProcessNode(tryStatement.Finally.Block, context, ReportNothing, semanticModel, state, untrackableVariables, rules, handler, tracker));
         }
     }
 
