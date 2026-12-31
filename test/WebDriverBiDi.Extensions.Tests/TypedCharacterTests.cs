@@ -8,7 +8,7 @@ namespace WebDriverBiDi;
 using WebDriverBiDi.Input;
 
 // Each case gives the characters as .NET Framework's StringInfo splits them, and as one user would count them. The
-// .NET Framework tests compile this file too, where the netstandard2.0 build joins what StringInfo splits.
+// .NET Framework tests compile this file too, where the netstandard2.0 build does not use StringInfo.
 public class TypedCharacterTests
 {
     private const string Joiner = "‍";
@@ -50,6 +50,18 @@ public class TypedCharacterTests
         { ["\u06CC", "\u200C", "\u062E"], ["\u06CC\u200C", "\u062E"] },
         { ["\u06CC", "\u200C", "\u064E"], ["\u06CC\u200C\u064E"] },
         { ["\uFF76", "\uFF9E", "\uFF8A", "\uFF9F"], ["\uFF76\uFF9E", "\uFF8A\uFF9F"] },
+
+        // The Burmese greeting mingalaba, whose vowel sign aa is its own character.
+        { ["\u1019", "\u1004\u103A\u1039", "\u1002", "\u101C\u102C", "\u1015\u102B"], ["\u1019", "\u1004\u103A\u1039", "\u1002", "\u101C", "\u102C", "\u1015", "\u102B"] },
+
+        // A Devanagari spacing vowel sign, the Arabic number sign, a mark after a zero-width space, symbols that are not
+        // emoji on either side of a joiner, and a doubled joiner.
+        { ["\u0915\u093E"], ["\u0915\u093E"] },
+        { ["\u0600", "\u0661"], ["\u0600\u0661"] },
+        { ["a", "\u200B", "\u0301"], ["a", "\u200B", "\u0301"] },
+        { ["\u2190", Joiner, Rainbow], ["\u2190" + Joiner, Rainbow] },
+        { [Man, Joiner, "\u2715"], [Man + Joiner, "\u2715"] },
+        { [Man, Joiner, Joiner, Woman], [Man + Joiner + Joiner, Woman] },
     };
 
     [Theory]
@@ -71,6 +83,29 @@ public class TypedCharacterTests
     public void EachUserPerceivedCharacterIsTypedAsOneKey(string[] frameworkElements, string[] expected)
     {
         Assert.Equal(expected, GetTypedKeys(string.Concat(frameworkElements)));
+    }
+
+    [Theory]
+    [InlineData(0x102B, 0x102C)]
+    [InlineData(0x1038, 0x1038)]
+    [InlineData(0x1062, 0x1064)]
+    [InlineData(0x1067, 0x106D)]
+    [InlineData(0x1083, 0x1083)]
+    [InlineData(0x1087, 0x108C)]
+    [InlineData(0x108F, 0x108F)]
+    [InlineData(0x109A, 0x109C)]
+    [InlineData(0x1A61, 0x1A61)]
+    [InlineData(0x1A63, 0x1A64)]
+    [InlineData(0xAA7B, 0xAA7B)]
+    [InlineData(0xAA7D, 0xAA7D)]
+    [InlineData(0x11720, 0x11721)]
+    public void SpacingMarkThatIsItsOwnCharacterIsTypedAsItsOwnKey(int first, int last)
+    {
+        for (int codePoint = first; codePoint <= last; codePoint++)
+        {
+            string mark = char.ConvertFromUtf32(codePoint);
+            Assert.Equal(["\u1000", mark], GetTypedKeys("\u1000" + mark));
+        }
     }
 
     private static IEnumerable<string> GetTypedKeys(string text)
