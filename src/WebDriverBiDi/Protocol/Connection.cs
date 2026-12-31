@@ -485,7 +485,7 @@ public abstract class Connection : IAsyncDisposable
         if (!this.receiveLoopCompletion.IsCompleted)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            throw new WebDriverBiDiConnectionException($"Cannot start the {this.ConnectionKind} connection: the receive loop from a previous session has not yet completed, most likely because it is blocked in a read that did not honor cancellation; the connection cannot be restarted until that read completes");
+            throw new WebDriverBiDiConnectionException($"Cannot start the {this.ConnectionKind} connection: the receive loop from a previous session has not yet completed, most likely because it is blocked in a read that did not honor cancellation, or in an observer that has not returned; the connection cannot be restarted until the loop completes");
         }
 
         TaskCompletionSource<int> startCompletion = this.BeginStart(initialStopRequestCount);

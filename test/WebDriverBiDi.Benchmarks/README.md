@@ -75,10 +75,10 @@ in-memory echo connection with zero simulated latency:
 - **ExecuteCommandRoundTripWithCancellationToken**: The same round trip made
   with a real `CancellationToken`, which is the shape BIDI004 and BIDI013 ask
   callers to write. Passing a token makes `Command.WaitForCompletionAsync`
-  register a callback on the token rather than none. A linked
-  `CancellationTokenSource` is built only when the send or the connection lock
-  has to wait for another operation, with or without a token, so the uncontended
-  round trip measured here builds none either way. The difference between the
+  register a callback on the token rather than none. The driver builds one
+  linked `CancellationTokenSource` for every command, with or without a token;
+  the ones for waiting on another send or on the connection lock are not needed
+  in the uncontended round trip measured here. The difference between the
   two methods is the price of passing a token through the round trip.
 
 The echo connection synthesizes its response in `SendConnectionDataAsync`, the

@@ -217,7 +217,9 @@ Create a NuGet package for reusable modules:
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
     <PackageId>MyCompany.WebDriverBiDi.Extensions</PackageId>
     <Version>1.0.0</Version>
     <Authors>Your Name</Authors>
@@ -225,6 +227,10 @@ Create a NuGet package for reusable modules:
   </PropertyGroup>
 </Project>
 ```
+
+The records on this page need C# 9 or later, which is the default for .NET 5 and later. To target `netstandard2.0`
+instead, also set `<LangVersion>latest</LangVersion>` and add a package that supplies the types the compiler needs,
+such as [PolySharp](https://www.nuget.org/packages/PolySharp).
 
 Then add the WebDriverBiDi dependency with the .NET CLI, pinning an exact version so an update stays deliberate (see [Pinning an exact version](../getting-started.md#pinning-an-exact-version)):
 

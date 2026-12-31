@@ -257,7 +257,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// A wait that ends by cancellation or by disposal of the observer returns no tasks, so the tasks it had already
     /// taken from the capture buffer are not the caller's: a fault of any of them is reported through the
     /// observer-error pipeline, exactly as it would be for an observer with no capture session. A later wait
-    /// collects only invocations captured after this one.
+    /// never collects a task that this one took.
     /// </remarks>
     /// <example>
     /// <code>
@@ -316,7 +316,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// phase timed out). The capture session remains active; subsequent handler invocations continue
     /// to be buffered. The tasks captured before the timeout are not handed to the caller, so a fault
     /// of any of them is reported through the observer-error pipeline, exactly as it would be for an
-    /// observer with no capture session, and a later wait counts only invocations captured after this one.
+    /// observer with no capture session, and a later wait never counts a task that this one took.
     /// </description></item>
     /// <item><description>
     /// All <paramref name="count"/> events arrived but one or more handlers had not finished executing

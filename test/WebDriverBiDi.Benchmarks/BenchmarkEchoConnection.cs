@@ -54,8 +54,7 @@ public sealed class BenchmarkEchoConnection : Connection
     /// The echo is implemented here, at the transport-write seam, rather than by overriding
     /// <see cref="Connection.SendDataAsync"/>. That keeps the whole of the base send orchestration
     /// inside the measurement: the two <see cref="Connection.IsActive"/> checks, the trace-guarded
-    /// <c>LogMessageContentAsync</c> call, the send semaphore and its release, and the linked
-    /// <see cref="CancellationTokenSource"/> built for a caller-supplied token. Overriding
+    /// <c>LogMessageContentAsync</c> call, and the send semaphore and its release. Overriding
     /// <c>SendDataAsync</c> would skip all of it, and measure less than the library does on a send.
     /// </para>
     /// <para>

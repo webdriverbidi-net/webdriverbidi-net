@@ -715,7 +715,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <typeparam name="T">The type of data that will be raised by the events.</typeparam>
     /// <param name="eventNamePrefix">The prefix of the names of the events to raise, which must end in a period.</param>
     /// <param name="eventInvoker">The delegate taking a single parameter of type T used to invoke the events.</param>
-    /// <exception cref="ArgumentException">Thrown when the prefix is <see langword="null"/> or does not end in a period, or when it contains, or is contained by, a prefix already registered with this driver.</exception>
+    /// <exception cref="ArgumentException">Thrown when the prefix is <see langword="null"/> or does not end in a period, or when it contains, or is contained by, a prefix already registered with its transport, by this driver or by another that shares the transport.</exception>
     /// <exception cref="ArgumentNullException">Thrown when the event invoker argument is <see langword="null"/>.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when attempting to call this method after the driver is disposed.</exception>
     /// <exception cref="InvalidOperationException">Thrown when attempting to call this method after the driver has been started.</exception>

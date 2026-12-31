@@ -217,7 +217,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="Transport"/> class with a given command timeout and connection.
+    /// Initializes a new instance of the <see cref="Transport"/> class with a given connection.
     /// </summary>
     /// <param name="connection">The <see cref="Connection"/> used to communicate with the protocol remote end.</param>
     /// <exception cref="ArgumentNullException">Thrown when a null is passed for the connection.</exception>

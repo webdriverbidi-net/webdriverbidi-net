@@ -516,6 +516,8 @@ public static class EventObserverSamples
         // The browser sends only the events that have been subscribed to
         await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Network.OnBeforeRequestSent.EventName));
 
+        // Wait for the page to load; by default, the command returns while it is still loading
+        navParams.Wait = ReadinessState.Complete;
         await driver.BrowsingContext.NavigateAsync(navParams);
 
         // Navigation completes...
@@ -751,6 +753,8 @@ public static class EventObserverSamples
         await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));
 
         // Do something
+        // Wait for the page to load; by default, the command returns while it is still loading
+        navParams.Wait = ReadinessState.Complete;
         await driver.BrowsingContext.NavigateAsync(navParams);
 
         // Remove observer
@@ -964,6 +968,8 @@ public static class EventObserverSamples
             new SubscribeCommandParameters(driver.Network.OnBeforeRequestSent.EventName);
         await driver.Session.SubscribeAsync(subscribe);
 
+        // Wait for the page to load; by default, the command returns while it is still loading
+        navParams.Wait = ReadinessState.Complete;
         await driver.BrowsingContext.NavigateAsync(navParams);
 
         // Drain all events collected since the last call (empties the queue)
@@ -1024,6 +1030,8 @@ public static class EventObserverSamples
             new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName);
         await driver.Session.SubscribeAsync(subscribe);
 
+        // Wait for the page to load; by default, the command returns while it is still loading
+        navParams.Wait = ReadinessState.Complete;
         await driver.BrowsingContext.NavigateAsync(navParams);
 
         IReadOnlyList<EntryAddedEventArgs> entries = collector.GetCollectedEventData();
@@ -1061,6 +1069,8 @@ public static class EventObserverSamples
             ]);
         await driver.Session.SubscribeAsync(subscribe);
 
+        // Wait for the page to load; by default, the command returns while it is still loading
+        navParams.Wait = ReadinessState.Complete;
         await driver.BrowsingContext.NavigateAsync(navParams);
 
         // Inspect collected network data at a convenient time
@@ -1085,6 +1095,8 @@ public static class EventObserverSamples
             new SubscribeCommandParameters(driver.Network.OnResponseCompleted.EventName);
         await driver.Session.SubscribeAsync(subscribe);
 
+        // Wait for the page to load; by default, the command returns while it is still loading
+        navParams.Wait = ReadinessState.Complete;
         await driver.BrowsingContext.NavigateAsync(navParams);
 
         // Drain all responses collected during the navigation
@@ -1172,6 +1184,8 @@ public static class EventObserverSamples
             new SubscribeCommandParameters(driver.Network.OnResponseCompleted.EventName);
         await driver.Session.SubscribeAsync(subscribe);
 
+        // Wait for the page to load; by default, the command returns while it is still loading
+        navParams.Wait = ReadinessState.Complete;
         await driver.BrowsingContext.NavigateAsync(navParams);
 
         // Only API responses are in the list — all others were discarded at collection time

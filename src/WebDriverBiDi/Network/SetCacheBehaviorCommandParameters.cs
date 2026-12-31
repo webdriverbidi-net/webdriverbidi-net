@@ -44,6 +44,10 @@ public class SetCacheBehaviorCommandParameters : CommandParameters<SetCacheBehav
     /// the command.
     /// </para>
     /// <para>
+    /// Without contexts, the command sets the behavior for every browsing context, and discards any behavior set for
+    /// a particular one before.
+    /// </para>
+    /// <para>
     /// Each ID must be that of a top-level browsing context. The remote end rejects any other with an
     /// <c>invalid argument</c> error.
     /// </para>

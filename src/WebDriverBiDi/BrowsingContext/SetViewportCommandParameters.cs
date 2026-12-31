@@ -98,8 +98,8 @@ public class SetViewportCommandParameters : CommandParameters<SetViewportCommand
     /// <c>invalid argument</c> error.
     /// </para>
     /// <para>
-    /// This and <see cref="UserContextIds"/> are mutually exclusive: a command that names both a browsing context
-    /// and user contexts is rejected by the remote end with an <c>invalid argument</c> error.
+    /// A command must name either a browsing context or user contexts. One that names both this and
+    /// <see cref="UserContextIds"/>, or neither, is rejected by the remote end with an <c>invalid argument</c> error.
     /// </para>
     /// </remarks>
     [JsonPropertyName("context")]
@@ -159,8 +159,8 @@ public class SetViewportCommandParameters : CommandParameters<SetViewportCommand
     /// <see cref="DevicePixelRatio"/> discards the value stored for it.
     /// </para>
     /// <para>
-    /// This and <see cref="BrowsingContextId"/> are mutually exclusive: a command that names both is rejected by
-    /// the remote end with an <c>invalid argument</c> error.
+    /// A command must name either a browsing context or user contexts. One that names both this and
+    /// <see cref="BrowsingContextId"/>, or neither, is rejected by the remote end with an <c>invalid argument</c> error.
     /// </para>
     /// </remarks>
     [JsonIgnore]
