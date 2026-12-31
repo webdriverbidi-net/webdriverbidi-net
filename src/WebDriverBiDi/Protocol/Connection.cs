@@ -166,9 +166,9 @@ public abstract class Connection : IAsyncDisposable
     /// <remarks>
     /// <para>
     /// A connection is active when <see cref="IsConnectionOpen"/> reports that the transport-specific connection
-    /// is open and its receive loop is still running. The receive loop is the only reader a connection has, so a
-    /// connection whose loop has ended cannot receive the response to anything sent on it, even while the
-    /// connection itself is still open. Such a connection reports itself inactive until the next
+    /// is open, it has not been stopped, and its receive loop is still running. The receive loop is the only
+    /// reader a connection has, so a connection whose loop has ended cannot receive the response to anything
+    /// sent on it, even while the connection itself is still open. Such a connection reports itself inactive until the next
     /// <see cref="StartAsync"/> starts a new loop: from the moment the loop reports its end, by calling
     /// <see cref="NotifyRemoteDisconnectedObserversAsync"/> or <see cref="NotifyConnectionErrorObserversAsync"/>,
     /// before any observer is notified; and in any case once the loop has returned or thrown, whether or not it
@@ -182,7 +182,7 @@ public abstract class Connection : IAsyncDisposable
     /// by a reconnect, and no command sent on the new session would ever be answered.
     /// </para>
     /// </remarks>
-    public bool IsActive => this.IsConnectionOpen && !this.IsReceiveLoopEnded && this.DataReceiveTask is not { IsCompleted: true };
+    public bool IsActive => this.IsConnectionOpen && !this.ConnectionCancellationToken.IsCancellationRequested && !this.IsReceiveLoopEnded && this.DataReceiveTask is not { IsCompleted: true };
 
     /// <summary>
     /// Gets a value indicating the kind of data transport used by this connection.

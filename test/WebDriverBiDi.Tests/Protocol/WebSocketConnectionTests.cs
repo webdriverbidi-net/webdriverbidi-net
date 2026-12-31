@@ -994,7 +994,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
             "WebSocket connection opened",
             "Closing WebSocket connection",
             "Client state is CloseSent",
-            "Ending processing loop in state CloseSent",
+            "Ending processing loop in state Aborted",
             "WebSocket connection closed"
         ];
 
@@ -1047,6 +1047,116 @@ public class WebSocketConnectionTests : IAsyncDisposable
         {
             Assert.Equal(expectedLogEntries, connectionLog);
         }
+    }
+
+    /// <summary>
+    /// A stop must close the socket even when the receive loop, busy delivering a message, cannot see the remote
+    /// end's answer to the close handshake.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestStopClosesTheSocketWhileAMessageIsBeingDelivered(bool isStopCanceled)
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        await using Server server = this.CreateServer();
+        await server.StartAsync();
+        TaskCompletionSource closeFrameSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource deliveryEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseDelivery = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestTimeProvider timeProvider = new();
+        await using TestWebSocketConnection connection = new(timeProvider)
+        {
+            BypassStart = false,
+            BypassStop = false,
+            CloseFrameSentSignal = closeFrameSent,
+        };
+        connection.OnDataReceived.AddObserver(async e =>
+        {
+            e.BufferOwner.Dispose();
+            deliveryEntered.TrySetResult();
+            await releaseDelivery.Task;
+        });
+        string url = $"ws://127.0.0.1:{server.Port}";
+        await connection.StartAsync(url, testCancellationToken);
+        string registeredConnectionId = this.WaitForServerToRegisterConnection();
+        await server.SendWebSocketDataAsync(registeredConnectionId, "message");
+        await deliveryEntered.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+
+        using CancellationTokenSource stopTokenSource = new();
+        Task stopTask = connection.StopAsync(stopTokenSource.Token);
+        await closeFrameSent.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        if (isStopCanceled)
+        {
+            stopTokenSource.Cancel();
+        }
+
+        await timeProvider.AdvanceUntilCompletedAsync(stopTask, connection.ShutdownTimeout + TimeSpan.FromMilliseconds(1), testCancellationToken);
+        await stopTask;
+
+        // The message is still being delivered, so the stop itself has closed the socket.
+        WebSocketState stoppedState = connection.CreatedClientWebSockets[0].State;
+        bool isActiveAfterStop = connection.IsActive;
+        releaseDelivery.TrySetResult();
+        Assert.Equal(WebSocketState.Aborted, stoppedState);
+        Assert.False(isActiveAfterStop);
+
+        await connection.StartAsync(url, testCancellationToken);
+        Assert.True(connection.IsActive);
+    }
+
+    /// <summary>
+    /// A stop that finds the connection not yet open must still leave it closed when the connect completes before
+    /// the stop cancels it.
+    /// </summary>
+    [Fact]
+    public async Task TestStopClosesTheSocketOfAConnectThatCompletesDuringIt()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        await using Server server = this.CreateServer();
+        await server.StartAsync();
+        TaskCompletionSource connectStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseConnect = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource stopEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using TestWebSocketConnection connection = new()
+        {
+            BypassStart = false,
+            BypassStop = false,
+            LogLevel = WebDriverBiDiLogLevel.Debug,
+            StartBarrierReached = connectStarted,
+            StartBarrier = releaseConnect,
+
+            // Ends when the stop cancels it, without a read of the socket whose cancellation would close it.
+            ReceiveHandler = async (buffer, cancellationToken, callCount) =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                return new(0, WebSocketMessageType.Text, true);
+            },
+        };
+        connection.OnLogMessage.AddObserver(async e =>
+        {
+            if (e.Message.StartsWith("Client state is None", StringComparison.Ordinal))
+            {
+                stopEntered.TrySetResult();
+                await releaseStop.Task;
+            }
+        });
+
+        string url = $"ws://127.0.0.1:{server.Port}";
+        Task startTask = connection.StartAsync(url, testCancellationToken);
+        await connectStarted.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        Task stopTask = connection.StopAsync(testCancellationToken);
+        await stopEntered.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        releaseConnect.TrySetResult();
+        await startTask;
+        releaseStop.TrySetResult();
+        await stopTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+
+        Assert.Equal(WebSocketState.Aborted, connection.CreatedClientWebSockets[0].State);
+        Assert.False(connection.IsActive);
+        await connection.StartAsync(url, testCancellationToken);
+        Assert.True(connection.IsActive);
     }
 
     [Fact]
@@ -1113,6 +1223,9 @@ public class WebSocketConnectionTests : IAsyncDisposable
             }
 
             Assert.Contains("Timed out waiting for WebSocket connection receive loop to complete during shutdown", logSnapshot);
+
+            // The double skips the close handshake, but the connection has been stopped all the same.
+            Assert.False(connection.IsActive);
         }
         finally
         {

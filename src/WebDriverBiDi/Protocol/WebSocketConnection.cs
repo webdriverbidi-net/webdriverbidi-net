@@ -94,12 +94,7 @@ public class WebSocketConnection : Connection
     /// answer. Once the receive loop has reported that it ended, <see cref="Connection.IsActive"/>
     /// is <see langword="false"/>, whatever state the socket is left in.
     /// </remarks>
-    protected override bool IsConnectionOpen => this.IsClientInOpenState;
-
-    /// <summary>
-    /// Gets a value indicating whether the <see cref="ClientWebSocket"/> is in an open state.
-    /// </summary>
-    private bool IsClientInOpenState => this.client.State == WebSocketState.Open || this.client.State == WebSocketState.CloseSent || this.client.State == WebSocketState.CloseReceived;
+    protected override bool IsConnectionOpen => IsOpen(this.client);
 
     /// <summary>
     /// Gets a value indicating whether the close now in progress was initiated by this end.
@@ -304,6 +299,11 @@ public class WebSocketConnection : Connection
     protected override async Task ReceiveDataAsync()
     {
         CancellationToken connectionCancellationToken = this.ConnectionCancellationToken;
+
+        // Canceling the connection aborts only a read in progress, so close the socket here for a loop that is
+        // between reads or still delivering a message.
+        ClientWebSocket receivingClient = this.client;
+        using CancellationTokenRegistration abortRegistration = connectionCancellationToken.Register(() => AbortIfOpen(receivingClient));
         using MessageBuffer messageBuffer = new();
         using IMemoryOwner<byte> receivedDataBufferOwner = MemoryPool<byte>.Shared.Rent(this.BufferSize);
         try
@@ -596,6 +596,19 @@ public class WebSocketConnection : Connection
         return this.client.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Closing", cancellationToken);
     }
 
+    private static bool IsOpen(ClientWebSocket client)
+    {
+        return client.State is WebSocketState.Open or WebSocketState.CloseSent or WebSocketState.CloseReceived;
+    }
+
+    private static void AbortIfOpen(ClientWebSocket client)
+    {
+        if (IsOpen(client))
+        {
+            client.Abort();
+        }
+    }
+
     /// <summary>
     /// Asynchronously sends a close handshake to the remote WebSocket and waits, bounded by
     /// <see cref="Connection.ShutdownTimeout"/>, for the receive loop to observe the server's
@@ -649,11 +662,13 @@ public class WebSocketConnection : Connection
         {
             // The Close frame could not be sent, typically because the remote end has gone while the receive
             // loop has not yet noticed. The close is best-effort, so the stop still completes rather than failing,
-            // but no handshake can happen now: abort the socket, which also ends any read the receive loop has in
-            // progress. Relying on the cancellation that follows would leave the socket reporting itself open
-            // whenever the loop was between reads, and so exited on the token without touching the socket.
-            closingClient.Abort();
+            // but no handshake can happen now, and the socket is aborted below.
             await this.LogAsync($"Could not send the Close frame to the remote end; the connection was closed without the close handshake: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Still open if the handshake did not finish. This also ends any read the receive loop has in progress.
+            AbortIfOpen(closingClient);
         }
     }
 
