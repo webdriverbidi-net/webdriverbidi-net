@@ -209,7 +209,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
                 lastGlobalStatement,
                 new[]
                 {
-                    lastGlobalStatement.WithTrailingTrivia(GetEndOfLine(root)),
+                    lastGlobalStatement.WithTrailingTrivia(CodeFixHelpers.GetEndOfLine(root)),
                     newGlobalStatement.WithTrailingTrivia(lastGlobalStatement.GetTrailingTrivia()),
                 });
         return document.WithSyntaxRoot(newRoot);
@@ -220,14 +220,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
         // Global statements are members of the compilation unit, and the formatter separates members
         // that carry elastic trivia with a blank line; stripping the factory's elastic markers and
         // using an explicit line ending keeps the inserted statement on the line after its neighbour.
-        return SyntaxFactory.GlobalStatement(statement.WithoutLeadingTrivia().WithTrailingTrivia(GetEndOfLine(root)));
-    }
-
-    private static SyntaxTrivia GetEndOfLine(SyntaxNode root)
-    {
-        // Every compilable file has at least one line break (the usings, if nothing else); reuse
-        // the file's own line ending so the fix never mixes styles.
-        return root.DescendantTrivia().First(trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia));
+        return SyntaxFactory.GlobalStatement(statement.WithoutLeadingTrivia().WithTrailingTrivia(CodeFixHelpers.GetEndOfLine(root)));
     }
 
     private static bool ExitsScope(StatementSyntax statement)
