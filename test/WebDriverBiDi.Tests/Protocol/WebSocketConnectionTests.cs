@@ -3331,9 +3331,11 @@ public class WebSocketConnectionTests : IAsyncDisposable
         Assert.Equal("""{"id":1,"method":"session.new","params":{}}""", connection.DataSent);
 
         // The name of this test is a claim about which token the send used, so assert it: with no
-        // caller token there is nothing to link, and the connection's own token is passed straight
-        // down. Previously the test asserted only that the payload arrived.
-        Assert.Equal(connection.ObservedConnectionCancellationToken, connection.LastSendCancellationToken);
+        // caller token, stopping the connection is what cancels the token passed down.
+        Assert.False(connection.LastSendCancellationToken.IsCancellationRequested);
+        await connection.StopAsync(TestContext.Current.CancellationToken);
+        Assert.True(connection.ObservedConnectionCancellationToken.IsCancellationRequested);
+        Assert.True(connection.LastSendCancellationToken.IsCancellationRequested);
     }
 
     [Fact]

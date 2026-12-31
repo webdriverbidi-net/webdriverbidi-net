@@ -126,6 +126,30 @@ public class SessionEndingTests
         await transport.DisposeAsync();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestLosingTheConnectionInterruptsASendThatDoesNotFinish(bool isError)
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        StallingSendConnection connection = new();
+        Transport transport = new(connection);
+        await transport.ConnectAsync("custom://remote", cancellationToken);
+        Command pendingCommand = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
+        connection.IsSendStalled = true;
+        Task blockedSendTask = transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
+        await connection.SendStalled.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+
+        connection.LoseConnection(isError);
+
+        // The send never finishes by itself, so the loss reaches the pending command only by interrupting it.
+        Assert.True(await pendingCommand.WaitForCompletionAsync(TestTimeouts.SafetyBound, cancellationToken));
+        Assert.IsType<WebDriverBiDiConnectionException>(pendingCommand.ThrownException);
+        await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await blockedSendTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
+        Assert.Equal(TransportState.Disconnected, transport.State);
+        await transport.DisposeAsync();
+    }
+
     [Fact]
     public async Task TestStopLeavesACommandWhoseReplyIsQueuedToBeCompleted()
     {
@@ -157,5 +181,64 @@ public class SessionEndingTests
         Assert.True(answeredCommand.TryGetResult(out CommandResult? result));
         Assert.Equal("command result value", Assert.IsType<TestCommandResult>(result).Value);
         await transport.DisposeAsync();
+    }
+
+    // A custom connection whose remote end stops reading, and which does nothing of its own to end a send.
+    private sealed class StallingSendConnection : Connection
+    {
+        private readonly TaskCompletionSource<bool> connectionLost = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource sendStalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool isOpen;
+
+        public override ConnectionKind ConnectionKind => ConnectionKind.WebSocket;
+
+        public bool IsSendStalled { get; set; }
+
+        public Task SendStalled => this.sendStalled.Task;
+
+        protected override bool IsConnectionOpen => this.isOpen;
+
+        public void LoseConnection(bool isError)
+        {
+            this.connectionLost.TrySetResult(isError);
+        }
+
+        protected override Task StartConnectionAsync(CancellationToken cancellationToken)
+        {
+            this.isOpen = true;
+            return Task.CompletedTask;
+        }
+
+        protected override Task StopConnectionAsync(CancellationToken cancellationToken)
+        {
+            this.isOpen = false;
+            return Task.CompletedTask;
+        }
+
+        protected override async Task SendConnectionDataAsync(ReadOnlyMemory<byte> messageBuffer, CancellationToken cancellationToken = default)
+        {
+            if (this.IsSendStalled)
+            {
+                this.sendStalled.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+        }
+
+        protected override async Task ReceiveDataAsync()
+        {
+            if (await this.connectionLost.Task)
+            {
+                await this.NotifyConnectionErrorObserversAsync("The connection failed", new InvalidOperationException("connection failure"));
+            }
+            else
+            {
+                await this.NotifyRemoteDisconnectedObserversAsync();
+            }
+        }
+
+        protected override ValueTask DisposeAsyncCore()
+        {
+            return default;
+        }
     }
 }
