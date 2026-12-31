@@ -9,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -1042,6 +1043,16 @@ internal static class AnalyzerSymbolHelpers
                     return expression;
             }
         }
+    }
+
+    /// <summary>
+    /// Gets an expression's source text on one line, as a diagnostic message prints it.
+    /// </summary>
+    /// <param name="expression">The expression.</param>
+    /// <returns>The text, with each run of white space collapsed to a space.</returns>
+    internal static string ToSingleLine(ExpressionSyntax expression)
+    {
+        return Regex.Replace(expression.ToString(), @"\s+", " ");
     }
 
     /// <summary>
