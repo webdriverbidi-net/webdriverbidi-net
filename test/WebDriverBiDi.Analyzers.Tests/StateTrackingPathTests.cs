@@ -383,31 +383,31 @@ public class StateTrackingPathTests
         await VerifyDriverRulesAsync(body, false);
     }
 
-    private static async Task VerifyDriverRulesAsync(string body, bool isReported)
+    private static async Task VerifyDriverRulesAsync(string body, bool isReported, CompilerDiagnostics compilerDiagnostics = CompilerDiagnostics.Errors)
     {
-        await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(StopDriver, body, isReported);
-        await VerifyAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(StartDriver, body, isReported);
-        await VerifyAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(DisposeDriver, body, isReported);
+        await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(StopDriver, body, isReported, compilerDiagnostics);
+        await VerifyAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(StartDriver, body, isReported, compilerDiagnostics);
+        await VerifyAsync<BiDiDriver029_DriverUseAfterDisposalAnalyzer>(DisposeDriver, body, isReported, compilerDiagnostics);
     }
 
-    private static async Task VerifyObserverRulesAsync(string body, bool isReported)
+    private static async Task VerifyObserverRulesAsync(string body, bool isReported, CompilerDiagnostics compilerDiagnostics = CompilerDiagnostics.Errors)
     {
-        await VerifyAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(StopCapturing, body, isReported);
-        await VerifyAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(StartCapturing, body, isReported);
-        await VerifyAsync<BiDiDriver038_ObserverUseAfterDisposalAnalyzer>(DisposeObserver, body, isReported);
+        await VerifyAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(StopCapturing, body, isReported, compilerDiagnostics);
+        await VerifyAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(StartCapturing, body, isReported, compilerDiagnostics);
+        await VerifyAsync<BiDiDriver038_ObserverUseAfterDisposalAnalyzer>(DisposeObserver, body, isReported, compilerDiagnostics);
     }
 
-    private static async Task VerifyAsync<TAnalyzer>(TrackedState state, string body, bool isReported)
+    private static async Task VerifyAsync<TAnalyzer>(TrackedState state, string body, bool isReported, CompilerDiagnostics compilerDiagnostics = CompilerDiagnostics.Errors)
         where TAnalyzer : DiagnosticAnalyzer, new()
     {
-        await VerifyAsync<TAnalyzer>(state, body, state.Rebinding, isReported);
+        await VerifyAsync<TAnalyzer>(state, body, state.Rebinding, isReported, compilerDiagnostics);
         if (body.Contains("RESET") && state.Undo is not null)
         {
-            await VerifyAsync<TAnalyzer>(state, body, state.Undo, isReported);
+            await VerifyAsync<TAnalyzer>(state, body, state.Undo, isReported, compilerDiagnostics);
         }
     }
 
-    private static async Task VerifyAsync<TAnalyzer>(TrackedState state, string body, string reset, bool isReported)
+    private static async Task VerifyAsync<TAnalyzer>(TrackedState state, string body, string reset, bool isReported, CompilerDiagnostics compilerDiagnostics = CompilerDiagnostics.Errors)
         where TAnalyzer : DiagnosticAnalyzer, new()
     {
         string markedUse = isReported ? $"{{|#0:{state.Use}|}}" : state.Use;
@@ -425,6 +425,7 @@ public class StateTrackingPathTests
             .Replace("USE", markedUse);
         RealAssemblyAnalyzerTest<TAnalyzer> test = new()
         {
+            CompilerDiagnostics = compilerDiagnostics,
             TestCode = $$"""
                 using System;
                 using System.IO;
@@ -550,5 +551,32 @@ public class StateTrackingPathTests
 
         await VerifyDriverRulesAsync(chain + "{ CHANGE; } USE;", true);
         await VerifyObserverRulesAsync(chain + "{ CHANGE; } USE;", true);
+    }
+
+    /// <summary>
+    /// Tests that every rule walks <c>finally</c> blocks nested deeply enough that following each way into each block
+    /// separately would never end, both where a <c>break</c> stays inside its block and where it wrongly leaves it, as
+    /// it can while code is being typed.
+    /// </summary>
+    /// <param name="open">What opens each level.</param>
+    /// <param name="close">What closes each level.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("try { Other(); } finally { ", "} ")]
+    [InlineData("while (flag) { try { if (flag) { break; } Other(); } finally { ", "} } ")]
+    [InlineData("try { if (flag) { break; } Other(); } finally { ", "} ")]
+    public async Task DeeplyNestedFinallyBlocks_AreWalkedByEveryRule(string open, string close)
+    {
+        string nested = string.Concat(Enumerable.Repeat(open, 40)) + string.Concat(Enumerable.Repeat(close, 40));
+        string body = $"while (flag) {{ {nested} }} CHANGE; USE;";
+
+        // Without a limit, a walk that never ends would hold up the whole run instead of failing here.
+        async Task VerifyAllRulesAsync()
+        {
+            await VerifyDriverRulesAsync(body, true, CompilerDiagnostics.None);
+            await VerifyObserverRulesAsync(body, true, CompilerDiagnostics.None);
+        }
+
+        await Task.Run(VerifyAllRulesAsync, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromMinutes(5), TestContext.Current.CancellationToken);
     }
 }

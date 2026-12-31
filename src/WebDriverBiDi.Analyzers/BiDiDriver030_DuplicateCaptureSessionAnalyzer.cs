@@ -343,13 +343,12 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
             }
 
             ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, finallyEntryState, untrackableVariables, tracker);
-            ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, capturingState, untrackableVariables, tracker);
-
             // A break or a continue that leaves the statement runs the finally block on its way.
-            foreach (Dictionary<string, bool> jumpState in tracker.GetStatesOfJumpsLeaving(tryStatement))
-            {
-                ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, jumpState, untrackableVariables, tracker);
-            }
+            tracker.ApplyFinallyBlock(
+                tryStatement,
+                tryStatement.Finally.Block,
+                capturingState,
+                state => ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, state, untrackableVariables, tracker));
         }
     }
 
@@ -390,8 +389,8 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         // leaves when nothing is depends only on the state it is entered with, so it is walked once for each such state,
         // which keeps nested loops linear.
         bool reports = reportDiagnostics(body);
-        string entryKey = StateWalkTracker.GetLoopEntryKey(body, capturingState);
-        if (!reports && tracker.TryRestoreLoopExit(entryKey, capturingState))
+        string entryKey = StateWalkTracker.GetEntryKey(body, capturingState);
+        if (!reports && tracker.TryRestoreExit(entryKey, capturingState))
         {
             return;
         }
@@ -414,7 +413,7 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         }
 
         MergeAllPaths(capturingState, exitStates);
-        tracker.SaveLoopExit(entryKey, capturingState);
+        tracker.SaveExit(entryKey, capturingState);
     }
 
     private static void WalkLoopIteration(
