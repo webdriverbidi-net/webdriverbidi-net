@@ -923,12 +923,14 @@ public class PipeConnectionTests
 #pragma warning disable xUnit1051 // intentionally omits token to exercise the CancellationToken.None branch
         await connection.SendDataAsync(Encoding.UTF8.GetBytes("Hello world"));
 #pragma warning restore xUnit1051
-        testPipeServer.Stop();
 
         // The name of this test is a claim about which token the send used, so assert it: with no
-        // caller token there is nothing to link, and the connection's own token is passed straight
-        // down. Previously the test asserted nothing at all and passed whatever token was used.
-        Assert.Equal(connection.ObservedConnectionCancellationToken, connection.LastSendCancellationToken);
+        // caller token, stopping the connection is what cancels the token passed down.
+        Assert.False(connection.LastSendCancellationToken.IsCancellationRequested);
+        await connection.StopAsync(TestContext.Current.CancellationToken);
+        Assert.True(connection.ObservedConnectionCancellationToken.IsCancellationRequested);
+        Assert.True(connection.LastSendCancellationToken.IsCancellationRequested);
+        testPipeServer.Stop();
     }
 
     [Fact]

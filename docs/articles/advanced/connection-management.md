@@ -100,7 +100,9 @@ Connections have three timeout properties (default: 10 seconds each):
 
 The command timeout works the same way. It covers sending the command as well as waiting for its response, so a command issued to a remote end that has stopped reading ends at its timeout. The unfinished send still occupies the connection, though, so later commands time out too until the remote end reads again. `StopAsync` and disposal end that state: they stop the connection first, which interrupts the send within `Connection.ShutdownTimeout`, and a command interrupted this way, or still waiting to be sent, fails with `WebDriverBiDiConnectionException`. These rules apply to commands executed through `BiDiDriver`. `Transport.SendCommandAsync`, called directly, returns only once the message is written or the connection is stopped.
 
-A custom `Connection` must therefore allow `StopAsync` to run while a send is in progress. The base class cancels the token it passes to `SendConnectionDataAsync`; an override that ignores that token cannot be interrupted.
+Losing the connection interrupts a send in progress in the same way.
+
+A custom `Connection` must therefore allow `StopAsync` to run while a send is in progress. The base class cancels the token it passes to `SendConnectionDataAsync` when the connection is stopped or lost; an override that ignores that token cannot be interrupted.
 
 ### Transport Shutdown Timeout
 
@@ -135,7 +137,7 @@ The failure surfaces the same way whichever event the observer was added to — 
 
 The default is deliberately longer than the longest legitimate hold, so that lowering it is a deliberate choice. A disconnect that exhausts every wait it is allowed holds the access for the connection's close handshake and its receive-loop wait (each bounded by `Connection.ShutdownTimeout`) and then for the message-queue drain (bounded by `Transport.ShutdownTimeout`), roughly 30 seconds at the default settings. Reduce it when you would rather find a re-entrant observer quickly than wait a minute for it; set it to `Timeout.InfiniteTimeSpan` to restore an unbounded wait, and `TimeSpan.Zero` to never wait at all.
 
-Handling a lost connection waits for the access as well, and it is the one waiter with no caller to report a failure to, because it runs on the connection's receive loop. If that wait is abandoned — a lowered bound elapsing while a command send still holds the access — the loss is not applied to the session: the transport stays connected, its in-flight commands end at their own command timeouts rather than failing at once, and a `Warn` message naming the cause is raised on `OnLogMessage`. Call `StopAsync()` to tear the session down. Applying the loss without the access is the alternative, and a worse one: each step of that teardown is thread-safe on its own, but performing them outside the access could interleave with a reconnect and close the pending-command collection of a session the loss has nothing to do with.
+Handling a lost connection waits for the access as well, and it is the one waiter with no caller to report a failure to, because it runs on the connection's receive loop. A send in progress does not hold it up, because losing the connection interrupts the send. If that wait is abandoned all the same — for example, because a custom `Connection` ignores the token it is given to send with, or a log observer is holding up the send, for longer than the bound — the loss is not applied to the session: the transport stays connected, its in-flight commands end at their own command timeouts rather than failing at once, and a `Warn` message naming the cause is raised on `OnLogMessage`. Call `StopAsync()` to tear the session down. Applying the loss without the access is the alternative, and a worse one: each step of that teardown is thread-safe on its own, but performing them outside the access could interleave with a reconnect and close the pending-command collection of a session the loss has nothing to do with.
 
 ### Canceled Command Tracking
 
@@ -421,7 +423,7 @@ overrides:
 | `ResolveConnectionString` | Interprets the connection string, rejecting a value this transport could never connect to. Optional; the default accepts every value. |
 | `StartConnectionAsync` | Establishes the connection. Returns only once it is established, throws if it cannot be. Observe `ConnectionCancellationToken` as well as the token passed in: it is canceled if the connection is stopped or disposed while connecting. |
 | `StopConnectionAsync` | Whatever this transport must exchange with the remote end to close by agreement. Called on every stop, including when the connection is not active. |
-| `SendConnectionDataAsync` | Writes one message to the transport. Its cancellation token is canceled only when the connection stops; the caller's own token is honored only before the write begins, so an implementation never has to recover from a message abandoned part-way. |
+| `SendConnectionDataAsync` | Writes one message to the transport. Its cancellation token is canceled only when the connection stops or its receive loop reports its end; the caller's own token is honored only before the write begins, so an implementation never has to recover from a message abandoned part-way. |
 | `ReceiveDataAsync` | The receive loop, started for you once the connection is established. The connection is active only until the task it returns completes, as described below. |
 | `DisposeAsyncCore` | Releases the resources the custom connection owns. |
 | `IsConnectionOpen` | Reports whether the transport-specific connection is open. `IsActive` combines it with the state of the receive loop, as described below. |

@@ -137,6 +137,10 @@ public abstract class Connection : IAsyncDisposable
     // DisposeAsync.
     private CancellationTokenSource connectionCancellationTokenSource = new();
 
+    // Canceled with the source above, and also when the receive loop reports its end. Kept apart from it, so that a
+    // lost connection is never taken for one that was stopped.
+    private CancellationTokenSource sendCancellationTokenSource = new();
+
     /// <summary>
     /// Initializes a new instance of the <see cref="Connection"/> class.
     /// </summary>
@@ -557,7 +561,7 @@ public abstract class Connection : IAsyncDisposable
     /// <param name="data">The data to be sent to the remote end of this connection.</param>
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
-    /// <exception cref="WebDriverBiDiConnectionException">Thrown when the connection is not active, or is stopped before the data is sent.</exception>
+    /// <exception cref="WebDriverBiDiConnectionException">Thrown when the connection is not active, or is stopped or lost before the data is sent.</exception>
     /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the connection for sending times out.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled before the data begins to be sent.</exception>
     /// <remarks>
@@ -569,7 +573,7 @@ public abstract class Connection : IAsyncDisposable
     /// <para>
     /// <paramref name="cancellationToken"/> is honored while this method waits for exclusive access to the
     /// connection, and up to the moment the data begins to be sent, but not after. Once the first byte may have
-    /// been written, the send runs to completion, and only stopping the connection interrupts it. A message is
+    /// been written, the send runs to completion, and only stopping or losing the connection interrupts it. A message is
     /// the unit the remote end reads, so abandoning one part-way cannot leave the connection usable: a WebSocket
     /// is aborted when a send is canceled, and a pipe would be left holding an unterminated message that
     /// misframes every message after it. Honoring the caller's cancellation during the send would therefore end
@@ -579,7 +583,7 @@ public abstract class Connection : IAsyncDisposable
     public virtual async Task SendDataAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
     {
         // Taken before the first wait, so that data meant for this session is never sent in a later one.
-        CancellationToken sessionToken = this.ConnectionCancellationToken;
+        CancellationToken sessionToken = Volatile.Read(ref this.sendCancellationTokenSource).Token;
         if (!this.IsActive)
         {
             // IsActive is false for a connection that has never been started, for one that has been closed,
@@ -611,7 +615,7 @@ public abstract class Connection : IAsyncDisposable
             }
 
             // The caller's cancellation is honored up to this point and no further; see the remarks. The
-            // send itself is interrupted only by stopping the connection, which ends the session anyway.
+            // send itself is interrupted only by stopping or losing the connection, which ends the session anyway.
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
@@ -623,7 +627,7 @@ public abstract class Connection : IAsyncDisposable
             }
             catch (OperationCanceledException ex)
             {
-                // Only stopping the connection cancels the write, so this is not a cancellation the caller asked for.
+                // Only stopping or losing the connection cancels the write, so this is not a cancellation the caller asked for.
                 throw new WebDriverBiDiConnectionException($"The {this.ConnectionKind} connection was closed before the send could be completed", ex);
             }
         }
@@ -820,7 +824,7 @@ public abstract class Connection : IAsyncDisposable
     /// </summary>
     /// <param name="messageBuffer">The buffer containing the data to be sent to the remote end of this connection.</param>
     /// <param name="cancellationToken">
-    /// A cancellation token that is canceled only when the connection is stopped. The cancellation token of the
+    /// A cancellation token that is canceled only when the connection is stopped, or its receive loop reports its end. The cancellation token of the
     /// caller of <see cref="SendDataAsync"/> is deliberately not passed through; see the remarks on that method.
     /// </param>
     /// <returns>The task object representing the asynchronous operation.</returns>
@@ -1036,7 +1040,7 @@ public abstract class Connection : IAsyncDisposable
     /// </remarks>
     protected async Task NotifyConnectionErrorObserversAsync(string logMessage, Exception exception)
     {
-        this.IsReceiveLoopEnded = true;
+        this.RecordReceiveLoopEnd();
         try
         {
             await this.LogAsync(logMessage, WebDriverBiDiLogLevel.Error).ConfigureAwait(false);
@@ -1059,7 +1063,7 @@ public abstract class Connection : IAsyncDisposable
     /// </remarks>
     protected async Task NotifyRemoteDisconnectedObserversAsync()
     {
-        this.IsReceiveLoopEnded = true;
+        this.RecordReceiveLoopEnd();
         await this.remoteDisconnectedEventSource.NotifyObserversAsync(new ConnectionDisconnectedEventArgs()).ConfigureAwait(false);
     }
 
@@ -1167,6 +1171,14 @@ public abstract class Connection : IAsyncDisposable
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default).Unwrap();
+    }
+
+    private void RecordReceiveLoopEnd()
+    {
+        this.IsReceiveLoopEnded = true;
+
+        // What is still being sent can never be answered, and may never finish.
+        Volatile.Read(ref this.sendCancellationTokenSource).Cancel();
     }
 
     private void ThrowIfDisposed()
@@ -1361,6 +1373,7 @@ public abstract class Connection : IAsyncDisposable
     private void ResetConnectionCancellation()
     {
         this.connectionCancellationTokenSource = new();
+        Volatile.Write(ref this.sendCancellationTokenSource, CancellationTokenSource.CreateLinkedTokenSource(this.connectionCancellationTokenSource.Token));
 
         // Refresh the cached token in the same step that replaces the source, so the two can
         // never disagree. Snapshotting later would leave a window in which the connection is
