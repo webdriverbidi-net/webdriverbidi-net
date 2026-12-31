@@ -361,7 +361,8 @@ A PowerShell version is available for Windows, and makes the same changes:
     ./scripts/prep-release.ps1 <version>
 
 It moves the pending entries in `AnalyzerReleases.Unshipped.md` into a `## Release <version>`
-section of `AnalyzerReleases.Shipped.md`, updates the pinned package versions shown in
+section of `AnalyzerReleases.Shipped.md` (skipped for prerelease versions, which the build does not
+accept in such a heading), updates the pinned package versions shown in
 `docs/articles/getting-started.md` and `docs/articles/advanced/analyzers.md` (skipped for
 prerelease versions, which those pages should not recommend), and then runs the local subset of
 the release gates: a Release build with
