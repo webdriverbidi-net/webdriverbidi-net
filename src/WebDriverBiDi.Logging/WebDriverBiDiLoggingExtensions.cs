@@ -112,8 +112,9 @@ public static class WebDriverBiDiLoggingExtensions
 
         // Register the EventSource listener as a singleton. The ILogger it forwards to is resolved
         // lazily so that constructing the listener does not resolve an ILogger from the ILoggerFactory
-        // that is still being built when the activator below is constructed.
-        builder.Services.TryAddSingleton(serviceProvider => new WebDriverBiDiEventSourceLogger(new Lazy<ILogger>(() => serviceProvider.GetRequiredService<ILogger<WebDriverBiDiEventSourceLogger>>()), minimumLevel));
+        // that is still being built when the activator below is constructed. PublicationOnly does not
+        // remember a failure, so the next event tries again.
+        builder.Services.TryAddSingleton(serviceProvider => new WebDriverBiDiEventSourceLogger(new Lazy<ILogger>(() => serviceProvider.GetRequiredService<ILogger<WebDriverBiDiEventSourceLogger>>(), LazyThreadSafetyMode.PublicationOnly), minimumLevel));
 
         // Register an ILoggerProvider whose only job is to force the listener singleton to be
         // constructed (and thereby subscribe to the EventSource) as soon as the logging pipeline is

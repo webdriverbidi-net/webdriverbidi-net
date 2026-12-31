@@ -85,8 +85,8 @@ public sealed class WebDriverBiDiEventSourceLogger : EventListener
     /// <remarks>
     /// The lazy factory lets the listener be constructed (and thereby subscribe to the EventSource)
     /// during logging-pipeline setup without resolving the <see cref="ILogger"/> from the very
-    /// <see cref="ILoggerFactory"/> that is still being built. The factory is invoked once, on the
-    /// first event forwarded, by which time the pipeline is available.
+    /// <see cref="ILoggerFactory"/> that is still being built. The factory is invoked on the first
+    /// event forwarded, by which time the pipeline is available.
     /// </remarks>
     internal WebDriverBiDiEventSourceLogger(Lazy<ILogger> logger, EventLevel minimumLevel)
     {

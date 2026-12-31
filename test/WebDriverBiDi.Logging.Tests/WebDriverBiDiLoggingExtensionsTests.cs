@@ -274,6 +274,26 @@ public class WebDriverBiDiLoggingExtensionsTests
     }
 
     [Fact]
+    public void AddWebDriverBiDi_WhenLoggerCannotBeResolvedAtFirst_ForwardsLaterEvents()
+    {
+        ServiceCollection services = new();
+        TestLogger fakeLogger = new();
+        bool canResolve = false;
+        services.AddSingleton<ILogger<WebDriverBiDiEventSourceLogger>>(_ => canResolve ? fakeLogger : throw new InvalidOperationException("not yet"));
+        services.AddLogging(b => b.AddWebDriverBiDi());
+
+        using (ServiceProvider provider = services.BuildServiceProvider())
+        {
+            _ = provider.GetRequiredService<WebDriverBiDiEventSourceLogger>();
+            WebDriverBiDiEventSource.RaiseEvent.TransportStarted("conn-1", "session-1");
+            canResolve = true;
+            WebDriverBiDiEventSource.RaiseEvent.ConnectionClosed("conn-1", "session-1");
+        }
+
+        Assert.Equal("ConnectionClosed", Assert.Single(fakeLogger.Entries).EventId.Name);
+    }
+
+    [Fact]
     public void AddWebDriverBiDi_ForwardsUnderTheDocumentedLogCategory()
     {
         // The article, the package README and the observability page all tell users to filter on
