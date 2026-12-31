@@ -234,9 +234,12 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
         for (SyntaxNode? current = castExpression.Parent; current is not null; child = current, current = current.Parent)
         {
             // A guard outside the member, or outside a nested function, does not hold inside it: a
-            // nested function's body runs when the delegate is invoked, not where it is written. A
-            // query is usually enumerated under the guard it is written in, so it is not a boundary.
-            if (current is MethodDeclarationSyntax or AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
+            // nested function's body runs when the delegate is invoked, not where it is written. A lambda
+            // is created under the guard, though, so the guard holds in one for a variable that never changes; a
+            // local function may be called before it. A query is usually enumerated under the guard it is written
+            // in, so it is not a boundary.
+            if (current is MethodDeclarationSyntax or LocalFunctionStatementSyntax
+                || (current is AnonymousFunctionExpressionSyntax && !IsNeverAssigned(castExpression, context.SemanticModel)))
             {
                 break;
             }
@@ -274,6 +277,14 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
         }
 
         return false;
+    }
+
+    // Whether the operand of a cast is a local or a parameter that keeps the value it is declared with.
+    private static bool IsNeverAssigned(CastExpressionSyntax castExpression, SemanticModel semanticModel)
+    {
+        return AnalyzerSymbolHelpers.Unwrap(castExpression.Expression) is IdentifierNameSyntax operand
+            && semanticModel.GetSymbolInfo(operand).Symbol is (ILocalSymbol or IParameterSymbol) and { } variable
+            && !castExpression.SyntaxTree.GetRoot().DescendantNodes().Any(node => AnalyzerSymbolHelpers.MayRebind(node, variable, semanticModel));
     }
 
     /// <summary>

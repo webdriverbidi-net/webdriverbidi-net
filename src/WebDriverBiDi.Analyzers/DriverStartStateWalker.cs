@@ -566,20 +566,7 @@ internal sealed class DriverStartStateWalker
     {
         foreach (IdentifierNameSyntax identifier in condition.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
         {
-            SyntaxNode mention = AnalyzerSymbolHelpers.PeelExpressionWrappers(identifier);
-            bool readsStartedState = mention.Parent switch
-            {
-                MemberAccessExpressionSyntax memberAccess => memberAccess.Expression == mention && memberAccess.Name.Identifier.ValueText == StartedPropertyName,
-                // An expression directly under a conditional access, or under an is pattern, is always its receiver.
-                ConditionalAccessExpressionSyntax conditionalAccess => AnalyzerSymbolHelpers.GetReceiverMemberBinding(conditionalAccess)?.Name.Identifier.ValueText == StartedPropertyName,
-
-                // driver is { IsStarted: false }
-                IsPatternExpressionSyntax patternMatch => patternMatch.Pattern.DescendantNodesAndSelf().OfType<SubpatternSyntax>()
-                    .Any(subpattern => subpattern.ExpressionColon?.Expression is IdentifierNameSyntax { Identifier.ValueText: StartedPropertyName }),
-                _ => false,
-            };
-
-            if (readsStartedState)
+            if (AnalyzerSymbolHelpers.IsReadThrough(identifier, StartedPropertyName))
             {
                 pathStatus.Remove(identifier.Identifier.ValueText);
             }

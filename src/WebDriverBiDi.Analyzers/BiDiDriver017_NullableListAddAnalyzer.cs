@@ -200,6 +200,15 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
                 return true;
             }
 
+            // The body of a loop runs only while its condition holds, or while there are elements to run it for. The
+            // call returns nothing, so of what comes before the body it can only be an initializer of a for loop.
+            if ((current is WhileStatementSyntax whileStatement && TestsNotNull(whileStatement.Condition, receiver))
+                || (current is ForStatementSyntax { Condition: { } condition } && condition.SpanStart < child.SpanStart && TestsNotNull(condition, receiver))
+                || (current is CommonForEachStatementSyntax forEachStatement && ReadsReceiver(forEachStatement.Expression, receiver)))
+            {
+                return true;
+            }
+
             // The nearest earlier statement that settles the question does so for the code after it.
             bool? existsBefore = AnalyzerSymbolHelpers.GetStatements(current)
                 .TakeWhile(statement => !statement.Span.Contains(invocation.Span))
@@ -236,8 +245,24 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
                 return true;
             case LocalDeclarationStatementSyntax declaration when declaration.Declaration.Variables.Any(variable => InitializesList(variable.Identifier.Text, variable.Initializer?.Value, receiver)):
                 return true;
+            case ExpressionStatementSyntax { Expression: InvocationExpressionSyntax call } when FailsOnNull(call, receiver):
+                return true;
             case BlockSyntax block:
-                return block.Statements.Reverse().Select(inner => ExistsAfter(inner, receiver)).FirstOrDefault(exists => exists is not null);
+                return ExistsAfterAll(block.Statements, receiver);
+            case UsingStatementSyntax usingStatement:
+                return ExistsAfter(usingStatement.Statement, receiver);
+            case LockStatementSyntax lockStatement:
+                return ExistsAfter(lockStatement.Statement, receiver);
+            case TryStatementSyntax tryStatement:
+                return (tryStatement.Finally is { } finallyClause ? ExistsAfter(finallyClause.Block, receiver) : null)
+                    ?? (tryStatement.Catches.All(catchClause => ExistsAfter(catchClause.Block, receiver) == true) ? ExistsAfter(tryStatement.Block, receiver) : null);
+
+            // The break that ends a section leads to the code after the statement.
+            case SwitchStatementSyntax switchStatement:
+                return AnalyzerSymbolHelpers.HasDefaultSection(switchStatement)
+                    && switchStatement.Sections.All(section => ExistsAfterAll(section.Statements.Where(inner => inner is not BreakStatementSyntax), receiver) == true)
+                    ? true
+                    : null;
             case IfStatementSyntax ifStatement:
                 bool existsAfterThen = TestsNotNull(ifStatement.Condition, receiver) || ExistsAfter(ifStatement.Statement, receiver) == true;
                 bool existsAfterElse = TestsNull(ifStatement.Condition, receiver) || (ifStatement.Else is { } elseClause && ExistsAfter(elseClause.Statement, receiver) == true);
@@ -245,6 +270,20 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
             default:
                 return null;
         }
+    }
+
+    private static bool? ExistsAfterAll(IEnumerable<StatementSyntax> statements, ExpressionSyntax receiver)
+    {
+        return statements.Reverse().Select(statement => ExistsAfter(statement, receiver)).FirstOrDefault(exists => exists is not null);
+    }
+
+    // parameters.Headers.Clear(), or ArgumentNullException.ThrowIfNull(parameters.Headers). A call this rule reports is
+    // not taken to settle the question for the next one.
+    private static bool FailsOnNull(InvocationExpressionSyntax call, ExpressionSyntax receiver)
+    {
+        return call.Expression is MemberAccessExpressionSyntax memberAccess
+            && ((!AddMethodNames.Contains(memberAccess.Name.Identifier.ValueText) && SyntaxFactory.AreEquivalent(AnalyzerSymbolHelpers.Unwrap(memberAccess.Expression), receiver))
+                || (memberAccess.Name.Identifier.ValueText == "ThrowIfNull" && call.ArgumentList.Arguments.Take(1).Any(argument => SyntaxFactory.AreEquivalent(argument.Expression, receiver))));
     }
 
     // Another variable or property may itself be null. A call that builds a list, items.ToList() say, is taken to
@@ -281,6 +320,7 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
         return AnalyzerSymbolHelpers.GetLogicalOperands(condition, SyntaxKind.LogicalAndExpression).Any(operand => operand switch
         {
             PrefixUnaryExpressionSyntax negation when negation.IsKind(SyntaxKind.LogicalNotExpression) => TestsNull(negation.Operand, receiver),
+            BinaryExpressionSyntax either when either.IsKind(SyntaxKind.LogicalOrExpression) => AnalyzerSymbolHelpers.GetLogicalOperands(either, SyntaxKind.LogicalOrExpression).All(alternative => TestsNotNull(alternative, receiver)),
             BinaryExpressionSyntax binary => binary.Kind() switch
             {
                 SyntaxKind.NotEqualsExpression => ComparesToNull(binary, receiver),
@@ -308,6 +348,7 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
         return AnalyzerSymbolHelpers.GetLogicalOperands(condition, SyntaxKind.LogicalOrExpression).Any(operand => operand switch
         {
             PrefixUnaryExpressionSyntax negation when negation.IsKind(SyntaxKind.LogicalNotExpression) => TestsNotNull(negation.Operand, receiver),
+            BinaryExpressionSyntax both when both.IsKind(SyntaxKind.LogicalAndExpression) => AnalyzerSymbolHelpers.GetLogicalOperands(both, SyntaxKind.LogicalAndExpression).All(alternative => TestsNull(alternative, receiver)),
             BinaryExpressionSyntax equals when equals.IsKind(SyntaxKind.EqualsExpression) => ComparesToNull(equals, receiver),
             IsPatternExpressionSyntax isPattern => ReadsReceiver(isPattern.Expression, receiver)
                 && (IsNullPattern(isPattern.Pattern) || (isPattern.Pattern is UnaryPatternSyntax negation && MatchesNoNull(negation.Pattern))),

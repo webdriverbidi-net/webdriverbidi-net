@@ -5,6 +5,7 @@
 
 namespace WebDriverBiDi.Analyzers;
 
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -218,24 +219,41 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
     }
 
     /// <summary>
-    /// Determines whether an observer added before a transport is constructed has been released by then: by the end of
-    /// the <c>using</c> statement or the block of the <c>using</c> declaration that holds it, or by a <c>Dispose</c>,
-    /// <c>DisposeAsync</c> or <c>Unobserve</c> on the local holding it.
+    /// Determines whether whichever of the observer and the transport comes first has let go of the event by the time the
+    /// other claims it.
     /// </summary>
     /// <param name="observerCall">The call that adds the observer.</param>
     /// <param name="transportCreation">The construction of the transport.</param>
-    /// <returns><see langword="true"/> if the observer is released before the transport claims the event; otherwise <see langword="false"/>.</returns>
+    /// <param name="semanticModel">The semantic model.</param>
+    /// <returns><see langword="true"/> if the two never hold the event together; otherwise <see langword="false"/>.</returns>
     private static bool IsReleasedBefore(InvocationExpressionSyntax observerCall, BaseObjectCreationExpressionSyntax transportCreation, SemanticModel semanticModel)
     {
-        if (observerCall.SpanStart > transportCreation.SpanStart)
+        return observerCall.SpanStart > transportCreation.SpanStart
+            ? IsTransportDisposedBefore(transportCreation, observerCall.SpanStart, semanticModel)
+            : IsObserverReleasedBefore(observerCall, transportCreation.SpanStart, semanticModel);
+    }
+
+    private static bool IsTransportDisposedBefore(BaseObjectCreationExpressionSyntax transportCreation, int position, SemanticModel semanticModel)
+    {
+        if (GetEndOfUsing(transportCreation) is { } end)
         {
-            return false;
+            return end <= position;
         }
 
-        int creationStart = transportCreation.SpanStart;
-        if (observerCall.Ancestors().OfType<UsingStatementSyntax>().FirstOrDefault(usingStatement => usingStatement.Declaration?.Span.Contains(observerCall.Span) == true || usingStatement.Expression?.Span.Contains(observerCall.Span) == true) is { } holdingUsing)
+        return GetHolder(transportCreation, semanticModel) is { } holder
+            && GetMentionsBetween(transportCreation, position, holder, semanticModel).Any(mention => GetMemberUsed(mention)?.Identifier.ValueText == "DisposeAsync");
+    }
+
+    /// <summary>
+    /// Determines whether an observer has been released before a position: by the end of the <c>using</c> statement or the
+    /// block of the <c>using</c> declaration that holds it, or by a <c>Dispose</c>, <c>DisposeAsync</c> or
+    /// <c>Unobserve</c> on the variable holding it. One given to something this rule does not follow may have been.
+    /// </summary>
+    private static bool IsObserverReleasedBefore(InvocationExpressionSyntax observerCall, int position, SemanticModel semanticModel)
+    {
+        if (GetEndOfUsing(observerCall) is { } end)
         {
-            return holdingUsing.Span.End <= creationStart;
+            return end <= position;
         }
 
         // connection.OnDataReceived.AddObserver(...).Dispose() keeps no observer.
@@ -244,46 +262,117 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
             return true;
         }
 
-        if (observerCall.Parent is EqualsValueClauseSyntax { Parent.Parent.Parent: LocalDeclarationStatementSyntax declaration } && declaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword))
+        if (GetHolder(observerCall, semanticModel) is not { } holder)
         {
-            // A top-level statement's scope is the whole program.
-            SyntaxNode scope = declaration.Parent is GlobalStatementSyntax globalStatement ? globalStatement.Parent! : declaration.Parent!;
-            return scope.Span.End <= creationStart;
+            return AnalyzerSymbolHelpers.IsHandedToOtherCode(observerCall);
         }
 
-        // The observer is held by the variable the call initializes, or is assigned to.
-        ISymbol? handle = observerCall.Parent switch
-        {
-            EqualsValueClauseSyntax initializer => semanticModel.GetDeclaredSymbol(initializer.Parent!),
-            AssignmentExpressionSyntax { Left: IdentifierNameSyntax target } => semanticModel.GetSymbolInfo(target).Symbol,
-            _ => null,
-        };
-        if (handle is null)
-        {
-            return false;
-        }
-
-        // Only a call in the same function runs between the two.
-        SyntaxNode function = observerCall.Ancestors().TakeWhile(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction).Last();
-        return function.DescendantNodes(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction).OfType<InvocationExpressionSyntax>().Any(release =>
-            release.SpanStart > observerCall.SpanStart
-            && release.SpanStart < creationStart
-            && GetReleasedObserver(release) is { } released
-            && AnalyzerSymbolHelpers.IsMentionOf(released, handle, semanticModel));
+        return GetMentionsBetween(observerCall, position, holder, semanticModel).Any(mention => MayRelease(mention, semanticModel));
     }
 
     /// <summary>
-    /// Gets the variable holding the observer that a call releases: <c>observer</c> for <c>observer.Dispose()</c> and
-    /// <c>connection.OnDataReceived.RemoveObserver(observer.Id)</c>.
+    /// Gets where the <c>using</c> statement or declaration that a value is the resource of disposes it.
     /// </summary>
-    /// <param name="call">The call.</param>
-    /// <returns>The variable, or <see langword="null"/> when the call releases none.</returns>
-    private static IdentifierNameSyntax? GetReleasedObserver(InvocationExpressionSyntax call)
+    private static int? GetEndOfUsing(ExpressionSyntax resource)
     {
-        string methodName = AnalyzerSymbolHelpers.GetInvokedMethodName(call);
-        ExpressionSyntax? member = ObserverReleasingMethodNames.Contains(methodName) ? call.Expression
-            : methodName == "RemoveObserver" ? call.ArgumentList.Arguments.FirstOrDefault()?.Expression
+        if (resource.Ancestors().OfType<UsingStatementSyntax>().FirstOrDefault(usingStatement => usingStatement.Declaration?.Span.Contains(resource.Span) == true || usingStatement.Expression?.Span.Contains(resource.Span) == true) is { } holdingUsing)
+        {
+            return holdingUsing.Span.End;
+        }
+
+        if (AnalyzerSymbolHelpers.PeelValueWrappers(resource, out _).Parent is EqualsValueClauseSyntax { Parent.Parent.Parent: LocalDeclarationStatementSyntax declaration } && declaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword))
+        {
+            // A top-level statement's scope is the whole program.
+            SyntaxNode scope = declaration.Parent is GlobalStatementSyntax globalStatement ? globalStatement.Parent! : declaration.Parent!;
+            return scope.Span.End;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Gets the variable, or the field of <c>this</c>, that a value initializes or is assigned to, if there is one.
+    /// </summary>
+    private static ISymbol? GetHolder(ExpressionSyntax value, SemanticModel semanticModel)
+    {
+        return AnalyzerSymbolHelpers.PeelValueWrappers(value, out _) is not TupleExpressionSyntax and { Parent: { } parent }
+            ? parent switch
+            {
+                EqualsValueClauseSyntax initializer => semanticModel.GetDeclaredSymbol(initializer.Parent!),
+                AssignmentExpressionSyntax { Left: IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } } assignment => semanticModel.GetSymbolInfo(assignment.Left).Symbol,
+                _ => null,
+            }
             : null;
-        return member is not null && AnalyzerSymbolHelpers.GetMemberChainRoot(member, out int memberDepth) is { } observer && memberDepth == 1 ? observer : null;
+    }
+
+    /// <summary>
+    /// Gets the mentions of a variable in the code that runs between a value being given to it and a later position: those
+    /// written between the two, and those in a lambda or local function that something between the two may run.
+    /// </summary>
+    private static IEnumerable<ExpressionSyntax> GetMentionsBetween(ExpressionSyntax value, int position, ISymbol holder, SemanticModel semanticModel)
+    {
+        SyntaxNode function = value.Ancestors().TakeWhile(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction).Last();
+        bool IsBetween(SyntaxNode node) => node.SpanStart > value.SpanStart && node.SpanStart < position;
+        foreach (IdentifierNameSyntax identifier in function.DescendantNodes().OfType<IdentifierNameSyntax>())
+        {
+            if (!AnalyzerSymbolHelpers.IsMentionOf(identifier, holder, semanticModel))
+            {
+                continue;
+            }
+
+            SyntaxNode? nestedFunction = identifier.Ancestors().TakeWhile(ancestor => ancestor != function).LastOrDefault(ancestor => !AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(ancestor));
+            if (nestedFunction is null ? IsBetween(identifier) : MayRunBetween(nestedFunction, function, IsBetween))
+            {
+                yield return identifier.Parent is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } fieldAccess ? fieldAccess : identifier;
+            }
+        }
+    }
+
+    private static bool MayRunBetween(SyntaxNode nestedFunction, SyntaxNode function, Func<SyntaxNode, bool> isBetween)
+    {
+        string? name = nestedFunction is LocalFunctionStatementSyntax localFunction
+            ? localFunction.Identifier.ValueText
+            : AnalyzerSymbolHelpers.PeelValueWrappers(nestedFunction, out _).Parent switch
+            {
+                EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax variable } => variable.Identifier.ValueText,
+                AssignmentExpressionSyntax { Left: IdentifierNameSyntax target } => target.Identifier.ValueText,
+                _ => null,
+            };
+
+        // A lambda that is given no name is passed or called where it is written.
+        return name is null
+            ? isBetween(nestedFunction)
+            : function.DescendantNodes().OfType<IdentifierNameSyntax>().Any(mention =>
+                mention.Identifier.ValueText == name
+                && isBetween(mention)
+                && !(mention.Parent is AssignmentExpressionSyntax assignment && assignment.Left == mention));
+    }
+
+    /// <summary>
+    /// Determines whether a mention of the variable holding an observer may release it: <c>observer.Dispose()</c>,
+    /// <c>connection.OnDataReceived.RemoveObserver(observer.Id)</c>, or the observer handed to other code.
+    /// </summary>
+    private static bool MayRelease(ExpressionSyntax mention, SemanticModel semanticModel)
+    {
+        if (GetMemberUsed(mention) is not { } member)
+        {
+            return AnalyzerSymbolHelpers.IsHandedToOtherCode(mention);
+        }
+
+        return ObserverReleasingMethodNames.Contains(member.Identifier.ValueText)
+            || (member.Identifier.ValueText == "Id" && AnalyzerSymbolHelpers.IsHandedToOtherCode((ExpressionSyntax)AnalyzerSymbolHelpers.PeelExpressionWrappers(mention).Parent!))
+            || LocalOwnership.IsUnknownToLibrary(member.Parent!, semanticModel);
+    }
+
+    // The member an expression is the receiver of: Dispose for observer.Dispose() and observer?.Dispose().
+    private static SimpleNameSyntax? GetMemberUsed(ExpressionSyntax expression)
+    {
+        SyntaxNode receiver = AnalyzerSymbolHelpers.PeelExpressionWrappers(expression);
+        return receiver.Parent switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
+            ConditionalAccessExpressionSyntax conditionalAccess => AnalyzerSymbolHelpers.GetReceiverMemberBinding(conditionalAccess)?.Name,
+            _ => null,
+        };
     }
 }

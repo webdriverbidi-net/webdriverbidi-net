@@ -58,7 +58,7 @@ internal static class EventSubscriptionReader
         }
 
         return IsModuleObservableEvent(context, eventExpression, readModule, out string? eventName, out ExpressionSyntax? driverExpression)
-            ? new LocalEventSubscription(invocation, eventName!, methodName, driverExpression!)
+            ? new LocalEventSubscription(invocation, eventName!, methodName, eventExpression, driverExpression!)
             : null;
     }
 

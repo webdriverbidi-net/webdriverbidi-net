@@ -215,6 +215,36 @@ public class BiDiDriver044AnalyzerTests
         await AnalyzerTestHelpers.VerifyAnalyzerWithChromiumPackageAsync<BiDiDriver044_SubscriptionBeforeObserverAnalyzer>(testCode, expected);
     }
 
+    /// <summary>
+    /// Tests that a use of the event before the subscription, in a form that does not show whether an observer is added,
+    /// leaves the subscription unreported, and that a use of another driver's event, or of the event's name, does not.
+    /// </summary>
+    /// <param name="statements">The statements under test, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("var added = driver.Log.OnEntryAdded; added.AddObserver(e => { }); await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("driver.GetModule<LogModule>(\"log\").OnEntryAdded.AddObserver(e => { }); await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("LogModule log; log = driver.Log; log.OnEntryAdded.AddObserver(e => { }); await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("BiDiDriver alias = driver; alias.Log.OnEntryAdded.AddObserver(e => { }); await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("BiDiDriver alias = driver; driver.Log.OnEntryAdded.AddObserver(e => { }); await alias.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); alias.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("var events = driver.Log.OnEntryAdded.ToObservable(); events.Subscribe(new Sink()); await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("Watch(driver.Log.OnEntryAdded); await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("other.Log.OnEntryAdded.AddObserver(e => { }); await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; {|#1:driver.Log.OnEntryAdded.AddObserver(e => { })|};")]
+    [InlineData("BiDiDriver mine = new BiDiDriver(); mine.Log.OnEntryAdded.AddObserver(e => { }); await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; {|#1:driver.Log.OnEntryAdded.AddObserver(e => { })|};")]
+    [InlineData("string name = driver.Log.OnEntryAdded.EventName; await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; {|#1:driver.Log.OnEntryAdded.AddObserver(e => { })|};")]
+    [InlineData("Action earlier = () => Watch(driver.Log.OnEntryAdded); await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; {|#1:driver.Log.OnEntryAdded.AddObserver(e => { })|};")]
+    [InlineData("driver.Log.ToString(); await {|#0:driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\"))|}; {|#1:driver.Log.OnEntryAdded.AddObserver(e => { })|};")]
+    [InlineData("foreach (BiDiDriver each in new[] { driver }) { each.Log.OnEntryAdded.AddObserver(e => { }); } await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("BiDiDriver alias; alias = driver; alias.Log.OnEntryAdded.AddObserver(e => { }); await driver.Session.SubscribeAsync(new SubscribeCommandParameters(\"log.entryAdded\")); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    public async Task SubscriptionAfterAnotherUseOfTheEvent_ReportedUnlessAnObserverMayBeAdded(string statements)
+    {
+        DiagnosticResult[] expected = statements.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver044_SubscriptionBeforeObserverAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithLocation(1).WithArguments("log.entryAdded", "AddObserver")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver044_SubscriptionBeforeObserverAnalyzer>(CreateSource(statements), expected);
+    }
+
     private static string CreateSource(string statements)
     {
         return $$"""
@@ -238,6 +268,8 @@ public class BiDiDriver044AnalyzerTests
                     public static BiDiDriver Create() => new BiDiDriver();
 
                     public static void Replace(ref BiDiDriver driver) => driver = Create();
+
+                    public static void Watch(ObservableEvent<EntryAddedEventArgs> observed) => observed.AddObserver(e => { });
 
                     public async Task TestMethod(BiDiDriver driver, BiDiDriver other, TestClass holder, bool flag, int which, string eventName)
                     {

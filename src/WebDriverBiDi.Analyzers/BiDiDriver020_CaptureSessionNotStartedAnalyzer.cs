@@ -207,6 +207,11 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
                 // A pattern, out-variable or deconstruction can reuse a sibling scope's name.
                 capturingState.Remove(designation.Identifier.ValueText);
             }
+            else if (descendant is IdentifierNameSyntax identifier && AnalyzerSymbolHelpers.IsReadThrough(identifier, "IsCapturing"))
+            {
+                // What the code learns here may decide what it does next, which this walk does not follow.
+                capturingState.Remove(identifier.Identifier.ValueText);
+            }
             else if (descendant is InvocationExpressionSyntax invocation)
             {
                 CheckInvocation(invocation, context, reportDiagnostics, capturingState);

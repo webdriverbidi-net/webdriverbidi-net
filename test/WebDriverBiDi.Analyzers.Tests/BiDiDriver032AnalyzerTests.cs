@@ -398,4 +398,82 @@ public class BiDiDriver032AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver032_ConnectionDataReceivedObserverAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests an observer that is held, or a transport that is disposed, in another form than a plain local.
+    /// </summary>
+    /// <param name="statements">The statements under test, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = (connection.OnDataReceived.AddObserver(e => { })); observer.Dispose(); Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { })!; observer?.Dispose(); Transport transport = new(connection);")]
+    [InlineData("IDisposable observer = (IDisposable)connection.OnDataReceived.AddObserver(e => { }); observer.Dispose(); Transport transport = new(connection);")]
+    [InlineData("{ using IDisposable observer = (IDisposable)connection.OnDataReceived.AddObserver(e => { }); } Transport transport = new(connection);")]
+    [InlineData("kept = connection.OnDataReceived.AddObserver(e => { }); kept.Dispose(); Transport transport = new(connection);")]
+    [InlineData("this.kept = connection.OnDataReceived.AddObserver(e => { }); this.kept.Dispose(); Transport transport = new(connection);")]
+    [InlineData("this.kept = connection.OnDataReceived.AddObserver(e => { }); this.kept?.Dispose(); Transport transport = new(connection);")]
+    [InlineData("(EventObserver<ConnectionDataReceivedEventArgs> observer, int other) = (connection.OnDataReceived.AddObserver(e => { }), 1); observer.Dispose(); Transport transport = new(connection);")]
+    [InlineData("(EventObserver<ConnectionDataReceivedEventArgs>, int) pair = (connection.OnDataReceived.AddObserver(e => { }), 1); pair.Item1.Dispose(); Transport transport = new(connection);")]
+    [InlineData("System.Collections.Generic.List<IDisposable> observers = [connection.OnDataReceived.AddObserver(e => { })]; observers[0].Dispose(); Transport transport = new(connection);")]
+    [InlineData("if (connection.OnDataReceived.AddObserver(e => { }) is { } observer) { observer.Dispose(); } Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { }); Release(observer); Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { }); observer.DisposeWith(1); Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { }); void Clean() { observer.Dispose(); } Clean(); Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { }); Action clean = observer.Dispose; clean(); Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { }); Action clean = () => observer.Dispose(); clean(); Transport transport = new(connection);")]
+    [InlineData("Action clean; EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { }); clean = () => observer.Dispose(); clean(); Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { }); Invoke(() => observer.Dispose()); Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = connection.OnDataReceived.AddObserver(e => { }); connection.OnDataReceived.RemoveObserver(observer?.Id!); Transport transport = new(connection);")]
+    [InlineData("Transport transport = new(connection); await transport.DisposeAsync(); connection.OnDataReceived.AddObserver(e => { });")]
+    [InlineData("Transport transport; transport = (new Transport(connection)); await transport.DisposeAsync(); connection.OnDataReceived.AddObserver(e => { });")]
+    [InlineData("await using (Transport transport = new(connection)) { } connection.OnDataReceived.AddObserver(e => { });")]
+    [InlineData("{ await using Transport transport = new(connection); } connection.OnDataReceived.AddObserver(e => { });")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = ({|#0:connection.OnDataReceived.AddObserver(e => { })|}); Transport transport = new(connection);")]
+    [InlineData("this.kept = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; Transport transport = new(connection); this.kept.Dispose();")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; int length = observer.Id.Length; Transport transport = new(connection);")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; void Clean() { observer.Dispose(); } Transport transport = new(connection); Clean();")]
+    [InlineData("Action clean; EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; clean = () => observer.Dispose(); Transport transport = new(connection);")]
+    [InlineData("Transport transport = new(connection); {|#0:connection.OnDataReceived.AddObserver(e => { })|}; await transport.DisposeAsync();")]
+    [InlineData("await using Transport transport = new(connection); {|#0:connection.OnDataReceived.AddObserver(e => { })|};")]
+    [InlineData("Transport transport = new(connection); transport.ToString(); {|#0:connection.OnDataReceived.AddObserver(e => { })|};")]
+    [InlineData("object made = new object[] { new Transport(connection) }; {|#0:connection.OnDataReceived.AddObserver(e => { })|};")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; _ = observer?{|CS0021:[0]|}; Transport transport = new(connection);")]
+    public async Task ObserverAndTransport_ReportedOnlyWhereBothMayHoldTheEvent(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Protocol;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    private EventObserver<ConnectionDataReceivedEventArgs>? kept;
+
+                    public async Task TestMethod(Connection connection)
+                    {
+                        {{statements}}
+                        await Task.Yield();
+                    }
+
+                    private static void Release(IDisposable value) => value.Dispose();
+
+                    private static void Invoke(Action action) => action();
+                }
+
+                public static class ObserverExtensions
+                {
+                    public static void DisposeWith(this IDisposable value, int count) => value.Dispose();
+                }
+            }
+            """;
+
+        DiagnosticResult[] expected = statements.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver032_ConnectionDataReceivedObserverAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("AddObserver", "connection")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver032_ConnectionDataReceivedObserverAnalyzer>(testCode, expected);
+    }
 }
