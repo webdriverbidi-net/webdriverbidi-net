@@ -280,7 +280,7 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
 
         // The call may be made through a conditional access: cmd.AdditionalData?.Add("key", value).
         if (EventSubscriptionReader.GetReceiver(invocation.Expression) is not { } dictionary
-            || !ValueAddingMethodNames.Contains(AnalyzerSymbolHelpers.GetInvokedName(invocation)!.Identifier.ValueText))
+            || !ValueAddingMethodNames.Contains(AnalyzerSymbolHelpers.GetInvokedMethodName(invocation)))
         {
             return;
         }

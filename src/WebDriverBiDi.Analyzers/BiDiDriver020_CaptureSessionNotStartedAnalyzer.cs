@@ -524,7 +524,7 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
         }
 
         string receiverName = receiverIdentifier.Identifier.ValueText;
-        string methodName = AnalyzerSymbolHelpers.GetInvokedName(invocation)!.Identifier.ValueText;
+        string methodName = AnalyzerSymbolHelpers.GetInvokedMethodName(invocation);
         switch (methodName)
         {
             case "StartCapturingTasks":

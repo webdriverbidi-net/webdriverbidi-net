@@ -132,7 +132,7 @@ public class BiDiDriver044_SubscriptionBeforeObserverAnalyzer : DiagnosticAnalyz
             return null;
         }
 
-        if (AnalyzerSymbolHelpers.GetInvokedName(subscription)!.Identifier.ValueText == "ExecuteCommandAsync")
+        if (AnalyzerSymbolHelpers.GetInvokedMethodName(subscription) == "ExecuteCommandAsync")
         {
             return GetDriverSymbol(context, receiver);
         }

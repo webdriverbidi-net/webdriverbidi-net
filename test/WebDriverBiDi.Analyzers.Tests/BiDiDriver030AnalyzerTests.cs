@@ -1959,4 +1959,46 @@ public class BiDiDriver030AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(testCode, expected);
     }
+
+    [Theory]
+    [InlineData("holder.Callback!();")]
+    [InlineData("(holder.Callback!)();")]
+    [InlineData("holder.GetModule<Action>()();")]
+    [InlineData("holder.Callback!.Invoke();")]
+    public async Task DelegateCalledThroughWrappedMember_StillReports(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        Holder holder = new();
+                        EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                        {{statements}}
+                        observer.StartCapturingTasks();
+                        {|#0:observer.StartCapturingTasks()|};
+                    }
+
+                    public class Holder
+                    {
+                        public Action Callback { get; set; }
+
+                        public T GetModule<T>() => default;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver030_DuplicateCaptureSessionAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("observer"));
+    }
 }

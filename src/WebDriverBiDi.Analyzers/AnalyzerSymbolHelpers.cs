@@ -951,13 +951,24 @@ internal static class AnalyzerSymbolHelpers
     /// <returns>The invoked name, or <see langword="null"/> when the invocation calls something else, such as a delegate returned by a call.</returns>
     internal static SimpleNameSyntax? GetInvokedName(InvocationExpressionSyntax invocation)
     {
-        return invocation.Expression switch
+        // holder.Callback!() calls the delegate that holder.Callback holds.
+        return Unwrap(invocation.Expression) switch
         {
             MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
             MemberBindingExpressionSyntax memberBinding => memberBinding.Name,
             SimpleNameSyntax name => name,
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// Gets the text of the name an invocation calls.
+    /// </summary>
+    /// <param name="invocation">The invocation.</param>
+    /// <returns>The text of the name <see cref="GetInvokedName"/> gets, or an empty string when there is none.</returns>
+    internal static string GetInvokedMethodName(InvocationExpressionSyntax invocation)
+    {
+        return GetInvokedName(invocation)?.Identifier.ValueText ?? string.Empty;
     }
 
     /// <summary>
@@ -1876,7 +1887,7 @@ internal static class AnalyzerSymbolHelpers
             IEnumerable<IdentifierNameSyntax> changed = node switch
             {
                 InvocationExpressionSyntax invocation when GetDirectReceiver(invocation) is { } receiver
-                    && methodNames.Contains(GetInvokedName(invocation)!.Identifier.ValueText) => [receiver],
+                    && methodNames.Contains(GetInvokedMethodName(invocation)) => [receiver],
                 AssignmentExpressionSyntax assignment => GetAssignedIdentifiers(assignment),
                 _ => [],
             };

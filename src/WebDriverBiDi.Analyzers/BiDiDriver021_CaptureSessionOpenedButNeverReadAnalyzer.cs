@@ -141,7 +141,7 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                     .TakeWhile(ancestor => ancestor != statement.Parent)
                     .Any(ancestor => !AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(ancestor));
 
-                string methodName = AnalyzerSymbolHelpers.GetInvokedName(invocation)!.Identifier.ValueText;
+                string methodName = AnalyzerSymbolHelpers.GetInvokedMethodName(invocation);
                 switch (methodName)
                 {
                     case "StartCapturingTasks" when !insideNestedFunction:
