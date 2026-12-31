@@ -249,7 +249,11 @@ public class Command
     /// </returns>
     public virtual bool SetException(Exception exception)
     {
-        return this.taskCompletionSource.TrySetException(exception);
+        bool faulted = this.taskCompletionSource.TrySetException(exception);
+
+        // Reading the exception observes it, since nobody may be waiting for this command any longer.
+        _ = this.taskCompletionSource.Task.Exception;
+        return faulted;
     }
 
     /// <summary>
