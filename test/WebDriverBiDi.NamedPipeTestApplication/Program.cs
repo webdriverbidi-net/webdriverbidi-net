@@ -10,6 +10,9 @@ if (args.Length < 2)
 string readPipeHandle = args[0];
 string writePipeHandle = args[1];
 
+// Given as a response, makes the application close its end of the pipe it reads from, and stay running.
+const string CloseReadPipe = "--close-read-pipe";
+
 CancellationTokenSource cancellationSource = new();
 using PipeStream pipeReader = new AnonymousPipeClientStream(PipeDirection.In, readPipeHandle);
 using PipeStream pipeWriter = new AnonymousPipeClientStream(PipeDirection.Out, writePipeHandle);
@@ -26,9 +29,16 @@ byte[] buffer = new byte[16 * 1024]; // 16 KB buffer
 
 using MemoryStream memoryStream = new();
 
+bool isReadPipeClosed = args.Contains(CloseReadPipe);
+if (isReadPipeClosed)
+{
+    pipeReader.Dispose();
+    Console.Write("<closed>");
+}
+
 _ = Task.Run(async () =>
 {
-    while (!cancellationSource.IsCancellationRequested)
+    while (!isReadPipeClosed && !cancellationSource.IsCancellationRequested)
     {
         try
         {
@@ -82,6 +92,11 @@ if (args.Length > 2)
 {
     for (int index = 2; index < args.Length; index++)
     {
+        if (args[index] == CloseReadPipe)
+        {
+            continue;
+        }
+
         string toSend = args[index].Replace("\\0", "\0");
         byte[] output = Encoding.UTF8.GetBytes(toSend);
         await pipeWriter.WriteAsync(output);

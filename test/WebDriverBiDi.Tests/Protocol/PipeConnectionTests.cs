@@ -1105,6 +1105,49 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    public async Task TestSendDataThrowsWhenTheRemoteEndHasClosedItsEndOfThePipe()
+    {
+        // Were this process still holding the remote end's handle, the pipe would accept the data that nobody reads.
+        using TestPipeServer testPipeServer = new();
+        testPipeServer.Responses.Add("--close-read-pipe");
+        await using PipeConnection connection = new(testPipeServer);
+        testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
+        await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
+        using CancellationTokenSource readCancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        readCancellation.CancelAfter(TestTimeouts.SafetyBound);
+        Assert.Equal("<closed>", await testPipeServer.ReadSentDataAsync("<closed>".Length, readCancellation.Token));
+
+        WebDriverBiDiConnectionException exception = await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await connection.SendDataAsync(Encoding.UTF8.GetBytes("data"), TestContext.Current.CancellationToken));
+
+        Assert.IsType<IOException>(exception.InnerException);
+        Assert.False(testPipeServer.PipeServerProcess!.HasExited);
+        testPipeServer.Stop();
+    }
+
+    [Fact]
+    public async Task TestStopAfterAFailedReadHasNothingToClose()
+    {
+        List<string> messages = [];
+        TaskCompletionSource errorReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using TestPipeServer testPipeServer = new();
+        await using TestPipeConnection connection = new(testPipeServer)
+        {
+            LogLevel = WebDriverBiDiLogLevel.Debug,
+            ReadHandler = (_, _, _, _) => throw new IOException("Simulated pipe read failure"),
+        };
+        connection.OnConnectionError.AddObserver(e => errorReported.TrySetResult());
+        testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
+        await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
+        await errorReported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        connection.OnLogMessage.AddObserver(e => messages.Add(e.Message));
+
+        await connection.StopAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains("Pipe connection is not active", messages);
+        testPipeServer.Stop();
+    }
+
+    [Fact]
     public async Task TestSendDataWrapsIOExceptionInConnectionException()
     {
         using TestPipeServer testPipeServer = new();
