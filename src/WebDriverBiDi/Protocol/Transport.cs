@@ -810,7 +810,16 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             // Created before the disconnect, after which a new session may have reset the termination reason.
             Exception terminationException = this.CreateTerminationException(terminationExceptions);
-            await this.DisconnectAsync(false).ConfigureAwait(false);
+            try
+            {
+                await this.DisconnectAsync(false).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // The caller needs to know why the session ended more than how ending it went.
+                await this.LogAsync($"Unexpected exception ending a terminated session: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+            }
+
             throw terminationException;
         }
 
@@ -1874,49 +1883,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         await this.PendingCommands.CloseAsync().ConfigureAwait(false);
         try
         {
-            await this.Connection.StopAsync(cancellationToken).ConfigureAwait(false);
-
-            // Canceling completes this task as the timeout does, so it ends both waits below.
-            using CancellationTokenSource timeoutCancelTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            Task timeoutTask = TimeoutUtilities.DelayAsync(this.TimeProvider, this.ShutdownTimeout, timeoutCancelTokenSource.Token);
-            bool isWaitAbandoned = false;
-
-            // Cancel every pending command that nothing received can still complete. An event handler may be waiting for
-            // one, and would hold up the messages queued behind its own until the wait below timed out.
-            this.PendingCommands.ClearExcept(this.session.GetUnprocessedReplyCommandIds());
-
-            // Mark the incoming message queue as closed for writing, indicating
-            // no further messages will be written to the queue. Existing messages
-            // currently in the queue, however should still be processed. Then,
-            // wait for the incoming message queue to consume the remaining messages
-            // already in the queue. Note that having all items consumed from the
-            // queue does not imply that processing of all items has completed; that
-            // must be awaited separately. Closing the queue tolerates a queue already
-            // closed by a remote disconnect or connection error that raced with this call.
-            this.session.CloseMessageQueue();
-            Task messageQueueReaderCompleteTask = await Task.WhenAny(this.session.QueueReadCompletionTask, timeoutTask).ConfigureAwait(false);
-            if (messageQueueReaderCompleteTask != this.session.QueueReadCompletionTask)
+            try
             {
-                isWaitAbandoned = true;
-                await this.LogAbandonedWaitAsync(timeoutTask, "Timed out waiting for the message queue to empty during shutdown").ConfigureAwait(false);
+                await this.Connection.StopAsync(cancellationToken).ConfigureAwait(false);
             }
-
-            // Then wait for the last message taken from the queue to be processed.
-            Task messageQueueProcessingTask = this.session.MessageQueueProcessingTask;
-            Task messageProcessingShutdownCompletedTask = await Task.WhenAny(messageQueueProcessingTask, timeoutTask).ConfigureAwait(false);
-            if (messageProcessingShutdownCompletedTask != messageQueueProcessingTask)
+            finally
             {
-                isWaitAbandoned = true;
-                await this.LogAbandonedWaitAsync(timeoutTask, "Timed out waiting for message processing to complete during shutdown").ConfigureAwait(false);
+                // The messages already received are processed even if the connection could not be stopped cleanly.
+                await this.FinishMessageProcessingAsync(cancellationToken).ConfigureAwait(false);
             }
-
-            if (!isWaitAbandoned)
-            {
-                timeoutCancelTokenSource.Cancel();
-            }
-
-            this.session.RaiseMessageStatisticsEvent(this.ConnectionId);
-            await this.LogAsync("Transport disconnected", WebDriverBiDiLogLevel.Info).ConfigureAwait(false);
 
             // The collected errors are left unclaimed, so a later disconnect can still throw them.
             cancellationToken.ThrowIfCancellationRequested();
@@ -1941,6 +1916,52 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             WebDriverBiDiEventSource.RaiseEvent.ConnectionClosed(this.ConnectionId, this.ActiveSessionId);
             WebDriverBiDiEventSource.RaiseEvent.TransportStopped(this.ConnectionId, this.ActiveSessionId, this.TerminationReason);
         }
+    }
+
+    // Ends the session's incoming messages and pending commands, and waits for its reader to finish.
+    private async Task FinishMessageProcessingAsync(CancellationToken cancellationToken)
+    {
+        // Canceling completes this task as the timeout does, so it ends both waits below.
+        using CancellationTokenSource timeoutCancelTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task timeoutTask = TimeoutUtilities.DelayAsync(this.TimeProvider, this.ShutdownTimeout, timeoutCancelTokenSource.Token);
+        bool isWaitAbandoned = false;
+
+        // Cancel every pending command that nothing received can still complete. An event handler may be waiting for
+        // one, and would hold up the messages queued behind its own until the wait below timed out.
+        this.PendingCommands.ClearExcept(this.session.GetUnprocessedReplyCommandIds());
+
+        // Mark the incoming message queue as closed for writing, indicating
+        // no further messages will be written to the queue. Existing messages
+        // currently in the queue, however should still be processed. Then,
+        // wait for the incoming message queue to consume the remaining messages
+        // already in the queue. Note that having all items consumed from the
+        // queue does not imply that processing of all items has completed; that
+        // must be awaited separately. Closing the queue tolerates a queue already
+        // closed by a remote disconnect or connection error that raced with this call.
+        this.session.CloseMessageQueue();
+        Task messageQueueReaderCompleteTask = await Task.WhenAny(this.session.QueueReadCompletionTask, timeoutTask).ConfigureAwait(false);
+        if (messageQueueReaderCompleteTask != this.session.QueueReadCompletionTask)
+        {
+            isWaitAbandoned = true;
+            await this.LogAbandonedWaitAsync(timeoutTask, "Timed out waiting for the message queue to empty during shutdown").ConfigureAwait(false);
+        }
+
+        // Then wait for the last message taken from the queue to be processed.
+        Task messageQueueProcessingTask = this.session.MessageQueueProcessingTask;
+        Task messageProcessingShutdownCompletedTask = await Task.WhenAny(messageQueueProcessingTask, timeoutTask).ConfigureAwait(false);
+        if (messageProcessingShutdownCompletedTask != messageQueueProcessingTask)
+        {
+            isWaitAbandoned = true;
+            await this.LogAbandonedWaitAsync(timeoutTask, "Timed out waiting for message processing to complete during shutdown").ConfigureAwait(false);
+        }
+
+        if (!isWaitAbandoned)
+        {
+            timeoutCancelTokenSource.Cancel();
+        }
+
+        this.session.RaiseMessageStatisticsEvent(this.ConnectionId);
+        await this.LogAsync("Transport disconnected", WebDriverBiDiLogLevel.Info).ConfigureAwait(false);
     }
 
     // A wait the caller canceled did not time out, so it is not reported as if it had.
@@ -2158,7 +2179,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
             if (isDisconnectRequested)
             {
-                await this.Connection.StopAsync(CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    await this.Connection.StopAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    await this.LogAsync($"Unexpected exception stopping a connection whose transport was disconnected while connecting: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+                }
+
                 _ = this.session.DrainMessageQueue();
                 throw new OperationCanceledException(disconnectRequestedToken);
             }
