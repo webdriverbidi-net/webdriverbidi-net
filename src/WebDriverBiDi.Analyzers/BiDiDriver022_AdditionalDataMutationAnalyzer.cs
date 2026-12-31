@@ -313,7 +313,8 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
     /// <param name="coveredTypes">The types that the library's context and the project's own give metadata for.</param>
     /// <returns><see langword="true"/> unless the value is null or its compile-time type is a covered one.</returns>
     /// <remarks>
-    /// A value typed <see cref="object"/> may hold anything at run time, so it is still reported.
+    /// A value typed <see cref="object"/> may hold anything at run time, so it is still reported, unless the expression
+    /// shows what it holds: each value a conditional or <c>switch</c> expression chooses from, or the operand of a cast.
     /// </remarks>
     private static bool NeedsRegistration(SyntaxNodeAnalysisContext context, ExpressionSyntax? value, Lazy<HashSet<ITypeSymbol>> coveredTypes)
     {
@@ -328,12 +329,25 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
             return false;
         }
 
+        // An expression that has no type of its own takes that of the dictionary's values.
         ITypeSymbol? type = context.SemanticModel.GetTypeInfo(value).Type;
+        if (type is null or { SpecialType: SpecialType.System_Object })
+        {
+            ExpressionSyntax written = AnalyzerSymbolHelpers.Unwrap(value);
+            return written switch
+            {
+                ConditionalExpressionSyntax conditional => NeedsRegistration(context, conditional.WhenTrue, coveredTypes) || NeedsRegistration(context, conditional.WhenFalse, coveredTypes),
+                SwitchExpressionSyntax switchExpression => switchExpression.Arms.Any(arm => NeedsRegistration(context, arm.Expression, coveredTypes)),
+                ThrowExpressionSyntax => false,
+                _ => written == value || NeedsRegistration(context, written, coveredTypes),
+            };
+        }
+
         if (type is INamedTypeSymbol nullable && nullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
         {
             type = nullable.TypeArguments[0];
         }
 
-        return type is null || type.SpecialType == SpecialType.System_Object || !coveredTypes.Value.Contains(type);
+        return !coveredTypes.Value.Contains(type);
     }
 }

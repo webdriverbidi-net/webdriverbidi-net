@@ -1536,4 +1536,33 @@ public class BiDiDriver022AnalyzerTests
 
         await test.RunAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>
+    /// Tests that a value typed object, or by its target, is judged by what the expression shows it to hold.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <param name="isReported">Whether the write is reported.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("flag ? 1 : \"a\"", false)]
+    [InlineData("flag ? (object)1 : \"a\"", false)]
+    [InlineData("(flag ? 1 : null)", false)]
+    [InlineData("flag switch { true => 1, false => \"a\" }", false)]
+    [InlineData("flag switch { true => (object)1, _ => throw new InvalidOperationException() }", false)]
+    [InlineData("flag ? 1 : flag ? \"a\" : 2.5", false)]
+    [InlineData("(object)1", false)]
+    [InlineData("flag ? new Unregistered() : \"a\"", true)]
+    [InlineData("flag ? \"a\" : new Unregistered()", true)]
+    [InlineData("flag switch { true => 1, false => new Unregistered() }", true)]
+    [InlineData("(object)new Unregistered()", true)]
+    [InlineData("flag ? held : 1", true)]
+    public async Task ValueWhoseExpressionShowsItsType_IsJudgedByIt(string value, bool isReported)
+    {
+        string write = $"parameters.AdditionalData[\"key\"] = {value}";
+        string testCode = CreateSource($"bool flag = parameters.AdditionalData.Count > 0; object held = parameters; {(isReported ? "{|#0:" + write + "|}" : write)};");
+
+        await VerifyAsync(testCode, isReported
+            ? [new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("GetTreeCommandParameters", "AdditionalData")]
+            : []);
+    }
 }
