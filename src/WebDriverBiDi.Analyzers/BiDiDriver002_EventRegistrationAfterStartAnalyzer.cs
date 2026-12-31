@@ -96,6 +96,6 @@ public class BiDiDriver002_EventRegistrationAfterStartAnalyzer : DiagnosticAnaly
 
         // A non-constant event name (for example a variable) cannot be resolved at compile time, so
         // fall back to the argument's source text.
-        return firstArgument.ToString();
+        return AnalyzerSymbolHelpers.ToSingleLine(firstArgument);
     }
 }

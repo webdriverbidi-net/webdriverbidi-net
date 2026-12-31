@@ -1513,4 +1513,34 @@ public class BiDiDriver002AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver002_EventRegistrationAfterStartAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that an event name written over several lines is named on one line in the message.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task RegisterEvent_WithEventNameOverTwoLines_IsNamedOnOneLine()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(string url, string prefix)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    await driver.StartAsync(url);
+                    {|#0:driver.RegisterEvent<string>(
+                        prefix
+                            + ".event",
+                        async (e) => { })|};
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver002_EventRegistrationAfterStartAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver002_EventRegistrationAfterStartAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error).WithLocation(0).WithArguments("prefix + \".event\""));
+    }
 }

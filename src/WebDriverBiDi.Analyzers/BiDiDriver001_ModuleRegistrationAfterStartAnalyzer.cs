@@ -6,7 +6,6 @@
 namespace WebDriverBiDi.Analyzers;
 
 using System.Collections.Immutable;
-using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -74,9 +73,8 @@ public class BiDiDriver001_ModuleRegistrationAfterStartAnalyzer : DiagnosticAnal
 
             // Name the module in the message. RegisterModule(Module) always has its one argument
             // when it binds, but the call is reported from source that may still be being typed.
-            // The argument's text is collapsed to one line, as a message prints it.
             string moduleName = invocation.ArgumentList.Arguments.Count > 0
-                ? Regex.Replace(invocation.ArgumentList.Arguments[0].Expression.ToString(), @"\s+", " ")
+                ? AnalyzerSymbolHelpers.ToSingleLine(invocation.ArgumentList.Arguments[0].Expression)
                 : "module";
             context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), moduleName));
         });
