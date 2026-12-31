@@ -202,6 +202,37 @@ public class BiDiDriver026CodeFixProviderTests
     /// the command's result type.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    /// <summary>
+    /// Tests that both fixes are offered for a method written in parentheses.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CodeFix_ChangesTypeArgumentOfParenthesizedMethod()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public record WrongResult : CommandResult
+            {
+            }
+
+            public class TestDriver : BiDiDriver
+            {
+                public async Task TestMethod()
+                {
+                    await (this.ExecuteCommandAsync<WrongResult>)(new StatusCommandParameters());
+                }
+            }
+            """;
+
+        AnalyzerTestHelpers.CodeActionsResult result = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer, BiDiDriver026_ExecuteCommandResultTypeMismatchCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+        Assert.Equal(2, result.Actions.Count);
+        Assert.Equal(testCode.Replace("<WrongResult>", "<StatusCommandResult>"), await AnalyzerTestHelpers.ApplyCodeActionAsync(result.Actions[0], result.Document));
+        Assert.Equal(testCode.Replace("<WrongResult>", string.Empty), await AnalyzerTestHelpers.ApplyCodeActionAsync(result.Actions[1], result.Document));
+    }
+
     [Fact]
     public async Task CodeFix_NotOfferedWhenTheResultIsUsedAsTheMismatchedType()
     {

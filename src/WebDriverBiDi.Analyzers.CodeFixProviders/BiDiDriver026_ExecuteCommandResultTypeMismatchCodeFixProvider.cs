@@ -39,16 +39,9 @@ public class BiDiDriver026_ExecuteCommandResultTypeMismatchCodeFixProvider : Cod
         Diagnostic diagnostic = context.Diagnostics.First();
         Microsoft.CodeAnalysis.Text.TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
 
-        // The diagnostic is reported on the type argument, which the analyzer guarantees is inside a
-        // GenericNameSyntax member name of an invocation (ExecuteCommandAsync<T>(...)).
-        InvocationExpressionSyntax invocation = root!.FindToken(diagnosticSpan.Start).Parent!
-            .AncestorsAndSelf().OfType<InvocationExpressionSyntax>().First();
-        GenericNameSyntax genericName = (GenericNameSyntax)(invocation.Expression switch
-        {
-            MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
-            MemberBindingExpressionSyntax memberBinding => memberBinding.Name,
-            _ => invocation.Expression,
-        });
+        // The diagnostic is reported on the type argument of the called method's name.
+        GenericNameSyntax genericName = (GenericNameSyntax)root!.FindToken(diagnosticSpan.Start).Parent!
+            .AncestorsAndSelf().OfType<TypeArgumentListSyntax>().First().Parent!;
 
         // The analyzer records the correct result type (already minimally qualified for this position).
         string resultTypeName = diagnostic.Properties["ResultType"]!;

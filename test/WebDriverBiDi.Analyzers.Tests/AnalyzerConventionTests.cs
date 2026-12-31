@@ -13,6 +13,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeActions;
+using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Testing;
@@ -313,6 +315,80 @@ public class AnalyzerConventionTests
                 }
             }
             """),
+        new("library names written with a namespace that does not hold them", """
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+
+            [JsonSerializable(typeof(WebDriverBiDi.NotAType))]
+            partial class TestContext : JsonSerializerContext
+            {
+            }
+
+            class C
+            {
+                async Task M(string url)
+                {
+                    WebDriverBiDi.Transport transport = new WebDriverBiDi.Transport();
+                    await transport.DisposeAsync();
+                    WebDriverBiDi.BiDiDriver driver = new WebDriverBiDi.BiDiDrive();
+                    WebDriverBiDi.EventObserver observer = driver.Log.OnEntryAdded.AddObserver(e => { });
+                    observer.StartCapturingTasks();
+                    await driver.StartAsync(url);
+                    driver.RegisterEvent<string>("custom.event", e => Task.CompletedTask);
+                    driver.RegisterModule(new WebDriverBiDi.CustomModule(driver));
+                    await driver.DisposeAsync();
+                }
+            }
+
+            // With the namespace in a second assembly, as with an extension package, the unresolved names are in none.
+            namespace WebDriverBiDi.Custom
+            {
+                class Declared
+                {
+                }
+            }
+            """),
+        new("await using declaration typed above a statement", """
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            class C
+            {
+                async Task M(string url)
+                {
+                    await using BiDiDriver
+                    Console.WriteLine(url);
+                }
+            }
+            """),
+        new("await using declaration typed above an awaited statement", """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            class C
+            {
+                async Task M(string url)
+                {
+                    await using BiDiDriver
+                    await Task.Yield();
+                }
+            }
+            """),
+        new("type argument on a parenthesized method", """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.BrowsingContext;
+            using WebDriverBiDi.Session;
+
+            class C : BiDiDriver
+            {
+                async Task M()
+                {
+                    await (this.ExecuteCommandAsync<GetTreeCommandResult>)(new StatusCommandParameters());
+                }
+            }
+            """),
     ];
 
     /// <summary>
@@ -445,6 +521,59 @@ public class AnalyzerConventionTests
         // A corpus that failed to reference the library would bind none of the types the analyzers key
         // on, report nothing, and pass this test having exercised nothing at all.
         Assert.True(totalDiagnostics > 0, "The corpus produced no analyzer diagnostics at all, so it is not exercising the analyzers.");
+    }
+
+    /// <summary>
+    /// Runs every code fix over what the analyzers report on the corpus, and asserts that none of them throws, either
+    /// when the editor asks for its fixes or when one of them is applied.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task NoCodeFixThrowsOnErroneousOrUnusualCode()
+    {
+        ImmutableArray<DiagnosticAnalyzer> analyzers = CreateAllAnalyzers();
+        ImmutableArray<MetadataReference> references = await GetCorpusReferencesAsync();
+        List<CodeFixProvider> providers = [.. typeof(BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider).Assembly
+            .GetTypes()
+            .Where(type => !type.IsAbstract && typeof(CodeFixProvider).IsAssignableFrom(type))
+            .Select(type => (CodeFixProvider)Activator.CreateInstance(type)!)];
+
+        List<string> failures = [];
+        int appliedActions = 0;
+        foreach ((string name, string source) in AnalyzerCorpus)
+        {
+            using AdhocWorkspace workspace = new();
+            Document document = workspace.AddProject("AnalyzerCorpus", LanguageNames.CSharp)
+                .WithCompilationOptions(new CSharpCompilationOptions(OutputKind.ConsoleApplication, nullableContextOptions: NullableContextOptions.Enable))
+                .WithParseOptions(new CSharpParseOptions(LanguageVersion.Latest))
+                .AddMetadataReferences(references)
+                .AddDocument("Test0.cs", source);
+            Compilation compilation = (await document.Project.GetCompilationAsync(TestContext.Current.CancellationToken))!;
+            ImmutableArray<Diagnostic> diagnostics = await compilation.WithAnalyzers(analyzers).GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+            foreach (Diagnostic diagnostic in diagnostics)
+            {
+                foreach (CodeFixProvider provider in providers.Where(provider => provider.FixableDiagnosticIds.Contains(diagnostic.Id)))
+                {
+                    try
+                    {
+                        List<CodeAction> actions = [];
+                        await provider.RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (action, _) => actions.Add(action), TestContext.Current.CancellationToken));
+                        foreach (CodeAction action in actions)
+                        {
+                            await action.GetOperationsAsync(TestContext.Current.CancellationToken);
+                            appliedActions++;
+                        }
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        failures.Add($"[{name}] {provider.GetType().Name} threw {exception.GetType().Name}: {exception.Message}");
+                    }
+                }
+            }
+        }
+
+        Assert.True(failures.Count == 0, $"A code fix threw:{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
+        Assert.True(appliedActions > 0, "The corpus produced no code fix at all, so it is not exercising the fixes.");
     }
 
     /// <summary>

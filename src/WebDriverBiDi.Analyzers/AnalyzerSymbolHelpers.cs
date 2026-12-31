@@ -1219,12 +1219,13 @@ internal static class AnalyzerSymbolHelpers
     /// <param name="assembly">The assembly.</param>
     /// <returns><see langword="true"/> if the assembly is the library's; otherwise <see langword="false"/>.</returns>
     /// <remarks>
-    /// A consumer's own types in a namespace under <c>WebDriverBiDi</c> are not the library's.
+    /// A consumer's own types in a namespace under <c>WebDriverBiDi</c> are not the library's. A name that does not
+    /// resolve is in the namespace it is written with, but in no assembly.
     /// </remarks>
-    private static bool IsLibraryAssembly(IAssemblySymbol assembly)
+    private static bool IsLibraryAssembly(IAssemblySymbol? assembly)
     {
-        return LibraryAssemblyNames.Contains(assembly.Name)
-            || assembly.GetTypeByMetadataName("WebDriverBiDi.BiDiDriver") is not null;
+        return assembly is not null
+            && (LibraryAssemblyNames.Contains(assembly.Name) || assembly.GetTypeByMetadataName("WebDriverBiDi.BiDiDriver") is not null);
     }
 
     /// <summary>
