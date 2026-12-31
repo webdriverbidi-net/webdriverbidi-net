@@ -51,12 +51,16 @@ them with an `unknown command` error, which surfaces as a `WebDriverBiDiCommandE
 `ErrorCode.UnknownCommand`:
 
 - `setForcedColorsModeThemeOverride`
-- `setMediaFeaturesOverride`
 - `setScriptingEnabled`
 - `setScrollbarTypeOverride`
 - `setTextLayoutModeOverride`
 - `setTouchOverride`
 - `setViewportMetaOverride`
+
+Both browsers support `setMediaFeaturesOverride` for some features only, and reject the others with
+`ErrorCode.UnsupportedOperation`. Chrome accepts `color-gamut`, `forced-colors`, `prefers-color-scheme`,
+`prefers-contrast`, `prefers-reduced-data`, `prefers-reduced-motion` and `prefers-reduced-transparency`. Firefox
+accepts only `prefers-color-scheme`.
 
 Firefox also rejects the [error form of the geolocation override](#simulate-a-position-error).
 

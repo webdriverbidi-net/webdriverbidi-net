@@ -234,9 +234,23 @@ public static class WebExtensionModuleSamples
         // A page cannot call extension APIs such as chrome.permissions, so test a permission
         // through an effect the extension makes visible to the page. This extension's content
         // script sets an attribute on the root element once it has read from extension storage.
+        // It may do so after the page has loaded, so wait for the attribute, for up to 5 seconds.
+        string waitForAttributeScript = """
+            new Promise((resolve) => {
+              const root = document.documentElement;
+              const name = 'data-extension-storage-read';
+              if (root.hasAttribute(name)) {
+                resolve(true);
+                return;
+              }
+
+              new MutationObserver(() => resolve(true)).observe(root, { attributeFilter: [name] });
+              setTimeout(() => resolve(false), 5000);
+            })
+            """;
         EvaluateResult evalResult = await driver.Script.EvaluateAsync(
             new EvaluateCommandParameters(
-                "document.documentElement.hasAttribute('data-extension-storage-read')",
+                waitForAttributeScript,
                 new ContextTarget(contextId),
                 true));
 

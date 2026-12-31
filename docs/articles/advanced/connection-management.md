@@ -169,7 +169,7 @@ anywhere sets it everywhere:
 | `Warn` and above | Shutdown timeouts, disposal problems, connection errors |
 | `Info` (default) | Connection and transport lifecycle |
 | `Debug` | A message per command sent, answered, or discarded as a late response, and one per event received, which dominates the volume on a subscribed session |
-| `Trace` | Every message exchanged with the remote end (`SEND >>>` / `RECV <<<`) |
+| `Trace` | Every message received from the remote end (`RECV <<<`), and every message about to be sent to it (`SEND >>>`). The latter is logged before the send, so it appears even if the send then fails or is canceled |
 | `Off` | Nothing at all, including `Fatal` |
 
 `Debug` and `Trace` are excluded by default because they are the voluminous ones, and because a `Trace`

@@ -48,6 +48,9 @@ public class SubscribeCommandParameters : CommandParameters<SubscribeCommandResu
     /// Gets the list of browsing context IDs for which to subscribe to the specified events.
     /// </summary>
     /// <remarks>
+    /// A subscription covers a whole top-level browsing context. The ID of a frame subscribes to the events of its
+    /// top-level browsing context, those of every other frame in it included.
+    /// <para/>
     /// The two scopes are mutually exclusive: a command that names both browsing contexts and user contexts is
     /// rejected by the remote end with an <c>invalid argument</c> error. Scope the command one way or the other.
     /// </remarks>

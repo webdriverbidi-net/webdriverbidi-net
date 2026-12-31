@@ -144,7 +144,7 @@ public sealed class WebDriverBiDiEventSource : EventSource
     /// Logs when a connection error occurs.
     /// </summary>
     /// <param name="connectionId">The unique identifier for the connection the event belongs to.</param>
-    /// <param name="sessionId">The unique identifier for the session the event belongs to, or an empty string when no session is in progress.</param>
+    /// <param name="sessionId">The unique identifier for the session the event belongs to, or an empty string when the connection itself reports that its receive loop failed.</param>
     /// <param name="errorMessage">The error message.</param>
     [Event(5, Level = EventLevel.Error, Message = "[{0}/{1}] Connection error: {2}")]
     public void ConnectionError(string connectionId, string sessionId, string errorMessage)

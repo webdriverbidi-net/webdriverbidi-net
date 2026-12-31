@@ -367,6 +367,16 @@ public static class FormSubmissionSamples
                 {
                     Console.WriteLine($"Found submit button: {buttonElement.SharedId}");
 
+                    // The pointer can reach only what is in view, and the button may be below the visible area
+                    await driver.Script.CallFunctionAsync(
+                        new CallFunctionCommandParameters(
+                            "(button) => button.scrollIntoView({ block: 'center', behavior: 'instant' })",
+                            false,
+                            new ContextTarget(contextId))
+                        {
+                            Arguments = { buttonElement.ToSharedReference() },
+                        });
+
                     // Capture the load event the submission causes
                     navObserver.StartCapturingTasks();
 
