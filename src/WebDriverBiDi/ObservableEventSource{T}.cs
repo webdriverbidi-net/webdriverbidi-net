@@ -60,5 +60,6 @@ public sealed class ObservableEventSource<T>
     }
 
     /// <inheritdoc cref="ObservableEvent{T}.NotifyObserversAsync(T)"/>
+    /// <returns>The task object representing the asynchronous operation.</returns>
     public Task NotifyObserversAsync(T notifyData) => this.Event.NotifyObserversAsync(notifyData);
 }

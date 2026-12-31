@@ -241,7 +241,7 @@ public sealed class ObservableEvent<T>
     /// observers from being notified.
     /// </summary>
     /// <param name="notifyData">The data of the event.</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <returns>A task whose result is <see langword="true"/> if there was an observer to notify; otherwise, <see langword="false"/>.</returns>
     /// <exception cref="AggregateException">
     /// Thrown, when no observer-error reporter is installed, if multiple observer handlers throw an exception.
     /// </exception>
@@ -253,7 +253,7 @@ public sealed class ObservableEvent<T>
     /// <see cref="AggregateException"/> containing all caught exceptions is thrown after all observers have been
     /// notified. A failure of an asynchronously-run observer never propagates to the caller.
     /// </remarks>
-    internal async Task NotifyObserversAsync(T notifyData)
+    internal async Task<bool> NotifyObserversAsync(T notifyData)
     {
         // Read the observers without taking the lock. The array is replaced wholesale when the set
         // changes and never written in place, so the one read here is a stable snapshot for the whole
@@ -265,7 +265,7 @@ public sealed class ObservableEvent<T>
         // to notify, so we can return early.
         if (observersToNotify.Length == 0)
         {
-            return;
+            return false;
         }
 
         // Performance optimization: if there is one and only one observer, we
@@ -274,7 +274,7 @@ public sealed class ObservableEvent<T>
         if (observersToNotify.Length == 1)
         {
             await observersToNotify[0].NotifyAsync(notifyData).ConfigureAwait(false);
-            return;
+            return true;
         }
 
         List<Exception>? exceptions = null;
@@ -312,6 +312,8 @@ public sealed class ObservableEvent<T>
 
             throw new AggregateException("One or more observer handlers threw an exception.", exceptions);
         }
+
+        return true;
     }
 
     /// <summary>
