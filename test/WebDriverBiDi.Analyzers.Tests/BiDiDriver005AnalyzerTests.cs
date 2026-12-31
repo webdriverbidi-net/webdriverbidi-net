@@ -4513,6 +4513,7 @@ public class BiDiDriver005AnalyzerTests
     [InlineData("BiDiDriver driver = new LaterDriver(); driver.Log.OnEntryAdded.AddObserver(e => { });")]
     [InlineData("new LaterDriver().Log.OnEntryAdded.AddObserver(e => { });")]
     [InlineData("SubscribingDriver driver = new(); driver.Log.OnEntryAdded.AddObserver(e => { });")]
+    [InlineData("GenericSubscribingDriver driver = new(); driver.Log.OnEntryAdded.AddObserver(e => { });")]
     [InlineData("ModuleDriver driver = new(); driver.Log.OnEntryAdded.AddObserver(e => { });")]
     [InlineData("BiDiDriver driver = new(); driver.RegisterModule(new SubscribingModule(driver)); driver.Log.OnEntryAdded.AddObserver(e => { });")]
     [InlineData("BiDiDriver driver = new(); SubscribingModule module = new(driver!); driver.Log.OnEntryAdded.AddObserver(e => { });")]
@@ -4659,6 +4660,11 @@ public class BiDiDriver005AnalyzerTests
                 public Task ObserveLogAsync() => this.Session.SubscribeAsync(new SubscribeCommandParameters("log.entryAdded"));
             }
 
+            public class GenericSubscribingDriver : BiDiDriver
+            {
+                public Task ObserveLogAsync() => Preparation.SubscribeToAsync<string>(this);
+            }
+
             public class ModuleDriver : BiDiDriver
             {
                 public ModuleDriver()
@@ -4701,6 +4707,8 @@ public class BiDiDriver005AnalyzerTests
 
             public static class Preparation
             {
+                public static Task SubscribeToAsync<T>(BiDiDriver driver) => PrepareAsync(driver);
+
                 public static Task PrepareAsync(BiDiDriver driver) => driver.Session.SubscribeAsync(new SubscribeCommandParameters("log.entryAdded"));
             }
             """;

@@ -4796,6 +4796,7 @@ public class BiDiDriver009AnalyzerTests
     [InlineData("this.StartAsync(url).GetAwaiter().GetResult();")]
     [InlineData("StartAsync(url).GetAwaiter().GetResult();")]
     [InlineData("this.Prepare(url);")]
+    [InlineData("this.PrepareFor<int>(url);")]
     public async Task CommandOnDriverThatStartsItself_NoDiagnostic(string statement)
     {
         string testCode = $$"""
@@ -4810,6 +4811,8 @@ public class BiDiDriver009AnalyzerTests
                 {
                     {{statement}}
                 }
+
+                private void PrepareFor<T>(string url) => this.StartAsync(url).GetAwaiter().GetResult();
 
                 private void Prepare(string url, int attempt = 0)
                 {
