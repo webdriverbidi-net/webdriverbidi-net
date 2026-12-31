@@ -340,7 +340,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
     {
         foreach (AssignmentExpressionSyntax assignment in AnalyzerSymbolHelpers.GetBodyDescendantNodes(node).OfType<AssignmentExpressionSyntax>())
         {
-            if (!IsErrorBehaviorProperty(assignment.Left))
+            if (!IsErrorBehaviorProperty(AnalyzerSymbolHelpers.Unwrap(assignment.Left)))
             {
                 continue;
             }

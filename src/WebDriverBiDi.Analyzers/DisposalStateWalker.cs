@@ -758,7 +758,7 @@ internal static class DisposalStateWalker
         foreach (ExpressionSyntax resourceExpression in resources)
         {
             ExpressionSyntax resource = AnalyzerSymbolHelpers.Unwrap(AnalyzerSymbolHelpers.UnwrapConfigureAwait(resourceExpression));
-            if ((resource is AssignmentExpressionSyntax assignment ? assignment.Left : resource) is IdentifierNameSyntax resourceIdentifier &&
+            if ((resource is AssignmentExpressionSyntax assignment ? AnalyzerSymbolHelpers.Unwrap(assignment.Left) : resource) is IdentifierNameSyntax resourceIdentifier &&
                 disposedStatus.ContainsKey(resourceIdentifier.Identifier.ValueText) &&
                 !scope.Any(statement => AnalyzerSymbolHelpers.ContainsRebinding(statement, resourceIdentifier.Identifier.ValueText)))
             {
@@ -857,7 +857,7 @@ internal static class DisposalStateWalker
             .Select(node => node switch
             {
                 VariableDeclaratorSyntax declarator when declarator.Identifier.ValueText == variableName => declarator.Initializer?.Value,
-                AssignmentExpressionSyntax { Left: IdentifierNameSyntax target } assignment when target.Identifier.ValueText == variableName => assignment.Right,
+                AssignmentExpressionSyntax assignment when AnalyzerSymbolHelpers.Unwrap(assignment.Left) is IdentifierNameSyntax target && target.Identifier.ValueText == variableName => assignment.Right,
                 _ => null,
             })
             .OfType<BaseObjectCreationExpressionSyntax>();

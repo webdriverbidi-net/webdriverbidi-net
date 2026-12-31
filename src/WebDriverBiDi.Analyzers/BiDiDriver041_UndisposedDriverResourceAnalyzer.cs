@@ -68,7 +68,7 @@ public class BiDiDriver041_UndisposedDriverResourceAnalyzer : DiagnosticAnalyzer
     {
         // A local given its instance after its declaration: BiDiDriver driver; driver = new BiDiDriver(...);
         AssignmentExpressionSyntax assignment = (AssignmentExpressionSyntax)context.Node;
-        if (assignment.Left is IdentifierNameSyntax target
+        if (AnalyzerSymbolHelpers.Unwrap(assignment.Left) is IdentifierNameSyntax target
             && AnalyzerSymbolHelpers.Unwrap(assignment.Right) is BaseObjectCreationExpressionSyntax creation
             && !LocalOwnership.IsUsingResource(assignment)
             && !AnalyzerSymbolHelpers.IsHandedToOtherCode(assignment, argument => IsOwnershipTransfer(argument, context.SemanticModel))

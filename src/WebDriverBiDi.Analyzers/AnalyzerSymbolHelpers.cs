@@ -375,6 +375,34 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Determines whether an expression is the target of an assignment, in parentheses or not.
+    /// </summary>
+    /// <param name="expression">The expression.</param>
+    /// <returns><see langword="true"/> if it is assigned to; otherwise <see langword="false"/>.</returns>
+    internal static bool IsAssignedTo(ExpressionSyntax expression)
+    {
+        SyntaxNode target = PeelExpressionWrappers(expression);
+        return target.Parent is AssignmentExpressionSyntax assignment && assignment.Left == target;
+    }
+
+    /// <summary>
+    /// Gets the variable, declared before a <c>using</c> statement, whose object the statement has disposed by its end:
+    /// <c>using (driver)</c> or <c>using (driver = ...)</c>.
+    /// </summary>
+    /// <param name="usingStatement">The statement.</param>
+    /// <param name="trackedVariables">The state of the variables followed, keyed by name.</param>
+    /// <returns>The name, or <see langword="null"/> if the statement disposes no such variable, or its body gives it another object.</returns>
+    internal static string? GetVariableDisposedByUsing(UsingStatementSyntax usingStatement, Dictionary<string, bool> trackedVariables)
+    {
+        ExpressionSyntax? resource = usingStatement.Expression is null ? null : Unwrap(usingStatement.Expression);
+        return (resource is AssignmentExpressionSyntax assignment ? Unwrap(assignment.Left) : resource) is IdentifierNameSyntax identifier
+            && trackedVariables.ContainsKey(identifier.Identifier.ValueText)
+            && !ContainsRebinding(usingStatement.Statement, identifier.Identifier.ValueText)
+            ? identifier.Identifier.ValueText
+            : null;
+    }
+
+    /// <summary>
     /// Gets the variables an assignment rebinds: its target, or each target of a deconstruction
     /// (<c>(first, second) = (second, first)</c>).
     /// </summary>
@@ -392,9 +420,10 @@ internal static class AnalyzerSymbolHelpers
 
     private static IEnumerable<ExpressionSyntax> GetAssignedTargets(ExpressionSyntax target)
     {
-        return target is TupleExpressionSyntax tuple
+        ExpressionSyntax unwrapped = Unwrap(target);
+        return unwrapped is TupleExpressionSyntax tuple
             ? tuple.Arguments.SelectMany(argument => GetAssignedTargets(argument.Expression))
-            : [target];
+            : [unwrapped];
     }
 
     /// <summary>
@@ -535,7 +564,7 @@ internal static class AnalyzerSymbolHelpers
     /// <param name="semanticModel">The semantic model for the invocation's tree.</param>
     /// <param name="invocation">The invocation.</param>
     /// <param name="method">The method the invocation binds to.</param>
-    /// <returns><see langword="true"/> if the timeout argument is the constant zero or <see cref="TimeSpan.Zero"/>; otherwise <see langword="false"/>.</returns>
+    /// <returns><see langword="true"/> if the timeout argument is written as zero; otherwise <see langword="false"/>.</returns>
     /// <remarks>
     /// The timeout is recognized by its parameter name, <c>millisecondsTimeout</c> or <c>timeout</c>, which is what
     /// every waiting method in the framework calls it. <c>Thread.Sleep</c> also names its parameter
@@ -555,12 +584,33 @@ internal static class AnalyzerSymbolHelpers
                 continue;
             }
 
-            Optional<object?> constantValue = semanticModel.GetConstantValue(argument.Expression);
-            return (constantValue.HasValue && Equals(constantValue.Value, 0))
-                || (semanticModel.GetSymbolInfo(argument.Expression).Symbol is IFieldSymbol field && field.ToDisplayString() == "System.TimeSpan.Zero");
+            return IsZeroTimeout(semanticModel, argument.Expression);
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Determines whether a timeout is written as zero: <c>0</c>, <c>TimeSpan.Zero</c>, <c>default</c>, or a
+    /// <c>TimeSpan</c> made from nothing but zeros (<c>TimeSpan.FromSeconds(0)</c>, <c>new TimeSpan(0)</c>).
+    /// </summary>
+    private static bool IsZeroTimeout(SemanticModel semanticModel, ExpressionSyntax timeout)
+    {
+        ExpressionSyntax value = Unwrap(timeout);
+        return IsZeroConstant(semanticModel, value)
+            || value.IsKind(SyntaxKind.DefaultLiteralExpression)
+            || (semanticModel.GetSymbolInfo(value).Symbol is { ContainingType: { Name: "TimeSpan", ContainingNamespace.Name: "System" } } member && value switch
+            {
+                InvocationExpressionSyntax factory => member.Name.StartsWith("From", StringComparison.Ordinal) && factory.ArgumentList.Arguments.All(argument => IsZeroConstant(semanticModel, argument.Expression)),
+                BaseObjectCreationExpressionSyntax creation => creation.ArgumentList is null || creation.ArgumentList.Arguments.All(argument => IsZeroConstant(semanticModel, argument.Expression)),
+                _ => member.Name == "Zero",
+            })
+            || value is DefaultExpressionSyntax;
+    }
+
+    private static bool IsZeroConstant(SemanticModel semanticModel, ExpressionSyntax expression)
+    {
+        return semanticModel.GetConstantValue(expression).Value is 0 or 0L or 0D;
     }
 
     /// <summary>

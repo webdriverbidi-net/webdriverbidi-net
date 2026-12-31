@@ -775,6 +775,7 @@ public class BiDiDriver041AnalyzerTests
     [Theory]
     [InlineData("BiDiDriver? {|#0:driver|} = new(); await Task.Yield(); switch (driver) { case null: break; default: break; }")]
     [InlineData("BiDiDriver? driver; {|#0:driver|} = new BiDiDriver(); await Task.Yield();")]
+    [InlineData("BiDiDriver? driver; ({|#0:driver|}) = new BiDiDriver(); await Task.Yield();")]
     [InlineData("BiDiDriver? driver; _ = new CustomModule({|#0:driver|} = new BiDiDriver()); await Task.Yield();")]
     public async Task DriverMerelyInspectedOrGivenToModule_ReportsDiagnostic(string statement)
     {

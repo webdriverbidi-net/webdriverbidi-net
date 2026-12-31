@@ -44,6 +44,7 @@ public class BiDiDriver045AnalyzerTests
     [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:linked.AddBefore(linked.First!, \"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "linked", "LinkedList<string>", "AddBefore()")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:list.Reverse()|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "list", "List<string>", "Reverse()")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:sorted.Add(\"x\")|}; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "sorted", "SortedSet<string>", "Add()")]
+    [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { ({|#0:counts[\"k\"]|}) = 1; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "counts", "Dictionary<string, int>", "the indexer")]
     [InlineData("driver.Log.OnEntryAdded.AddObserver(e => { {|#0:counts![\"k\"]|} = 1; }, ObservableEventHandlerOptions.RunHandlerAsynchronously);", "counts", "Dictionary<string, int>", "the indexer")]
     public async Task CapturedCollectionMutatedInDetachedHandler_ReportsWarning(string statements, string collectionName, string collectionType, string operation)
     {

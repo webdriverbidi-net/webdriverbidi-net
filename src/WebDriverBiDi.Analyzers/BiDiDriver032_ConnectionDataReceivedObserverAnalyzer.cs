@@ -299,7 +299,7 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
             ? parent switch
             {
                 EqualsValueClauseSyntax initializer => semanticModel.GetDeclaredSymbol(initializer.Parent!),
-                AssignmentExpressionSyntax { Left: IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } } assignment => semanticModel.GetSymbolInfo(assignment.Left).Symbol,
+                AssignmentExpressionSyntax assignment when AnalyzerSymbolHelpers.Unwrap(assignment.Left) is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } => semanticModel.GetSymbolInfo(assignment.Left).Symbol,
                 _ => null,
             }
             : null;
@@ -335,7 +335,7 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
             : AnalyzerSymbolHelpers.PeelValueWrappers(nestedFunction, out _).Parent switch
             {
                 EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax variable } => variable.Identifier.ValueText,
-                AssignmentExpressionSyntax { Left: IdentifierNameSyntax target } => target.Identifier.ValueText,
+                AssignmentExpressionSyntax assignment when AnalyzerSymbolHelpers.Unwrap(assignment.Left) is IdentifierNameSyntax target => target.Identifier.ValueText,
                 _ => null,
             };
 
@@ -345,7 +345,7 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
             : function.DescendantNodes().OfType<IdentifierNameSyntax>().Any(mention =>
                 mention.Identifier.ValueText == name
                 && isBetween(mention)
-                && !(mention.Parent is AssignmentExpressionSyntax assignment && assignment.Left == mention));
+                && !AnalyzerSymbolHelpers.IsAssignedTo(mention));
     }
 
     /// <summary>

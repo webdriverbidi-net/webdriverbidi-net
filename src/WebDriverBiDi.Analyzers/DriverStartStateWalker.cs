@@ -343,6 +343,7 @@ internal sealed class DriverStartStateWalker
             child is not IfStatementSyntax &&
             child is not SwitchStatementSyntax &&
             child is not TryStatementSyntax &&
+            child is not UsingStatementSyntax &&
             child is not ConditionalExpressionSyntax &&
             child is not SwitchExpressionSyntax &&
             child is not ForStatementSyntax &&
@@ -371,6 +372,19 @@ internal sealed class DriverStartStateWalker
 
                 case DoStatementSyntax doStatement:
                     this.ProcessLoop([], doStatement.Condition, [doStatement.Condition], doStatement.Statement, bodyAlwaysRuns: true, driverStartedStatus);
+                    break;
+
+                case UsingStatementSyntax usingStatement:
+                    foreach (SyntaxNode child in usingStatement.ChildNodes())
+                    {
+                        this.ProcessNode(child, driverStartedStatus);
+                    }
+
+                    if (AnalyzerSymbolHelpers.GetVariableDisposedByUsing(usingStatement, driverStartedStatus) is { } disposedDriverName)
+                    {
+                        driverStartedStatus[disposedDriverName] = false;
+                    }
+
                     break;
 
                 case SwitchStatementSyntax switchStatement:
@@ -462,7 +476,7 @@ internal sealed class DriverStartStateWalker
         // Assigning to a tracked variable replaces the driver it names, and with it the started state
         // the walk has accumulated. Keeping the old state would judge calls on the new driver against
         // the old one's history, which is how an Error-severity rule ends up reporting correct code.
-        if (assignment.Left is not IdentifierNameSyntax identifier ||
+        if (AnalyzerSymbolHelpers.Unwrap(assignment.Left) is not IdentifierNameSyntax identifier ||
             !driverStartedStatus.ContainsKey(identifier.Identifier.ValueText))
         {
             return;
@@ -889,6 +903,7 @@ internal sealed class DriverStartStateWalker
     private static bool MayLeaveNotStarted(SyntaxNode block, string driverName)
     {
         return AnalyzerSymbolHelpers.ContainsCallOnVariable(block, driverName, "StopAsync")
+            || AnalyzerSymbolHelpers.ContainsCallOnVariable(block, driverName, "DisposeAsync")
             || AnalyzerSymbolHelpers.ContainsRebinding(block, driverName);
     }
 
@@ -1010,7 +1025,8 @@ internal sealed class DriverStartStateWalker
         }
 
         // StartAsync puts the driver in the started state; StopAsync returns it to the not-started
-        // state, in which the runtime permits registration and a new start again.
+        // state, in which the runtime permits registration and a new start again. A disposed driver permits neither,
+        // but not because it is started; that is BIDI029's to report.
         //
         // Only a call on the driver itself moves this state. A method of the same name on something
         // the driver exposes is a different lifecycle: a custom module with a command named StartAsync
@@ -1028,7 +1044,7 @@ internal sealed class DriverStartStateWalker
         {
             driverStartedStatus[driverVariableName] = true;
         }
-        else if (method.Name == "StopAsync")
+        else if (method.Name is "StopAsync" or "DisposeAsync")
         {
             driverStartedStatus[driverVariableName] = false;
         }

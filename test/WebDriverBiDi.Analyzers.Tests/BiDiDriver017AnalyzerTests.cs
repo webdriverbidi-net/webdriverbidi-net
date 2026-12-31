@@ -2225,6 +2225,8 @@ public class BiDiDriver017AnalyzerTests
     [InlineData("if (!(parameters.Headers == null && parameters?.Headers is null)) { parameters.Headers.Add(header); }")]
     [InlineData("parameters.Headers.Clear(); parameters.Headers.Add(header);")]
     [InlineData("ArgumentNullException.ThrowIfNull(parameters.Headers); parameters.Headers.Add(header);")]
+    [InlineData("(parameters.Headers) = new List<Header>(); parameters.Headers.Add(header);")]
+    [InlineData("(parameters) = new ContinueRequestCommandParameters(\"id\") { Headers = new List<Header>() }; parameters.Headers.Add(header);")]
     [InlineData("try { parameters.Headers = Create(); } catch (Exception) { } {|#0:parameters.Headers|}.Add(header);")]
     [InlineData("using (new System.IO.MemoryStream()) { parameters.Headers = null; } {|#0:parameters.Headers|}.Add(header);")]
     [InlineData("switch (count) { case 0: parameters.Headers = Create(); break; } {|#0:parameters.Headers|}.Add(header);")]

@@ -183,7 +183,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         SemanticModel semanticModel,
         Dictionary<string, bool> driverStartedStatus)
     {
-        if (assignment.Left is not IdentifierNameSyntax identifier ||
+        if (AnalyzerSymbolHelpers.Unwrap(assignment.Left) is not IdentifierNameSyntax identifier ||
             !driverStartedStatus.ContainsKey(identifier.Identifier.ValueText))
         {
             return;
@@ -228,6 +228,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             child is not IfStatementSyntax &&
             child is not SwitchStatementSyntax &&
             child is not TryStatementSyntax &&
+            child is not UsingStatementSyntax &&
             child is not ForStatementSyntax &&
             child is not CommonForEachStatementSyntax &&
             child is not WhileStatementSyntax &&
@@ -244,6 +245,18 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             else if (descendant is TryStatementSyntax tryStatement)
             {
                 ProcessTryStatement(tryStatement, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
+            }
+            else if (descendant is UsingStatementSyntax usingStatement)
+            {
+                foreach (SyntaxNode child in usingStatement.ChildNodes())
+                {
+                    ProcessNode(child, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
+                }
+
+                if (AnalyzerSymbolHelpers.GetVariableDisposedByUsing(usingStatement, driverStartedStatus) is { } disposedDriverName)
+                {
+                    driverStartedStatus[disposedDriverName] = true;
+                }
             }
             else if (descendant is ForStatementSyntax forStatement)
             {
@@ -454,7 +467,8 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
     private static bool MayStart(SyntaxNode block, string driverName)
     {
-        return AnalyzerSymbolHelpers.ContainsCallOnVariable(block, driverName, "StartAsync");
+        return AnalyzerSymbolHelpers.ContainsCallOnVariable(block, driverName, "StartAsync")
+            || AnalyzerSymbolHelpers.ContainsCallOnVariable(block, driverName, "DisposeAsync");
     }
 
     private static void ProcessConditionalExpression(
@@ -756,8 +770,10 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
         string methodName = methodSymbol.Name;
 
-        // If this is StartAsync, mark the driver as started
-        if (methodName == "StartAsync" && AnalyzerSymbolHelpers.IsCommandExecutorType(methodSymbol.ContainingType))
+        // If this is StartAsync, mark the driver as started. What a disposed driver is given fails for another reason than
+        // want of a start, which BIDI029 reports, so it counts as started here.
+        if ((methodName == "StartAsync" && AnalyzerSymbolHelpers.IsCommandExecutorType(methodSymbol.ContainingType))
+            || (methodName == "DisposeAsync" && AnalyzerSymbolHelpers.GetDirectReceiver(invocation)?.Identifier.ValueText == driverVariableName))
         {
             driverStartedStatus[driverVariableName] = true;
             return;
