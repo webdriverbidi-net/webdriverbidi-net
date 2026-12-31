@@ -3,12 +3,14 @@
 # method coverage drops below the configured thresholds.
 #
 # Usage:
-#   check-lcov-thresholds.sh [--min-line N] [--min-branch N] [--min-method N] <lcov-file>...
+#   check-lcov-thresholds.sh [--min-line N] [--min-branch N] [--min-method N] [--require-source TEXT]... <lcov-file>...
 #
 # Defaults:
 #   --min-line   100   (line coverage percentage; integer or decimal)
 #   --min-branch 100
 #   --min-method 100
+#
+# --require-source fails the check unless a covered source file's path contains TEXT.
 #
 # Exit codes:
 #   0 — all thresholds met
@@ -20,6 +22,7 @@ set -euo pipefail
 MIN_LINE=100
 MIN_BRANCH=100
 MIN_METHOD=100
+REQUIRED_SOURCES=()
 FILES=()
 
 # A threshold flag without a number after it is a configuration error, not a threshold of zero.
@@ -35,8 +38,16 @@ while [ $# -gt 0 ]; do
     --min-line)   require_number "$@"; MIN_LINE="$2";   shift 2 ;;
     --min-branch) require_number "$@"; MIN_BRANCH="$2"; shift 2 ;;
     --min-method) require_number "$@"; MIN_METHOD="$2"; shift 2 ;;
+    --require-source)
+      if [ -z "${2:-}" ]; then
+        echo "❌ ERROR: $1 requires a text." >&2
+        exit 2
+      fi
+      REQUIRED_SOURCES+=("$2")
+      shift 2
+      ;;
     -h|--help)
-      sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     --*)
@@ -52,7 +63,7 @@ done
 
 if [ ${#FILES[@]} -eq 0 ]; then
   echo "❌ ERROR: No LCOV input files supplied." >&2
-  echo "Usage: $0 [--min-line N] [--min-branch N] [--min-method N] <lcov-file>..." >&2
+  echo "Usage: $0 [--min-line N] [--min-branch N] [--min-method N] [--require-source TEXT]... <lcov-file>..." >&2
   exit 2
 fi
 
@@ -111,6 +122,14 @@ if [ "$LF" -eq 0 ]; then
   echo "   this. Nothing was measured, so no threshold can be met."
   exit 2
 fi
+
+# A report that should cover several assemblies meets every threshold when one of them is missing from it.
+for required in ${REQUIRED_SOURCES[@]+"${REQUIRED_SOURCES[@]}"}; do
+  if ! cat "${FILES[@]}" | tr '\\' '/' | grep '^SF:' | grep -F -- "$required" > /dev/null; then
+    echo "❌ ERROR: the coverage report has no source file whose path contains $required"
+    exit 2
+  fi
+done
 
 # Compare exact coverage (hit/found) to a threshold. found==0 is ignored (nothing
 # to gate). The comparison uses the unrounded ratio, not the 2-decimal display

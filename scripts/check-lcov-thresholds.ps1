@@ -3,12 +3,14 @@
 # method coverage drops below the configured thresholds.
 #
 # Usage:
-#   check-lcov-thresholds.ps1 [-MinLine N] [-MinBranch N] [-MinMethod N] [-Help] <lcov-file>...
+#   check-lcov-thresholds.ps1 [-MinLine N] [-MinBranch N] [-MinMethod N] [-RequireSource TEXT,...] [-Help] <lcov-file>...
 #
 # Defaults:
 #   -MinLine   100   (line coverage percentage; integer or decimal)
 #   -MinBranch 100
 #   -MinMethod 100
+#
+# -RequireSource fails the check unless a covered source file's path contains each TEXT.
 #
 # Exit codes:
 #   0 — all thresholds met
@@ -21,6 +23,7 @@ param(
     [double] $MinLine   = 100,
     [double] $MinBranch = 100,
     [double] $MinMethod = 100,
+    [string[]] $RequireSource = @(),
     [switch] $Help,
     [Parameter(ValueFromRemainingArguments)]
     [string[]] $Files = @()
@@ -32,7 +35,7 @@ $ErrorActionPreference = 'Stop'
 # check-lcov-thresholds.sh.
 if ($Help) {
     Get-Content -LiteralPath $PSCommandPath |
-        Select-Object -Skip 1 -First 15 |
+        Select-Object -Skip 1 -First 17 |
         ForEach-Object { $_ -replace '^# ?', '' } |
         Write-Host
     exit 0
@@ -65,7 +68,7 @@ $Files = $expanded
 
 if ($Files.Count -eq 0) {
     Write-Host 'ERROR: No LCOV input files supplied.' -ForegroundColor Red
-    Write-Host 'Usage: check-lcov-thresholds.ps1 [-MinLine N] [-MinBranch N] [-MinMethod N] <lcov-file>...' -ForegroundColor Red
+    Write-Host 'Usage: check-lcov-thresholds.ps1 [-MinLine N] [-MinBranch N] [-MinMethod N] [-RequireSource TEXT,...] <lcov-file>...' -ForegroundColor Red
     exit 2
 }
 
@@ -130,6 +133,15 @@ if ($lf -eq 0) {
     Write-Host '   An include/exclude filter that matched nothing, or an empty or truncated report,'
     Write-Host '   produces this. Nothing was measured, so no threshold can be met.'
     exit 2
+}
+
+# A report that should cover several assemblies meets every threshold when one of them is missing from it.
+foreach ($required in $RequireSource) {
+    $sources = @(Get-Content -LiteralPath $Files | Where-Object { $_.StartsWith('SF:') -and $_.Replace('\', '/').Contains($required) })
+    if ($sources.Count -eq 0) {
+        Write-Host "x  ERROR: the coverage report has no source file whose path contains $required"
+        exit 2
+    }
 }
 
 # Compares exact coverage (Hit/Found) to a threshold using the unrounded ratio,
