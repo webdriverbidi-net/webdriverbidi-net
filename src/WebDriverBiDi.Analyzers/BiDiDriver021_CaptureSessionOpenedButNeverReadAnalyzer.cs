@@ -146,7 +146,7 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                 {
                     case "StartCapturingTasks" when !insideNestedFunction:
                         pendingStartCapturingTasks[receiver] = invocation.GetLocation();
-                        hasRead[receiver] = IsReadInEnclosingLoop(invocation, statement, receiver.Name);
+                        hasRead[receiver] = IsReadInEnclosingLoop(invocation, context.Node, receiver.Name);
                         break;
 
                     case "WaitForCapturedTasksAsync":
@@ -180,18 +180,18 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
 
     /// <summary>
     /// Determines whether a loop enclosing a <c>StartCapturingTasks</c> call also reads the session, wherever in the
-    /// loop the read is written, since a read before the start runs on the next iteration.
+    /// loop the read is written, since a read before the start runs on the next iteration. A <c>goto</c> can make a loop
+    /// of any part of the member.
     /// </summary>
     /// <param name="startInvocation">The <c>StartCapturingTasks</c> call.</param>
-    /// <param name="statement">The top-level statement containing the call.</param>
+    /// <param name="member">The member containing the call.</param>
     /// <param name="observerName">The observer variable.</param>
     /// <returns><see langword="true"/> if an enclosing loop reads the session; otherwise <see langword="false"/>.</returns>
-    private static bool IsReadInEnclosingLoop(InvocationExpressionSyntax startInvocation, StatementSyntax statement, string observerName)
+    private static bool IsReadInEnclosingLoop(InvocationExpressionSyntax startInvocation, SyntaxNode member, string observerName)
     {
-        return startInvocation.Ancestors()
-            .TakeWhile(ancestor => ancestor != statement)
-            .Append(statement)
-            .Any(ancestor => AnalyzerSymbolHelpers.IsLoop(ancestor)
-                && ReadMethodNames.Any(methodName => AnalyzerSymbolHelpers.ContainsCallOnVariable(ancestor, observerName, methodName)));
+        IEnumerable<SyntaxNode> loops = AnalyzerSymbolHelpers.GetBodyDescendantNodes(member).Any(node => node.IsKind(SyntaxKind.GotoStatement))
+            ? AnalyzerSymbolHelpers.GetTopLevelStatements(member)
+            : startInvocation.Ancestors().TakeWhile(ancestor => ancestor != member).Where(AnalyzerSymbolHelpers.IsLoop);
+        return loops.Any(loop => ReadMethodNames.Any(methodName => AnalyzerSymbolHelpers.ContainsCallOnVariable(loop, observerName, methodName)));
     }
 }

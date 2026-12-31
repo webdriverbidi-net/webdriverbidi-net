@@ -220,7 +220,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         // foreach and while statements — including one that is itself the root, which the barrier
         // yields without descending into — and processes them recursively below with a forked copy
         // of the state for each path through the statement.
-        foreach (SyntaxNode descendant in node.DescendantNodesAndSelf(descendIntoChildren: child =>
+        foreach (SyntaxNode descendant in AnalyzerSymbolHelpers.InEvaluationOrder(node.DescendantNodesAndSelf(descendIntoChildren: child =>
             AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(child) &&
             !AnalyzerSymbolHelpers.IsShortCircuitOperation(child) &&
             child is not ConditionalExpressionSyntax &&
@@ -231,7 +231,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             child is not ForStatementSyntax &&
             child is not CommonForEachStatementSyntax &&
             child is not WhileStatementSyntax &&
-            child is not DoStatementSyntax))
+            child is not DoStatementSyntax)))
         {
             if (descendant is IfStatementSyntax ifStatement)
             {
@@ -247,7 +247,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             }
             else if (descendant is ForStatementSyntax forStatement)
             {
-                ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Condition, forStatement.Incrementors, forStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
+                ProcessLoop(AnalyzerSymbolHelpers.GetForLoopPreamble(forStatement), forStatement.Condition, forStatement.Incrementors, forStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is CommonForEachStatementSyntax forEachStatement)
             {
@@ -256,7 +256,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             }
             else if (descendant is WhileStatementSyntax whileStatement)
             {
-                ProcessLoop([whileStatement.Condition], whileStatement.Condition, [], whileStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
+                ProcessLoop([], whileStatement.Condition, [], whileStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
             }
             else if (descendant is DoStatementSyntax doStatement)
             {
@@ -394,8 +394,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         {
             if (tryStatus.ContainsKey(driverName))
             {
-                bool everStarted = AnalyzerSymbolHelpers.ContainsCallOnVariable(tryStatement.Block, driverName, "StartAsync");
-                mightBeStartedStatus[driverName] = entryStatus[driverName] || everStarted;
+                mightBeStartedStatus[driverName] = entryStatus[driverName] || MayStart(tryStatement.Block, driverName);
             }
         }
 
@@ -404,6 +403,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         // treat mutually exclusive branches: this rule reports only a driver that is not started on every
         // path, so a stop confined to one catch clause must not poison code that follows the statement.
         List<Dictionary<string, bool>> completionStatuses = [tryStatus];
+        Dictionary<string, bool> exceptionStatus = new(mightBeStartedStatus);
         foreach (CatchClauseSyntax catchClause in tryStatement.Catches)
         {
             Dictionary<string, bool> catchStatus = new(mightBeStartedStatus);
@@ -415,6 +415,12 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
             ProcessNode(catchClause.Block, context, reportDiagnostics, semanticModel, catchStatus, escapedVariables, tracker);
             completionStatuses.Add(catchStatus);
+
+            // The finally block may be entered from any point in the clause as well.
+            foreach (string driverName in mightBeStartedStatus.Keys)
+            {
+                exceptionStatus[driverName] = exceptionStatus[driverName] || MayStart(catchClause, driverName);
+            }
         }
 
         foreach (string driverName in DropDriversUntrackedOnAnyPath(driverStartedStatus, completionStatuses))
@@ -433,7 +439,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             Dictionary<string, bool> finallyEntryStatus = [];
             foreach (string driverName in driverStartedStatus.Keys)
             {
-                finallyEntryStatus[driverName] = driverStartedStatus[driverName] || mightBeStartedStatus[driverName];
+                finallyEntryStatus[driverName] = driverStartedStatus[driverName] || exceptionStatus[driverName];
             }
 
             ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, semanticModel, finallyEntryStatus, escapedVariables, tracker);
@@ -444,6 +450,11 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
                 driverStartedStatus,
                 state => ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics: ReportNothing, semanticModel, state, escapedVariables, tracker));
         }
+    }
+
+    private static bool MayStart(SyntaxNode block, string driverName)
+    {
+        return AnalyzerSymbolHelpers.ContainsCallOnVariable(block, driverName, "StartAsync");
     }
 
     private static void ProcessConditionalExpression(
@@ -489,13 +500,12 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         DriverStartStateWalker.ForgetDriversReadByCondition(switchExpression.GoverningExpression, driverStartedStatus);
 
         List<Dictionary<string, bool>> armStatuses = [];
+        SwitchMatchWalk matchWalk = new(driverStartedStatus, (node, state) => ProcessNode(node, context, reportDiagnostics, semanticModel, state, escapedVariables, tracker), StateWalkTracker.MergeAnyPath, DriverStartStateWalker.SettleFailedCondition);
         foreach (SwitchExpressionArmSyntax arm in switchExpression.Arms)
         {
-            Dictionary<string, bool> armStatus = new(driverStartedStatus);
-            ProcessNode(arm.Pattern, context, reportDiagnostics, semanticModel, armStatus, escapedVariables, tracker);
+            Dictionary<string, bool> armStatus = matchWalk.EnterPattern(arm.Pattern, arm.WhenClause);
             if (arm.WhenClause is not null)
             {
-                ProcessNode(arm.WhenClause.Condition, context, reportDiagnostics, semanticModel, armStatus, escapedVariables, tracker);
                 DriverStartStateWalker.SeedGuardedPath(arm.WhenClause.Condition, true, armStatus);
             }
 
@@ -565,6 +575,16 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             ProcessNode(node, context, reportDiagnostics, semanticModel, driverStartedStatus, escapedVariables, tracker);
         }
 
+        // Part of a condition may be skipped when it is first tested and run on a later test, so that part is judged
+        // below, once what an iteration leaves is known.
+        ExpressionSyntax? entryCondition = bodyAlwaysRuns ? null : condition;
+        Dictionary<string, bool> conditionStatus = new(driverStartedStatus);
+        bool reports = reportDiagnostics(body);
+        if (entryCondition is not null)
+        {
+            ProcessNode(entryCondition, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, driverStartedStatus, escapedVariables, tracker);
+        }
+
         // With nothing tracked coming in, a driver the body declares is declared afresh on every iteration, so one walk
         // finds everything the two below would.
         if (driverStartedStatus.Count == 0)
@@ -577,7 +597,6 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         // The loop is a branch of any loop around it, so either everything in it is reported or nothing is. What it
         // leaves when nothing is depends only on the state it is entered with, so it is walked once for each such state,
         // which keeps nested loops linear.
-        bool reports = reportDiagnostics(body);
         string entryKey = StateWalkTracker.GetEntryKey(body, driverStartedStatus);
         if (!reports && tracker.TryRestoreExit(entryKey, driverStartedStatus))
         {
@@ -609,6 +628,11 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         }
 
         WalkLoopIteration(afterBody, body, context, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, bodyStatus, escapedVariables, tracker);
+        if (reports && entryCondition is not null)
+        {
+            StateWalkTracker.MergeAnyPath(conditionStatus, [new Dictionary<string, bool>(conditionStatus), bodyStatus]);
+            ProcessNode(entryCondition, context, node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body), semanticModel, conditionStatus, escapedVariables, tracker);
+        }
 
         foreach (string driverName in DropDriversUntrackedOnAnyPath(driverStartedStatus, [bodyStatus]))
         {
@@ -650,17 +674,6 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         }
     }
 
-    /// <summary>
-    /// Gets the parts of a for statement that run before its body is first entered: its declaration or
-    /// initializers and its condition, which is to say every child except the body and the incrementors.
-    /// </summary>
-    /// <param name="forStatement">The for statement.</param>
-    /// <returns>The nodes that run unconditionally.</returns>
-    private static IEnumerable<SyntaxNode> GetForLoopPreamble(ForStatementSyntax forStatement)
-    {
-        return forStatement.ChildNodes().Where(child => child != forStatement.Statement && !forStatement.Incrementors.Contains(child));
-    }
-
     private static void ProcessSwitchStatement(
         SwitchStatementSyntax switchStatement,
         SyntaxNodeAnalysisContext context,
@@ -676,18 +689,16 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
         // Sections are mutually exclusive in the same way if/else branches are.
         List<Dictionary<string, bool>> sectionStatuses = [];
+        SwitchMatchWalk matchWalk = new(driverStartedStatus, (node, state) => ProcessNode(node, context, reportDiagnostics, semanticModel, state, escapedVariables, tracker), StateWalkTracker.MergeAnyPath, DriverStartStateWalker.SettleFailedCondition);
+        List<Dictionary<string, bool>> entryStatuses = matchWalk.EnterSections(switchStatement);
         foreach (SwitchSectionSyntax section in switchStatement.Sections)
         {
-            Dictionary<string, bool> sectionStatus = new(driverStartedStatus);
+            Dictionary<string, bool> sectionStatus = entryStatuses[sectionStatuses.Count];
 
-            // A label's pattern may declare a variable, and its when clause runs code and may read IsStarted.
-            foreach (SwitchLabelSyntax label in section.Labels)
+            // A when clause may read IsStarted.
+            foreach (WhenClauseSyntax whenClause in section.Labels.SelectMany(label => label.ChildNodes()).OfType<WhenClauseSyntax>())
             {
-                ProcessNode(label, context, reportDiagnostics, semanticModel, sectionStatus, escapedVariables, tracker);
-                if (label is CasePatternSwitchLabelSyntax { WhenClause: { } whenClause })
-                {
-                    DriverStartStateWalker.ForgetDriversReadByCondition(whenClause.Condition, sectionStatus);
-                }
+                DriverStartStateWalker.ForgetDriversReadByCondition(whenClause.Condition, sectionStatus);
             }
 
             foreach (StatementSyntax sectionStatement in section.Statements)
@@ -702,7 +713,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         // switch leaves it started. Without a default section, matching no section is one of those paths.
         if (!AnalyzerSymbolHelpers.HasDefaultSection(switchStatement))
         {
-            sectionStatuses.Add(new Dictionary<string, bool>(driverStartedStatus));
+            sectionStatuses.Add(matchWalk.NoMatchState);
         }
 
         // A break is a way out of the switch from wherever in a section it is written.
@@ -736,8 +747,9 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             return;
         }
 
+        // When the arguments replaced the driver, the call is on the one the variable held before them.
         IMethodSymbol? methodSymbol = semanticModel.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
-        if (methodSymbol == null)
+        if (methodSymbol == null || AnalyzerSymbolHelpers.ContainsRebinding(invocation.ArgumentList, driverVariableName))
         {
             return;
         }

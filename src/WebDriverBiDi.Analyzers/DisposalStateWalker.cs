@@ -218,20 +218,20 @@ internal static class DisposalStateWalker
             }
             else if (descendant is ForStatementSyntax forStatement)
             {
-                ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Incrementors, forStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
+                ProcessLoop(AnalyzerSymbolHelpers.GetForLoopPreamble(forStatement), forStatement.Condition, forStatement.Incrementors, forStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is CommonForEachStatementSyntax forEachStatement)
             {
                 AnalyzerSymbolHelpers.ForgetForEachVariables(forEachStatement, disposedStatus);
-                ProcessLoop([forEachStatement.Expression], [], forEachStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
+                ProcessLoop([forEachStatement.Expression], null, [], forEachStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is WhileStatementSyntax whileStatement)
             {
-                ProcessLoop([whileStatement.Condition], [], whileStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
+                ProcessLoop([], whileStatement.Condition, [], whileStatement.Statement, bodyAlwaysRuns: false, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is DoStatementSyntax doStatement)
             {
-                ProcessLoop([], [doStatement.Condition], doStatement.Statement, bodyAlwaysRuns: true, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
+                ProcessLoop([], null, [doStatement.Condition], doStatement.Statement, bodyAlwaysRuns: true, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
             }
             else if (descendant is SwitchStatementSyntax switchStatement)
             {
@@ -338,7 +338,7 @@ internal static class DisposalStateWalker
         // driver. This is the mirror image of the merge in BIDI009, and the polarity follows from what
         // is reported: a use is an error only if the driver is certainly disposed on every path that
         // reaches it, so a conditional dispose must not condemn the code that follows.
-        MergeAllPaths(disposedStatus, branchStatuses);
+        StateWalkTracker.MergeAllPaths(disposedStatus, branchStatuses);
     }
 
     private static void ProcessConditionalExpression(
@@ -386,15 +386,10 @@ internal static class DisposalStateWalker
         ProcessNode(switchExpression.GoverningExpression, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
 
         List<Dictionary<string, bool>> armStatuses = [];
+        SwitchMatchWalk matchWalk = new(disposedStatus, (node, state) => ProcessNode(node, context, reportDiagnostics, semanticModel, state, untrackableVariables, rules, handler, tracker), StateWalkTracker.MergeAllPaths);
         foreach (SwitchExpressionArmSyntax arm in switchExpression.Arms)
         {
-            Dictionary<string, bool> armStatus = new(disposedStatus);
-            ProcessNode(arm.Pattern, context, reportDiagnostics, semanticModel, armStatus, untrackableVariables, rules, handler, tracker);
-            if (arm.WhenClause is not null)
-            {
-                ProcessNode(arm.WhenClause.Condition, context, reportDiagnostics, semanticModel, armStatus, untrackableVariables, rules, handler, tracker);
-            }
-
+            Dictionary<string, bool> armStatus = matchWalk.EnterPattern(arm.Pattern, arm.WhenClause);
             ProcessNode(arm.Expression, context, reportDiagnostics, semanticModel, armStatus, untrackableVariables, rules, handler, tracker);
             armStatuses.Add(armStatus);
         }
@@ -467,6 +462,7 @@ internal static class DisposalStateWalker
 
     private static void ProcessLoop(
         IEnumerable<SyntaxNode> preamble,
+        ExpressionSyntax? entryCondition,
         IEnumerable<SyntaxNode> incrementors,
         StatementSyntax body,
         bool bodyAlwaysRuns,
@@ -489,6 +485,15 @@ internal static class DisposalStateWalker
             ProcessNode(node, context, reportDiagnostics, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
         }
 
+        // Part of a condition may be skipped when it is first tested and run on a later test, so that part is judged
+        // below, once what an iteration leaves is known.
+        Dictionary<string, bool> conditionStatus = new(disposedStatus);
+        bool reports = reportDiagnostics(body);
+        if (entryCondition is not null)
+        {
+            ProcessNode(entryCondition, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
+        }
+
         // With nothing tracked coming in, a variable the body declares is declared afresh on every iteration, so one walk
         // finds everything the two below would.
         if (disposedStatus.Count == 0)
@@ -501,7 +506,6 @@ internal static class DisposalStateWalker
         // The loop is a branch of any loop around it, so either everything in it is reported or nothing is. What it
         // leaves when nothing is depends only on the state it is entered with, so it is walked once for each such state,
         // which keeps nested loops linear.
-        bool reports = reportDiagnostics(body);
         string entryKey = StateWalkTracker.GetEntryKey(body, disposedStatus);
         if (!reports && tracker.TryRestoreExit(entryKey, disposedStatus))
         {
@@ -516,8 +520,13 @@ internal static class DisposalStateWalker
         // Any other use may first run on a later iteration, entered from the end of an earlier one, which may have
         // rebound the variable, so what that walk leaves joins the state on entry for the walk that reports them.
         Dictionary<string, bool> bodyStatus = new(disposedStatus);
-        MergeAllPaths(bodyStatus, [bodyStatus, iterationStatus]);
+        StateWalkTracker.MergeAllPaths(bodyStatus, [bodyStatus, iterationStatus]);
         WalkLoopIteration(incrementors, body, context, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, semanticModel, bodyStatus, untrackableVariables, rules, handler, tracker);
+        if (reports && entryCondition is not null)
+        {
+            StateWalkTracker.MergeAllPaths(conditionStatus, [new Dictionary<string, bool>(conditionStatus), bodyStatus]);
+            ProcessNode(entryCondition, context, node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body), semanticModel, conditionStatus, untrackableVariables, rules, handler, tracker);
+        }
 
         List<Dictionary<string, bool>> exitStatuses = [bodyStatus, .. tracker.TakeBreakStates(body.Parent!)];
         if (!bodyAlwaysRuns)
@@ -525,7 +534,7 @@ internal static class DisposalStateWalker
             exitStatuses.Add(new Dictionary<string, bool>(disposedStatus));
         }
 
-        MergeAllPaths(disposedStatus, exitStatuses);
+        StateWalkTracker.MergeAllPaths(disposedStatus, exitStatuses);
         tracker.SaveExit(entryKey, disposedStatus);
     }
 
@@ -544,37 +553,11 @@ internal static class DisposalStateWalker
         ProcessNode(body, context, reportDiagnostics, semanticModel, iterationStatus, untrackableVariables, rules, handler, tracker);
 
         // A continue goes on from the end of the body: to a for loop's incrementors, or a do…while loop's condition.
-        MergeAllPaths(iterationStatus, [new Dictionary<string, bool>(iterationStatus), .. tracker.TakeContinueStates(body.Parent!)]);
+        StateWalkTracker.MergeAllPaths(iterationStatus, [new Dictionary<string, bool>(iterationStatus), .. tracker.TakeContinueStates(body.Parent!)]);
         foreach (SyntaxNode incrementor in incrementors)
         {
             ProcessNode(incrementor, context, reportDiagnostics, semanticModel, iterationStatus, untrackableVariables, rules, handler, tracker);
         }
-    }
-
-    /// <summary>
-    /// Sets each tracked variable's state after a branch: disposed only when every path disposed it, and no longer
-    /// tracked when any path stopped tracking it.
-    /// </summary>
-    /// <param name="disposedStatus">The state at the branch point, updated in place.</param>
-    /// <param name="pathStatuses">The state at the end of each path.</param>
-    private static void MergeAllPaths(Dictionary<string, bool> disposedStatus, List<Dictionary<string, bool>> pathStatuses)
-    {
-        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, pathStatuses);
-        foreach (string variableName in disposedStatus.Keys.ToList())
-        {
-            disposedStatus[variableName] = pathStatuses.All(pathStatus => pathStatus[variableName]);
-        }
-    }
-
-    /// <summary>
-    /// Gets the parts of a for statement that run before its body is first entered: its declaration or
-    /// initializers and its condition, which is to say every child except the body and the incrementors.
-    /// </summary>
-    /// <param name="forStatement">The for statement.</param>
-    /// <returns>The nodes that run unconditionally.</returns>
-    private static IEnumerable<SyntaxNode> GetForLoopPreamble(ForStatementSyntax forStatement)
-    {
-        return forStatement.ChildNodes().Where(child => child != forStatement.Statement && !forStatement.Incrementors.Contains(child));
     }
 
     private static void ProcessSwitchStatement(
@@ -594,21 +577,11 @@ internal static class DisposalStateWalker
         // As for if statements, a driver counts as disposed after the switch only when every path
         // through it disposed the driver. Without a default section, matching no section is one of them.
         List<Dictionary<string, bool>> sectionStatuses = [];
-        if (!AnalyzerSymbolHelpers.HasDefaultSection(switchStatement))
-        {
-            sectionStatuses.Add(new Dictionary<string, bool>(disposedStatus));
-        }
-
+        SwitchMatchWalk matchWalk = new(disposedStatus, (node, state) => ProcessNode(node, context, reportDiagnostics, semanticModel, state, untrackableVariables, rules, handler, tracker), StateWalkTracker.MergeAllPaths);
+        List<Dictionary<string, bool>> entryStatuses = matchWalk.EnterSections(switchStatement);
         foreach (SwitchSectionSyntax section in switchStatement.Sections)
         {
-            Dictionary<string, bool> sectionStatus = new(disposedStatus);
-
-            // A label's pattern may declare a variable, and its when clause runs code.
-            foreach (SwitchLabelSyntax label in section.Labels)
-            {
-                ProcessNode(label, context, reportDiagnostics, semanticModel, sectionStatus, untrackableVariables, rules, handler, tracker);
-            }
-
+            Dictionary<string, bool> sectionStatus = entryStatuses[sectionStatuses.Count];
             foreach (StatementSyntax sectionStatement in section.Statements)
             {
                 ProcessNode(sectionStatement, context, reportDiagnostics, semanticModel, sectionStatus, untrackableVariables, rules, handler, tracker);
@@ -617,9 +590,14 @@ internal static class DisposalStateWalker
             sectionStatuses.Add(sectionStatus);
         }
 
+        if (!AnalyzerSymbolHelpers.HasDefaultSection(switchStatement))
+        {
+            sectionStatuses.Add(matchWalk.NoMatchState);
+        }
+
         // A break is a way out of the switch from wherever in a section it is written.
         sectionStatuses.AddRange(tracker.TakeBreakStates(switchStatement));
-        MergeAllPaths(disposedStatus, sectionStatuses);
+        StateWalkTracker.MergeAllPaths(disposedStatus, sectionStatuses);
     }
 
     private static void ProcessTryStatement(
@@ -653,6 +631,7 @@ internal static class DisposalStateWalker
         // driver counts as disposed only when every one of them leaves it disposed, matching how the if and
         // switch merges treat mutually exclusive branches.
         List<Dictionary<string, bool>> completionStatuses = [tryStatus];
+        Dictionary<string, bool> exceptionStatus = new(certainlyDisposedStatus);
         foreach (CatchClauseSyntax catchClause in tryStatement.Catches)
         {
             Dictionary<string, bool> catchStatus = new(certainlyDisposedStatus);
@@ -663,6 +642,12 @@ internal static class DisposalStateWalker
 
             ProcessNode(catchClause.Block, context, reportDiagnostics, semanticModel, catchStatus, untrackableVariables, rules, handler, tracker);
             completionStatuses.Add(catchStatus);
+
+            // The finally block may be entered from any point in the clause as well.
+            foreach (string driverName in certainlyDisposedStatus.Keys)
+            {
+                exceptionStatus[driverName] = exceptionStatus[driverName] && !AnalyzerSymbolHelpers.ContainsRebinding(catchClause, driverName);
+            }
         }
 
         AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(disposedStatus, completionStatuses);
@@ -681,7 +666,7 @@ internal static class DisposalStateWalker
             Dictionary<string, bool> finallyEntryStatus = [];
             foreach (string driverName in disposedStatus.Keys)
             {
-                finallyEntryStatus[driverName] = disposedStatus[driverName] && certainlyDisposedStatus[driverName];
+                finallyEntryStatus[driverName] = disposedStatus[driverName] && exceptionStatus[driverName];
             }
 
             ProcessNode(tryStatement.Finally.Block, context, reportDiagnostics, semanticModel, finallyEntryStatus, untrackableVariables, rules, handler, tracker);

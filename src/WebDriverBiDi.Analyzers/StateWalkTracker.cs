@@ -168,6 +168,36 @@ internal sealed class StateWalkTracker
         this.exitStates[entryKey] = new Dictionary<string, bool>(exitState);
     }
 
+    /// <summary>
+    /// Sets each tracked name's state after a branch to whether every path leaves it set, and stops tracking a name that
+    /// any path stopped tracking.
+    /// </summary>
+    /// <param name="state">The state at the branch point, updated in place.</param>
+    /// <param name="pathStates">The state at the end of each path.</param>
+    internal static void MergeAllPaths(Dictionary<string, bool> state, List<Dictionary<string, bool>> pathStates)
+    {
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(state, pathStates);
+        foreach (string name in state.Keys.ToList())
+        {
+            state[name] = pathStates.All(pathState => pathState[name]);
+        }
+    }
+
+    /// <summary>
+    /// Sets each tracked name's state after a branch to whether any path leaves it set, and stops tracking a name that
+    /// any path stopped tracking.
+    /// </summary>
+    /// <param name="state">The state at the branch point, updated in place.</param>
+    /// <param name="pathStates">The state at the end of each path.</param>
+    internal static void MergeAnyPath(Dictionary<string, bool> state, List<Dictionary<string, bool>> pathStates)
+    {
+        AnalyzerSymbolHelpers.ForgetNamesUntrackedOnAnyPath(state, pathStates);
+        foreach (string name in state.Keys.ToList())
+        {
+            state[name] = pathStates.Any(pathState => pathState[name]);
+        }
+    }
+
     // The states at each jump that leaves a try statement, and so runs its finally block on the way. Each is given once.
     private List<Dictionary<string, bool>> GetStatesOfJumpsLeaving(TryStatementSyntax tryStatement)
     {

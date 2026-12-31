@@ -414,7 +414,10 @@ internal static class AnalyzerSymbolHelpers
             RefExpressionSyntax reference => [reference.Expression],
             _ => [],
         };
-        return targets.Any(target => SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(Unwrap(target)).Symbol, variable));
+        // The names are compared first because binding costs far more.
+        return targets.Select(Unwrap).Any(target =>
+            (target is not IdentifierNameSyntax identifier || identifier.Identifier.ValueText == variable.Name)
+            && SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(target).Symbol, variable));
     }
 
     /// <summary>
@@ -767,6 +770,50 @@ internal static class AnalyzerSymbolHelpers
     private static bool IsBranchingConstruct(SyntaxNode node)
     {
         return IsLoop(node) || Array.IndexOf(ConditionalConstructKinds, node.Kind()) >= 0 || IsShortCircuitOperation(node);
+    }
+
+    /// <summary>
+    /// Gets the parts of a <c>for</c> statement that run once, before its condition is first tested: its declaration or
+    /// initializers.
+    /// </summary>
+    /// <param name="forStatement">The <c>for</c> statement.</param>
+    /// <returns>The nodes, in the order they run.</returns>
+    internal static IEnumerable<SyntaxNode> GetForLoopPreamble(ForStatementSyntax forStatement)
+    {
+        return forStatement.ChildNodes().Where(child =>
+            child != forStatement.Statement && child != forStatement.Condition && !forStatement.Incrementors.Contains(child));
+    }
+
+    /// <summary>
+    /// Reorders nodes given in document order so that each call and each assignment comes after what is inside it: a
+    /// call is made once its arguments have been evaluated, and a variable assigned once the new value has been.
+    /// </summary>
+    /// <param name="nodes">The nodes, in document order.</param>
+    /// <returns>The same nodes, in the order they take effect.</returns>
+    internal static IEnumerable<SyntaxNode> InEvaluationOrder(IEnumerable<SyntaxNode> nodes)
+    {
+        Stack<SyntaxNode> pending = new();
+        foreach (SyntaxNode node in nodes)
+        {
+            while (pending.Count > 0 && pending.Peek().Span.End <= node.SpanStart)
+            {
+                yield return pending.Pop();
+            }
+
+            if (node is InvocationExpressionSyntax or AssignmentExpressionSyntax)
+            {
+                pending.Push(node);
+            }
+            else
+            {
+                yield return node;
+            }
+        }
+
+        while (pending.Count > 0)
+        {
+            yield return pending.Pop();
+        }
     }
 
     /// <summary>
@@ -1625,9 +1672,7 @@ internal static class AnalyzerSymbolHelpers
 
         // Rebinding either the alias or the driver variable separates the two.
         bool isRebound = GetBodyDescendantNodes(body)
-            .OfType<AssignmentExpressionSyntax>()
-            .SelectMany(GetAssignedIdentifiers)
-            .Any(target => IsMentionOf(target, local, semanticModel) || IsMentionOf(target, driver, semanticModel));
+            .Any(node => MayRebind(node, local, semanticModel) || MayRebind(node, driver, semanticModel));
 
         return isRebound ? null : driver.Name;
     }

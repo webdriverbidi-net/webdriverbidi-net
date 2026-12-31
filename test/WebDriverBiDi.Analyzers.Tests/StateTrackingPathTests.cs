@@ -14,7 +14,7 @@ using Xunit;
 /// <summary>
 /// Tests that every rule that tracks the state of a local follows the same paths through a member. In each case CHANGE is
 /// the call after which USE is a mistake: a use is reported only where every path that reaches it has made the change.
-/// RESET undoes the change, or gives the local another object. RENEW gives it a new object in the state before the change.
+/// RESET undoes the change, or gives the local another object, as REBIND always does. RENEW gives it a new object in the state before the change.
 /// </summary>
 public class StateTrackingPathTests
 {
@@ -74,6 +74,10 @@ public class StateTrackingPathTests
         "for (int i = 0; i < kind; i++) { SETUP; CHANGE; USE; }",
         "foreach (char c in text) { SETUP; CHANGE; USE; }",
         "while (flag) { SETUP; if (kind == 0) { break; } if (kind == 1) { continue; } CHANGE; USE; }",
+        "CHANGE; try { Other(); } catch (Exception) { if (flag) { return; } Other(); } finally { USE; }",
+        "CHANGE; switch (kind) { default: USE; break; case 0 when flag: break; }",
+        "CHANGE; switch (kind) { case 0: case 1 when flag: USE; break; }",
+        "CHANGE; switch (kind) { case 0 when flag: break; } USE;",
     ];
 
     /// <summary>
@@ -129,6 +133,12 @@ public class StateTrackingPathTests
         "CHANGE; while (flag) { if (kind == 0) { RESET; continue; } if (kind == 1) { USE; } }",
         "CHANGE; do { if (kind == 0) { RESET; continue; } } while (flag); USE;",
         "CHANGE; Func<Task> nested = async () => { USE; };",
+        "CHANGE; try { Other(); } catch (Exception) { RESET; if (flag) { return; } CHANGE; } finally { USE; }",
+        "CHANGE; try { Other(); } catch (Exception) when (flag) { RESET; if (kind == 0) { throw; } CHANGE; } catch (Exception) { } finally { USE; }",
+        "CHANGE; switch (kind) { case 0 when (REBIND) is null: break; case 1: USE; break; }",
+        "CHANGE; switch (kind) { default: USE; break; case 0 when (REBIND) is null: break; }",
+        "CHANGE; switch (kind) { case 0: case 1 when (REBIND) is null: USE; break; }",
+        "CHANGE; switch (kind) { case 0 when (REBIND) is null: CHANGE; break; } USE;",
         "{ SETUP; CHANGE; } { REDECLARE; USE; }",
         "{ SETUP; CHANGE; } { REDECLARE; Take(ref LOCAL); USE; }",
         "{ SETUP; CHANGE; } if (flag) { REDECLARE; Take(ref LOCAL); USE; }",
@@ -182,6 +192,11 @@ public class StateTrackingPathTests
         "do { } while (CALL.IsCompleted); USE;",
         "for (int i = CALL.GetHashCode(); i < kind; i++) { } USE;",
         "foreach (char c in CALL.ToString()) { } USE;",
+        "CHANGE; while (flag && USE.IsCompleted) { Other(); }",
+        "CHANGE; for (; flag && USE.IsCompleted;) { Other(); }",
+        "CHANGE; while (USE.IsCompleted) { RESET; }",
+        "CHANGE; bool done = kind switch { 0 when flag => false, _ => USE.IsCompleted };",
+        "switch (kind) { case 0 when CALL.IsCompleted: USE; break; }",
     ];
 
     /// <summary>
@@ -203,10 +218,60 @@ public class StateTrackingPathTests
         "CHANGE; bool done = flag && (LOCAL = Create()) is not null; USE;",
         "CHANGE; bool done = flag ? (LOCAL = Create()) is null : false; USE;",
         "CHANGE; bool done = kind switch { 0 => (LOCAL = Create()) is null, _ => false }; USE;",
+        "switch (kind) { case 0 when CALL.IsCompleted: case 1: USE; break; }",
+        "switch (kind) { case 0 when CALL.IsCompleted: break; } USE;",
+        "CHANGE; bool done = kind switch { 0 when (LOCAL = Create()) is null => false, _ => USE.IsCompleted };",
         "{ SETUP; CHANGE; } { bool done = flag ? (object)source is BiDiDriver LOCAL && USE.IsCompleted : false; }",
         "{ SETUP; CHANGE; } { bool done = flag ? false : (object)source is BiDiDriver LOCAL && USE.IsCompleted; }",
         "{ SETUP; CHANGE; } { bool done = flag && (object)source is BiDiDriver LOCAL && USE.IsCompleted; }",
         "{ SETUP; CHANGE; } { bool done = (object)source switch { BiDiDriver LOCAL => USE.IsCompleted, _ => false }; }",
+    ];
+
+    /// <summary>
+    /// Gets the statements in which the use is in a part of a loop condition that may first run after an iteration, which
+    /// undoes the change.
+    /// </summary>
+    public static TheoryData<string> UncertainConditions =>
+    [
+        "CHANGE; while (flag && USE.IsCompleted) { RESET; }",
+        "CHANGE; while (flag || USE.IsCompleted) { RESET; }",
+        "CHANGE; for (; flag && USE.IsCompleted;) { RESET; }",
+        "CHANGE; for (; flag && USE.IsCompleted; Other()) { if (kind == 0) { RESET; continue; } }",
+        "CHANGE; do { RESET; } while (flag && USE.IsCompleted);",
+    ];
+
+    /// <summary>
+    /// Gets the statements in which the arguments of a call, or the value of an assignment, use the driver before the call
+    /// or the assignment changes its state, or the variable that holds it.
+    /// </summary>
+    public static TheoryData<string> CommandsEvaluatedBeforeTheChange =>
+    [
+        "await driver.StartAsync(text); await driver.StopAsync(new CancellationToken((await driver.Session.StatusAsync()) is null));",
+        "await driver.StartAsync(text); driver = new BiDiDriver(TimeSpan.FromSeconds((await driver.Session.StatusAsync()).Message.Length));",
+        "await driver.StartAsync(text); await driver.Session.StatusAsync(null, TimeSpan.FromSeconds((driver = new BiDiDriver()).GetHashCode()));",
+        "await driver.Session.StatusAsync(null, TimeSpan.FromSeconds(driver.StartAsync(text).Id));",
+        "WebDriverBiDi.Session.SessionModule session = driver.Session; Take(ref session); await session.StatusAsync();",
+    ];
+
+    /// <summary>
+    /// Gets the statements in which a start is evaluated before a call or an assignment that leaves the variable holding a
+    /// driver that is not started.
+    /// </summary>
+    public static TheoryData<string> StartsEvaluatedBeforeTheChange =>
+    [
+        "await driver.StopAsync(new CancellationToken(driver.StartAsync(text).IsCompleted)); await driver.StartAsync(text);",
+        "driver = new BiDiDriver(TimeSpan.FromSeconds(driver.StartAsync(text).Id)); await driver.StartAsync(text);",
+        "await driver.StartAsync((driver = new BiDiDriver()).ToString()); await driver.StartAsync(text);",
+        "await driver.StartAsync(text); switch (kind) { case 0 when driver.StopAsync().IsCompleted: await driver.StartAsync(text); break; } await driver.StartAsync(text);",
+    ];
+
+    /// <summary>
+    /// Gets the statements in which a wait is evaluated before the observer is replaced, or the replacement may be skipped.
+    /// </summary>
+    public static TheoryData<string> WaitsWithAnOpenSession =>
+    [
+        "observer.StartCapturingTasks(); observer = source.Log.OnEntryAdded.AddObserver(e => { }, description: observer.WaitForCapturedTasksAsync(1, TimeSpan.Zero).ToString());",
+        "observer.StartCapturingTasks(); bool done = flag && (observer = source.Log.OnEntryAdded.AddObserver(e => { })) is null; await observer.WaitForCapturedTasksAsync(1, TimeSpan.Zero);",
     ];
 
     /// <summary>
@@ -282,6 +347,7 @@ public class StateTrackingPathTests
     [
         "try { Other(); } catch (Exception) { await driver.StartAsync(text); } finally { await driver.Session.StatusAsync(); }",
         "driver ??= Create(); await driver.Session.StatusAsync();",
+        "switch (kind) { case 0 when driver.StartAsync(text).IsCompleted: await driver.StopAsync(); break; } await driver.Session.StatusAsync();",
         "driver = Create(); await driver.Session.StatusAsync();",
         "driver = new SelfStartingDriver(); await driver.Session.StatusAsync();",
         "{ BiDiDriver inner = new BiDiDriver(); } bool done = (object)source switch { BiDiDriver inner => inner.Session.StatusAsync().IsCompleted, _ => false };",
@@ -326,6 +392,70 @@ public class StateTrackingPathTests
     public async Task CommandOnADriverThatMayBeStarted_DoesNotReportDiagnostic(string body)
     {
         await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(StopDriver with { Setup = StartDriver.Setup }, body, false);
+    }
+
+    /// <summary>
+    /// Tests a use in a part of a loop condition that may be skipped until an iteration has undone the change.
+    /// </summary>
+    /// <param name="body">The body of the member under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [MemberData(nameof(UncertainConditions))]
+    public async Task UseInAConditionFirstReachedAfterAnIteration_IsReportedByNoRule(string body)
+    {
+        await VerifyDriverRulesAsync(body, false);
+        await VerifyAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(StopCapturing, body, false);
+    }
+
+    /// <summary>
+    /// Tests that arguments and assigned values are judged before the call or the assignment they belong to.
+    /// </summary>
+    /// <param name="body">The body of the member under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [MemberData(nameof(CommandsEvaluatedBeforeTheChange))]
+    public async Task CommandEvaluatedBeforeTheChange_DoesNotReportDiagnostic(string body)
+    {
+        await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(StopDriver with { Setup = StartDriver.Setup }, body, false);
+    }
+
+    /// <summary>
+    /// Tests that a start is not a duplicate of one evaluated before the driver was stopped or replaced.
+    /// </summary>
+    /// <param name="body">The body of the member under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [MemberData(nameof(StartsEvaluatedBeforeTheChange))]
+    public async Task StartAfterOneEvaluatedBeforeTheChange_DoesNotReportDiagnostic(string body)
+    {
+        await VerifyAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(StartDriver, body, false);
+    }
+
+    /// <summary>
+    /// Tests a wait for which a session is open.
+    /// </summary>
+    /// <param name="body">The body of the member under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [MemberData(nameof(WaitsWithAnOpenSession))]
+    public async Task WaitWithAnOpenSession_DoesNotReportDiagnostic(string body)
+    {
+        await VerifyAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(StopCapturing with { Setup = CreateObserver }, body, false);
+    }
+
+    /// <summary>
+    /// Tests that a <c>when</c> clause that reads <c>IsStarted</c> and is false settles the state for the sections and
+    /// arms tried after it.
+    /// </summary>
+    /// <param name="body">The body of the member under test.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("switch (kind) { case 0 when driver.IsStarted: break; default: USE; break; }")]
+    [InlineData("bool done = kind switch { 0 when driver.IsStarted => false, _ => USE.IsCompleted };")]
+    public async Task UseAfterAFailedTestOfIsStarted_IsJudgedByWhatTheTestSettles(string body)
+    {
+        await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(StopDriver with { Setup = StartDriver.Setup }, body, true);
+        await VerifyAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(StartDriver with { Setup = StopDriver.Setup }, body, false);
     }
 
     /// <summary>
@@ -419,6 +549,7 @@ public class StateTrackingPathTests
             .Replace("LOCAL", state.Setup.StartsWith(CreateDriver) ? "driver" : "observer")
             .Replace("RENEW;", state.Setup.Replace("BiDiDriver driver", "driver").Replace("EventObserver<EntryAddedEventArgs> observer", "observer"))
             .Replace("RESET", reset)
+            .Replace("REBIND", state.Rebinding)
             .Replace("CHANGE;", $"{(state.IsChangeAwaited ? "await " : string.Empty)}{state.Change};")
             .Replace("CALL", state.Change)
             .Replace("USE;", $"{(state.Use.Contains("Async(") ? "await " : string.Empty)}{markedUse};")
