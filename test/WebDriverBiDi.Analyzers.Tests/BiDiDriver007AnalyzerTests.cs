@@ -4074,6 +4074,16 @@ public class BiDiDriver007AnalyzerTests
                             int direct = await (awaited);
                             int again = awaited.Result;
 
+                            Task<int> configured = Task.FromResult(3);
+                            Task<int> configuredToo = Task.FromResult(3);
+                            await configured.ConfigureAwait(false);
+                            int withoutContext = await (configuredToo).ConfigureAwait(false);
+                            int afterBoth = configured.Result + configuredToo.Result;
+
+                            Task<int> third = Task.FromResult(3);
+                            await Task.WhenAll(third, configured).ConfigureAwait(false);
+                            int afterAll = third.Result;
+
                             Task<int> guarded = Task.FromResult(4);
                             if (guarded.IsCompletedSuccessfully)
                             {
