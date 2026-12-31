@@ -107,7 +107,7 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer : DiagnosticA
         // enumerate every way a result can be consumed (await, assignment, argument, array/collection
         // element, conditional, and so on), detect the single discard shape: the call stands alone as
         // an expression statement.
-        if (!IsResultDiscarded(invocation))
+        if (!IsResultDiscarded(invocation) || IsInExpressionTree(invocation))
         {
             return;
         }
@@ -201,6 +201,20 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer : DiagnosticA
         // Task, Task<T>, ValueTask and ValueTask<T> alike: what matters is that the call yields
         // something whose completion the caller is meant to observe.
         return method.ReturnType is INamedTypeSymbol { Name: "Task" or "ValueTask" };
+    }
+
+    // An Expression<Action> describes the call, as a mocking library's Verify does, and does not make it.
+    private static bool IsInExpressionTree(IOperation operation)
+    {
+        for (IOperation? current = operation; current is not null; current = current.Parent)
+        {
+            if (current is IConversionOperation { Type: { Name: "Expression", ContainingNamespace.Name: "Expressions" } })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsResultDiscarded(IOperation operation)

@@ -170,6 +170,19 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
     private static System.Collections.Generic.HashSet<ISymbol?> FindDriversThatMayBeSubscribedElsewhere(SyntaxNode body, SemanticModel semanticModel)
     {
         System.Collections.Generic.HashSet<ISymbol?> escapedVariables = DriverStartStateWalker.FindDriversWithUnknownStartedState(body, semanticModel);
+
+        // The method that subscribes, handed on or kept rather than called: Prepare(driver.Session.SubscribeAsync). A
+        // session module it is taken from may be a local's, whose declaration is judged below.
+        foreach (MemberAccessExpressionSyntax methodGroup in AnalyzerSymbolHelpers.GetBodyDescendantNodes(body).OfType<MemberAccessExpressionSyntax>())
+        {
+            if (methodGroup.Name.Identifier.ValueText is "SubscribeAsync" or "ExecuteCommandAsync"
+                && AnalyzerSymbolHelpers.PeelExpressionWrappers(methodGroup).Parent is not InvocationExpressionSyntax
+                && AnalyzerSymbolHelpers.GetMemberChainRoot(methodGroup, out _) is { } holder)
+            {
+                escapedVariables.UnionWith(AnalyzerSymbolHelpers.GetNamedLocals([holder], semanticModel));
+            }
+        }
+
         foreach (SyntaxNode node in AnalyzerSymbolHelpers.GetBodyDescendantNodes(body))
         {
             if (node is ArgumentSyntax argument)
@@ -194,36 +207,26 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            // The read of the module (`driver.Session`, or `.Session` in `driver?.Session`) and the expression whose
-            // value is the module: the member access itself, or the whole conditional access when the binding is its
-            // entire non-null branch. A binding with more after it (`driver?.Session.StatusAsync()`) yields some other
-            // value, and is not a read of the module that could be handed on.
-            ExpressionSyntax sessionMember;
-            ExpressionSyntax sessionRead;
-            if (node is MemberAccessExpressionSyntax memberAccess && memberAccess.Name.Identifier.ValueText == "Session")
+            // The read of the module: driver.Session, or driver.GetModule<SessionModule>("session").
+            ExpressionSyntax? sessionMember = node switch
             {
-                sessionMember = memberAccess;
-                sessionRead = memberAccess;
-            }
-            else if (node is MemberBindingExpressionSyntax binding
-                && binding.Name.Identifier.ValueText == "Session"
-                && binding.Parent is ConditionalAccessExpressionSyntax conditionalAccess
-                && conditionalAccess.WhenNotNull == binding)
-            {
-                sessionMember = binding;
-                sessionRead = conditionalAccess;
-            }
-            else
-            {
-                continue;
-            }
-
-            if (AnalyzerSymbolHelpers.GetMemberChainRoot(sessionMember, out int memberDepth) is not { } driverIdentifier
+                MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Session" } or MemberBindingExpressionSyntax { Name.Identifier.ValueText: "Session" } => (ExpressionSyntax)node,
+                InvocationExpressionSyntax call when AnalyzerSymbolHelpers.GetInvokedName(call) is GenericNameSyntax { Identifier.ValueText: "GetModule" } => call,
+                _ => null,
+            };
+            if (sessionMember is null
+                || AnalyzerSymbolHelpers.GetMemberChainRoot(sessionMember, out int memberDepth) is not { } driverIdentifier
                 || memberDepth != 1
                 || !AnalyzerSymbolHelpers.IsLibraryTypeNamed(semanticModel.GetTypeInfo(sessionMember).Type, "SessionModule"))
             {
                 continue;
             }
+
+            // The expression whose value is the module is the whole conditional access when the read is its entire
+            // non-null branch: driver?.Session.
+            ExpressionSyntax sessionRead = sessionMember.Parent is ConditionalAccessExpressionSyntax conditionalAccess && conditionalAccess.WhenNotNull == sessionMember
+                ? conditionalAccess
+                : sessionMember;
 
             // The variables collected for drivers hold every other local handed on too, or given an extension method's call.
             bool sessionEscapes = AnalyzerSymbolHelpers.PeelExpressionWrappers(sessionRead).Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax alias }

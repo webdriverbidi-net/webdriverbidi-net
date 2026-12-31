@@ -25,6 +25,7 @@ internal sealed class SerializableTypeReader
     private readonly INamedTypeSymbol derivedTypeAttribute;
     private readonly INamedTypeSymbol includeAttribute;
     private readonly INamedTypeSymbol ignoreAttribute;
+    private readonly INamedTypeSymbol constructorAttribute;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SerializableTypeReader"/> class.
@@ -38,6 +39,7 @@ internal sealed class SerializableTypeReader
         this.derivedTypeAttribute = compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonDerivedTypeAttribute")!;
         this.includeAttribute = compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonIncludeAttribute")!;
         this.ignoreAttribute = compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonIgnoreAttribute")!;
+        this.constructorAttribute = compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonConstructorAttribute")!;
     }
 
     /// <summary>
@@ -75,6 +77,21 @@ internal sealed class SerializableTypeReader
     }
 
     /// <summary>
+    /// Gets the constructor the serializer builds a type with: the one marked <c>[JsonConstructor]</c>; failing that a
+    /// public parameterless one; failing that the type's only public constructor.
+    /// </summary>
+    /// <param name="type">The type the serializer constructs.</param>
+    /// <param name="constructorAttribute">The <c>[JsonConstructor]</c> attribute, if the compilation has it.</param>
+    /// <returns>The constructor, or <see langword="null"/> if the serializer has none to use.</returns>
+    internal static IMethodSymbol? GetDeserializationConstructor(INamedTypeSymbol type, INamedTypeSymbol? constructorAttribute)
+    {
+        List<IMethodSymbol> publicConstructors = type.InstanceConstructors.Where(constructor => constructor.DeclaredAccessibility == Accessibility.Public).ToList();
+        return type.InstanceConstructors.FirstOrDefault(constructor => constructor.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, constructorAttribute)))
+            ?? publicConstructors.FirstOrDefault(constructor => constructor.Parameters.Length == 0)
+            ?? (publicConstructors.Count == 1 ? publicConstructors[0] : null);
+    }
+
+    /// <summary>
     /// Determines whether a type is a serializer context.
     /// </summary>
     /// <param name="type">The type.</param>
@@ -96,8 +113,9 @@ internal sealed class SerializableTypeReader
 
     /// <summary>
     /// Gets every type a context's registered roots give metadata for: the roots, the element types of arrays, the type
-    /// arguments of generic types, the types <c>[JsonDerivedType]</c> names, and the types of the properties and
-    /// serializable fields of the types whose members are followed, base types included.
+    /// arguments of generic types, the types <c>[JsonDerivedType]</c> names, and, for the types whose members are
+    /// followed, the types of their properties and serializable fields, base types and an interface's own interfaces
+    /// included, of the elements they enumerate, and of the parameters of the constructor the serializer uses.
     /// </summary>
     /// <param name="registeredTypes">The types the contexts name.</param>
     /// <param name="followsMembers">Determines whether the members of a type are followed.</param>
@@ -141,21 +159,39 @@ internal sealed class SerializableTypeReader
                 pending.Push(derivedType);
             }
 
-            for (INamedTypeSymbol? current = named; current is not null && followsMembers(current); current = current.BaseType)
+            if (followsMembers(named))
             {
-                foreach (IPropertySymbol property in current.GetMembers().OfType<IPropertySymbol>().Where(property => !property.IsStatic && !this.IsAlwaysIgnored(property)))
+                // class Bag : List<Item>
+                foreach (INamedTypeSymbol enumerable in named.AllInterfaces.Where(IsEnumerable))
                 {
-                    pending.Push(property.Type);
+                    pending.Push(enumerable.TypeArguments[0]);
                 }
 
-                foreach (IFieldSymbol field in current.GetMembers().OfType<IFieldSymbol>().Where(this.MayBeSerialized))
+                foreach (IParameterSymbol parameter in GetDeserializationConstructor(named, this.constructorAttribute)?.Parameters ?? [])
                 {
-                    pending.Push(field.Type);
+                    pending.Push(parameter.Type);
                 }
+            }
+
+            // The serializer writes the properties an interface inherits as well as its own.
+            foreach (INamedTypeSymbol inherited in named.TypeKind == TypeKind.Interface ? named.AllInterfaces : [])
+            {
+                this.PushMemberTypes(inherited, followsMembers, pending);
+            }
+
+            for (INamedTypeSymbol? current = named; current is not null; current = current.BaseType)
+            {
+                this.PushMemberTypes(current, followsMembers, pending);
             }
         }
 
         return reachable;
+    }
+
+    private static bool IsEnumerable(INamedTypeSymbol type)
+    {
+        return type.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T
+            || type is { MetadataName: "IAsyncEnumerable`1", ContainingNamespace.Name: "Generic" };
     }
 
     private static bool IsEnabled(AnalyzerConfigOptions options, string propertyName)
@@ -174,6 +210,24 @@ internal sealed class SerializableTypeReader
             .Where(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, attributeClass) && attribute.ConstructorArguments.Length > 0)
             .Select(attribute => attribute.ConstructorArguments[0].Value)
             .OfType<ITypeSymbol>();
+    }
+
+    private void PushMemberTypes(INamedTypeSymbol type, Func<INamedTypeSymbol, bool> followsMembers, Stack<ITypeSymbol> pending)
+    {
+        if (!followsMembers(type))
+        {
+            return;
+        }
+
+        foreach (IPropertySymbol property in type.GetMembers().OfType<IPropertySymbol>().Where(property => !property.IsStatic && !this.IsAlwaysIgnored(property)))
+        {
+            pending.Push(property.Type);
+        }
+
+        foreach (IFieldSymbol field in type.GetMembers().OfType<IFieldSymbol>().Where(this.MayBeSerialized))
+        {
+            pending.Push(field.Type);
+        }
     }
 
     private bool IsAlwaysIgnored(IPropertySymbol property)

@@ -1565,4 +1565,65 @@ public class BiDiDriver022AnalyzerTests
             ? [new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("GetTreeCommandParameters", "AdditionalData")]
             : []);
     }
+
+    /// <summary>
+    /// Tests that a value of a type a registered type enumerates, or takes in its constructor, is not reported.
+    /// </summary>
+    /// <param name="type">The type of the value.</param>
+    /// <param name="isReported">Whether the write is reported.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("Item", false)]
+    [InlineData("Entry", false)]
+    [InlineData("Argument", false)]
+    [InlineData("Unused", true)]
+    public async Task ValueOfTypeReachedThroughCollectionOrConstructor_NoDiagnostic(string type, bool isReported)
+    {
+        string write = $"parameters.AdditionalData[\"key\"] = new {type}()";
+        string testCode = $$"""
+            using System.Collections.Generic;
+            using System.Text.Json.Serialization;
+            using WebDriverBiDi.BrowsingContext;
+
+            public class TestClass
+            {
+                public void TestMethod(GetTreeCommandParameters parameters)
+                {
+                    {{(isReported ? "{|#0:" + write + "|}" : write)}};
+                }
+            }
+
+            [JsonSerializable(typeof(Bag))]
+            [JsonSerializable(typeof(Map))]
+            [JsonSerializable(typeof(Built))]
+            public abstract partial class CustomContext : JsonSerializerContext
+            {
+                protected CustomContext()
+                    : base(null)
+                {
+                }
+            }
+
+            public class Bag : List<Item>;
+
+            public class Map : Dictionary<string, Entry>;
+
+            public class Built(Argument argument)
+            {
+                public int Count { get; } = argument.GetHashCode();
+            }
+
+            public class Item;
+
+            public class Entry;
+
+            public class Argument;
+
+            public class Unused;
+            """;
+
+        await VerifyAsync(testCode, isReported
+            ? [new DiagnosticResult(BiDiDriver022_AdditionalDataMutationAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("GetTreeCommandParameters", "AdditionalData")]
+            : []);
+    }
 }

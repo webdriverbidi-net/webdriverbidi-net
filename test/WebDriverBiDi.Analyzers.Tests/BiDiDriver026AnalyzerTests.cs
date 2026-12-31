@@ -516,4 +516,56 @@ public class BiDiDriver026AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a consumer's own module host, which may answer with any result, is not judged, and that a derived
+    /// driver's override of the library's method is.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task OwnModuleHost_NoDiagnosticButOverrideReportsError()
+    {
+        string testCode = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public record CustomResult : CommandResult;
+
+            public abstract class CannedHost : IBiDiModuleHost
+            {
+                public abstract Task<T> ExecuteCommandAsync<T>(CommandParameters parameters, TimeSpan? timeoutOverride = null, CancellationToken cancellationToken = default)
+                    where T : CommandResult;
+            }
+
+            public class CustomDriver : BiDiDriver
+            {
+                public override Task<T> ExecuteCommandAsync<T>(CommandParameters parameters, TimeSpan? timeoutOverride = null, CancellationToken cancellationToken = default)
+                    => base.ExecuteCommandAsync<T>(parameters, timeoutOverride, cancellationToken);
+            }
+
+            public class TestClass
+            {
+                public async Task TestMethod(CannedHost host, CustomDriver driver)
+                {
+                    await host.ExecuteCommandAsync<CustomResult>(new StatusCommandParameters());
+                    await driver.ExecuteCommandAsync<{|#0:CustomResult|}>(new StatusCommandParameters());
+                }
+            }
+            """;
+
+        // The members the interface asks for and this host leaves out change nothing the rule reads.
+        RealAssemblyAnalyzerTest<BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer> test = new()
+        {
+            TestCode = testCode,
+            CompilerDiagnostics = CompilerDiagnostics.None,
+        };
+        test.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+            .WithLocation(0)
+            .WithArguments("CustomResult", "StatusCommandResult"));
+
+        await test.RunAsync(TestContext.Current.CancellationToken);
+    }
 }

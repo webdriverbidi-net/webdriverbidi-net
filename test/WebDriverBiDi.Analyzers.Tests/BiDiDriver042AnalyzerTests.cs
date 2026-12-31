@@ -816,6 +816,114 @@ public class BiDiDriver042AnalyzerTests
         await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("PrivatePart", "an event payload type"), Expect("StaticPart", "an event payload type", 1));
     }
 
+    /// <summary>
+    /// Tests that a type a registered type enumerates, takes in the constructor the serializer uses, or has as a
+    /// property of an interface it inherits needs no attribute of its own.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task AotEnabled_TypesReachedThroughCollectionsConstructorsAndInterfaces_ReportsOnlyThoseNotReached()
+    {
+        string testCode = """
+            using System.Collections.Generic;
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class Item;
+
+            public class Entry;
+
+            public class Streamed;
+
+            public class Argument;
+
+            public class Marked;
+
+            public class Inherited;
+
+            public class {|#0:OtherArgument|};
+
+            public class {|#1:Ambiguous|};
+
+            public class Bag : List<Item>;
+
+            public class Map : Dictionary<string, Entry>;
+
+            public abstract class Feed : IAsyncEnumerable<Streamed>
+            {
+                public abstract IAsyncEnumerator<Streamed> GetAsyncEnumerator(System.Threading.CancellationToken cancellationToken = default);
+            }
+
+            public class Built(Argument argument)
+            {
+                public int Count { get; } = argument.GetHashCode();
+            }
+
+            public class Chosen
+            {
+                public Chosen(OtherArgument argument)
+                {
+                }
+
+                [JsonConstructor]
+                public Chosen(Marked marked)
+                {
+                }
+            }
+
+            public class Undecided
+            {
+                public Undecided(Ambiguous argument)
+                {
+                }
+
+                public Undecided(int number)
+                {
+                }
+            }
+
+            public interface IBase
+            {
+                Inherited Value { get; }
+            }
+
+            public interface IDerived : IBase;
+
+            [JsonSerializable(typeof(Bag))]
+            [JsonSerializable(typeof(Map))]
+            [JsonSerializable(typeof(Feed))]
+            [JsonSerializable(typeof(Built))]
+            [JsonSerializable(typeof(Chosen))]
+            [JsonSerializable(typeof(Undecided))]
+            [JsonSerializable(typeof(IDerived))]
+            public abstract partial class CustomContext : JsonSerializerContext
+            {
+                protected CustomContext()
+                    : base(null)
+                {
+                }
+            }
+
+            public class Registrar
+            {
+                public void Register(BiDiDriver driver)
+                {
+                    driver.RegisterEvent<Item>("custom.Item", info => Task.CompletedTask);
+                    driver.RegisterEvent<Entry>("custom.Entry", info => Task.CompletedTask);
+                    driver.RegisterEvent<Streamed>("custom.Streamed", info => Task.CompletedTask);
+                    driver.RegisterEvent<Argument>("custom.Argument", info => Task.CompletedTask);
+                    driver.RegisterEvent<Marked>("custom.Marked", info => Task.CompletedTask);
+                    driver.RegisterEvent<Inherited>("custom.Inherited", info => Task.CompletedTask);
+                    driver.RegisterEvent<OtherArgument>("custom.OtherArgument", info => Task.CompletedTask);
+                    driver.RegisterEvent<Ambiguous>("custom.Ambiguous", info => Task.CompletedTask);
+                }
+            }
+            """;
+
+        await VerifyAsync(testCode, "is_global = true\nbuild_property.EnableAotAnalyzer = true\n", Expect("OtherArgument", "an event payload type"), Expect("Ambiguous", "an event payload type", 1));
+    }
+
     private static string CreatePayloadSource(string statement)
     {
         return $$"""

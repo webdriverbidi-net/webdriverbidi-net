@@ -241,7 +241,7 @@ internal static class EventSubscriptionReader
         // An argument typed as the root of all parameters may be a subscription whatever result is asked for.
         ITypeSymbol? parametersType = context.SemanticModel.GetTypeInfo(parametersArgument).Type;
         return AnalyzerSymbolHelpers.IsCommandExecutorType(methodSymbol.ContainingType)
-            && (AnalyzerSymbolHelpers.IsLibraryTypeNamed(parametersType, "SubscribeCommandParameters")
+            && (AnalyzerSymbolHelpers.HasTypeOrBaseOrInterface(parametersType, "SubscribeCommandParameters")
                 || (parametersType is INamedTypeSymbol { Arity: 0 } && AnalyzerSymbolHelpers.IsLibraryTypeNamed(parametersType, "CommandParameters"))
                 || methodSymbol.TypeArguments.Any(resultType => AnalyzerSymbolHelpers.IsLibraryTypeNamed(resultType, "SubscribeCommandResult")));
     }
@@ -258,6 +258,12 @@ internal static class EventSubscriptionReader
         BaseObjectCreationExpressionSyntax objectCreation,
         System.Collections.Generic.HashSet<string> eventNames)
     {
+        // A consumer's own parameters type names its events wherever it likes: class LogSubscription() : SubscribeCommandParameters("log.entryAdded").
+        if (context.SemanticModel.GetTypeInfo(objectCreation).Type is not INamedTypeSymbol parametersType || !AnalyzerSymbolHelpers.IsInWebDriverBiDiNamespace(parametersType))
+        {
+            return false;
+        }
+
         // Handle: new SubscribeCommandParameters(new[] { "log.entryAdded", "network.beforeRequest" }),
         // the constructor new SubscribeCommandParameters("log.entryAdded", "network.beforeRequest"), and their
         // target-typed new(...) equivalents.

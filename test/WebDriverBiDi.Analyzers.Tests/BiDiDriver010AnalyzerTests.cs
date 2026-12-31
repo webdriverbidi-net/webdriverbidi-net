@@ -2509,4 +2509,55 @@ public class BiDiDriver010AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerWithChromiumPackageAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer>(testCode, expected);
     }
+
+    /// <summary>
+    /// Tests that a call in an expression tree, which describes it without making it, is not reported, and the same
+    /// call in a delegate is.
+    /// </summary>
+    /// <param name="lambda">The lambda, with what is reported marked, if anything is.</param>
+    /// <param name="type">The type the lambda is converted to.</param>
+    /// <param name="isReported">Whether the call is reported.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("target => target.StopAsync(default)", "Expression<Action<BiDiDriver>>", false)]
+    [InlineData("target => target.Session.StatusAsync(null, null, default)", "Expression<Action<BiDiDriver>>", false)]
+    [InlineData("target => Run(() => target.StopAsync(default))", "Expression<Action<BiDiDriver>>", false)]
+    [InlineData("target => {|#0:target.StopAsync(default)|}", "Action<BiDiDriver>", true)]
+    [InlineData("target => {|#0:target.StopAsync(default)|}", "Other.Expression<BiDiDriver>", true)]
+    public async Task CallInExpressionTree_IsNotReported(string lambda, string type, bool isReported)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Linq.Expressions;
+            using WebDriverBiDi;
+
+            namespace Other
+            {
+                public delegate void Expression<T>(T target);
+            }
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public static void Verify({{type}} call)
+                    {
+                    }
+
+                    public static void Run(Action action)
+                    {
+                    }
+
+                    public void TestMethod()
+                    {
+                        Verify({{lambda}});
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer>(testCode, isReported
+            ? [new DiagnosticResult(BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0)]
+            : []);
+    }
 }
