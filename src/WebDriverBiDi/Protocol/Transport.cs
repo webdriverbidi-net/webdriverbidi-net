@@ -1396,7 +1396,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         this.connectionDataReceivedObserver.Dispose();
         this.connectionErrorObserver.Dispose();
         this.connectionRemoteDisconnectObserver.Dispose();
-        this.connectionLogMessageObserver.Dispose();
 
         // A transport disposed without ever connecting still holds its original queue, which nothing
         // ever reads, so draining here is what returns the pooled buffers of anything an adopted
@@ -1415,7 +1414,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // a disposed SemaphoreSlim would throw ObjectDisposedException from that release instead, into
         // whatever the operation was running on. SemaphoreSlim holds no unmanaged resources unless its
         // AvailableWaitHandle is used, which this class never does.
-        await this.Connection.DisposeAsync().ConfigureAwait(false);
+        try
+        {
+            await this.Connection.DisposeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            // Removed last, so that what the connection logs while it is disposed is still forwarded.
+            this.connectionLogMessageObserver.Dispose();
+        }
     }
 
     /// <summary>
