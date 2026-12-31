@@ -18,9 +18,11 @@ internal sealed class LocalEventSubscription
     /// <param name="invocation">The subscribing call.</param>
     /// <param name="eventName">The event's protocol name.</param>
     /// <param name="methodName">The name of the subscribing method.</param>
+    /// <param name="eventExpression">The expression that reads the event.</param>
     /// <param name="driverExpression">The expression the event's module is read from.</param>
-    public LocalEventSubscription(InvocationExpressionSyntax invocation, string eventName, string methodName, ExpressionSyntax driverExpression)
+    public LocalEventSubscription(InvocationExpressionSyntax invocation, string eventName, string methodName, ExpressionSyntax eventExpression, ExpressionSyntax driverExpression)
     {
+        this.EventExpression = eventExpression;
         this.Invocation = invocation;
         this.EventName = eventName;
         this.MethodName = methodName;
@@ -41,6 +43,11 @@ internal sealed class LocalEventSubscription
     /// Gets the name of the subscribing method.
     /// </summary>
     public string MethodName { get; }
+
+    /// <summary>
+    /// Gets the expression that reads the event.
+    /// </summary>
+    public ExpressionSyntax EventExpression { get; }
 
     /// <summary>
     /// Gets the expression the event's module is read from.

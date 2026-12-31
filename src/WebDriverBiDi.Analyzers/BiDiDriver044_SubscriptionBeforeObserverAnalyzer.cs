@@ -106,7 +106,9 @@ public class BiDiDriver044_SubscriptionBeforeObserverAnalyzer : DiagnosticAnalyz
                 }
 
                 LocalSubscription? late = eventSubscriptions.FirstOrDefault(local => AnalyzerSymbolHelpers.MayRunAfter(remote.Invocation, local.Subscription.Invocation));
-                if (late is not null && !IsReboundBetween(context, remote, late))
+                if (late is not null
+                    && !IsReboundBetween(context, remote, late)
+                    && !IsEventUsedBefore(context, remote, late, localSubscriptions, function))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         Rule,
@@ -198,6 +200,47 @@ public class BiDiDriver044_SubscriptionBeforeObserverAnalyzer : DiagnosticAnalyz
             .Any(node => node.SpanStart > remote.Invocation.SpanStart
                 && node.SpanStart < local.Subscription.Invocation.SpanStart
                 && AnalyzerSymbolHelpers.MayRebind(node, remote.Driver, context.SemanticModel));
+    }
+
+    /// <summary>
+    /// Determines whether the function reads the event before the remote subscription in a form this rule does not
+    /// follow (held in a local, read from a module obtained some other way, or passed on), so that an observer may
+    /// already have been added to it.
+    /// </summary>
+    /// <param name="context">The analysis context.</param>
+    /// <param name="remote">The remote subscription.</param>
+    /// <param name="late">The local subscription written after it.</param>
+    /// <param name="localSubscriptions">Every local subscription that could be read.</param>
+    /// <param name="function">The nested function that holds the calls, or <see langword="null"/> when none does.</param>
+    /// <returns><see langword="true"/> if an observer may already have been added; otherwise <see langword="false"/>.</returns>
+    private static bool IsEventUsedBefore(SyntaxNodeAnalysisContext context, RemoteSubscription remote, LocalSubscription late, List<LocalSubscription> localSubscriptions, SyntaxNode? function)
+    {
+        // The last token of `driver.Log.OnEntryAdded` is the event's name.
+        string eventPropertyName = AnalyzerSymbolHelpers.Unwrap(late.Subscription.EventExpression).GetLastToken().ValueText;
+        return AnalyzerSymbolHelpers.GetBodyDescendantNodes(context.Node).OfType<IdentifierNameSyntax>().Any(identifier =>
+            identifier.SpanStart < remote.Invocation.SpanStart
+            && identifier.Identifier.ValueText == eventPropertyName
+            && GetEnclosingNestedFunction(identifier) == function
+            && !ReadsOnlyTheName(identifier)
+            && !localSubscriptions.Any(local => local.Subscription.EventExpression.Span.Contains(identifier.Span) && !MayBeSameDriver(local.Driver, remote.Driver)));
+    }
+
+    // driver.Log.OnEntryAdded.EventName
+    private static bool ReadsOnlyTheName(IdentifierNameSyntax eventProperty)
+    {
+        return eventProperty.Parent!.Parent is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "EventName" };
+    }
+
+    // Two variables may hold one driver, unless each is a different parameter or member or a local given a new driver.
+    private static bool MayBeSameDriver(ISymbol first, ISymbol second)
+    {
+        return SymbolEqualityComparer.Default.Equals(first, second) || MayHoldAnotherDriver(first) || MayHoldAnotherDriver(second);
+    }
+
+    private static bool MayHoldAnotherDriver(ISymbol driver)
+    {
+        return driver is ILocalSymbol local
+            && local.DeclaringSyntaxReferences[0].GetSyntax() is not VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax };
     }
 
     /// <summary>

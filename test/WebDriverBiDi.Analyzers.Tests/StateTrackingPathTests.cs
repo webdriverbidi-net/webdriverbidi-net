@@ -446,6 +446,30 @@ public class StateTrackingPathTests
     }
 
     /// <summary>
+    /// Tests that neither rule judges an observer once the code has read <c>IsCapturing</c>, which may decide what it does
+    /// next, and that both still judge what comes before.
+    /// </summary>
+    /// <param name="body">The body of the member under test.</param>
+    /// <param name="isReported">Whether the use is reported.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("CHANGE; if (!observer.IsCapturing) { USE; }", false)]
+    [InlineData("CHANGE; if (observer.IsCapturing) { USE; }", false)]
+    [InlineData("CHANGE; if (observer.IsCapturing == flag) { return; } USE;", false)]
+    [InlineData("CHANGE; while (observer!.IsCapturing) { Other(); } USE;", false)]
+    [InlineData("CHANGE; if (observer?.IsCapturing == true) { return; } USE;", false)]
+    [InlineData("CHANGE; if (observer is { IsCapturing: true }) { return; } USE;", false)]
+    [InlineData("CHANGE; bool isCapturing = observer.IsCapturing; if (isCapturing) { return; } USE;", false)]
+    [InlineData("CHANGE; USE; if (observer.IsCapturing) { return; }", true)]
+    [InlineData("CHANGE; if (observer.Id == text) { return; } USE;", true)]
+    [InlineData("CHANGE; if (observer is { Id: null }) { return; } USE;", true)]
+    public async Task UseAfterATestOfIsCapturing_IsNotReported(string body, bool isReported)
+    {
+        await VerifyAsync<BiDiDriver020_CaptureSessionNotStartedAnalyzer>(StopCapturing, body, isReported);
+        await VerifyAsync<BiDiDriver030_DuplicateCaptureSessionAnalyzer>(StartCapturing, body, isReported);
+    }
+
+    /// <summary>
     /// Tests that a <c>when</c> clause that reads <c>IsStarted</c> and is false settles the state for the sections and
     /// arms tried after it.
     /// </summary>

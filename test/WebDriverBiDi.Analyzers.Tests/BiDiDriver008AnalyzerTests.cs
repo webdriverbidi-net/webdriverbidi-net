@@ -1665,7 +1665,8 @@ public class BiDiDriver008AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that a guard outside a lambda does not protect a cast inside it: the lambda runs when invoked, not where it is written.
+    /// Tests that a guard outside a lambda does not protect a cast inside it when the variable changes: the lambda runs when
+    /// invoked, not where it is written.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
@@ -1684,6 +1685,7 @@ public class BiDiDriver008AnalyzerTests
                         if (result is EvaluateResultSuccess)
                         {
                             Func<string> read = () => ({|#0:(EvaluateResultSuccess)result|}).RealmId;
+                            result = null!;
                         }
                     }
                 }
@@ -1695,6 +1697,50 @@ public class BiDiDriver008AnalyzerTests
             .WithArguments("EvaluateResultSuccess", "success");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode, expected0);
+    }
+
+    /// <summary>
+    /// Tests that a guard outside a lambda protects a cast inside it of a variable that is never assigned again, but not one
+    /// of a property, nor one in a local function, which may be called before the guard.
+    /// </summary>
+    /// <param name="statements">The statements under test, with what is reported marked, if anything is.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("if (result is EvaluateResultSuccess) { Func<string> read = () => ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result is not EvaluateResultSuccess) { return; } Func<string> read = delegate { return ((EvaluateResultSuccess)result).RealmId; };")]
+    [InlineData("EvaluateResult local = result; if (local is EvaluateResultSuccess) { Func<Func<string>> read = () => () => ((EvaluateResultSuccess)local).RealmId; }")]
+    [InlineData("Func<string> read = () => ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    [InlineData("if (this.Result is EvaluateResultSuccess) { Func<string> read = () => ({|#0:(EvaluateResultSuccess)this.Result|}).RealmId; }")]
+    [InlineData("if (Result is EvaluateResultSuccess) { Func<string> read = () => ({|#0:(EvaluateResultSuccess)Result|}).RealmId; }")]
+    [InlineData("if (result is EvaluateResultSuccess) { Func<string> read = () => ({|#0:(EvaluateResultSuccess)result|}).RealmId; Replace(ref result); }")]
+    [InlineData("Read(); if (result is not EvaluateResultSuccess) { return; } string Read() => ({|#0:(EvaluateResultSuccess)result|}).RealmId;")]
+    public async Task Cast_InsideLambdaUnderGuard_ReportedUnlessTheVariableNeverChanges(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using WebDriverBiDi.Script;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public EvaluateResult Result { get; set; } = null!;
+
+                    public void TestMethod(EvaluateResult result)
+                    {
+                        {{statements}}
+                    }
+
+                    private static void Replace(ref EvaluateResult result) => result = null!;
+                }
+            }
+            """;
+
+        DiagnosticResult[] expected = statements.Contains("{|#0:")
+            ? [new DiagnosticResult(BiDiDriver008_UnsafeEvaluateResultCastAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("EvaluateResultSuccess", "success")]
+            : [];
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer>(testCode, expected);
     }
 
     /// <summary>

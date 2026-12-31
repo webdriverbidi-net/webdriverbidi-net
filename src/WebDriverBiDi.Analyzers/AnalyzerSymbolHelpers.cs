@@ -785,6 +785,28 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Determines whether a mention of a variable reads a property of it: <c>driver.IsStarted</c>,
+    /// <c>driver?.IsStarted</c>, or <c>driver is { IsStarted: true }</c>.
+    /// </summary>
+    /// <param name="identifier">The mention.</param>
+    /// <param name="propertyName">The name of the property.</param>
+    /// <returns><see langword="true"/> if the mention reads the property; otherwise <see langword="false"/>.</returns>
+    internal static bool IsReadThrough(IdentifierNameSyntax identifier, string propertyName)
+    {
+        SyntaxNode mention = PeelExpressionWrappers(identifier);
+        return mention.Parent switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Expression == mention && memberAccess.Name.Identifier.ValueText == propertyName,
+
+            // An expression directly under a conditional access, or under an is pattern, is always its receiver.
+            ConditionalAccessExpressionSyntax conditionalAccess => GetReceiverMemberBinding(conditionalAccess)?.Name.Identifier.ValueText == propertyName,
+            IsPatternExpressionSyntax patternMatch => patternMatch.Pattern.DescendantNodesAndSelf().OfType<SubpatternSyntax>()
+                .Any(subpattern => subpattern.ExpressionColon?.Expression is IdentifierNameSyntax name && name.Identifier.ValueText == propertyName),
+            _ => false,
+        };
+    }
+
+    /// <summary>
     /// Reorders nodes given in document order so that each call and each assignment comes after what is inside it: a
     /// call is made once its arguments have been evaluated, and a variable assigned once the new value has been.
     /// </summary>

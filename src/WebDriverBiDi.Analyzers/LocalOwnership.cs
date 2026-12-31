@@ -93,11 +93,24 @@ internal static class LocalOwnership
         return scopeNodes.Where(node => node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax).Any(member =>
             AnalyzerSymbolHelpers.GetMemberChainRoot((ExpressionSyntax)member, out int memberDepth)?.Identifier.ValueText == variableName
             && memberDepth == 1
-            && (semanticModel.GetSymbolInfo(member).Symbol is IMethodSymbol method
-                ? member.Parent is InvocationExpressionSyntax
-                    && !AnalyzerSymbolHelpers.IsInWebDriverBiDiNamespace(method.ContainingType)
-                    && !IsInSystemNamespace(method.ContainingType)
-                : DriverStartStateWalker.RunsCodeUnknownToLibrary(semanticModel.GetSymbolInfo(member).Symbol)));
+            && IsUnknownToLibrary(member, semanticModel));
+    }
+
+    /// <summary>
+    /// Determines whether a member access calls a method, or reads a property, that neither the library nor the framework
+    /// declares and that may do anything to its receiver.
+    /// </summary>
+    /// <param name="member">The member access, or the member bound through a null-conditional access.</param>
+    /// <param name="semanticModel">The semantic model.</param>
+    /// <returns><see langword="true"/> if what the member does is not known; otherwise <see langword="false"/>.</returns>
+    internal static bool IsUnknownToLibrary(SyntaxNode member, SemanticModel semanticModel)
+    {
+        ISymbol? symbol = semanticModel.GetSymbolInfo(member).Symbol;
+        return symbol is IMethodSymbol method
+            ? member.Parent is InvocationExpressionSyntax
+                && !AnalyzerSymbolHelpers.IsInWebDriverBiDiNamespace(method.ContainingType)
+                && !IsInSystemNamespace(method.ContainingType)
+            : DriverStartStateWalker.RunsCodeUnknownToLibrary(symbol);
     }
 
     /// <summary>
