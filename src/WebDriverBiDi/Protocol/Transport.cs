@@ -129,7 +129,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     // collected by a session it does not belong to. See CaptureSessionErrorAsync.
     private readonly object sessionErrorLock = new();
 
-    // Guards isSendInProgress and disconnectRequestCount, which let a disconnect interrupt a send. A send
+    // Guards isSendInProgress and each session's DisconnectRequestCount, which let a disconnect interrupt a send. A send
     // holds the connection lock while the connection writes the message, which has no bound of its own, so
     // a disconnect that only waited for the lock could not end a send the remote end has stopped reading.
     private readonly object sendInterruptionLock = new();
@@ -168,9 +168,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
     private TransportSession session;
 
-    // Both guarded by sendInterruptionLock.
+    // Guarded by sendInterruptionLock.
     private bool isSendInProgress = false;
-    private int disconnectRequestCount = 0;
 
     private long nextCommandId = 0;
     private string terminationReason = NormalShutdownReason;
@@ -808,8 +807,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
         if (this.UnhandledErrors.TryGetExceptions(TransportErrorBehavior.Terminate, out IList<Exception> terminationExceptions))
         {
+            // Created before the disconnect, after which a new session may have reset the termination reason.
+            Exception terminationException = this.CreateTerminationException(terminationExceptions);
             await this.DisconnectAsync(false).ConfigureAwait(false);
-            throw this.CreateTerminationException(terminationExceptions);
+            throw terminationException;
         }
 
         // Fast-path guard, mirroring the one in DisconnectAsync: DisconnectAsync marks the
@@ -1231,9 +1232,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             return;
         }
 
-        await this.AcquireConnectionLockForDisconnectAsync(cancellationToken).ConfigureAwait(false);
+        TransportSession session = await this.AcquireConnectionLockForDisconnectAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (this.session != session)
+            {
+                // Another disconnect ended the session while this one waited, and a new one has since begun.
+                return;
+            }
+
             await this.TearDownSessionAsync(throwCollectedExceptions, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -1274,7 +1281,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         this.disposalStartedTokenSource.Cancel();
 
         // The request is never withdrawn, as nothing may be sent from here on.
-        await this.RequestDisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+        _ = this.RequestDisconnect(out bool isSendInProgress);
+        if (isSendInProgress)
+        {
+            await this.InterruptSendAsync(CancellationToken.None).ConfigureAwait(false);
+        }
 
         // An operation that holds the connection lock -- a connect attempt, a disconnect, or the
         // teardown after a connection loss -- is actively using the connection, and each publishes
@@ -1910,7 +1921,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             // A disconnect is waiting for the lock. Refusing the send is what lets that disconnect interrupt at
             // most the one send it found in progress, rather than every send queued ahead of it.
-            if (this.disconnectRequestCount > 0)
+            if (this.session.DisconnectRequestCount > 0)
             {
                 throw new WebDriverBiDiConnectionException("The transport is disconnecting; the command was not sent.");
             }
@@ -1928,22 +1939,23 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
-    /// Refuses any further send, and stops the connection if a send is already in progress, which is the only
-    /// thing that interrupts one whose message has begun to be written.
+    /// Refuses any further send in the current session until the request is withdrawn.
     /// </summary>
-    /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
-    /// <returns><see langword="true"/> if the connection was stopped; otherwise, <see langword="false"/>.</returns>
-    private async Task<bool> RequestDisconnectAsync(CancellationToken cancellationToken)
+    /// <param name="isSendInProgress">When this method returns, a value indicating whether a send is already in progress, which only stopping the connection interrupts.</param>
+    /// <returns>The session the request applies to.</returns>
+    private TransportSession RequestDisconnect(out bool isSendInProgress)
     {
         lock (this.sendInterruptionLock)
         {
-            this.disconnectRequestCount++;
-            if (!this.isSendInProgress)
-            {
-                return false;
-            }
+            TransportSession session = this.session;
+            session.DisconnectRequestCount++;
+            isSendInProgress = this.isSendInProgress;
+            return session;
         }
+    }
 
+    private async Task InterruptSendAsync(CancellationToken cancellationToken)
+    {
         try
         {
             await this.Connection.StopAsync(cancellationToken).ConfigureAwait(false);
@@ -1953,15 +1965,13 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // The teardown stops the connection again once it has the lock, and reports that outcome.
             await this.LogAsync($"Unexpected exception stopping the connection to interrupt a send: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
         }
-
-        return true;
     }
 
-    private void WithdrawDisconnectRequest()
+    private void WithdrawDisconnectRequest(TransportSession session)
     {
         lock (this.sendInterruptionLock)
         {
-            this.disconnectRequestCount--;
+            session.DisconnectRequestCount--;
         }
     }
 
@@ -2181,20 +2191,26 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// Acquires the connection lock for a disconnect, interrupting the send that holds it, if one does.
     /// </summary>
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
-    /// <returns>A task that represents the asynchronous acquire operation.</returns>
-    private async Task AcquireConnectionLockForDisconnectAsync(CancellationToken cancellationToken)
+    /// <returns>A task whose result is the session to disconnect, which may have been replaced during the wait.</returns>
+    private async Task<TransportSession> AcquireConnectionLockForDisconnectAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        TransportSession session = this.RequestDisconnect(out bool isSendInProgress);
         try
         {
+            if (isSendInProgress)
+            {
+                await this.InterruptSendAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             // Once the connection is stopped, the session must be torn down even if the caller has since canceled.
-            bool isConnectionStopped = await this.RequestDisconnectAsync(cancellationToken).ConfigureAwait(false);
-            await this.AcquireConnectionLockAsync(isConnectionStopped ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
+            await this.AcquireConnectionLockAsync(isSendInProgress ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
+            return session;
         }
         finally
         {
             // Once this disconnect has the lock, the state it publishes is what refuses further sends.
-            this.WithdrawDisconnectRequest();
+            this.WithdrawDisconnectRequest(session);
         }
     }
 
@@ -2274,6 +2290,14 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
         // A command is left here only if processing the reply it was kept for failed.
         session.PendingCommands.FailAllPendingCommands(() => new WebDriverBiDiConnectionException(lostConnection.Message, lostConnection));
+        if (this.session != session)
+        {
+            // A reconnect that gave up waiting for this reader has replaced the session. An observer told of the
+            // loss now would take the new session for the lost one.
+            await this.LogAsync($"The loss of the connection of session {session.Id} is not reported, because a new session has begun: {lostConnection.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+            return;
+        }
+
         await this.connectionLostEventSource.NotifyObserversAsync(new ConnectionLostEventArgs(lostConnection)).ConfigureAwait(false);
     }
 
@@ -2908,6 +2932,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// closed when the connection ended without the client stopping it, and <see langword="null"/> otherwise.
         /// </summary>
         public WebDriverBiDiConnectionException? LostConnection { get; set; }
+
+        /// <summary>
+        /// Gets or sets the number of disconnects waiting to end this session. Guarded by <see cref="sendInterruptionLock"/>.
+        /// </summary>
+        public int DisconnectRequestCount { get; set; }
 
         /// <summary>
         /// Starts processing this session's message queue.

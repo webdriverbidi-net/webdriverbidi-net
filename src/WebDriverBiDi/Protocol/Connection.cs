@@ -541,12 +541,14 @@ public abstract class Connection : IAsyncDisposable
             return Task.CompletedTask;
         }
 
+        CancellationTokenSource stoppedSessionTokenSource;
         lock (this.startLock)
         {
             this.stopRequestCount++;
+            stoppedSessionTokenSource = this.connectionCancellationTokenSource;
         }
 
-        return this.CloseConnectionAsync(cancellationToken);
+        return this.CloseConnectionAsync(stoppedSessionTokenSource, cancellationToken);
     }
 
     /// <summary>
@@ -576,6 +578,8 @@ public abstract class Connection : IAsyncDisposable
     /// </remarks>
     public virtual async Task SendDataAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
     {
+        // Taken before the first wait, so that data meant for this session is never sent in a later one.
+        CancellationToken sessionToken = this.ConnectionCancellationToken;
         if (!this.IsActive)
         {
             // IsActive is false for a connection that has never been started, for one that has been closed,
@@ -601,7 +605,7 @@ public abstract class Connection : IAsyncDisposable
 
         try
         {
-            if (!this.IsActive)
+            if (!this.IsActive || sessionToken.IsCancellationRequested)
             {
                 throw new WebDriverBiDiConnectionException($"The {this.ConnectionKind} connection was closed before the send could be completed");
             }
@@ -611,7 +615,7 @@ public abstract class Connection : IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                await this.SendConnectionDataAsync(data, this.ConnectionCancellationToken).ConfigureAwait(false);
+                await this.SendConnectionDataAsync(data, sessionToken).ConfigureAwait(false);
             }
             catch (ObjectDisposedException ex)
             {
@@ -666,7 +670,7 @@ public abstract class Connection : IAsyncDisposable
                 {
                     // The disposal has already been recorded above, so the public StopAsync, which
                     // does nothing on a disposed connection, cannot be used here.
-                    await this.CloseConnectionAsync(CancellationToken.None).ConfigureAwait(false);
+                    await this.CloseConnectionAsync(this.connectionCancellationTokenSource, CancellationToken.None).ConfigureAwait(false);
                 }
                 else
                 {
@@ -1290,6 +1294,7 @@ public abstract class Connection : IAsyncDisposable
     /// <summary>
     /// Performs the shutdown sequence that <see cref="StopAsync"/> describes, without the disposal guard.
     /// </summary>
+    /// <param name="sessionTokenSource">The cancellation source of the session to stop.</param>
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <remarks>
@@ -1297,9 +1302,15 @@ public abstract class Connection : IAsyncDisposable
     /// through this method rather than through <see cref="StopAsync"/>, whose guard would otherwise turn the
     /// disposal's own stop into a no-op.
     /// </remarks>
-    private async Task CloseConnectionAsync(CancellationToken cancellationToken)
+    private async Task CloseConnectionAsync(CancellationTokenSource sessionTokenSource, CancellationToken cancellationToken)
     {
         await this.LogAsync($"Closing {this.ConnectionKind} connection").ConfigureAwait(false);
+        if (!this.IsCurrentSession(sessionTokenSource))
+        {
+            // A start follows only a session that has ended, so there is nothing left to stop.
+            return;
+        }
+
         try
         {
             await this.StopConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -1311,12 +1322,29 @@ public abstract class Connection : IAsyncDisposable
             // any in-flight send stop, then wait for the loop. A stop that reports a failure still
             // leaves the connection canceled and able to be started again, rather than leaving a
             // receive loop running against a connection its owner believes is finished with.
-            this.CancelConnection();
-            await this.WaitForReceiveTaskCompletionAsync($"Timed out waiting for {this.ConnectionKind} connection receive loop to complete during shutdown", cancellationToken).ConfigureAwait(false);
-            this.ConnectionString = string.Empty;
+            sessionTokenSource.Cancel();
+
+            // If another stop ended the session first, it waited for that session's loop.
+            Task sessionLoopCompletion = this.IsCurrentSession(sessionTokenSource) ? this.receiveLoopCompletion : Task.CompletedTask;
+            await this.WaitForCompletionAsync(sessionLoopCompletion, $"Timed out waiting for {this.ConnectionKind} connection receive loop to complete during shutdown", cancellationToken).ConfigureAwait(false);
+            lock (this.startLock)
+            {
+                if (this.IsCurrentSession(sessionTokenSource))
+                {
+                    this.ConnectionString = string.Empty;
+                }
+            }
         }
 
         await this.LogAsync($"{this.ConnectionKind} connection closed").ConfigureAwait(false);
+    }
+
+    private bool IsCurrentSession(CancellationTokenSource sessionTokenSource)
+    {
+        lock (this.startLock)
+        {
+            return this.connectionCancellationTokenSource == sessionTokenSource;
+        }
     }
 
     /// <summary>

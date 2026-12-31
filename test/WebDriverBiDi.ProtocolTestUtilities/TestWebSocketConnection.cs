@@ -377,8 +377,18 @@ public class TestWebSocketConnection : WebSocketConnection
     /// </summary>
     public Exception? CloseFrameFailure { get; set; }
 
+    /// <summary>
+    /// Gets or sets a delegate awaited before the connection sends its Close frame, or fails to.
+    /// </summary>
+    public Func<Task>? CloseFrameBarrier { get; set; }
+
     protected override async Task SendWebSocketCloseFrameAsync(CancellationToken cancellationToken)
     {
+        if (this.CloseFrameBarrier is not null)
+        {
+            await this.CloseFrameBarrier().ConfigureAwait(false);
+        }
+
         if (this.CloseFrameFailure is not null)
         {
             throw this.CloseFrameFailure;
