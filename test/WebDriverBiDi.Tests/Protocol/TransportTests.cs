@@ -1758,6 +1758,28 @@ public class TransportTests
     }
 
     [Fact]
+    public async Task TestLossDuringAFailedConnectAttemptDoesNotFailTheNextOne()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TestWebSocketConnection connection = new()
+        {
+            StartBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously),
+            StartBarrierReached = new(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        await using TestTransport transport = new(connection);
+        Task connectTask = transport.ConnectAsync("ws://localhost:5555", testCancellationToken);
+        await connection.StartBarrierReached.Task.WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+        await connection.RaiseRemoteDisconnectedEventAsync();
+        connection.StartBarrier.TrySetException(new InvalidOperationException("start failure"));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await connectTask.WaitAsync(DeadlockDetectionTimeout, testCancellationToken));
+
+        connection.StartBarrier = null;
+        await transport.ConnectAsync("ws://localhost:5555", testCancellationToken);
+
+        Assert.Equal(TransportState.Connected, transport.State);
+    }
+
+    [Fact]
     public async Task TestDisposeForwardsWhatTheConnectionLogsDuringItsDisposal()
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
