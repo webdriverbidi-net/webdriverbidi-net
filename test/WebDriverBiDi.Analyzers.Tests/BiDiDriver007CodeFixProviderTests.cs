@@ -1751,4 +1751,20 @@ public class BiDiDriver007CodeFixProviderTests
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
         Assert.Contains($"AddObserver({expected}", string.Join(" ", fixedText.Split((char[]?)null, System.StringSplitOptions.RemoveEmptyEntries)));
     }
+
+    /// <summary>
+    /// Tests that a comment in a handler does not keep the fix from being offered when it only adds the option, which
+    /// leaves the handler as it is.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CommentInAHandlerTheFixDoesNotRewrite_IsKept()
+    {
+        string testCode = CreateHandlerSource("e => /* briefly */ pending.Wait()");
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer, BiDiDriver007_BlockingOperationsInEventHandlersCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("AddObserver(e => /* briefly */ pending.Wait(), ObservableEventHandlerOptions.RunHandlerAsynchronously)", fixedText);
+    }
 }

@@ -1733,4 +1733,32 @@ public class BiDiDriver005CodeFixProviderTests
 
         await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider>(testCode);
     }
+
+    /// <summary>
+    /// Tests that the fix is offered under a title that names the event it adds.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task CodeAction_IsNamedForTheEvent()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task TestMethod()
+                {
+                    BiDiDriver driver = new();
+                    driver.Log.OnEntryAdded.AddObserver(e => { });
+                    await driver.Session.SubscribeAsync(new SubscribeCommandParameters("network.beforeRequestSent"));
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, _) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver005_MissingEventSubscriptionAnalyzer, BiDiDriver005_MissingEventSubscriptionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        Assert.Equal("Add 'log.entryAdded' to Session.SubscribeAsync", Assert.Single(actions).Title);
+    }
 }

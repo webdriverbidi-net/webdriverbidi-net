@@ -1392,9 +1392,9 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
-    /// Determines whether a method is one of the library's operations: one it declares, an override of one, or an
-    /// implementation of a member of one of its interfaces. A method a consumer's type merely declares under the same
-    /// name (<c>StopAsync(int attempts)</c> on a derived driver) is not.
+    /// Determines whether a method is one of the library's operations: one it declares, or an implementation of a member
+    /// of one of its interfaces, an override included. A method a consumer's type merely declares under the same name
+    /// (<c>StopAsync(int attempts)</c> on a derived driver) is not.
     /// </summary>
     /// <param name="method">The method to inspect.</param>
     /// <returns><see langword="true"/> if the method is the library's operation; otherwise <see langword="false"/>.</returns>
@@ -1403,8 +1403,7 @@ internal static class AnalyzerSymbolHelpers
     /// </remarks>
     internal static bool IsLibraryOperation(IMethodSymbol method)
     {
-        return IsDeclaredOrOverriddenFromLibrary(method)
-            || IsLibraryOrDisposalInterface(method.ContainingType)
+        return IsLibraryOrDisposalInterface(method.ContainingType)
             || method.ContainingType.AllInterfaces
                 .Where(IsLibraryOrDisposalInterface)
                 .SelectMany(implemented => implemented.GetMembers(method.Name))

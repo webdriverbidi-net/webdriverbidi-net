@@ -1328,4 +1328,39 @@ public class BiDiDriver004CodeFixProviderTests
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
         Assert.Contains(expected, string.Join(" ", fixedText.Split((char[]?)null, System.StringSplitOptions.RemoveEmptyEntries)));
     }
+
+    /// <summary>
+    /// Tests that the token is given to the reported call: when that call is another call's only argument, and when the
+    /// compiler warns about it, which does not keep it from compiling.
+    /// </summary>
+    /// <param name="statement">The statement before the fix.</param>
+    /// <param name="expected">The statement after it.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await Task.WhenAll(driver.Session.StatusAsync());", "await Task.WhenAll(driver.Session.StatusAsync(cancellationToken: CancellationToken.None));")]
+    [InlineData("await driver.Session.SubscribeAsync(maybe);", "await driver.Session.SubscribeAsync(maybe, cancellationToken: CancellationToken.None);")]
+    public async Task CallInsideAnotherCallOrWithAWarning_GetsTheToken(string statement, string expected)
+    {
+        string testCode = $$"""
+            #nullable enable
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Session;
+
+            public class TestClass
+            {
+                public async Task TestMethod(BiDiDriver driver, SubscribeCommandParameters? maybe)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver004_CancellationTokenSuggestionAnalyzer, BiDiDriver004_CancellationTokenSuggestionCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains(expected, fixedText);
+    }
 }
