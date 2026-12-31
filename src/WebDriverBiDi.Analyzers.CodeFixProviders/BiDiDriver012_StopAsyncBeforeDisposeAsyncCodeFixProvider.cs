@@ -45,15 +45,16 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
             // The diagnostic is on the declarator of an `await using` declaration, or on the receiver
             // expression of an `await using (driver)` statement. Both sit inside an `await using`, so
             // the inserted `await` is always legal.
-            // A declaration still being typed has an empty declarator, which the diagnostic's span does not find.
-            SyntaxNode reportedNode = root.FindNode(diagnosticSpan);
-            ExpressionSyntax? receiver = reportedNode is VariableDeclaratorSyntax declarator
-                ? SyntaxFactory.IdentifierName(declarator.Identifier.WithoutTrivia())
-                : reportedNode as ExpressionSyntax;
-            if (receiver is null)
+            // A declaration still being typed has no name yet, and its empty span finds whatever follows it.
+            if (diagnosticSpan.IsEmpty)
             {
                 return;
             }
+
+            SyntaxNode reportedNode = root.FindNode(diagnosticSpan);
+            ExpressionSyntax receiver = reportedNode is VariableDeclaratorSyntax declarator
+                ? SyntaxFactory.IdentifierName(declarator.Identifier.WithoutTrivia())
+                : (ExpressionSyntax)reportedNode;
 
             SemanticModel scopeSemanticModel = (await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
             if (!CanInsertStopAsyncIntoScope(scopeSemanticModel, reportedNode, receiver))
