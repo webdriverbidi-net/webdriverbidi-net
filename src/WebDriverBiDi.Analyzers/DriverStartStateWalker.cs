@@ -185,9 +185,9 @@ internal sealed class DriverStartStateWalker
 
             // StartAsync or StopAsync taken as a method group runs wherever the delegate is invoked:
             // `await RetryAsync(driver.StartAsync, url);`. So does an extension method, and an extension
-            // property runs where it is read: `await driver.Started;`.
+            // property, or one a derived driver declares, runs where it is read: `await driver.Started;`.
             MemberAccessExpressionSyntax member when member.Expression == mention
-                => IsStartOrStop(member.Name) || IsExtensionMember(semanticModel.GetSymbolInfo(member).Symbol),
+                => IsStartOrStop(member.Name) || RunsCodeUnknownToLibrary(semanticModel.GetSymbolInfo(member).Symbol),
 
             // The same members reached through a null-conditional receiver:
             // `await (driver?.StartWithRetryAsync(url) ?? Task.CompletedTask);`.
@@ -195,7 +195,7 @@ internal sealed class DriverStartStateWalker
                 && AnalyzerSymbolHelpers.GetReceiverMemberBinding(conditionalAccess) is { } binding
                 => binding.Parent is InvocationExpressionSyntax conditionalInvocation
                     ? InvokesMethodUnknownToLibrary(conditionalInvocation, semanticModel)
-                    : IsExtensionMember(semanticModel.GetSymbolInfo(binding).Symbol),
+                    : RunsCodeUnknownToLibrary(semanticModel.GetSymbolInfo(binding).Symbol),
 
             _ => AnalyzerSymbolHelpers.IsHandedOffOrAliased(mention),
         };
@@ -242,6 +242,22 @@ internal sealed class DriverStartStateWalker
         // The compiler places the members of an extension block in a type of its own kind, and does not call its
         // methods extension methods.
         return symbol is IMethodSymbol { IsExtensionMethod: true } or { ContainingType.TypeKind: TypeKind.Extension };
+    }
+
+    /// <summary>
+    /// Determines whether a member read, rather than called, runs code the library does not define, which may do
+    /// anything to the object it is read from: an extension property, or a property a derived type declares that
+    /// returns a task.
+    /// </summary>
+    /// <param name="symbol">The symbol a member access binds to, if any.</param>
+    /// <returns><see langword="true"/> if reading the member may change the object unseen; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// Any other property of a derived type is taken only to return something, as one that exposes a custom module does.
+    /// </remarks>
+    internal static bool RunsCodeUnknownToLibrary(ISymbol? symbol)
+    {
+        return IsExtensionMember(symbol)
+            || (symbol is IPropertySymbol { Type.Name: "Task" or "ValueTask" } property && !AnalyzerSymbolHelpers.IsInWebDriverBiDiNamespace(property.ContainingType));
     }
 
     /// <summary>

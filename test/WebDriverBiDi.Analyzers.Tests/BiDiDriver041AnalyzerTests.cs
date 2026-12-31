@@ -653,6 +653,51 @@ public class BiDiDriver041AnalyzerTests
             new DiagnosticResult(BiDiDriver041_UndisposedDriverResourceAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("BiDiDriver", "driver"));
     }
 
+    /// <summary>
+    /// Tests that a driver disposed through a delegate kept in a local, by an extension property, or by a property of its
+    /// own type is not reported, and that reading a property that exposes a module, say, does not count.
+    /// </summary>
+    /// <param name="statements">The statements.</param>
+    /// <param name="isReported">Whether the driver is reported.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("BiDiDriver {|#0:driver|} = new(); Func<ValueTask> dispose = driver.DisposeAsync; await dispose();", false)]
+    [InlineData("BiDiDriver {|#0:driver|} = new(); await driver.Closed;", false)]
+    [InlineData("ClosingDriver {|#0:driver|} = new(); await driver.Shut;", false)]
+    [InlineData("ClosingDriver {|#0:driver|} = new(); await driver.Ended;", false)]
+    [InlineData("ClosingDriver {|#0:driver|} = new(); if (driver?.Shut is { } shut) { await shut; }", false)]
+    [InlineData("ClosingDriver {|#0:driver|} = new(); _ = driver.Label;", true)]
+    [InlineData("BiDiDriver {|#0:driver|} = new(); _ = driver.IsStarted;", true)]
+    public async Task Driver_UsedThroughADelegateOrAProperty_ReportedUnlessThatMayDisposeIt(string statements, bool isReported)
+    {
+        string source = CreateWrapperSource("async Task", statements) + """
+
+            namespace TestApp
+            {
+                public class ClosingDriver : BiDiDriver
+                {
+                    public Task Shut => this.DisposeAsync().AsTask();
+
+                    public ValueTask Ended => this.DisposeAsync();
+
+                    public string Label => string.Empty;
+                }
+
+                public static class DriverExtensions
+                {
+                    extension(BiDiDriver driver)
+                    {
+                        public Task Closed => driver.DisposeAsync().AsTask();
+                    }
+                }
+            }
+            """;
+        DiagnosticResult[] expected = isReported
+            ? [new DiagnosticResult(BiDiDriver041_UndisposedDriverResourceAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("BiDiDriver", "driver")]
+            : [];
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver041_UndisposedDriverResourceAnalyzer>(source, expected);
+    }
+
     private static string CreateWrapperSource(string returnType, string statements)
     {
         return $$"""
