@@ -228,10 +228,11 @@ public sealed class ObservableEvent<T>
     /// Adds an observer solely for the purpose of collecting event data.
     /// </summary>
     /// <param name="handler">The handler to collect the event data.</param>
+    /// <param name="description">The description of the observer, or an empty string for a default one.</param>
     /// <returns>The event observer for collecting the data.</returns>
-    internal EventObserver<T> AddDataCollectingEventObserver(Func<T, Task> handler)
+    internal EventObserver<T> AddDataCollectingEventObserver(Func<T, Task> handler, string description)
     {
-        return this.CreateObserver(handler, ObservableEventHandlerOptions.RunHandlerSynchronously, string.Empty, EventObserverPriority.DataCollectorObserverPriority);
+        return this.CreateObserver(handler, ObservableEventHandlerOptions.RunHandlerSynchronously, description, EventObserverPriority.DataCollectorObserverPriority);
     }
 
     /// <summary>

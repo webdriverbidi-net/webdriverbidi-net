@@ -69,10 +69,7 @@ public sealed class EventDataCollector<T> : IDisposable, IAsyncDisposable
             SingleWriter = false,
             AllowSynchronousContinuations = false,
         });
-        this.observer = observableEvent.AddDataCollectingEventObserver(this.CollectDataAsync);
-        this.observer.Description = string.IsNullOrEmpty(description)
-            ? $"EventDataCollector<{typeof(T).Name}> (id: {this.observer.Id})"
-            : description;
+        this.observer = observableEvent.AddDataCollectingEventObserver(this.CollectDataAsync, description);
     }
 
     /// <summary>
