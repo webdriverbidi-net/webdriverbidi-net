@@ -487,4 +487,33 @@ public class BiDiDriver026AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a result type that names a type parameter is not judged, since the caller may make the two the same.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task ResultTypeNamingATypeParameter_NoDiagnostic()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public record Envelope<T> : CommandResult;
+
+            public class EnvelopeCommandParameters<T> : CommandParameters<Envelope<T>>
+            {
+                public override string MethodName => "custom.envelope";
+            }
+
+            public class TestClass
+            {
+                public Task ExecuteAsync<TItem>(BiDiDriver driver) => driver.ExecuteCommandAsync<Envelope<TItem>>(new EnvelopeCommandParameters<int>());
+
+                public Task ExecuteOpenAsync<TItem>(BiDiDriver driver) => driver.ExecuteCommandAsync<Envelope<int>>(new EnvelopeCommandParameters<TItem>());
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer>(testCode);
+    }
 }

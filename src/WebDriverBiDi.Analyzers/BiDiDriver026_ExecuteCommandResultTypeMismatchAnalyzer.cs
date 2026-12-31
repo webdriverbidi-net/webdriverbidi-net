@@ -94,9 +94,9 @@ public class BiDiDriver026_ExecuteCommandResultTypeMismatchAnalyzer : Diagnostic
             return;
         }
 
-        // When either type is an open type parameter (for example inside a generic helper method), the
+        // When either type is or names an open type parameter (for example inside a generic helper method), the
         // real types are not known at analysis time, so the outcome cannot be determined statically.
-        if (expectedResultType is ITypeParameterSymbol || actualResultType is ITypeParameterSymbol)
+        if (AnalyzerSymbolHelpers.ContainsTypeParameter(expectedResultType) || AnalyzerSymbolHelpers.ContainsTypeParameter(actualResultType))
         {
             return;
         }

@@ -148,17 +148,10 @@ public class BiDiDriver042_UnregisteredSerializableTypeAnalyzer : DiagnosticAnal
             && AnalyzerSymbolHelpers.IsLibraryOperation(method)
             && method.TypeArguments[0] is INamedTypeSymbol payloadType
             && IsDeclaredIn(payloadType, compilation)
-            && !ContainsTypeParameter(payloadType))
+            && !AnalyzerSymbolHelpers.ContainsTypeParameter(payloadType))
         {
             requiredTypes.TryAdd(payloadType, "an event payload type");
         }
-    }
-
-    private static bool ContainsTypeParameter(ITypeSymbol type)
-    {
-        return type is ITypeParameterSymbol
-            || (type is IArrayTypeSymbol array && ContainsTypeParameter(array.ElementType))
-            || (type is INamedTypeSymbol named && (named.TypeArguments.Any(ContainsTypeParameter) || (named.ContainingType is not null && ContainsTypeParameter(named.ContainingType))));
     }
 
     private static bool IsDeclaredIn(INamedTypeSymbol type, Compilation compilation)
