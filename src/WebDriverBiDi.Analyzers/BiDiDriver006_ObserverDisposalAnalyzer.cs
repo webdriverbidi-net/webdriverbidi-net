@@ -122,7 +122,7 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
             // Skip when the observer is disposed, released by id, returned, or stored elsewhere. Only the local's own
             // scope is searched, which is everywhere this local can be mentioned.
             string variableName = variable.Identifier.ValueText;
-            if (IsObserverHandled(AnalyzerSymbolHelpers.GetLocalScopeDescendantNodes(variable), variableName, context.SemanticModel))
+            if (IsObserverHandled(AnalyzerSymbolHelpers.GetLocalScope(variable), variableName, context.SemanticModel))
             {
                 continue;
             }
@@ -145,33 +145,26 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static bool IsObserverHandled(IEnumerable<SyntaxNode> scopeNodes, string variableName, SemanticModel semanticModel)
+    private static bool IsObserverHandled(ScopeIndex scope, string variableName, SemanticModel semanticModel)
     {
         // The observer is not leaked when it is disposed, handed to another owner (returned, stored, or passed on), or
         // when its Id is: ObservableEvent.RemoveObserver(observer.Id) releases it, and an Id kept elsewhere can.
-        return LocalOwnership.IsDisposed(scopeNodes, variableName, HandleDisposalMethodNames)
-            || LocalOwnership.IsDisposedThroughConfigureAwait(scopeNodes, variableName)
-            || LocalOwnership.IsHandedOff(scopeNodes, variableName, argument => true)
-            || LocalOwnership.IsReceiverOfNonLibraryMember(scopeNodes, variableName, semanticModel)
-            || IsIdHandedOn(scopeNodes, variableName);
+        return LocalOwnership.IsDisposed(scope, variableName, HandleDisposalMethodNames)
+            || LocalOwnership.IsDisposedThroughConfigureAwait(scope, variableName)
+            || LocalOwnership.IsHandedOff(scope, variableName, argument => true)
+            || LocalOwnership.IsReceiverOfNonLibraryMember(scope, variableName, semanticModel)
+            || IsIdHandedOn(scope, variableName);
     }
 
-    private static bool IsIdHandedOn(IEnumerable<SyntaxNode> scopeNodes, string variableName)
+    private static bool IsIdHandedOn(ScopeIndex scope, string variableName)
     {
-        return scopeNodes.Any(node => node switch
+        return scope.GetMembersOf(variableName).Any(member => member switch
         {
-            MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Id" } memberAccess => IsReadFrom(memberAccess, variableName)
-                && AnalyzerSymbolHelpers.IsHandedToOtherCode(memberAccess),
+            MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Id" } => AnalyzerSymbolHelpers.IsHandedToOtherCode(member),
 
             // observer?.Id, whose value is that of the conditional access around it.
-            MemberBindingExpressionSyntax { Name.Identifier.ValueText: "Id", Parent: ConditionalAccessExpressionSyntax conditionalAccess } memberBinding => IsReadFrom(memberBinding, variableName)
-                && AnalyzerSymbolHelpers.IsHandedToOtherCode(conditionalAccess),
+            MemberBindingExpressionSyntax { Name.Identifier.ValueText: "Id", Parent: ConditionalAccessExpressionSyntax conditionalAccess } => AnalyzerSymbolHelpers.IsHandedToOtherCode(conditionalAccess),
             _ => false,
         });
-    }
-
-    private static bool IsReadFrom(ExpressionSyntax member, string variableName)
-    {
-        return AnalyzerSymbolHelpers.GetMemberChainRoot(member, out int memberDepth)?.Identifier.ValueText == variableName && memberDepth == 1;
     }
 }

@@ -440,6 +440,9 @@ public class BiDiDriver032AnalyzerTests
     [InlineData("Action clean; EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; clean = () => observer.Dispose(); Transport transport = new(connection);")]
     [InlineData("Transport transport = new(connection); {|#0:connection.OnDataReceived.AddObserver(e => { })|}; await transport.DisposeAsync();")]
     [InlineData("await using Transport transport = new(connection); {|#0:connection.OnDataReceived.AddObserver(e => { })|};")]
+    [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; Action<IDisposable> release = static observer => observer.Dispose(); Transport transport = new(connection);")]
+    [InlineData("Invoke(() => { EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; Transport transport = new(connection); }); void Other(IDisposable observer) { observer.Dispose(); }")]
+    [InlineData("Transport transport = new(connection); Interlocked.Exchange(ref connection, new WebSocketConnection()); connection.OnDataReceived.AddObserver(e => { });")]
     [InlineData("Transport transport = new(connection); transport.ToString(); {|#0:connection.OnDataReceived.AddObserver(e => { })|};")]
     [InlineData("object made = new object[] { new Transport(connection) }; {|#0:connection.OnDataReceived.AddObserver(e => { })|};")]
     [InlineData("EventObserver<ConnectionDataReceivedEventArgs> observer = {|#0:connection.OnDataReceived.AddObserver(e => { })|}; _ = observer?{|CS0021:[0]|}; Transport transport = new(connection);")]
@@ -447,6 +450,7 @@ public class BiDiDriver032AnalyzerTests
     {
         string testCode = $$"""
             using System;
+            using System.Threading;
             using System.Threading.Tasks;
             using WebDriverBiDi;
             using WebDriverBiDi.Protocol;

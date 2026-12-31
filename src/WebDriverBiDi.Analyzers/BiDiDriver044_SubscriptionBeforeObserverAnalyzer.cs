@@ -173,7 +173,8 @@ public class BiDiDriver044_SubscriptionBeforeObserverAnalyzer : DiagnosticAnalyz
             || local.DeclaringSyntaxReferences[0].GetSyntax() is not VariableDeclaratorSyntax { Initializer.Value: var initializer }
             || EventSubscriptionReader.GetReceiver(AnalyzerSymbolHelpers.Unwrap(initializer)) is not { } driverExpression
             || GetDriverSymbol(context, driverExpression) is not { } driver
-            || AnalyzerSymbolHelpers.GetBodyDescendantNodes(context.Node).Any(node => AnalyzerSymbolHelpers.MayRebind(node, local, context.SemanticModel) || AnalyzerSymbolHelpers.MayRebind(node, driver, context.SemanticModel)))
+            || ScopeIndex.Of(context.Node).MayRebind(local, context.SemanticModel)
+            || ScopeIndex.Of(context.Node).MayRebind(driver, context.SemanticModel))
         {
             return null;
         }
@@ -196,10 +197,8 @@ public class BiDiDriver044_SubscriptionBeforeObserverAnalyzer : DiagnosticAnalyz
     /// <returns><see langword="true"/> if the variable may be given a value between the calls; otherwise <see langword="false"/>.</returns>
     private static bool IsReboundBetween(SyntaxNodeAnalysisContext context, RemoteSubscription remote, LocalSubscription local)
     {
-        return AnalyzerSymbolHelpers.GetBodyDescendantNodes(context.Node)
-            .Any(node => node.SpanStart > remote.Invocation.SpanStart
-                && node.SpanStart < local.Subscription.Invocation.SpanStart
-                && AnalyzerSymbolHelpers.MayRebind(node, remote.Driver, context.SemanticModel));
+        return ScopeIndex.Of(context.Node).GetRebindings(remote.Driver, context.SemanticModel)
+            .Any(target => target.SpanStart > remote.Invocation.SpanStart && target.SpanStart < local.Subscription.Invocation.SpanStart);
     }
 
     /// <summary>
@@ -217,10 +216,8 @@ public class BiDiDriver044_SubscriptionBeforeObserverAnalyzer : DiagnosticAnalyz
     {
         // The last token of `driver.Log.OnEntryAdded` is the event's name.
         string eventPropertyName = AnalyzerSymbolHelpers.Unwrap(late.Subscription.EventExpression).GetLastToken().ValueText;
-        return AnalyzerSymbolHelpers.GetBodyDescendantNodes(context.Node).OfType<IdentifierNameSyntax>().Any(identifier =>
-            identifier.SpanStart < remote.Invocation.SpanStart
-            && identifier.Identifier.ValueText == eventPropertyName
-            && GetEnclosingNestedFunction(identifier) == function
+        return ScopeIndex.Of(context.Node).GetMentions(eventPropertyName).TakeWhile(identifier => identifier.SpanStart < remote.Invocation.SpanStart).Any(identifier =>
+            GetEnclosingNestedFunction(identifier) == function
             && !ReadsOnlyTheName(identifier)
             && !localSubscriptions.Any(local => local.Subscription.EventExpression.Span.Contains(identifier.Span) && !MayBeSameDriver(local.Driver, remote.Driver)));
     }

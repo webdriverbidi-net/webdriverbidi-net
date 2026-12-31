@@ -109,7 +109,7 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
             // Only a transport that can hold the connection while the observer does conflicts with it. A connection the
             // body reassigns may not be the one either was given.
             if (GetObserverAddingInvocation(eventAccess) is { } invocation
-                && !IsReassigned(context.Node, connection, semanticModel)
+                && !ScopeIndex.Of(context.Node).MayRebind(connection, semanticModel)
                 && transportCreations.Any(creation => !AreMutuallyExclusive(invocation, creation) && !IsReleasedBefore(invocation, creation, semanticModel)))
             {
                 context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), AnalyzerSymbolHelpers.GetInvokedMethodName(invocation), connectionIdentifier.Identifier.ValueText));
@@ -194,14 +194,6 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
             ? AnalyzerSymbolHelpers.GetReceiverMemberBinding(conditionalAccess)
             : current.Parent as MemberAccessExpressionSyntax;
         return member?.Parent as InvocationExpressionSyntax;
-    }
-
-    private static bool IsReassigned(SyntaxNode body, ISymbol connection, SemanticModel semanticModel)
-    {
-        return AnalyzerSymbolHelpers.GetBodyDescendantNodes(body)
-            .OfType<AssignmentExpressionSyntax>()
-            .SelectMany(AnalyzerSymbolHelpers.GetAssignedIdentifiers)
-            .Any(target => AnalyzerSymbolHelpers.IsMentionOf(target, connection, semanticModel));
     }
 
     /// <summary>
@@ -313,13 +305,10 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
     {
         SyntaxNode function = value.Ancestors().TakeWhile(AnalyzerSymbolHelpers.DoesNotBeginNestedFunction).Last();
         bool IsBetween(SyntaxNode node) => node.SpanStart > value.SpanStart && node.SpanStart < position;
-        foreach (IdentifierNameSyntax identifier in function.DescendantNodes().OfType<IdentifierNameSyntax>())
+        IEnumerable<IdentifierNameSyntax> mentions = ScopeIndex.Of(function.SyntaxTree).GetMentions(holder.Name)
+            .Where(identifier => function.Span.Contains(identifier.Span) && SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(identifier).Symbol, holder));
+        foreach (IdentifierNameSyntax identifier in mentions)
         {
-            if (!AnalyzerSymbolHelpers.IsMentionOf(identifier, holder, semanticModel))
-            {
-                continue;
-            }
-
             SyntaxNode? nestedFunction = identifier.Ancestors().TakeWhile(ancestor => ancestor != function).LastOrDefault(ancestor => !AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(ancestor));
             if (nestedFunction is null ? IsBetween(identifier) : MayRunBetween(nestedFunction, function, IsBetween))
             {
@@ -342,8 +331,8 @@ public class BiDiDriver032_ConnectionDataReceivedObserverAnalyzer : DiagnosticAn
         // A lambda that is given no name is passed or called where it is written.
         return name is null
             ? isBetween(nestedFunction)
-            : function.DescendantNodes().OfType<IdentifierNameSyntax>().Any(mention =>
-                mention.Identifier.ValueText == name
+            : ScopeIndex.Of(function.SyntaxTree).GetMentions(name).Any(mention =>
+                function.Span.Contains(mention.Span)
                 && isBetween(mention)
                 && !AnalyzerSymbolHelpers.IsAssignedTo(mention));
     }

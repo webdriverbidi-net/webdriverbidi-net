@@ -26,7 +26,8 @@ using Microsoft.CodeAnalysis.Diagnostics;
 /// discards the rest. Applying the fixes in turn composes them, but each fix moves the code after it, so
 /// the diagnostics are computed again, by running the provider's analyzer over the document the last fix
 /// produced, before the next fix is chosen; a span reported against an earlier version of the document
-/// locates the wrong node.
+/// locates the wrong node. The document is therefore compiled again for each fix, so the time this takes grows with
+/// both the number of fixes and the length of the document; the host can cancel it between fixes.
 /// </remarks>
 internal sealed class SequentialDocumentFixAllProvider : FixAllProvider
 {

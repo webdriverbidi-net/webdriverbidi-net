@@ -415,9 +415,10 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
         // below, once what an iteration leaves is known.
         Dictionary<string, bool> conditionState = new(capturingState);
         bool reports = reportDiagnostics(body);
+        Func<SyntaxNode, bool> runsOnEveryIteration = AnalyzerSymbolHelpers.GetEveryIterationTest(body);
         if (entryCondition is not null)
         {
-            ProcessNode(entryCondition, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, capturingState, untrackableVariables, tracker);
+            ProcessNode(entryCondition, context, reports ? runsOnEveryIteration : ReportNothing, capturingState, untrackableVariables, tracker);
         }
 
         // With nothing tracked coming in, an observer the body declares is declared afresh on every iteration, so one
@@ -441,7 +442,7 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
         // A wait that runs on every iteration runs on the first, from the state on entry, and if it throws there no
         // later iteration is reached, so it is judged against that state alone.
         Dictionary<string, bool> iterationState = new(capturingState);
-        WalkLoopIteration(incrementors, body, context, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, iterationState, untrackableVariables, tracker);
+        WalkLoopIteration(incrementors, body, context, reports ? runsOnEveryIteration : ReportNothing, iterationState, untrackableVariables, tracker);
 
         // Any other wait may first run on a later iteration, entered from the end of an earlier one, so what that walk
         // leaves joins the state on entry for the walk that reports them.
@@ -452,11 +453,11 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
             bodyState[observerName] = bodyState[observerName] || iterationState[observerName];
         }
 
-        WalkLoopIteration(incrementors, body, context, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, bodyState, untrackableVariables, tracker);
+        WalkLoopIteration(incrementors, body, context, reports ? node => !runsOnEveryIteration(node) : ReportNothing, bodyState, untrackableVariables, tracker);
         if (reports && entryCondition is not null)
         {
             StateWalkTracker.MergeAnyPath(conditionState, [new Dictionary<string, bool>(conditionState), bodyState]);
-            ProcessNode(entryCondition, context, node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body), conditionState, untrackableVariables, tracker);
+            ProcessNode(entryCondition, context, node => !runsOnEveryIteration(node), conditionState, untrackableVariables, tracker);
         }
 
         // The loop is left from the end of an iteration, or through a break.

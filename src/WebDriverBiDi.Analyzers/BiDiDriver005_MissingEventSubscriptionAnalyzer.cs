@@ -197,10 +197,11 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            // A consumer's extension member may subscribe through the module: driver.Session.SubscribeToLogAsync().
+            // A consumer's extension member may subscribe through the module: driver.Session.SubscribeToLogAsync(). The
+            // receiver is asked for first: binding a method means binding the whole chain of calls before it.
             if (node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax
-                && DriverStartStateWalker.IsExtensionMember(semanticModel.GetSymbolInfo(node).Symbol)
                 && AnalyzerSymbolHelpers.IsLibraryTypeNamed(semanticModel.GetTypeInfo(EventSubscriptionReader.GetReceiver((ExpressionSyntax)node)!).Type, "SessionModule")
+                && DriverStartStateWalker.IsExtensionMember(semanticModel.GetSymbolInfo(node).Symbol)
                 && AnalyzerSymbolHelpers.GetMemberChainRoot((ExpressionSyntax)node, out _) is { } root)
             {
                 escapedVariables.UnionWith(AnalyzerSymbolHelpers.GetNamedLocals([root], semanticModel));
@@ -259,7 +260,7 @@ public class BiDiDriver005_MissingEventSubscriptionAnalyzer : DiagnosticAnalyzer
                 && local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax creation } declarator
                 && !escapedVariables.Contains(local)
                 && !MaySubscribeItself(semanticModel, creation)
-                && !AnalyzerSymbolHelpers.GetLocalScopeDescendantNodes(declarator).Any(node => AnalyzerSymbolHelpers.MayRebind(node, local, semanticModel)),
+                && !AnalyzerSymbolHelpers.GetLocalScope(declarator).MayRebind(local, semanticModel),
             _ => false,
         };
     }
