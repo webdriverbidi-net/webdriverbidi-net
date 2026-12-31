@@ -3,8 +3,10 @@ namespace WebDriverBiDi.Conventions;
 using System.Collections;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using System.Xml.Linq;
+using WebDriverBiDi.TestUtilities;
 
 // In this namespace the file-level using of System.Reflection would otherwise make the bare name
 // 'Module' bind to System.Reflection.Module rather than to the library's protocol module base class.
@@ -449,6 +451,43 @@ public class WebDriverBiDiConventionTests
     }
 
     [Fact]
+    public void TestEveryModuleCommandPassesItsArgumentsToTheDriver()
+    {
+        TimeSpan timeoutOverride = TimeSpan.FromSeconds(7);
+        using CancellationTokenSource cancellationTokenSource = new();
+        TestRecordingDriver driver = new();
+        List<string> offenders = [];
+        int commandCount = 0;
+        foreach ((Module module, MethodInfo method, ParameterInfo parameter) in GetModuleCommandMethods(driver))
+        {
+            commandCount++;
+            string name = $"{module.GetType().Name}.{method.Name}";
+
+            // Only the identity of the parameters object matters, so it need not be a valid one.
+            Type parametersType = LibraryAssemblies.Types.First(type => !type.IsAbstract && parameter.ParameterType.IsAssignableFrom(type));
+            object commandParameters = RuntimeHelpers.GetUninitializedObject(parametersType);
+            method.Invoke(module, [commandParameters, timeoutOverride, cancellationTokenSource.Token]);
+            if (!ReferenceEquals(driver.LastCommandParameters, commandParameters))
+            {
+                offenders.Add($"{name} does not pass on its {parameter.Name}");
+            }
+
+            if (driver.LastCommandTimeout != timeoutOverride)
+            {
+                offenders.Add($"{name} does not pass on its timeoutOverride");
+            }
+
+            if (driver.LastCancellationToken != cancellationTokenSource.Token)
+            {
+                offenders.Add($"{name} does not pass on its cancellationToken");
+            }
+        }
+
+        Assert.True(commandCount >= 95, $"The command sweep found only {commandCount} module commands; the walk is broken.");
+        Assert.True(offenders.Count == 0, $"Every module command must pass its arguments to the driver. Offenders:{Environment.NewLine}{string.Join(Environment.NewLine, offenders)}");
+    }
+
+    [Fact]
     public void TestEveryModuleCommandDocumentsTheExceptionsACommandCanThrow()
     {
         // IntelliSense and the API reference show a command's exceptions only when its own XML documentation lists
@@ -704,9 +743,9 @@ public class WebDriverBiDiConventionTests
         return onProperty || onField;
     }
 
-    private static IEnumerable<ModuleCommandMethod> GetModuleCommandMethods()
+    private static IEnumerable<ModuleCommandMethod> GetModuleCommandMethods(BiDiDriver? driver = null)
     {
-        foreach (Module module in GetLibraryModules())
+        foreach (Module module in GetLibraryModules(driver))
         {
             foreach (MethodInfo method in module.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).OrderBy(method => method.Name, StringComparer.Ordinal))
             {
@@ -1092,9 +1131,10 @@ public class WebDriverBiDiConventionTests
     /// module against the same driver throws, because the module registers its event names with the driver as it
     /// is built.
     /// </summary>
-    private static IEnumerable<Module> GetLibraryModules()
+    /// <param name="driver">The driver to take the modules from, or <see langword="null"/> to create one.</param>
+    private static IEnumerable<Module> GetLibraryModules(BiDiDriver? driver = null)
     {
-        BiDiDriver driver = new();
+        driver ??= new();
         foreach (PropertyInfo property in typeof(BiDiDriver).GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (typeof(Module).IsAssignableFrom(property.PropertyType) && property.GetValue(driver) is Module module)
