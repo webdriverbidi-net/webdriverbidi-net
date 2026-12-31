@@ -13,7 +13,9 @@
 #   1. src/WebDriverBiDi.Analyzers/AnalyzerReleases.{Unshipped,Shipped}.md — moves the pending
 #      rule entries into a "## Release <version>" section of the shipped file and empties the
 #      unshipped file back to its header. The Roslyn release-tracking analyzers treat a rule as
-#      shipped only once it appears in the shipped file under a release heading.
+#      shipped only once it appears in the shipped file under a release heading. Skipped for
+#      prerelease versions: those analyzers reject a heading that has a qualifier (RS2007), so a
+#      prerelease leaves its rules unshipped until the release they lead up to.
 #   2. docs/articles/getting-started.md and docs/articles/advanced/analyzers.md — updates the
 #      pinned <PackageReference> versions their "Pinning an exact version" and installation
 #      sections show to consumers. Skipped for prerelease versions: those pages recommend the
@@ -333,6 +335,11 @@ function Update-AnalyzerReleaseTracking {
 
     if ($body.Count -eq 0) {
         Write-Host '  - analyzer release tracking: no unshipped rules to move'
+        return
+    }
+
+    if ($qualifier) {
+        Write-Host '  - analyzer release tracking: rules left unshipped (a release heading cannot name a prerelease)'
         return
     }
 
