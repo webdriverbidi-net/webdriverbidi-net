@@ -21,15 +21,17 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 /// forks after it. A <c>break</c> or a <c>continue</c> carries the state it is reached with to somewhere other
 /// than the end of its branch, so that state is recorded here and joined where the jump lands, after any
 /// <c>finally</c> block the jump runs on its way. A <c>goto</c>
-/// can land anywhere, so a member that contains one is not tracked at all.
+/// can land anywhere, so a member that contains one is not walked at all, and neither is one nested too deeply.
 /// </remarks>
 internal sealed class StateWalkTracker
 {
+    // The walks call themselves for each construct inside another, and overflow the stack at several times this depth.
+    private const int MaximumNesting = 100;
+
     private readonly SyntaxNode member;
     private readonly Dictionary<SyntaxNode, List<RecordedJump>> breakStates = [];
     private readonly Dictionary<SyntaxNode, List<RecordedJump>> continueStates = [];
     private readonly Dictionary<string, Dictionary<string, bool>> exitStates = [];
-    private bool? containsGoto;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StateWalkTracker"/> class.
@@ -41,10 +43,15 @@ internal sealed class StateWalkTracker
     }
 
     /// <summary>
-    /// Gets a value indicating whether the member's body contains a <c>goto</c>, in which case the order its
-    /// statements run in is not the order the walk visits them in, and nothing in it can be tracked.
+    /// Gets the statements of the member's body for a walk to follow: none where it contains a <c>goto</c>, since the
+    /// order its statements run in is then not the order the walk visits them in, or where it is nested so deeply that
+    /// the walk would overflow the stack.
     /// </summary>
-    internal bool ContainsGoto => this.containsGoto ??= AnalyzerSymbolHelpers.GetBodyDescendantNodes(this.member).Any(node => node is GotoStatementSyntax);
+    /// <returns>The top-level statements of the body.</returns>
+    internal IEnumerable<StatementSyntax> GetStatementsToWalk()
+    {
+        return this.IsWalkable() ? AnalyzerSymbolHelpers.GetTopLevelStatements(this.member) : [];
+    }
 
     /// <summary>
     /// Records the state a <c>break</c> or a <c>continue</c> is reached with, for the statement it leaves.
@@ -187,6 +194,47 @@ internal sealed class StateWalkTracker
 
         jumpStates.Remove(target);
         return jumps.Select(jump => jump.State).ToList();
+    }
+
+    private static bool IsWalkedByItself(SyntaxNode node)
+    {
+        return node switch
+        {
+            // The walks follow a chain of these in a loop.
+            BinaryExpressionSyntax binary => AnalyzerSymbolHelpers.IsShortCircuitOperation(binary)
+                && !(binary.Parent is BinaryExpressionSyntax outer && outer.Left == binary && AnalyzerSymbolHelpers.IsShortCircuitOperation(outer)),
+            IfStatementSyntax ifStatement => ifStatement.Parent is not ElseClauseSyntax,
+            BlockSyntax block => block.Parent is BlockSyntax,
+            _ => node is StatementSyntax or AssignmentExpressionSyntax or ConditionalExpressionSyntax or ConditionalAccessExpressionSyntax or SwitchExpressionSyntax,
+        };
+    }
+
+    private bool IsWalkable()
+    {
+        Stack<SyntaxNode> enclosing = new();
+        foreach (SyntaxNode node in AnalyzerSymbolHelpers.GetBodyDescendantNodes(this.member))
+        {
+            if (node is GotoStatementSyntax)
+            {
+                return false;
+            }
+
+            if (IsWalkedByItself(node))
+            {
+                while (enclosing.Count > 0 && enclosing.Peek().Span.End <= node.SpanStart)
+                {
+                    enclosing.Pop();
+                }
+
+                enclosing.Push(node);
+                if (enclosing.Count > MaximumNesting)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private sealed class RecordedJump

@@ -524,6 +524,111 @@ public class AnalyzerConventionTests
     }
 
     /// <summary>
+    /// Runs every analyzer over code longer or more deeply nested than the stack could hold as nested calls, which
+    /// would end the compiler rather than fail one rule.
+    /// </summary>
+    /// <param name="start">What the code starts with.</param>
+    /// <param name="opening">What each level opens with.</param>
+    /// <param name="innermost">What the innermost level holds.</param>
+    /// <param name="closing">What each level closes with.</param>
+    /// <param name="end">What the code ends with.</param>
+    /// <param name="levels">The number of levels.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("text = ", "text ?? ", "text", "", ";", 400)]
+    [InlineData("count = ", "flag ? 1 : ", "0", "", ";", 400)]
+    [InlineData("count = ", "flag ? ", "1", " : 0", ";", 400)]
+    [InlineData("count = ", "count = ", "0", "", ";", 400)]
+    [InlineData("text = ", "text ??= ", "text", "", ";", 400)]
+    [InlineData("_ = node", "?.Next", "", "", ";", 400)]
+    [InlineData("_ = node", ".Follow()", "", "", ";", 400)]
+    [InlineData("count = ", "count switch { _ => ", "0", " }", ";", 250)]
+    [InlineData("", "if (flag) ", "Use(count);", "", "", 400)]
+    [InlineData("", "while (flag) ", "Use(count);", "", "", 400)]
+    [InlineData("", "do ", "Use(count);", " while (flag);", "", 400)]
+    [InlineData("", "for (; flag;) ", "Use(count);", "", "", 400)]
+    [InlineData("", "foreach (char c in text) ", "Use(count);", "", "", 150)]
+    [InlineData("", "using (Open()) ", "Use(count);", "", "", 400)]
+    [InlineData("", "lock (text) ", "Use(count);", "", "", 400)]
+    [InlineData("", "try { ", "Use(count);", " } finally { }", "", 400)]
+    [InlineData("", "switch (count) { case 0: ", "Use(count);", " break; }", "", 400)]
+    [InlineData("", "{ ", "Use(count);", " }", "", 400)]
+    [InlineData("if (", "flag && ", "flag", "", ") { Use(count); }", 9000)]
+    [InlineData("if (", "flag || ", "flag", "", ") { return; }", 9000)]
+    [InlineData("if (result is ", "EvaluateResultException or ", "EvaluateResultException", "", ") { return; }", 9000)]
+    [InlineData("", "if (count == 1) { } else ", "{ }", "", "", 2000)]
+    [InlineData("if (", "!", "flag", "", ") { return; }", 400)]
+    [InlineData("if (", "(", "flag", ")", ") { return; }", 400)]
+    [InlineData("Use(", "count + ", "0", "", ");", 3000)]
+    public async Task NoAnalyzerOverflowsTheStackOnLongOrDeepCode(string start, string opening, string innermost, string closing, string end, int levels)
+    {
+        string repeated = start + string.Concat(Enumerable.Repeat(opening, levels)) + innermost + string.Concat(Enumerable.Repeat(closing, levels)) + end;
+        string conditions = string.Join(" && ", Enumerable.Repeat("flag", levels));
+        string source = $$"""
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Log;
+            using WebDriverBiDi.Network;
+            using WebDriverBiDi.Script;
+
+            class Node
+            {
+                public Node? Next { get; set; }
+
+                public Node Follow() => this;
+            }
+
+            class C
+            {
+                static void Use(int count) { }
+
+                static IDisposable Open() => new MemoryStream();
+
+                async Task M(string url, bool flag, int count, string text, Node node, EvaluateResult result, ContinueRequestCommandParameters parameters)
+                {
+                    BiDiDriver driver = new BiDiDriver();
+                    EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e =>
+                    {
+                        Task handled = Task.Delay(1);
+                        if ({{conditions}} && handled.IsCompleted)
+                        {
+                            handled.Wait();
+                        }
+                    });
+                    await driver.StartAsync(url);
+                    {{repeated}}
+                    observer.StartCapturingTasks();
+                    EvaluateResultSuccess success = (EvaluateResultSuccess)result;
+                    {{repeated}}
+                    parameters.Headers.Add(new Header("name", "value"));
+                    await driver.StopAsync();
+                    await driver.DisposeAsync();
+                }
+            }
+            """;
+        List<string> thrown = [];
+        CSharpCompilation compilation = CSharpCompilation.Create(
+            "AnalyzerCorpus",
+            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest), cancellationToken: TestContext.Current.CancellationToken)],
+            await GetCorpusReferencesAsync(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        CompilationWithAnalyzers withAnalyzers = compilation.WithAnalyzers(
+            CreateAllAnalyzers(),
+            new CompilationWithAnalyzersOptions(
+                options: null!,
+                onAnalyzerException: (exception, analyzer, _) => thrown.Add($"{analyzer.GetType().Name} threw {exception.GetType().Name}: {exception.Message}"),
+                concurrentAnalysis: false,
+                logAnalyzerExecutionTime: false));
+
+        await withAnalyzers.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(thrown);
+    }
+
+    /// <summary>
     /// Runs every code fix over what the analyzers report on the corpus, and asserts that none of them throws, either
     /// when the editor asks for its fixes or when one of them is applied.
     /// </summary>

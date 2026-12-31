@@ -342,12 +342,9 @@ public class BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer : Diagnosti
 
     private static bool TestsCompletion(ExpressionSyntax condition, string taskName)
     {
-        return PeelParentheses(condition) switch
-        {
-            MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax receiver, Name.Identifier.ValueText: "IsCompleted" or "IsCompletedSuccessfully" } => receiver.Identifier.ValueText == taskName,
-            BinaryExpressionSyntax logicalAnd when logicalAnd.IsKind(SyntaxKind.LogicalAndExpression) => TestsCompletion(logicalAnd.Left, taskName) || TestsCompletion(logicalAnd.Right, taskName),
-            _ => false,
-        };
+        return AnalyzerSymbolHelpers.GetLogicalOperands(condition, SyntaxKind.LogicalAndExpression).Any(operand =>
+            operand is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax receiver, Name.Identifier.ValueText: "IsCompleted" or "IsCompletedSuccessfully" }
+            && receiver.Identifier.ValueText == taskName);
     }
 
     private static bool AwaitsTask(StatementSyntax statement, string taskName)

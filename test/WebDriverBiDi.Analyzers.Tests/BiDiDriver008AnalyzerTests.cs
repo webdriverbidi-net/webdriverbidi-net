@@ -2254,6 +2254,7 @@ public class BiDiDriver008AnalyzerTests
     [InlineData("if (result!.ResultType == EvaluateResultType.Success) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
     [InlineData("if (((EvaluateResult)result) is EvaluateResultSuccess) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
     [InlineData("if (result is EvaluateResultSuccess and not null) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
+    [InlineData("if (result is EvaluateResultSuccess { RealmId: \"realm\" } or EvaluateResultSuccess) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
     [InlineData("if (result is not null and EvaluateResultSuccess) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
     [InlineData("if (result is (EvaluateResultSuccess)) { _ = ((EvaluateResultSuccess)result).RealmId; }")]
     [InlineData("if (result is not (EvaluateResultException or null)) { _ = ((EvaluateResultSuccess)result).RealmId; }")]

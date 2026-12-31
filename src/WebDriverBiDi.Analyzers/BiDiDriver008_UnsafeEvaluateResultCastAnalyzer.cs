@@ -323,9 +323,10 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
                 // Both operands of a true conjunction hold, and neither of a false disjunction does, so either operand
                 // is enough. Otherwise only one of them is known to have the value, whichever it is.
                 case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.LogicalAndExpression) || binary.IsKind(SyntaxKind.LogicalOrExpression):
-                    bool left = this.IsEstablishedWhen(binary.Left, holds);
-                    bool right = this.IsEstablishedWhen(binary.Right, holds);
-                    return binary.IsKind(SyntaxKind.LogicalAndExpression) == holds ? left || right : left && right;
+                    IEnumerable<ExpressionSyntax> operands = AnalyzerSymbolHelpers.GetLogicalOperands(binary, binary.Kind());
+                    return binary.IsKind(SyntaxKind.LogicalAndExpression) == holds
+                        ? operands.Any(operand => this.IsEstablishedWhen(operand, holds))
+                        : operands.All(operand => this.IsEstablishedWhen(operand, holds));
 
                 case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression):
                     bool isEqual = binary.IsKind(SyntaxKind.EqualsExpression) == holds;
@@ -455,6 +456,20 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
             return expression is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax };
         }
 
+        // The operands of a chain such as `A or B or C`, last first. It nests in its left operand, and is followed in a
+        // loop because a very long one would overflow the stack.
+        private static IEnumerable<PatternSyntax> GetPatternOperands(BinaryPatternSyntax pattern)
+        {
+            PatternSyntax current = pattern;
+            while (current is BinaryPatternSyntax binary && binary.IsKind(pattern.Kind()))
+            {
+                yield return binary.Right;
+                current = binary.Left;
+            }
+
+            yield return current;
+        }
+
         private static bool AlwaysMatches(SubpatternSyntax subpattern)
         {
             // A nested property, { ExceptionDetails.Text: var text }, does not match when the one that holds it is null.
@@ -538,9 +553,10 @@ public class BiDiDriver008_UnsafeEvaluateResultCastAnalyzer : DiagnosticAnalyzer
                 case UnaryPatternSyntax notPattern:
                     return this.IsEstablishedByPattern(subject, notPattern.Pattern, !matches);
                 case BinaryPatternSyntax binary:
-                    bool left = this.IsEstablishedByPattern(subject, binary.Left, matches);
-                    bool right = this.IsEstablishedByPattern(subject, binary.Right, matches);
-                    return binary.IsKind(SyntaxKind.AndPattern) == matches ? left || right : left && right;
+                    IEnumerable<PatternSyntax> operands = GetPatternOperands(binary);
+                    return binary.IsKind(SyntaxKind.AndPattern) == matches
+                        ? operands.Any(operand => this.IsEstablishedByPattern(subject, operand, matches))
+                        : operands.All(operand => this.IsEstablishedByPattern(subject, operand, matches));
 
                 // The bare name in `is not EvaluateResultSuccess` or `case EvaluateResultSuccess when ...:` is read by the
                 // parser as a constant and bound by the compiler as a type.

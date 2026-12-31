@@ -554,6 +554,29 @@ public class StateTrackingPathTests
     }
 
     /// <summary>
+    /// Tests that every rule follows a deeply nested member, up to the depth from which a member is not walked at all.
+    /// </summary>
+    /// <param name="open">What opens each level.</param>
+    /// <param name="close">What closes each level.</param>
+    /// <param name="levels">The number of levels.</param>
+    /// <param name="isWalked">Whether the member is walked.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("if (flag) ", "", 99, true)]
+    [InlineData("if (flag) ", "", 100, false)]
+    [InlineData("{ ", "} ", 99, true)]
+    [InlineData("{ ", "} ", 100, false)]
+    [InlineData("if (flag || flag) { ", "} else { Other(); } ", 90, true)]
+    [InlineData("flag = flag ? flag : flag; ", "", 200, true)]
+    public async Task DeeplyNestedMember_IsWalkedByEveryRuleUpToALimit(string open, string close, int levels, bool isWalked)
+    {
+        string body = $"{string.Concat(Enumerable.Repeat(open, levels))}Other(); {string.Concat(Enumerable.Repeat(close, levels))}CHANGE; USE;";
+
+        await VerifyDriverRulesAsync(body, isWalked);
+        await VerifyObserverRulesAsync(body, isWalked);
+    }
+
+    /// <summary>
     /// Tests that every rule walks <c>finally</c> blocks nested deeply enough that following each way into each block
     /// separately would never end, both where a <c>break</c> stays inside its block and where it wrongly leaves it, as
     /// it can while code is being typed.

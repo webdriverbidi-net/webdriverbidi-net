@@ -115,7 +115,7 @@ internal sealed class DriverStartStateWalker
     {
         DriverStartStateWalker walker = new(context, isDriverType, handler);
         Dictionary<string, bool> driverStartedStatus = [];
-        foreach (StatementSyntax statement in AnalyzerSymbolHelpers.GetTopLevelStatements(context.Node))
+        foreach (StatementSyntax statement in walker.tracker.GetStatementsToWalk())
         {
             walker.ProcessNode(statement, driverStartedStatus);
         }
@@ -420,7 +420,7 @@ internal sealed class DriverStartStateWalker
             }
 
             this.untrackableDrivers ??= FindDriversWithUnknownStartedState(this.context.Node, this.context.SemanticModel);
-            if (!this.untrackableDrivers.Contains(this.context.SemanticModel.GetDeclaredSymbol(variable)) && !this.tracker.ContainsGoto)
+            if (!this.untrackableDrivers.Contains(this.context.SemanticModel.GetDeclaredSymbol(variable)))
             {
                 driverStartedStatus[variable.Identifier.ValueText] = false;
             }

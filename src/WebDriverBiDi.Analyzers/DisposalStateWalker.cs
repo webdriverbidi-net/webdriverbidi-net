@@ -68,7 +68,7 @@ internal static class DisposalStateWalker
         Lazy<HashSet<ISymbol?>> untrackableVariables = new(() => FindUntrackableVariables(context.Node, semanticModel, rules));
 
         StateWalkTracker tracker = new(context.Node);
-        foreach (StatementSyntax statement in AnalyzerSymbolHelpers.GetTopLevelStatements(context.Node))
+        foreach (StatementSyntax statement in tracker.GetStatementsToWalk())
         {
             ProcessNode(statement, context, ReportEverything, semanticModel, disposedStatus, untrackableVariables, rules, handler, tracker);
         }
@@ -170,8 +170,7 @@ internal static class DisposalStateWalker
             // may have no symbol.
             if (semanticModel.GetDeclaredSymbol(variable) is ILocalSymbol localSymbol
                 && rules.IsTrackedType(localSymbol.Type)
-                && !untrackableVariables.Value.Contains(localSymbol)
-                && !tracker.ContainsGoto)
+                && !untrackableVariables.Value.Contains(localSymbol))
             {
                 disposedStatus[variable.Identifier.ValueText] = false;
             }
