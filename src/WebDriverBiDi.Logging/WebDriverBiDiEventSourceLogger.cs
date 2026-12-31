@@ -287,6 +287,13 @@ public sealed class WebDriverBiDiEventSourceLogger : EventListener
     /// <returns>The named message template, or <see langword="null"/> when the event declares no template.</returns>
     private string? GetNamedMessageTemplate(EventWrittenEventArgs eventData, ReadOnlyCollection<string>? payloadNames, int payloadCount)
     {
+        // The runtime reports an EventSource's own errors as events with ID 0, whose message is the text of that one
+        // error rather than a template. They carry the text as a payload property too.
+        if (eventData.EventId == 0)
+        {
+            return "{message}";
+        }
+
         string? template = eventData.Message;
         if (string.IsNullOrEmpty(template))
         {
