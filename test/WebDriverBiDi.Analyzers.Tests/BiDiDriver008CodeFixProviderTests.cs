@@ -2484,4 +2484,106 @@ public class BiDiDriver008CodeFixProviderTests
         string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
         Assert.Contains(expected, string.Join(" ", fixedText.Split((char[]?)null, System.StringSplitOptions.RemoveEmptyEntries)));
     }
+
+    /// <summary>
+    /// Tests that no fix is offered when the variable is given to a call that checks it for null, which the pattern would skip.
+    /// </summary>
+    /// <param name="statements">The statements after the conversion.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("ArgumentNullException.ThrowIfNull(success);")]
+    [InlineData("Check.NotNull(success);")]
+    [InlineData("Check.That(success, Check.Null);")]
+    [InlineData("success.Should().NotBeNull();")]
+    public async Task AsConversionFollowedByANullGuard_OffersNoCodeFix(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using WebDriverBiDi.Script;
+
+            public static class Check
+            {
+                public static object Not => new();
+
+                public static object Null => new();
+
+                public static void NotNull(object? value) => ArgumentNullException.ThrowIfNull(value);
+
+                public static void That(object? value, object expectation) => NotNull(value);
+
+                public static void Use(object? value) => Console.WriteLine(value);
+
+                public static Assertion Should(this EvaluateResultSuccess? value) => new(value);
+            }
+
+            public class Assertion(object? value)
+            {
+                public void NotBeNull() => Check.NotNull(value);
+            }
+
+            public class TestClass
+            {
+                public void TestMethod(EvaluateResult result, string? text)
+                {
+                    EvaluateResultSuccess? success = result as EvaluateResultSuccess;
+                    {{statements}}
+                    Console.WriteLine(success!.Result);
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.AssertNoCodeActionAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a call that checks nothing, or checks something else, does not stop the fix.
+    /// </summary>
+    /// <param name="statements">The statements after the conversion.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("Check.Use(success);")]
+    [InlineData("Check.NotNull(text);")]
+    [InlineData("Check.NotNull(success.Result);")]
+    public async Task AsConversionFollowedByAnotherCall_IsConverted(string statements)
+    {
+        string testCode = $$"""
+            using System;
+            using WebDriverBiDi.Script;
+
+            public static class Check
+            {
+                public static object Not => new();
+
+                public static object Null => new();
+
+                public static void NotNull(object? value) => ArgumentNullException.ThrowIfNull(value);
+
+                public static void That(object? value, object expectation) => NotNull(value);
+
+                public static void Use(object? value) => Console.WriteLine(value);
+
+                public static Assertion Should(this EvaluateResultSuccess? value) => new(value);
+            }
+
+            public class Assertion(object? value)
+            {
+                public void NotBeNull() => Check.NotNull(value);
+            }
+
+            public class TestClass
+            {
+                public void TestMethod(EvaluateResult result, string? text)
+                {
+                    EvaluateResultSuccess? success = result as EvaluateResultSuccess;
+                    {{statements}}
+                    Console.WriteLine(success!.Result);
+                }
+            }
+            """;
+
+        (IReadOnlyList<CodeAction> actions, Document document) = await AnalyzerTestHelpers.GetCodeActionsAsync<BiDiDriver008_UnsafeEvaluateResultCastAnalyzer, BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider>(testCode, referenceWebDriverBiDi: true);
+
+        string fixedText = await AnalyzerTestHelpers.ApplyCodeActionAsync(Assert.Single(actions), document);
+        Assert.Contains("if (result is EvaluateResultSuccess success)", fixedText);
+    }
 }
