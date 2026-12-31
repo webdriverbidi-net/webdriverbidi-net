@@ -86,9 +86,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
         StateWalkTracker tracker = new(context.Node);
 
         // Walk through all statements in the method
-        IEnumerable<StatementSyntax> statements = AnalyzerSymbolHelpers.GetTopLevelStatements(context.Node);
-
-        foreach (StatementSyntax statement in statements)
+        foreach (StatementSyntax statement in tracker.GetStatementsToWalk())
         {
             // ProcessNode registers driver declarations and checks driver method calls,
             // wherever in the statement's subtree they appear.
@@ -126,7 +124,7 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             }
 
             ITypeSymbol? typeInfo = semanticModel.GetTypeInfo(variable.Initializer.Value).Type;
-            if (AnalyzerSymbolHelpers.IsCommandExecutorType(typeInfo) && !AnalyzerSymbolHelpers.MayStartItself(typeInfo) && !escapedVariables.Value.Contains(semanticModel.GetDeclaredSymbol(variable)) && !tracker.ContainsGoto)
+            if (AnalyzerSymbolHelpers.IsCommandExecutorType(typeInfo) && !AnalyzerSymbolHelpers.MayStartItself(typeInfo) && !escapedVariables.Value.Contains(semanticModel.GetDeclaredSymbol(variable)))
             {
                 driverStartedStatus[variable.Identifier.ValueText] = false;
             }

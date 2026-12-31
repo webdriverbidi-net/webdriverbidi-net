@@ -92,7 +92,7 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
         });
 
         StateWalkTracker tracker = new(context.Node);
-        foreach (StatementSyntax statement in AnalyzerSymbolHelpers.GetTopLevelStatements(context.Node))
+        foreach (StatementSyntax statement in tracker.GetStatementsToWalk())
         {
             // ProcessNode registers observer declarations and checks observer method calls,
             // wherever in the statement's subtree they appear.
@@ -125,7 +125,7 @@ public class BiDiDriver020_CaptureSessionNotStartedAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            if (untrackableVariables.Value.Contains(semanticModel.GetDeclaredSymbol(variable)) || tracker.ContainsGoto)
+            if (untrackableVariables.Value.Contains(semanticModel.GetDeclaredSymbol(variable)))
             {
                 continue;
             }

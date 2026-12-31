@@ -96,7 +96,7 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
         });
 
         StateWalkTracker tracker = new(context.Node);
-        foreach (StatementSyntax statement in AnalyzerSymbolHelpers.GetTopLevelStatements(context.Node))
+        foreach (StatementSyntax statement in tracker.GetStatementsToWalk())
         {
             ProcessNode(statement, context, reportDiagnostics: ReportEverything, capturingState, untrackableVariables, tracker);
         }
@@ -123,7 +123,7 @@ public class BiDiDriver030_DuplicateCaptureSessionAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            if (!untrackableVariables.Value.Contains(localSymbol) && !tracker.ContainsGoto)
+            if (!untrackableVariables.Value.Contains(localSymbol))
             {
                 capturingState[variable.Identifier.ValueText] = false;
             }

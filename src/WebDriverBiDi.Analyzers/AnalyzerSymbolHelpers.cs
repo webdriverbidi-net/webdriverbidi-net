@@ -851,6 +851,33 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Gets the operands of a chain of one logical operator, <c>a</c>, <c>b</c> and <c>c</c> for <c>a &amp;&amp; (b &amp;&amp; c)</c>.
+    /// </summary>
+    /// <param name="condition">The condition.</param>
+    /// <param name="operatorKind">The kind of the operation.</param>
+    /// <returns>The operands without the parentheses around them, or only the condition when it is not such an operation.</returns>
+    /// <remarks>
+    /// Reading the chain in a loop rather than by recursion keeps a very long one from overflowing the compiler's stack.
+    /// </remarks>
+    internal static IEnumerable<ExpressionSyntax> GetLogicalOperands(ExpressionSyntax condition, SyntaxKind operatorKind)
+    {
+        Stack<ExpressionSyntax> remaining = new([condition]);
+        while (remaining.Count > 0)
+        {
+            ExpressionSyntax operand = Unwrap(remaining.Pop());
+            if (operand is BinaryExpressionSyntax operation && operation.IsKind(operatorKind))
+            {
+                remaining.Push(operation.Right);
+                remaining.Push(operation.Left);
+            }
+            else
+            {
+                yield return operand;
+            }
+        }
+    }
+
+    /// <summary>
     /// Gets the <c>if</c> statements of an <c>else if</c> chain, each of which nests in the one before it.
     /// </summary>
     /// <param name="ifStatement">The first <c>if</c> statement.</param>

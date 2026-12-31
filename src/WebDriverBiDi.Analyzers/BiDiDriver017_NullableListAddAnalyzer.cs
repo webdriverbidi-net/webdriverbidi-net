@@ -278,13 +278,11 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
     // Whether the receiver is certainly not null where the condition is true.
     private static bool TestsNotNull(ExpressionSyntax condition, ExpressionSyntax receiver)
     {
-        return condition switch
+        return AnalyzerSymbolHelpers.GetLogicalOperands(condition, SyntaxKind.LogicalAndExpression).Any(operand => operand switch
         {
-            ParenthesizedExpressionSyntax parenthesized => TestsNotNull(parenthesized.Expression, receiver),
             PrefixUnaryExpressionSyntax negation when negation.IsKind(SyntaxKind.LogicalNotExpression) => TestsNull(negation.Operand, receiver),
             BinaryExpressionSyntax binary => binary.Kind() switch
             {
-                SyntaxKind.LogicalAndExpression => TestsNotNull(binary.Left, receiver) || TestsNotNull(binary.Right, receiver),
                 SyntaxKind.NotEqualsExpression => ComparesToNull(binary, receiver),
 
                 // parameters.Headers is List<Header>
@@ -301,22 +299,20 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
             IsPatternExpressionSyntax isPattern => ReadsReceiver(isPattern.Expression, receiver)
                 && (MatchesNoNull(isPattern.Pattern) || (isPattern.Pattern is UnaryPatternSyntax negation && IsNullPattern(negation.Pattern))),
             _ => false,
-        };
+        });
     }
 
     // Whether the receiver is certainly not null where the condition is false.
     private static bool TestsNull(ExpressionSyntax condition, ExpressionSyntax receiver)
     {
-        return condition switch
+        return AnalyzerSymbolHelpers.GetLogicalOperands(condition, SyntaxKind.LogicalOrExpression).Any(operand => operand switch
         {
-            ParenthesizedExpressionSyntax parenthesized => TestsNull(parenthesized.Expression, receiver),
             PrefixUnaryExpressionSyntax negation when negation.IsKind(SyntaxKind.LogicalNotExpression) => TestsNotNull(negation.Operand, receiver),
-            BinaryExpressionSyntax logicalOr when logicalOr.IsKind(SyntaxKind.LogicalOrExpression) => TestsNull(logicalOr.Left, receiver) || TestsNull(logicalOr.Right, receiver),
             BinaryExpressionSyntax equals when equals.IsKind(SyntaxKind.EqualsExpression) => ComparesToNull(equals, receiver),
             IsPatternExpressionSyntax isPattern => ReadsReceiver(isPattern.Expression, receiver)
                 && (IsNullPattern(isPattern.Pattern) || (isPattern.Pattern is UnaryPatternSyntax negation && MatchesNoNull(negation.Pattern))),
             _ => false,
-        };
+        });
     }
 
     private static bool ComparesToNull(BinaryExpressionSyntax comparison, ExpressionSyntax receiver)
