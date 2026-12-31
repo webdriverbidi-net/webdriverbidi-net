@@ -65,11 +65,16 @@ public class BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider : CodeFixP
             return;
         }
 
+        Document fixedDocument = await MoveCommandAfterStartAsync(context.Document, invocation, context.CancellationToken).ConfigureAwait(false);
+        if (await CodeFixHelpers.IntroducesCompileErrorsAsync(semanticModel, fixedDocument, context.CancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: "Move command execution after StartAsync",
-                createChangedDocument: c => MoveCommandAfterStartAsync(
-                    context.Document, invocation, c),
+                createChangedDocument: _ => Task.FromResult(fixedDocument),
                 equivalenceKey: "MoveCommandAfterStartAsync"),
             diagnostic);
     }

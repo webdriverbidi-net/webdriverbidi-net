@@ -62,10 +62,16 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
                 return;
             }
 
+            Document scopeFixedDocument = await InsertStopAsyncBeforeImplicitDisposeAsync(context.Document, reportedNode, receiver, context.CancellationToken).ConfigureAwait(false);
+            if (await CodeFixHelpers.IntroducesCompileErrorsAsync(scopeSemanticModel, scopeFixedDocument, context.CancellationToken).ConfigureAwait(false))
+            {
+                return;
+            }
+
             context.RegisterCodeFix(
                 CodeAction.Create(
                     title: "Insert StopAsync before the end of the await using scope",
-                    createChangedDocument: c => InsertStopAsyncBeforeImplicitDisposeAsync(context.Document, reportedNode, receiver, c),
+                    createChangedDocument: _ => Task.FromResult(scopeFixedDocument),
                     equivalenceKey: "InsertStopAsyncBeforeImplicitDisposeAsync"),
                 diagnostic);
             return;
@@ -113,10 +119,17 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
                 SyntaxFactory.Block(stopAsyncStatement));
         }
 
+        SemanticModel semanticModel = (await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
+        Document fixedDocument = await InsertStopAsyncBeforeDisposeAsync(context.Document, disposeStatement, stopAsyncStatement, context.CancellationToken).ConfigureAwait(false);
+        if (await CodeFixHelpers.IntroducesCompileErrorsAsync(semanticModel, fixedDocument, context.CancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: "Insert StopAsync before DisposeAsync",
-                createChangedDocument: c => InsertStopAsyncBeforeDisposeAsync(context.Document, disposeStatement, stopAsyncStatement, c),
+                createChangedDocument: _ => Task.FromResult(fixedDocument),
                 equivalenceKey: "InsertStopAsyncBeforeDisposeAsync"),
             diagnostic);
     }

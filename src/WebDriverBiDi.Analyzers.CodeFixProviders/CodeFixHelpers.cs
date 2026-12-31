@@ -95,7 +95,58 @@ internal static class CodeFixHelpers
 
     private static int CountErrors(SemanticModel semanticModel, CancellationToken cancellationToken)
     {
-        return semanticModel.GetDiagnostics(null, cancellationToken).Count(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        // The compiler reports a reference kept across an await (CS4007, CS9217) only when it emits the code.
+        return semanticModel.GetDiagnostics(null, cancellationToken).Count(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            + semanticModel.SyntaxTree.GetRoot(cancellationToken).DescendantNodes().OfType<AwaitExpressionSyntax>().Count(await => KeepsReferenceAcross(await, semanticModel));
+    }
+
+    /// <summary>
+    /// Determines whether a <c>ref</c> local, or a value that can live only on the stack, such as a
+    /// <see cref="Span{T}"/>, is made before an <c>await</c> and may be used after it.
+    /// </summary>
+    /// <param name="await">The <c>await</c>.</param>
+    /// <param name="semanticModel">The semantic model for the document.</param>
+    /// <returns><see langword="true"/> if such a value may be kept across the <c>await</c>; otherwise <see langword="false"/>.</returns>
+    private static bool KeepsReferenceAcross(AwaitExpressionSyntax await, SemanticModel semanticModel)
+    {
+        SyntaxNode function = await.Ancestors().First(ancestor => ancestor is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or MethodDeclarationSyntax or CompilationUnitSyntax);
+        List<SyntaxNode> enclosing = await.Ancestors().TakeWhile(ancestor => ancestor != function).ToList();
+
+        // A foreach statement keeps its enumerator, and a using statement or declaration its resource.
+        if (enclosing.Any(ancestor => ancestor switch
+        {
+            ForEachStatementSyntax forEach => semanticModel.GetForEachStatementInfo(forEach).GetEnumeratorMethod?.ReturnType.IsRefLikeType == true,
+            UsingStatementSyntax { Expression: { } resource } => semanticModel.GetTypeInfo(resource).Type?.IsRefLikeType == true,
+            _ => false,
+        }))
+        {
+            return true;
+        }
+
+        // A nested function cannot use such a local of the function around it.
+        ISymbol? functionSymbol = semanticModel.GetEnclosingSymbol(await.SpanStart);
+        foreach (ILocalSymbol local in semanticModel.LookupSymbols(await.SpanStart).OfType<ILocalSymbol>())
+        {
+            TextSpan declaration = local.Locations[0].SourceSpan;
+            if ((local.RefKind == RefKind.None && !local.Type.IsRefLikeType)
+                || declaration.Start > await.SpanStart
+                || !SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, functionSymbol))
+            {
+                continue;
+            }
+
+            // A loop around the await that does not declare the local comes back to the uses before it.
+            int start = enclosing.Where(ancestor => ancestor is ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax && !ancestor.Span.Contains(declaration))
+                .Select(loop => loop.SpanStart)
+                .Append(await.Span.End)
+                .Min();
+            if (local.IsUsing || function.DescendantNodes().OfType<IdentifierNameSyntax>().Any(mention => mention.SpanStart >= start && mention.Identifier.ValueText == local.Name))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
