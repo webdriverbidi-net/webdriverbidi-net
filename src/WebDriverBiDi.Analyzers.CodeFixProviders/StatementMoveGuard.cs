@@ -26,12 +26,12 @@ internal sealed class StatementMoveGuard
     /// Initializes a new instance of the <see cref="StatementMoveGuard"/> class.
     /// </summary>
     /// <param name="semanticModel">The semantic model.</param>
-    /// <param name="method">The method holding the statements.</param>
+    /// <param name="member">The member holding the statements.</param>
     /// <param name="driverVariableName">The name of the driver variable.</param>
-    public StatementMoveGuard(SemanticModel semanticModel, MethodDeclarationSyntax method, string? driverVariableName)
+    public StatementMoveGuard(SemanticModel semanticModel, SyntaxNode member, string? driverVariableName)
     {
         this.semanticModel = semanticModel;
-        List<SyntaxNode> nestedFunctions = method.DescendantNodes().Where(IsFunction).ToList();
+        List<SyntaxNode> nestedFunctions = member.DescendantNodes().Where(IsFunction).ToList();
         this.localsChangedByNestedFunctions = new(nestedFunctions.SelectMany(CodeFixHelpers.GetWrittenNames).Select(name => name.ValueText)
             .Concat(nestedFunctions.SelectMany(function => function.DescendantNodes())
                 .OfType<IdentifierNameSyntax>()

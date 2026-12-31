@@ -204,7 +204,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
         // The pattern is tested whenever the statement runs. A conversion the statement evaluates only on some paths,
         // or only when a delegate it creates is invoked, fails only then; guarding the whole statement would skip it
         // in cases where it used to run to completion.
-        if (IsEvaluatedConditionally(conversion, statement))
+        if (IsEvaluatedConditionally(conversion, statement) || ChangesEvaluationOrder(conversion, statement, semanticModel))
         {
             return false;
         }
@@ -226,7 +226,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
 
         // A using declaration moved into the if block would dispose its resource at the end of that block, ahead of
         // the statements left after it.
-        if (containingBlock.Statements.Skip(declarationIndex + 1).Take(lastReplacedIndex - declarationIndex).Any(moved => moved is LocalDeclarationStatementSyntax local && local.UsingKeyword.IsKind(SyntaxKind.UsingKeyword)))
+        if (containingBlock.Statements.Skip(declarationIndex).Take(lastReplacedIndex - declarationIndex + 1).Any(moved => moved is LocalDeclarationStatementSyntax local && local.UsingKeyword.IsKind(SyntaxKind.UsingKeyword)))
         {
             return false;
         }
@@ -273,6 +273,51 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
     }
 
     /// <summary>
+    /// Determines whether testing the operand ahead of the statement that holds the conversion may give another result
+    /// than reading it where it is written, after the parts of the statement that come before it.
+    /// </summary>
+    /// <param name="conversion">The cast or <c>as</c> expression.</param>
+    /// <param name="statement">The statement holding the conversion.</param>
+    /// <param name="semanticModel">The semantic model for the document.</param>
+    /// <returns><see langword="true"/> if the order matters, or may; otherwise, <see langword="false"/>.</returns>
+    private static bool ChangesEvaluationOrder(ExpressionSyntax conversion, StatementSyntax statement, SemanticModel semanticModel)
+    {
+        ExpressionSyntax operand = GetOperand(conversion);
+        List<SyntaxNode> earlier = [];
+        for (SyntaxNode current = conversion; current != statement; current = current.Parent!)
+        {
+            // Naming what an assignment writes to reads nothing.
+            earlier.AddRange(current.Parent is AssignmentExpressionSyntax { Left: IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax or IdentifierNameSyntax } }
+                ? []
+                : current.Parent!.ChildNodes().TakeWhile(sibling => sibling != current));
+        }
+
+        SyntaxNode member = statement.Ancestors().First(ancestor => ancestor is (MemberDeclarationSyntax and not GlobalStatementSyntax) or CompilationUnitSyntax);
+        bool isName = operand is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax };
+        return (!isName && earlier.Any(Acts))
+            || WritesNameIn(earlier, [operand])
+            || WritesNameIn([operand], earlier)
+            || new StatementMoveGuard(semanticModel, member, null).ChangesProgram([operand], earlier);
+    }
+
+    private static bool Acts(SyntaxNode node)
+    {
+        return node.DescendantNodesAndSelf().Any(part => part is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or AwaitExpressionSyntax or AssignmentExpressionSyntax
+            || part.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression);
+    }
+
+    private static bool WritesNameIn(IEnumerable<SyntaxNode> writers, IEnumerable<SyntaxNode> readers)
+    {
+        HashSet<string> names = new(readers.SelectMany(reader => reader.DescendantNodesAndSelf()).OfType<IdentifierNameSyntax>().Select(name => name.Identifier.ValueText));
+        return writers.SelectMany(CodeFixHelpers.GetWrittenNames).Any(name => names.Contains(name.ValueText));
+    }
+
+    private static ExpressionSyntax GetOperand(ExpressionSyntax conversion)
+    {
+        return conversion is CastExpressionSyntax cast ? cast.Expression : ((BinaryExpressionSyntax)conversion).Left;
+    }
+
+    /// <summary>
     /// Determines whether the operand of the conversion refers to a symbol declared inside the
     /// statement that holds the conversion, which the hoisted pattern could not see.
     /// </summary>
@@ -287,13 +332,7 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
         SemanticModel semanticModel,
         CancellationToken cancellationToken)
     {
-        ExpressionSyntax operand = conversion switch
-        {
-            CastExpressionSyntax cast => cast.Expression,
-            _ => ((BinaryExpressionSyntax)conversion).Left,
-        };
-
-        foreach (IdentifierNameSyntax identifier in operand.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+        foreach (IdentifierNameSyntax identifier in GetOperand(conversion).DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
         {
             ISymbol? symbol = semanticModel.GetSymbolInfo(identifier, cancellationToken).Symbol;
             if (symbol is null)
@@ -336,8 +375,8 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
 
     /// <summary>
     /// Determines whether any statement that would move into the <c>if</c> block has code for the declared variable
-    /// being null: an <c>if</c> on a null test with a branch the null case takes, any other null test, a conditional
-    /// access, a coalescing, or a null guard or assertion.
+    /// being null: an <c>if</c> on a null test with a branch the null case takes, any other null test, a <c>switch</c>, a
+    /// conditional access, a coalescing, or a null guard or assertion.
     /// </summary>
     /// <param name="containingBlock">The block holding the declaration.</param>
     /// <param name="declarationIndex">The index of the declaration.</param>
@@ -371,6 +410,8 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
                         => test.Parent is not IfStatementSyntax ifStatement || ifStatement.Condition != test || trueWhenNull || ifStatement.Else is not null,
                     ConditionalAccessExpressionSyntax conditionalAccess => IsVariable(conditionalAccess.Expression),
                     BinaryExpressionSyntax coalesce when coalesce.IsKind(SyntaxKind.CoalesceExpression) => IsVariable(coalesce.Left),
+                    SwitchStatementSyntax switchStatement => IsVariable(switchStatement.Expression),
+                    SwitchExpressionSyntax switchExpression => IsVariable(switchExpression.GoverningExpression),
                     InvocationExpressionSyntax call => IsNullGuard(call, IsVariable),
                     _ => false,
                 };
@@ -387,14 +428,15 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
 
     /// <summary>
     /// Determines whether a call checks a variable for null, told by its names: <c>ArgumentNullException.ThrowIfNull(success)</c>,
-    /// <c>Assert.NotNull(success)</c>, <c>Assert.That(success, Is.Not.Null)</c> or <c>success.Should().NotBeNull()</c>.
+    /// <c>Assert.NotNull(success)</c>, <c>Assert.That(success, Is.Not.Null)</c> or <c>success.Should().NotBeNull()</c>, or may
+    /// compare it with null: <c>ReferenceEquals(success, null)</c>.
     /// </summary>
     /// <param name="call">The call.</param>
     /// <param name="isVariable">Determines whether an expression is the variable.</param>
-    /// <returns><see langword="true"/> if the call names null and is given the variable itself; otherwise, <see langword="false"/>.</returns>
+    /// <returns><see langword="true"/> if the call names null, or equality, and is given the variable itself; otherwise, <see langword="false"/>.</returns>
     private static bool IsNullGuard(InvocationExpressionSyntax call, Func<ExpressionSyntax, bool> isVariable)
     {
-        return call.DescendantNodes().OfType<SimpleNameSyntax>().Any(name => name.Identifier.ValueText.Contains("Null"))
+        return call.DescendantNodes().OfType<SimpleNameSyntax>().Any(name => name.Identifier.ValueText.Contains("Null") || name.Identifier.ValueText.Contains("Equals"))
             && call.DescendantNodes().OfType<ExpressionSyntax>().Any(expression => expression.Parent is ArgumentSyntax or MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax } && isVariable(expression));
     }
 
@@ -414,32 +456,46 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
         CancellationToken cancellationToken,
         out bool trueWhenNull)
     {
-        // Every spelling of the test, in either operand order: `success == null`, `success != null`, `success is null`
-        // and `success is not null`. The only constant a reference of the result's type can match is null.
-        ExpressionSyntax? tested;
+        // success == null, success is null, success is { } and success is EvaluateResultSuccess alike. A comparison with
+        // anything but null says nothing about the conversion.
+        ExpressionSyntax? tested = null;
+        trueWhenNull = false;
         switch (condition)
         {
             case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression):
-                tested = binary.Right.IsKind(SyntaxKind.NullLiteralExpression) ? binary.Left
-                    : binary.Left.IsKind(SyntaxKind.NullLiteralExpression) ? binary.Right : null;
+                tested = IsNull(binary.Right, semanticModel) ? binary.Left
+                    : IsNull(binary.Left, semanticModel) ? binary.Right : null;
                 trueWhenNull = binary.IsKind(SyntaxKind.EqualsExpression);
                 break;
-            case IsPatternExpressionSyntax { Pattern: ConstantPatternSyntax } isPattern:
-                tested = isPattern.Expression;
-                trueWhenNull = true;
+            case BinaryExpressionSyntax typeTest when typeTest.IsKind(SyntaxKind.IsExpression):
+                tested = typeTest.Left;
                 break;
-            case IsPatternExpressionSyntax { Pattern: UnaryPatternSyntax { Pattern: ConstantPatternSyntax } } isPattern:
+            case IsPatternExpressionSyntax isPattern:
                 tested = isPattern.Expression;
-                trueWhenNull = false;
-                break;
-            default:
-                tested = null;
-                trueWhenNull = false;
+                trueWhenNull = MatchesNull(isPattern.Pattern, semanticModel);
                 break;
         }
 
         return tested is not null
             && SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(tested, cancellationToken).Symbol, declaredVariable);
+    }
+
+    private static bool IsNull(ExpressionSyntax expression, SemanticModel semanticModel)
+    {
+        return semanticModel.GetConstantValue(expression) is { HasValue: true, Value: null };
+    }
+
+    // A type written without a variable, success is not EvaluateResultSuccess, is read by the parser as a constant.
+    private static bool MatchesNull(PatternSyntax pattern, SemanticModel semanticModel)
+    {
+        return pattern switch
+        {
+            UnaryPatternSyntax negated => !MatchesNull(negated.Pattern, semanticModel),
+            ParenthesizedPatternSyntax parenthesized => MatchesNull(parenthesized.Pattern, semanticModel),
+            ConstantPatternSyntax constant => IsNull(constant.Expression, semanticModel),
+            RecursivePatternSyntax or DeclarationPatternSyntax => false,
+            _ => true,
+        };
     }
 
     /// <summary>
@@ -473,19 +529,8 @@ public class BiDiDriver008_UnsafeEvaluateResultCastCodeFixProvider : CodeFixProv
         SyntaxNode root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
         SemanticModel semanticModel = (await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
 
-        ExpressionSyntax operand;
-        TypeSyntax targetType;
-        if (conversion is CastExpressionSyntax cast)
-        {
-            operand = cast.Expression;
-            targetType = cast.Type;
-        }
-        else
-        {
-            BinaryExpressionSyntax asExpression = (BinaryExpressionSyntax)conversion;
-            operand = asExpression.Left;
-            targetType = (TypeSyntax)asExpression.Right;
-        }
+        ExpressionSyntax operand = GetOperand(conversion);
+        TypeSyntax targetType = conversion is CastExpressionSyntax cast ? cast.Type : (TypeSyntax)((BinaryExpressionSyntax)conversion).Right;
 
         // The parentheses a cast needs go with it: left around a name, they would read as a cast of what follows them,
         // as in (success)!.RealmId.
