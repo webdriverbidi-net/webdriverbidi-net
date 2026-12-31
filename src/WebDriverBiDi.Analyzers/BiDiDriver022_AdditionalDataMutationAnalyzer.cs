@@ -219,7 +219,7 @@ public class BiDiDriver022_AdditionalDataMutationAnalyzer : DiagnosticAnalyzer
         AssignmentExpressionSyntax assignment = (AssignmentExpressionSyntax)context.Node;
 
         // The statement form: someExpr.AdditionalData[key] = value
-        if (assignment.Left is ElementAccessExpressionSyntax elementAccess)
+        if (AnalyzerSymbolHelpers.Unwrap(assignment.Left) is ElementAccessExpressionSyntax elementAccess)
         {
             if (GetExtensionDataProperty(context, elementAccess.Expression, extensionDataAttribute) is { } indexedProperty
                 && NeedsRegistration(context, assignment.Right, coveredTypes))

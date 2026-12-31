@@ -1405,6 +1405,7 @@ public class BiDiDriver022AnalyzerTests
     [InlineData("{|#0:parameters.AdditionalData[\"key\"] = new Ignored()|};")]
     [InlineData("{|#0:parameters.AdditionalData[\"key\"] = new Part[0]|};")]
     [InlineData("{|#0:parameters.AdditionalData[\"key\"] ??= new Unregistered()|};")]
+    [InlineData("{|#0:(parameters.AdditionalData[\"key\"]) = new Unregistered()|};")]
     [InlineData("{|#0:parameters.AdditionalData.Add(\"key\", new Unregistered())|};")]
     public async Task ValueOfProjectType_ReportedUnlessAContextCoversIt(string statement)
     {

@@ -84,7 +84,7 @@ public class BiDiDriver033_ExtensionDataShadowsPropertyAnalyzer : DiagnosticAnal
         AssignmentExpressionSyntax assignment = (AssignmentExpressionSyntax)context.Node;
 
         // The statement form: owner.AdditionalData["name"] = value;
-        if (assignment.Left is ElementAccessExpressionSyntax { ArgumentList.Arguments: { Count: > 0 } indexArguments } elementAccess)
+        if (AnalyzerSymbolHelpers.Unwrap(assignment.Left) is ElementAccessExpressionSyntax { ArgumentList.Arguments: { Count: > 0 } indexArguments } elementAccess)
         {
             if (GetExtensionDataOwnerType(context.SemanticModel, elementAccess.Expression, attributes) is { } indexedOwnerType)
             {

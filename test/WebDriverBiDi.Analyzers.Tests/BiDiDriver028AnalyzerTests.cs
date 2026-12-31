@@ -806,4 +806,28 @@ public class BiDiDriver028AnalyzerTests
             testCode,
             new DiagnosticResult(BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("1.5", "Quality", "[0, 1]"));
     }
+
+    /// <summary>
+    /// Tests that an out-of-range constant assigned to a property written in parentheses is reported.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task ParenthesizedAssignmentTarget_QualityAboveRange_ReportsWarning()
+    {
+        string testCode = """
+            using WebDriverBiDi.BrowsingContext;
+
+            public class TestClass
+            {
+                public void TestMethod(ImageFormat format)
+                {
+                    (format.Quality) = {|#0:1.5|};
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver028_SpecRangeValueOutOfRangeAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("1.5", "Quality", "[0, 1]"));
+    }
 }

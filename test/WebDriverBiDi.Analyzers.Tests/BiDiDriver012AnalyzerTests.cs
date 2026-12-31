@@ -1982,4 +1982,33 @@ public class BiDiDriver012AnalyzerTests
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
+
+    /// <summary>
+    /// Tests that a Collect behavior assigned to a property written in parentheses is seen.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DisposeAsync_WithCollectBehaviorAssignedInParentheses_ReportsCollectWarning()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+            using WebDriverBiDi.Protocol;
+
+            public class TestClass
+            {
+                public async Task TestMethod()
+                {
+                    BiDiDriver driver = new();
+                    (driver.TransportConfiguration.EventHandlerExceptionBehavior) = TransportErrorBehavior.Collect;
+                    await driver.StartAsync("ws://localhost:9222");
+                    await driver.DisposeAsync();
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId, DiagnosticSeverity.Warning).WithSpan(12, 15, 12, 36).WithArguments("driver"));
+    }
 }

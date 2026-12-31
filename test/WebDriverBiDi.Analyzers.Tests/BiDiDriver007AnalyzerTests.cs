@@ -4607,4 +4607,182 @@ public class BiDiDriver007AnalyzerTests
             }
             """;
     }
+
+    /// <summary>
+    /// Tests that a wait whose timeout is written as zero, in whatever way, is reported neither here nor by BIDI016.
+    /// </summary>
+    /// <param name="wait">The wait.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("gate.Wait(default(int))")]
+    [InlineData("gate.Wait(default(TimeSpan))")]
+    [InlineData("gate.Wait((TimeSpan)default)")]
+    [InlineData("gate.Wait(TimeSpan.FromSeconds(0))")]
+    [InlineData("gate.Wait((TimeSpan.FromMilliseconds(0)))")]
+    [InlineData("gate.Wait(TimeSpan.FromSeconds(0.0))")]
+    [InlineData("gate.Wait(TimeSpan.FromTicks(0L))")]
+    [InlineData("gate.Wait(TimeSpan.FromMinutes(0, 0))")]
+    [InlineData("gate.Wait(new TimeSpan(0))")]
+    [InlineData("gate.Wait(new TimeSpan())")]
+    [InlineData("gate.Wait(new TimeSpan { })")]
+    [InlineData("gate.Wait(new TimeSpan(0, 0, 0))")]
+    [InlineData("handle.WaitOne(TimeSpan.Zero)")]
+    [InlineData("handle.WaitOne(timeout: default)")]
+    public async Task WaitWithTimeoutWrittenAsZero_NoDiagnostic(string wait)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(CreateWaitSource("e => { " + wait + "; }"));
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer>(CreateWaitSource("async e => { " + wait + "; await Task.Yield(); }"));
+    }
+
+    /// <summary>
+    /// Tests that a wait whose timeout is not known to be zero is reported here and by BIDI016.
+    /// </summary>
+    /// <param name="wait">The wait.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("gate.Wait(TimeSpan.FromSeconds(1))")]
+    [InlineData("gate.Wait(TimeSpan.FromSeconds(seconds))")]
+    [InlineData("gate.Wait(TimeSpan.FromMinutes(0, 1))")]
+    [InlineData("gate.Wait(new TimeSpan(1))")]
+    [InlineData("gate.Wait(new TimeSpan(0, 0, 1))")]
+    [InlineData("gate.Wait(TimeSpan.MaxValue)")]
+    [InlineData("gate.Wait(TimeSpan.Parse(\"0\"))")]
+    [InlineData("gate.Wait(Timeouts.FromSeconds(0))")]
+    [InlineData("gate.Wait(Timeouts.Zero)")]
+    [InlineData("gate.Wait(seconds)")]
+    public async Task WaitWithTimeoutNotKnownToBeZero_ReportsWarning(string wait)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(
+            CreateWaitSource("e => { {|#0:" + wait + "|}; }"),
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0));
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer>(
+            CreateWaitSource("async e => { {|#0:" + wait + "|}; await Task.Yield(); }"),
+            new DiagnosticResult(BiDiDriver016_DeadlockPronePatternInEventHandlerAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0));
+    }
+
+    /// <summary>
+    /// Tests that reading the result of a task that is complete wherever it is read is not reported.
+    /// </summary>
+    /// <param name="statements">The statements of the handler.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("Task<int> done = await Task.WhenAny(first, second); Use(done.Result);")]
+    [InlineData("Task<int> done = await Task.WhenAny(first, second).ConfigureAwait(false); Use(done.Result);")]
+    [InlineData("Task<int> done; done = await Task.WhenAny(first, second); Use(done.Result);")]
+    [InlineData("Use((await Task.WhenAny(first, second)).Result);")]
+    [InlineData("await Task.WhenAny(first); Use(first.Result);")]
+    [InlineData("await Task.WhenAll([first, second]); Use(first.Result + second.Result);")]
+    [InlineData("await Task.WhenAll(new[] { first, second }); Use(second.Result);")]
+    [InlineData("await Task.WhenAll(new Task[] { first, second }); Use(second.Result);")]
+    [InlineData("int value = await first; Use(first.Result);")]
+    [InlineData("int value; value = await first; Use(first.Result);")]
+    [InlineData("int value = await first, other = 0; Use(first.Result);")]
+    [InlineData("if (!first.IsCompleted) return; Use(first.Result);")]
+    [InlineData("if (!first.IsCompletedSuccessfully || flag) { return; } Use(first.Result);")]
+    [InlineData("if (!(first.IsCompleted)) throw new InvalidOperationException(); Use(first.Result);")]
+    [InlineData("if (!first.IsCompleted) { Use(0); } else { Use(first.Result); }")]
+    [InlineData("Use(!first.IsCompleted ? 0 : first.Result);")]
+    [InlineData("Use(!first.IsCompleted || first.Result > 0 ? 1 : 0);")]
+    [InlineData("if (await Task.WhenAny(first, Task.Delay(1000)) == first) { Use(first.Result); }")]
+    [InlineData("if (first == await Task.WhenAny(first, Task.Delay(1000))) { Use(first.Result); }")]
+    [InlineData("if (await Task.WhenAny(first, Task.Delay(1000)) != first) { return; } Use(first.Result);")]
+    [InlineData("Task done = await Task.WhenAny(first, second); if (done == first) { Use(first.Result); }")]
+    [InlineData("Task done = await Task.WhenAny(first, second); Use(first != done ? 0 : first.Result);")]
+    [InlineData("switch (count) { case 0: await first; Use(first.Result); break; }")]
+    public async Task ResultOfCompleteTask_NoDiagnostic(string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(CreateResultSource(statements));
+    }
+
+    /// <summary>
+    /// Tests that reading the result of a task that may not be complete is reported.
+    /// </summary>
+    /// <param name="statements">The statements of the handler.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await Task.WhenAny(first, second); Use({|#0:first.Result|});")]
+    [InlineData("await Task.WhenAny([first, .. others]); Use({|#0:first.Result|});")]
+    [InlineData("Task<int> done = await Task.WhenAny(first, second); Use({|#0:first.Result|});")]
+    [InlineData("await Task.WhenAll([.. others]); Use({|#0:first.Result|});")]
+    [InlineData("await Task.WhenAll(second); Use({|#0:first.Result|});")]
+    [InlineData("Task pending = Task.WhenAll(first); Use({|#0:first.Result|});")]
+    [InlineData("if (!first.IsCompleted) { Use(0); } Use({|#0:first.Result|});")]
+    [InlineData("if (!first.IsCompleted) { return; } else { Use(0); } Use(first == second ? 0 : {|#0:second.Result|});")]
+    [InlineData("if (first.IsCompleted) { return; } Use({|#0:first.Result|});")]
+    [InlineData("if (!first.IsCompleted && flag) { return; } Use({|#0:first.Result|});")]
+    [InlineData("if (!second.IsCompleted) { return; } Use({|#0:first.Result|});")]
+    [InlineData("if (!first.IsFaulted) { return; } Use({|#0:first.Result|});")]
+    [InlineData("if (!flag) { return; } Use({|#0:first.Result|});")]
+    [InlineData("if (!first.IsCompleted) { Use({|#0:first.Result|}); }")]
+    [InlineData("if (first == second) { Use({|#0:first.Result|}); }")]
+    [InlineData("if (await Task.WhenAny(first, second) != first) { Use({|#0:first.Result|}); }")]
+    [InlineData("if (await Task.WhenAny(first, second) == second) { Use({|#0:first.Result|}); }")]
+    [InlineData("if (await Task.WhenAll(others) == null) { Use({|#0:first.Result|}); }")]
+    [InlineData("if ({|#0:first.Result|} > 0) { Use(0); }")]
+    [InlineData("Use({|#0:Create().Result|});")]
+    [InlineData("Use({|#0:(await Wrap(first)).Result|});")]
+    [InlineData("Task<Task<int>> outer = Wrap(first); Use({|#0:(await outer).Result|});")]
+    [InlineData("switch (count) { case 0: Use({|#0:first.Result|}); await first; break; }")]
+    public async Task ResultOfTaskThatMayNotBeComplete_ReportsWarning(string statements)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer>(
+            CreateResultSource(statements),
+            new DiagnosticResult(BiDiDriver007_BlockingOperationsInEventHandlersAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0).WithArguments("Result"));
+    }
+
+    private static string CreateWaitSource(string handler)
+    {
+        return $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver, SemaphoreSlim gate, WaitHandle handle, int seconds)
+                {
+                    driver.Log.OnEntryAdded.AddObserver({{handler}});
+                }
+            }
+
+            public static class Timeouts
+            {
+                public static readonly TimeSpan Zero = TimeSpan.MaxValue;
+
+                public static TimeSpan FromSeconds(int seconds) => TimeSpan.MaxValue;
+            }
+            """;
+    }
+
+    private static string CreateResultSource(string statements)
+    {
+        return $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public void TestMethod(BiDiDriver driver, Task<int>[] others, bool flag, int count)
+                {
+                    driver.Log.OnEntryAdded.AddObserver(async e =>
+                    {
+                        Task<int> first = Create();
+                        Task<int> second = Create();
+                        await Task.Yield();
+                        {{statements}}
+                    });
+                }
+
+                private static Task<int> Create() => Task.FromResult(1);
+
+                private static Task<Task<int>> Wrap(Task<int> task) => Task.FromResult(task);
+
+                private static void Use(int value)
+                {
+                }
+            }
+            """;
+    }
 }

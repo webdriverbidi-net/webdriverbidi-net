@@ -2768,6 +2768,7 @@ public class BiDiDriver006AnalyzerTests
     [InlineData("EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(e => { }); using (other) { }")]
     [InlineData("EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(e => { }); await using (other.ConfigureAwait(false)) { }")]
     [InlineData("EventObserver<EntryAddedEventArgs> {|#0:observer|} = driver.Log.OnEntryAdded.AddObserver(e => { }); other.Release();")]
+    [InlineData("EventObserver<EntryAddedEventArgs> {|#0:observer|}; (observer) = driver.Log.OnEntryAdded.AddObserver(e => { });")]
     public async Task AnotherObserverDisposed_StillReportsWarning(string statement)
     {
         string testCode = $$"""

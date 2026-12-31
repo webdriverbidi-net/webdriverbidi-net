@@ -84,6 +84,7 @@ public class BiDiDriver033AnalyzerTests
     [InlineData("CustomParameters custom = new(); custom.AdditionalData[{|#0:\"PlainName\"|}] = 1;", "PlainName", "CustomParameters")]
     [InlineData("CustomParameters custom = new(); custom.AdditionalData[{|#0:\"included\"|}] = 1;", "included", "CustomParameters")]
     [InlineData("CustomParameters custom = new(); custom.AdditionalData[{|#0:\"nullable\"|}] = 1;", "nullable", "CustomParameters")]
+    [InlineData("SetTimeZoneOverrideCommandParameters parameters = new(); (parameters.AdditionalData[{|#0:\"timezone\"|}]) = \"UTC\";", "timezone", "SetTimeZoneOverrideCommandParameters")]
     [InlineData("SetTimeZoneOverrideCommandParameters parameters = new(); (parameters.AdditionalData)[{|#0:\"timezone\"|}] = \"UTC\";", "timezone", "SetTimeZoneOverrideCommandParameters")]
     [InlineData("SetTimeZoneOverrideCommandParameters? maybe = new(); maybe?.AdditionalData.Add({|#0:\"timezone\"|}, null);", "timezone", "SetTimeZoneOverrideCommandParameters")]
     [InlineData("SetTimeZoneOverrideCommandParameters parameters = new(); parameters!.AdditionalData!.TryAdd({|#0:\"timezone\"|}, null);", "timezone", "SetTimeZoneOverrideCommandParameters")]

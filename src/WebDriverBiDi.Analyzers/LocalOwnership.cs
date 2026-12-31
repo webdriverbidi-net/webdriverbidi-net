@@ -147,7 +147,7 @@ internal static class LocalOwnership
         return AnalyzerSymbolHelpers.PeelValueWrappers(methodGroup, out _).Parent switch
         {
             EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax holder } => IsUsed(holder.Identifier.ValueText, scopeNodes),
-            AssignmentExpressionSyntax { Left: IdentifierNameSyntax target } => IsUsed(target.Identifier.ValueText, scopeNodes)
+            AssignmentExpressionSyntax assignment when AnalyzerSymbolHelpers.Unwrap(assignment.Left) is IdentifierNameSyntax target => IsUsed(target.Identifier.ValueText, scopeNodes)
                 || !scopeNodes.OfType<VariableDeclaratorSyntax>().Any(local => local.Identifier.ValueText == target.Identifier.ValueText),
             _ => AnalyzerSymbolHelpers.IsHandedToOtherCode(methodGroup),
         };
@@ -157,7 +157,7 @@ internal static class LocalOwnership
     {
         return scopeNodes.OfType<IdentifierNameSyntax>().Any(identifier =>
             identifier.Identifier.ValueText == variableName
-            && !(identifier.Parent is AssignmentExpressionSyntax assignment && assignment.Left == identifier));
+            && !AnalyzerSymbolHelpers.IsAssignedTo(identifier));
     }
 
     private static bool IsDisposalOf(ExpressionSyntax member, SimpleNameSyntax methodName, string variableName, IReadOnlyCollection<string> disposalMethodNames)

@@ -88,7 +88,7 @@ public class BiDiDriver006_ObserverDisposalAnalyzer : DiagnosticAnalyzer
             // An assignment that is itself the resource of a using statement -- `using (observer =
             // event.AddObserver(...))` -- is disposed by that statement, and the bare declaration it
             // writes to carries no using keyword for IsInUsingStatement to find.
-            if (assignment.Left is not IdentifierNameSyntax assignedName
+            if (AnalyzerSymbolHelpers.Unwrap(assignment.Left) is not IdentifierNameSyntax assignedName
                 || LocalOwnership.IsUsingResource(assignment)
                 || AnalyzerSymbolHelpers.IsHandedToOtherCode(assignment)
                 || AnalyzerSymbolHelpers.Unwrap(assignment.Right) is not InvocationExpressionSyntax assignedInvocation

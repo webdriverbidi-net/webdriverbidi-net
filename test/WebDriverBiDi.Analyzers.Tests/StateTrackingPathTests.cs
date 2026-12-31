@@ -14,7 +14,7 @@ using Xunit;
 /// <summary>
 /// Tests that every rule that tracks the state of a local follows the same paths through a member. In each case CHANGE is
 /// the call after which USE is a mistake: a use is reported only where every path that reaches it has made the change.
-/// RESET undoes the change, or gives the local another object, as REBIND always does. RENEW gives it a new object in the state before the change.
+/// RESET undoes the change, or gives the local another object, as REBIND always does. RENEW gives it a new object in the state before the change, and PARENTHESIZED is REBIND with the target in parentheses.
 /// </summary>
 public class StateTrackingPathTests
 {
@@ -68,6 +68,8 @@ public class StateTrackingPathTests
         "CHANGE; Action nested = () => { }; USE;",
         "{ REDECLARE; } { SETUP; CHANGE; USE; }",
         "CHANGE; RENEW; CHANGE; USE;",
+        "using (new System.Threading.CancellationTokenSource()) { CHANGE; } USE;",
+        "using (System.Threading.CancellationTokenSource unrelated = new()) { CHANGE; } USE;",
         "try { Other(); CHANGE; } finally { while (flag) { Other(); } } USE;",
         "while (flag) { SETUP; CHANGE; USE; }",
         "do { SETUP; CHANGE; USE; } while (flag);",
@@ -85,6 +87,7 @@ public class StateTrackingPathTests
     /// </summary>
     public static TheoryData<string> UncertainStatements =>
     [
+        "CHANGE; PARENTHESIZED; USE;",
         "if (flag) { CHANGE; } USE;",
         "if (flag) { } else { CHANGE; } USE;",
         "if (flag) { CHANGE; return; } USE;",
@@ -576,6 +579,7 @@ public class StateTrackingPathTests
             .Replace("RENEW;", state.Setup.Replace("BiDiDriver driver", "driver").Replace("EventObserver<EntryAddedEventArgs> observer", "observer"))
             .Replace("RESET", reset)
             .Replace("REBIND", state.Rebinding)
+            .Replace("PARENTHESIZED", $"({state.Rebinding.Replace(" = ", ") = ")}")
             .Replace("CHANGE;", $"{(state.IsChangeAwaited ? "await " : string.Empty)}{state.Change};")
             .Replace("CALL", state.Change)
             .Replace("USE;", $"{(state.Use.Contains("Async(") ? "await " : string.Empty)}{markedUse};")
@@ -763,5 +767,146 @@ public class StateTrackingPathTests
         }
 
         await Task.Run(VerifyAllRulesAsync, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromMinutes(5), TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Tests that a use of a disposed driver is reported as that, and not also as one of a driver that is started, or
+    /// is not.
+    /// </summary>
+    /// <param name="body">The statements that dispose the driver.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await driver.DisposeAsync();")]
+    [InlineData("await ((IAsyncDisposable)driver).DisposeAsync();")]
+    [InlineData("await using (driver) { }")]
+    [InlineData("await using ((driver)) { Other(); }")]
+    [InlineData("try { await driver.DisposeAsync(); } catch (Exception) { USE; }")]
+    [InlineData("try { Other(); } catch (Exception) { await driver.DisposeAsync(); throw; } finally { USE; }")]
+    public async Task UseOfADisposedDriver_IsNotReportedByTheRulesOnStarting(string body)
+    {
+        foreach (string setup in new[] { CreateDriver, $"{CreateDriver} await driver.StartAsync(text);", $"{CreateDriver} await driver.StartAsync(text); await driver.StopAsync();" })
+        {
+            foreach (string use in new[] { "await driver.StartAsync(text)", "await driver.Session.StatusAsync()", "driver.RegisterEvent<string>(\"custom.event\", async e => { })", "driver.RegisterModule(new CustomModule(driver))", "driver.RegisterTypeInfoResolver(null!)" })
+            {
+                bool usesInside = body.Contains("USE");
+                await VerifyRulesOnStartingAsync($"{setup} {body.Replace("USE", use)} {(usesInside ? string.Empty : use + ";")}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tests that a <c>using</c> statement ends the tracking only of the driver it disposes.
+    /// </summary>
+    /// <param name="usingStatement">The statement.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await using (BiDiDriver other = new BiDiDriver()) { }")]
+    [InlineData("await using (source) { }")]
+    [InlineData("await using (CreateUnrelated()) { }")]
+    public async Task UseAfterAUsingOfAnotherObject_IsStillReported(string usingStatement)
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(
+            CreateDisposalSource($"{CreateDriver} await driver.StartAsync(text); {usingStatement} await {{|#0:driver.StartAsync(text)|}};"),
+            new DiagnosticResult(BiDiDriver024_DuplicateStartAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0));
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(
+            CreateDisposalSource($"{CreateDriver} {usingStatement} await {{|#0:driver.Session.StatusAsync()|}};"),
+            new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StatusAsync"));
+    }
+
+    /// <summary>
+    /// Tests that disposing one of a driver's modules says nothing of the driver.
+    /// </summary>
+    /// <param name="disposal">The statements that dispose the module.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("await driver.Custom.DisposeAsync();")]
+    [InlineData("CustomModule module = driver.Custom; await module.DisposeAsync();")]
+    public async Task CommandAfterDisposalOfAModule_IsStillReported(string disposal)
+    {
+        string testCode = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod()
+                {
+                    CustomDriver driver = new CustomDriver();
+                    {{disposal}}
+                    await {|#0:driver.Session.StatusAsync()|};
+                }
+            }
+
+            public class CustomDriver : BiDiDriver
+            {
+                public CustomModule Custom => new(this);
+            }
+
+            public class CustomModule : Module, IAsyncDisposable
+            {
+                public CustomModule(IBiDiModuleHost driver) : base(driver) { }
+
+                public override string ModuleName => "custom";
+
+                public ValueTask DisposeAsync() => default;
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StatusAsync"));
+    }
+
+    /// <summary>
+    /// Tests that the driver a <c>using</c> statement's body gives the variable is not taken for the one it disposes.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DriverGivenToTheVariableInsideAUsing_IsStillJudged()
+    {
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(
+            CreateDisposalSource($"{CreateDriver} await using (driver) {{ driver = new BiDiDriver(); }} await {{|#0:driver.Session.StatusAsync()|}};"),
+            new DiagnosticResult(BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("StatusAsync"));
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(
+            CreateDisposalSource($"{CreateDriver} await using ((driver) = new BiDiDriver()) {{ }} await driver.Session.StatusAsync();"));
+    }
+
+    private static async Task VerifyRulesOnStartingAsync(string body)
+    {
+        string code = CreateDisposalSource(body);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer>(code);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver002_EventRegistrationAfterStartAnalyzer>(code);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer>(code);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(code);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(code);
+    }
+
+    private static string CreateDisposalSource(string body)
+    {
+        return $$"""
+            using System;
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            public class TestClass
+            {
+                public async Task TestMethod(IAsyncDisposable source, string text)
+                {
+                    {{body}}
+                }
+
+                private static void Other() { }
+
+                private static IAsyncDisposable CreateUnrelated() => new BiDiDriver();
+            }
+
+            public class CustomModule : Module
+            {
+                public CustomModule(IBiDiModuleHost driver) : base(driver) { }
+
+                public override string ModuleName => "custom";
+            }
+            """;
     }
 }

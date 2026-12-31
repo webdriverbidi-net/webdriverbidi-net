@@ -191,7 +191,7 @@ public class BiDiDriver045_SharedCollectionInDetachedHandlerAnalyzer : Diagnosti
 
         bool isWritten = elementAccess.Parent switch
         {
-            AssignmentExpressionSyntax assignment => assignment.Left == elementAccess,
+            AssignmentExpressionSyntax or ParenthesizedExpressionSyntax => AnalyzerSymbolHelpers.IsAssignedTo(elementAccess),
             PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax => elementAccess.Parent.Kind() is SyntaxKind.PreIncrementExpression
                 or SyntaxKind.PreDecrementExpression
                 or SyntaxKind.PostIncrementExpression

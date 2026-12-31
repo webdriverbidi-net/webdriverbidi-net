@@ -239,9 +239,9 @@ public class BiDiDriver017_NullableListAddAnalyzer : DiagnosticAnalyzer
         {
             case ReturnStatementSyntax or ThrowStatementSyntax or BreakStatementSyntax or ContinueStatementSyntax:
                 return true;
-            case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment } when SyntaxFactory.AreEquivalent(assignment.Left, receiver):
+            case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment } when SyntaxFactory.AreEquivalent(AnalyzerSymbolHelpers.Unwrap(assignment.Left), receiver):
                 return IsListAssignment(assignment);
-            case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment } when InitializesList(assignment.Left.ToString(), assignment.Right, receiver):
+            case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment } when InitializesList(AnalyzerSymbolHelpers.Unwrap(assignment.Left).ToString(), assignment.Right, receiver):
                 return true;
             case LocalDeclarationStatementSyntax declaration when declaration.Declaration.Variables.Any(variable => InitializesList(variable.Identifier.Text, variable.Initializer?.Value, receiver)):
                 return true;
