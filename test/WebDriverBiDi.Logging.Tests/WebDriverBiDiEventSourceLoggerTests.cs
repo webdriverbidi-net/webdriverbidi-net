@@ -424,6 +424,19 @@ public class WebDriverBiDiEventSourceLoggerTests
     }
 
     [Fact]
+    public void Constructor_WithoutMinimumLevel_CapturesInformationalEventsButNotVerboseOnes()
+    {
+        TestLogger fakeLogger = new();
+        using (WebDriverBiDiEventSourceLogger eventSourceLogger = new(fakeLogger))
+        {
+            WebDriverBiDiEventSource.RaiseEvent.CommandSending("conn-1", "session-1", 1, "test");
+            WebDriverBiDiEventSource.RaiseEvent.ConnectionOpening("conn-1", "session-1", "ws://test");
+        }
+
+        Assert.Equal("ConnectionOpening", Assert.Single(fakeLogger.Entries).EventId.Name);
+    }
+
+    [Fact]
     public void OnEventWritten_CapturesAllLevels_WhenMinimumLevelIsLogAlways()
     {
         // EventLevel.LogAlways means "no level filtering": every event, including verbose ones, is
