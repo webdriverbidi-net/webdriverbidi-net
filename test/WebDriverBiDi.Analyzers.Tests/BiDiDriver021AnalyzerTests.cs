@@ -1048,6 +1048,8 @@ public class BiDiDriver021AnalyzerTests
     [Theory]
     [InlineData("if (flag) { observer.GetCapturedTasks(); {|#0:observer.StartCapturingTasks()|}; }")]
     [InlineData("while (flag) { observer.GetCapturedTasks(); observer.StartCapturingTasks(); }")]
+    [InlineData("again: observer.GetCapturedTasks(); observer.StartCapturingTasks(); if (flag) { goto again; }")]
+    [InlineData("again: if (flag) { return; } {|#0:observer.StartCapturingTasks()|}; goto again;")]
     public async Task ReadBeforeTheSessionIsOpened_ReportedOutsideALoop(string statement)
     {
         string testCode = $$"""

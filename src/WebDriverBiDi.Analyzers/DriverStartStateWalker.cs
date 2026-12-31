@@ -300,6 +300,20 @@ internal sealed class DriverStartStateWalker
         return name.Identifier.ValueText is "StartAsync" or "StopAsync";
     }
 
+    private void ProcessNode(SyntaxNode node, Func<SyntaxNode, bool> filter, Dictionary<string, bool> driverStartedStatus)
+    {
+        Func<SyntaxNode, bool> filterOnEntry = this.reportFilter;
+        this.reportFilter = filter;
+        try
+        {
+            this.ProcessNode(node, driverStartedStatus);
+        }
+        finally
+        {
+            this.reportFilter = filterOnEntry;
+        }
+    }
+
     private void ProcessNode(SyntaxNode node, Dictionary<string, bool> driverStartedStatus)
     {
         // Walk the node's descendants in document order. The walk stops at every branching construct
@@ -307,7 +321,7 @@ internal sealed class DriverStartStateWalker
         // whose right operand may not be evaluated, and the loops whose body may not run, including one
         // that is itself the root, which the barrier yields without descending into — and processes each
         // recursively below with a forked copy of the state for each path.
-        foreach (SyntaxNode descendant in node.DescendantNodesAndSelf(descendIntoChildren: child =>
+        foreach (SyntaxNode descendant in AnalyzerSymbolHelpers.InEvaluationOrder(node.DescendantNodesAndSelf(descendIntoChildren: child =>
             AnalyzerSymbolHelpers.DoesNotBeginNestedFunction(child) &&
             !AnalyzerSymbolHelpers.IsShortCircuitOperation(child) &&
             child is not IfStatementSyntax &&
@@ -318,7 +332,7 @@ internal sealed class DriverStartStateWalker
             child is not ForStatementSyntax &&
             child is not CommonForEachStatementSyntax &&
             child is not WhileStatementSyntax &&
-            child is not DoStatementSyntax))
+            child is not DoStatementSyntax)))
         {
             switch (descendant)
             {
@@ -327,7 +341,7 @@ internal sealed class DriverStartStateWalker
                     break;
 
                 case ForStatementSyntax forStatement:
-                    this.ProcessLoop(GetForLoopPreamble(forStatement), forStatement.Condition, forStatement.Incrementors, forStatement.Statement, bodyAlwaysRuns: false, driverStartedStatus);
+                    this.ProcessLoop(AnalyzerSymbolHelpers.GetForLoopPreamble(forStatement), forStatement.Condition, forStatement.Incrementors, forStatement.Statement, bodyAlwaysRuns: false, driverStartedStatus);
                     break;
 
                 case CommonForEachStatementSyntax forEachStatement:
@@ -336,7 +350,7 @@ internal sealed class DriverStartStateWalker
                     break;
 
                 case WhileStatementSyntax whileStatement:
-                    this.ProcessLoop([whileStatement.Condition], whileStatement.Condition, [], whileStatement.Statement, bodyAlwaysRuns: false, driverStartedStatus);
+                    this.ProcessLoop([], whileStatement.Condition, [], whileStatement.Statement, bodyAlwaysRuns: false, driverStartedStatus);
                     break;
 
                 case DoStatementSyntax doStatement:
@@ -575,6 +589,16 @@ internal sealed class DriverStartStateWalker
     }
 
     /// <summary>
+    /// Seeds the state of the path on which a <c>when</c> clause is false.
+    /// </summary>
+    /// <param name="condition">The condition of the clause.</param>
+    /// <param name="pathStatus">The state of the path, updated in place.</param>
+    internal static void SettleFailedCondition(ExpressionSyntax condition, Dictionary<string, bool> pathStatus)
+    {
+        SeedGuardedPath(condition, false, pathStatus);
+    }
+
+    /// <summary>
     /// Seeds the state of the path on which a short-circuit operation evaluates its right operand.
     /// </summary>
     /// <param name="operation">The <c>&amp;&amp;</c>, <c>||</c>, <c>??</c> or <c>??=</c> operation.</param>
@@ -659,7 +683,7 @@ internal sealed class DriverStartStateWalker
         }
 
         branchStatuses.Add(elseStatus);
-        MergeAllPaths(driverStartedStatus, branchStatuses);
+        StateWalkTracker.MergeAllPaths(driverStartedStatus, branchStatuses);
     }
 
     private void ProcessLoop(
@@ -683,6 +707,16 @@ internal sealed class DriverStartStateWalker
             this.ProcessNode(node, driverStartedStatus);
         }
 
+        // Part of a condition may be skipped when it is first tested and run on a later test, so that part is judged
+        // below, once what an iteration leaves is known.
+        ExpressionSyntax? entryCondition = bodyAlwaysRuns ? null : condition;
+        Dictionary<string, bool> conditionStatus = new(driverStartedStatus);
+        bool reports = this.reportFilter(body);
+        if (entryCondition is not null)
+        {
+            this.ProcessNode(entryCondition, reports ? node => AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, driverStartedStatus);
+        }
+
         // With nothing tracked coming in, a driver the body declares is declared afresh on every iteration, so one walk
         // finds everything the two below would.
         if (driverStartedStatus.Count == 0)
@@ -695,7 +729,6 @@ internal sealed class DriverStartStateWalker
         // The loop is a branch of any loop around it, so either everything in it is reported or nothing is. What it
         // leaves when nothing is depends only on the state it is entered with, so it is walked once for each such state,
         // which keeps nested loops linear.
-        bool reports = this.reportFilter(body);
         string entryKey = StateWalkTracker.GetEntryKey(body, driverStartedStatus);
         if (!reports && this.tracker.TryRestoreExit(entryKey, driverStartedStatus))
         {
@@ -721,43 +754,28 @@ internal sealed class DriverStartStateWalker
         }
 
         Dictionary<string, bool> bodyStatus = new(entryStatus);
-        MergeAllPaths(bodyStatus, [bodyStatus, iterationStatus]);
+        StateWalkTracker.MergeAllPaths(bodyStatus, [bodyStatus, iterationStatus]);
         this.WalkLoopIteration(afterBody, body, reports ? node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body) : ReportNothing, bodyStatus);
+        if (reports && entryCondition is not null)
+        {
+            StateWalkTracker.MergeAllPaths(conditionStatus, [new Dictionary<string, bool>(conditionStatus), bodyStatus]);
+            this.ProcessNode(entryCondition, node => !AnalyzerSymbolHelpers.RunsOnEveryIteration(node, body), conditionStatus);
+        }
 
-        MergeAllPaths(driverStartedStatus, bodyAlwaysRuns ? [bodyStatus] : [bodyStatus, driverStartedStatus]);
-        MergeAllPaths(driverStartedStatus, GetLoopExitStatuses(condition, driverStartedStatus, this.tracker.TakeBreakStates(body.Parent!)));
+        StateWalkTracker.MergeAllPaths(driverStartedStatus, bodyAlwaysRuns ? [bodyStatus] : [bodyStatus, driverStartedStatus]);
+        StateWalkTracker.MergeAllPaths(driverStartedStatus, GetLoopExitStatuses(condition, driverStartedStatus, this.tracker.TakeBreakStates(body.Parent!)));
         this.tracker.SaveExit(entryKey, driverStartedStatus);
     }
 
     private void WalkLoopIteration(IEnumerable<SyntaxNode> afterBody, StatementSyntax body, Func<SyntaxNode, bool> filter, Dictionary<string, bool> iterationStatus)
     {
-        Func<SyntaxNode, bool> filterOnEntry = this.reportFilter;
-        this.reportFilter = filter;
-        try
+        // A continue goes on from the end of the body: to a for loop's incrementors, or a do…while loop's condition.
+        this.ProcessNode(body, filter, iterationStatus);
+        StateWalkTracker.MergeAllPaths(iterationStatus, [iterationStatus, .. this.tracker.TakeContinueStates(body.Parent!)]);
+        foreach (SyntaxNode node in afterBody)
         {
-            // A continue goes on from the end of the body: to a for loop's incrementors, or a do…while loop's condition.
-            this.ProcessNode(body, iterationStatus);
-            MergeAllPaths(iterationStatus, [iterationStatus, .. this.tracker.TakeContinueStates(body.Parent!)]);
-            foreach (SyntaxNode node in afterBody)
-            {
-                this.ProcessNode(node, iterationStatus);
-            }
+            this.ProcessNode(node, filter, iterationStatus);
         }
-        finally
-        {
-            this.reportFilter = filterOnEntry;
-        }
-    }
-
-    /// <summary>
-    /// Gets the parts of a for statement that run before its body is first entered: its declaration or
-    /// initializers and its condition, which is to say every child except the body and the incrementors.
-    /// </summary>
-    /// <param name="forStatement">The for statement.</param>
-    /// <returns>The nodes that run unconditionally.</returns>
-    private static IEnumerable<SyntaxNode> GetForLoopPreamble(ForStatementSyntax forStatement)
-    {
-        return forStatement.ChildNodes().Where(child => child != forStatement.Statement && !forStatement.Incrementors.Contains(child));
     }
 
     private void ProcessConditionalExpression(ConditionalExpressionSyntax conditional, Dictionary<string, bool> driverStartedStatus)
@@ -775,7 +793,7 @@ internal sealed class DriverStartStateWalker
         SeedGuardedPath(conditional.Condition, false, whenFalseStatus);
         this.ProcessNode(conditional.WhenFalse, whenFalseStatus);
 
-        MergeAllPaths(driverStartedStatus, [whenTrueStatus, whenFalseStatus]);
+        StateWalkTracker.MergeAllPaths(driverStartedStatus, [whenTrueStatus, whenFalseStatus]);
     }
 
     private void ProcessSwitchExpression(SwitchExpressionSyntax switchExpression, Dictionary<string, bool> driverStartedStatus)
@@ -789,13 +807,12 @@ internal sealed class DriverStartStateWalker
         ForgetDriversReadByCondition(switchExpression.GoverningExpression, driverStartedStatus);
 
         List<Dictionary<string, bool>> armStatuses = [];
+        SwitchMatchWalk matchWalk = new(driverStartedStatus, this.ProcessNode, StateWalkTracker.MergeAllPaths, SettleFailedCondition);
         foreach (SwitchExpressionArmSyntax arm in switchExpression.Arms)
         {
-            Dictionary<string, bool> armStatus = new(driverStartedStatus);
-            this.ProcessNode(arm.Pattern, armStatus);
+            Dictionary<string, bool> armStatus = matchWalk.EnterPattern(arm.Pattern, arm.WhenClause);
             if (arm.WhenClause is not null)
             {
-                this.ProcessNode(arm.WhenClause.Condition, armStatus);
                 SeedGuardedPath(arm.WhenClause.Condition, true, armStatus);
             }
 
@@ -805,7 +822,7 @@ internal sealed class DriverStartStateWalker
 
         if (armStatuses.Count > 0)
         {
-            MergeAllPaths(driverStartedStatus, armStatuses);
+            StateWalkTracker.MergeAllPaths(driverStartedStatus, armStatuses);
         }
     }
 
@@ -822,7 +839,7 @@ internal sealed class DriverStartStateWalker
             this.TrackDriverAssignment(coalesceAssignment, rightStatus);
         }
 
-        MergeAllPaths(driverStartedStatus, [rightStatus, new Dictionary<string, bool>(driverStartedStatus)]);
+        StateWalkTracker.MergeAllPaths(driverStartedStatus, [rightStatus, new Dictionary<string, bool>(driverStartedStatus)]);
     }
 
     private void ProcessSwitchStatement(SwitchStatementSyntax switchStatement, Dictionary<string, bool> driverStartedStatus)
@@ -835,10 +852,18 @@ internal sealed class DriverStartStateWalker
         // section exists, the switch may match nothing, so the unchanged state at the switch is
         // one of the possible paths.
         List<Dictionary<string, bool>> sectionStatuses = [];
+        SwitchMatchWalk matchWalk = new(driverStartedStatus, this.ProcessNode, StateWalkTracker.MergeAllPaths, SettleFailedCondition);
+        List<Dictionary<string, bool>> entryStatuses = matchWalk.EnterSections(switchStatement);
         foreach (SwitchSectionSyntax section in switchStatement.Sections)
         {
-            Dictionary<string, bool> sectionStatus = new(driverStartedStatus);
-            this.ProcessSwitchLabels(section, sectionStatus);
+            Dictionary<string, bool> sectionStatus = entryStatuses[sectionStatuses.Count];
+
+            // A when clause may read IsStarted.
+            foreach (WhenClauseSyntax whenClause in section.Labels.SelectMany(label => label.ChildNodes()).OfType<WhenClauseSyntax>())
+            {
+                ForgetDriversReadByCondition(whenClause.Condition, sectionStatus);
+            }
+
             foreach (StatementSyntax sectionStatement in section.Statements)
             {
                 this.ProcessNode(sectionStatement, sectionStatus);
@@ -849,26 +874,19 @@ internal sealed class DriverStartStateWalker
 
         if (!AnalyzerSymbolHelpers.HasDefaultSection(switchStatement))
         {
-            sectionStatuses.Add(new Dictionary<string, bool>(driverStartedStatus));
+            sectionStatuses.Add(matchWalk.NoMatchState);
         }
 
         // A break is a way out of the switch from wherever in a section it is written.
         sectionStatuses.AddRange(this.tracker.TakeBreakStates(switchStatement));
 
-        MergeAllPaths(driverStartedStatus, sectionStatuses);
+        StateWalkTracker.MergeAllPaths(driverStartedStatus, sectionStatuses);
     }
 
-    private void ProcessSwitchLabels(SwitchSectionSyntax section, Dictionary<string, bool> sectionStatus)
+    private static bool MayLeaveNotStarted(SyntaxNode block, string driverName)
     {
-        // A label's pattern may declare a variable, and its when clause runs code and may read IsStarted.
-        foreach (SwitchLabelSyntax label in section.Labels)
-        {
-            this.ProcessNode(label, sectionStatus);
-            if (label is CasePatternSwitchLabelSyntax { WhenClause: { } whenClause })
-            {
-                ForgetDriversReadByCondition(whenClause.Condition, sectionStatus);
-            }
-        }
+        return AnalyzerSymbolHelpers.ContainsCallOnVariable(block, driverName, "StopAsync")
+            || AnalyzerSymbolHelpers.ContainsRebinding(block, driverName);
     }
 
     private void ProcessTryStatement(TryStatementSyntax tryStatement, Dictionary<string, bool> driverStartedStatus)
@@ -897,15 +915,14 @@ internal sealed class DriverStartStateWalker
         {
             if (tryStatus.ContainsKey(driverName))
             {
-                bool everNotStarted = AnalyzerSymbolHelpers.ContainsCallOnVariable(tryStatement.Block, driverName, "StopAsync")
-                    || AnalyzerSymbolHelpers.ContainsRebinding(tryStatement.Block, driverName);
-                conservativeStatus[driverName] = entryStatus[driverName] && !everNotStarted;
+                conservativeStatus[driverName] = entryStatus[driverName] && !MayLeaveNotStarted(tryStatement.Block, driverName);
             }
         }
 
         // The try block and each catch clause are the ways the statement can complete normally, and after it a
         // driver counts as started only when every one of them leaves it started.
         List<Dictionary<string, bool>> completionStatuses = [tryStatus];
+        Dictionary<string, bool> exceptionStatus = new(conservativeStatus);
         foreach (CatchClauseSyntax catchClause in tryStatement.Catches)
         {
             Dictionary<string, bool> catchStatus = new(conservativeStatus);
@@ -917,9 +934,15 @@ internal sealed class DriverStartStateWalker
 
             this.ProcessNode(catchClause.Block, catchStatus);
             completionStatuses.Add(catchStatus);
+
+            // The finally block may be entered from any point in the clause as well.
+            foreach (string driverName in conservativeStatus.Keys)
+            {
+                exceptionStatus[driverName] = exceptionStatus[driverName] && !MayLeaveNotStarted(catchClause, driverName);
+            }
         }
 
-        MergeAllPaths(driverStartedStatus, completionStatuses);
+        StateWalkTracker.MergeAllPaths(driverStartedStatus, completionStatuses);
 
         // A finally block runs on every way out of the statement. The code in it is judged against a state that
         // allows for all of them: the try block or a catch clause completing, or an exception from any point in
@@ -930,24 +953,15 @@ internal sealed class DriverStartStateWalker
         if (tryStatement.Finally is not null)
         {
             Dictionary<string, bool> finallyEntryStatus = new(driverStartedStatus);
-            MergeAllPaths(finallyEntryStatus, [new Dictionary<string, bool>(driverStartedStatus), conservativeStatus]);
+            StateWalkTracker.MergeAllPaths(finallyEntryStatus, [new Dictionary<string, bool>(driverStartedStatus), exceptionStatus]);
             this.ProcessNode(tryStatement.Finally.Block, finallyEntryStatus);
 
-            Func<SyntaxNode, bool> filterOnEntry = this.reportFilter;
-            this.reportFilter = ReportNothing;
-            try
-            {
-                // A break or a continue that leaves the statement runs the finally block on its way.
-                this.tracker.ApplyFinallyBlock(
-                    tryStatement,
-                    tryStatement.Finally.Block,
-                    driverStartedStatus,
-                    state => this.ProcessNode(tryStatement.Finally.Block, state));
-            }
-            finally
-            {
-                this.reportFilter = filterOnEntry;
-            }
+            // A break or a continue that leaves the statement runs the finally block on its way.
+            this.tracker.ApplyFinallyBlock(
+                tryStatement,
+                tryStatement.Finally.Block,
+                driverStartedStatus,
+                state => this.ProcessNode(tryStatement.Finally.Block, ReportNothing, state));
         }
     }
 
@@ -973,8 +987,10 @@ internal sealed class DriverStartStateWalker
 
         string driverVariableName = driverIdentifier.Identifier.ValueText;
 
-        // State is keyed by name, and once a local's scope ends the name can bind to a field.
-        if (this.context.SemanticModel.GetSymbolInfo(driverIdentifier).Symbol is not ILocalSymbol
+        // State is keyed by name, and once a local's scope ends the name can bind to a field. When the arguments
+        // replaced the driver, the call is on the one the variable held before them.
+        if (AnalyzerSymbolHelpers.ContainsRebinding(invocation.ArgumentList, driverVariableName)
+            || this.context.SemanticModel.GetSymbolInfo(driverIdentifier).Symbol is not ILocalSymbol
             || this.context.SemanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method)
         {
             return;
@@ -1012,30 +1028,6 @@ internal sealed class DriverStartStateWalker
         else if (method.Name == "StopAsync")
         {
             driverStartedStatus[driverVariableName] = false;
-        }
-    }
-
-    private static void MergeAllPaths(Dictionary<string, bool> driverStartedStatus, List<Dictionary<string, bool>> pathStatuses)
-    {
-        // After a branch, a driver counts as started only when every path through it leaves the
-        // driver started. A driver declared inside one path is scoped to that path, so only the
-        // drivers known at the branch point are merged.
-        //
-        // A path that rebound the variable to something the walk cannot see — a factory call or an
-        // awaited expression — dropped it from that path's state, so after the branch its started
-        // state is unknown. Tracking stops for it, exactly as TrackDriverAssignment does on a
-        // straight-line path, and an untracked variable produces no reports at all. Reading the
-        // dropped key out of that path instead would throw, taking down every rule that shares this
-        // walk for the whole body being analyzed.
-        foreach (string driverName in driverStartedStatus.Keys.ToList())
-        {
-            if (pathStatuses.Any(pathStatus => !pathStatus.ContainsKey(driverName)))
-            {
-                driverStartedStatus.Remove(driverName);
-                continue;
-            }
-
-            driverStartedStatus[driverName] = pathStatuses.All(pathStatus => pathStatus[driverName]);
         }
     }
 }
