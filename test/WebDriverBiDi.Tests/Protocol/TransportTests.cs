@@ -1758,6 +1758,68 @@ public class TransportTests
     }
 
     [Fact]
+    public async Task TestDisconnectWithCanceledTokenLeavesConnectAttemptInProgress()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TestWebSocketConnection connection = new()
+        {
+            StartBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously),
+            StartBarrierReached = new(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        await using TestTransport transport = new(connection);
+        Task connectTask = transport.ConnectAsync("ws://localhost:5555", testCancellationToken);
+        await connection.StartBarrierReached.Task.WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await transport.DisconnectAsync(new CancellationToken(true)));
+        connection.StartBarrier.TrySetResult();
+
+        await connectTask.WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+        Assert.Equal(TransportState.Connected, transport.State);
+    }
+
+    [Fact]
+    public async Task TestCancelingSendEndsItsWaitForTerminatedSessionToEnd()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource handlerReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection) { EventHandlerExceptionBehavior = TransportErrorBehavior.Terminate };
+        transport.RegisterEventMessage<TestEventArgs>("failing.event");
+        transport.RegisterEventMessage<TestEventArgs>("waiting.event");
+        transport.OnEventReceived.AddObserver(async e =>
+        {
+            if (e.EventName == "failing.event")
+            {
+                throw new InvalidOperationException("handler failure");
+            }
+
+            handlerReached.TrySetResult();
+            await releaseHandler.Task;
+        });
+        await transport.ConnectAsync("ws://localhost:5555", testCancellationToken);
+        await connection.RaiseDataReceivedEventAsync("""{"type":"event","method":"failing.event","params":{"paramName":"paramValue"}}""");
+        await connection.RaiseDataReceivedEventAsync("""{"type":"event","method":"waiting.event","params":{"paramName":"paramValue"}}""");
+        await handlerReached.Task.WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+
+        try
+        {
+            // The send ends the session, which waits for the second handler.
+            using CancellationTokenSource sendTokenSource = new();
+            Task<Command> sendTask = transport.SendCommandAsync(new TestCommandParameters("module.command"), sendTokenSource.Token);
+            sendTokenSource.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await sendTask.WaitAsync(DeadlockDetectionTimeout, testCancellationToken));
+        }
+        finally
+        {
+            releaseHandler.TrySetResult();
+        }
+
+        WebDriverBiDiException exception = await Assert.ThrowsAsync<WebDriverBiDiException>(async () => await transport.SendCommandAsync(new TestCommandParameters("module.command"), testCancellationToken));
+        Assert.IsType<InvalidOperationException>(exception.InnerException);
+    }
+
+    [Fact]
     public async Task TestDisconnectWhileConnectingClosesAConnectionThatOpensRegardless()
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;

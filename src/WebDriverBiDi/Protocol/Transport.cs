@@ -752,7 +752,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// itself, it does not wait, and throws the errors collected so far.
     /// </para>
     /// <para>
-    /// Canceling <paramref name="cancellationToken"/> while this method waits for access to the connection leaves the
+    /// Called with <paramref name="cancellationToken"/> already canceled, this method changes nothing.
+    /// Canceling the token while this method waits for access to the connection leaves the
     /// transport connected, unless a command is being sent: that send has then been interrupted, so the session ends
     /// all the same. Canceling the token once the session has begun to end cuts short the waits that remain: the
     /// session still ends, messages already received go on being processed in the background, and this method then
@@ -768,6 +769,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
     public virtual async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         Interlocked.Exchange(ref this.disconnectRequestedTokenSource, new CancellationTokenSource()).Cancel();
         if (this.State == TransportState.Connecting)
         {
@@ -792,7 +794,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the connection is not obtained within <see cref="ConnectionLockTimeout"/>.</exception>
     /// <exception cref="ArgumentNullException">Thrown when the command parameters are null.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when the transport is disposed.</exception>
-    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled before the command begins to be written to the connection.</exception>
+    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled before the command begins to be written to the connection. An error that ends the session is then not lost; a further call throws it.</exception>
     /// <remarks>
     /// The returned task completes once the command has been written to the connection. Writing has no timeout, and
     /// once it has begun only <see cref="DisconnectAsync(CancellationToken)"/> or disposal interrupts it. The
@@ -812,9 +814,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             Exception terminationException = this.CreateTerminationException(terminationExceptions);
             try
             {
-                await this.DisconnectAsync(false).ConfigureAwait(false);
+                await this.DisconnectAsync(false, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 // The caller needs to know why the session ended more than how ending it went.
                 await this.LogAsync($"Unexpected exception ending a terminated session: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
