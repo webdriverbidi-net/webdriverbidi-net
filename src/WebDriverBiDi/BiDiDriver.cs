@@ -536,6 +536,9 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// waits, for at most <see cref="ITransportConfiguration.ShutdownTimeout"/>, for the messages already received to be
     /// processed, and then throws the errors collected. Called from an observer that is handling one of those messages,
     /// or the loss itself, it does not wait, and throws the errors collected so far.
+    /// Otherwise, do not await this method, or disposal, in an event handler that runs synchronously. The stop waits for
+    /// the handlers of the messages already received, so such a handler would wait for itself until
+    /// <see cref="ITransportConfiguration.ShutdownTimeout"/> elapses. Signal the code that owns the driver instead.
     /// </remarks>
     public virtual Task StopAsync(CancellationToken cancellationToken = default)
     {
@@ -872,13 +875,18 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <returns>A task that represents the asynchronous dispose operation.</returns>
     protected virtual async ValueTask DisposeAsyncCore()
     {
-        try
+        // Otherwise an operation that has not finished holds the connection. A stop would wait for it, which the
+        // transport's own disposal does not.
+        if (await this.transport.BeginDisposalAsync().ConfigureAwait(false))
         {
-            await this.StopAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            await this.LogAsync($"Unexpected exception during disposal: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+            try
+            {
+                await this.StopAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                await this.LogAsync($"Unexpected exception during disposal: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+            }
         }
 
         // After a connection loss, it is this disposal that waits for the messages received before the loss, so
