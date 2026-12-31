@@ -543,6 +543,8 @@ public class TransportEventSourceIntegrationTests
         await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{command.CommandId}}, "result": { "value": {} } }""");
         Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
 
+        // The event follows the command's completion; disconnecting waits for the reply to be fully processed.
+        await transport.DisconnectAsync(TestContext.Current.CancellationToken);
         Assert.IsType<WebDriverBiDiSerializationException>(command.ThrownException);
         EventWrittenEventArgs errorEvent = Assert.Single(listener.GetEventsForEventName("CommandCompleted", "CommandError"));
         Assert.Equal("CommandError", errorEvent.EventName);
@@ -552,6 +554,29 @@ public class TransportEventSourceIntegrationTests
         Assert.Equal("session.status", payload[3]);
         Assert.Equal("UnsetErrorCode", payload[4]);
         Assert.Equal("invalid response json", payload[5]);
+    }
+
+    [Theory]
+    [InlineData("""{ "type": "success", "id": 1, "result": { "value": "test" } }""")]
+    [InlineData("""{ "type": "success", "id": 1, "result": { "value": {} } }""")]
+    [InlineData("""{ "type": "error", "id": 1, "error": "unknown command", "message": "test" }""")]
+    [InlineData("""{ "type": "error", "id": 1, "error": "unknown command" }""")]
+    public async Task TestTransportEmitsNoOutcomeEventForReplyToCommandWithOutcome(string reply)
+    {
+        using TestEventListener listener = new();
+        TestWebSocketConnection connection = new();
+        await using Transport transport = new(connection);
+        await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
+        Command command = await transport.SendCommandAsync(new TestCommandParameters("session.status"), TestContext.Current.CancellationToken);
+
+        // A caller gives up by canceling its command and then removing it from the pending commands. Canceling
+        // it alone is the moment in between, when the reply is still matched to the command.
+        Assert.True(command.Cancel());
+        await connection.RaiseDataReceivedEventAsync(reply);
+        await transport.DisconnectAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(command.IsCanceled);
+        Assert.Empty(listener.GetEventsForEventName("CommandCompleted", "CommandError"));
     }
 
     [Fact]
@@ -567,6 +592,8 @@ public class TransportEventSourceIntegrationTests
         await connection.RaiseDataReceivedEventAsync($$"""{ "type": "error", "id": {{command.CommandId}}, "error": "unknown command" }""");
         Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
 
+        // The event follows the command's completion; disconnecting waits for the reply to be fully processed.
+        await transport.DisconnectAsync(TestContext.Current.CancellationToken);
         EventWrittenEventArgs errorEvent = Assert.Single(listener.GetEventsForEventName("CommandError"));
         ReadOnlyCollection<object?>? payload = errorEvent.Payload;
         Assert.NotNull(payload);

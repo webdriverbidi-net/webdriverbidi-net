@@ -285,7 +285,7 @@ members below, and code that drives a transport directly uses the same ones:
 | `IsCanceled` | Whether the command was canceled, by `Transport.CancelCommand` or by `DisconnectAsync` clearing the pending commands. `DisconnectAsync` leaves a command whose reply has already arrived to be completed by it, unless processing the reply outlasts `ShutdownTimeout`. A command with no reply when the connection is lost faults instead, with a connection exception in `ThrownException` |
 | `ElapsedMilliseconds` | The time since the transport sent the command, frozen at the point a response, an error response or a send failure stopped it; it keeps running after a cancellation or a lost connection |
 | `WaitForOutcomeAsync(timeout, cancellationToken)` | `protected virtual`. The wait inside `WaitForCompletionAsync`, called only for a command that has not completed. Override it in a test double to fix the order in which the command completes and the wait ends |
-| `SetResult`, `SetException`, `Cancel` | Complete the command. The transport calls them; a test double can too. Each does nothing once the command has completed, and `Cancel` returns whether it took effect |
+| `SetResult`, `SetException`, `Cancel` | Complete the command. The transport calls them; a test double can too. Each does nothing once the command has completed, and returns whether it took effect |
 
 `ExecuteCommandAsync` turns an `ErrorResult` into a `WebDriverBiDiCommandException`. To raise the same exception
 from a custom command, or to complete a command in a test double with an error the remote end might send, build the
