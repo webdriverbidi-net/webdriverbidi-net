@@ -49,7 +49,7 @@ while [ $# -gt 0 ]; do
     --allow-dirty)        ALLOW_DIRTY=1; shift ;;
     --skip-verification)  SKIP_VERIFICATION=1; shift ;;
     -h|--help)
-      sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'
+      awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"
       exit 0
       ;;
     --*)
