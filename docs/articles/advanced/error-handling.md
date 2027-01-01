@@ -110,7 +110,7 @@ public enum TransportErrorBehavior
 
 Event handlers run on separate threads from your main application code. This means exceptions in event handlers don't directly propagate to the calling code. The transport error behavior determines what happens when event handler exceptions occur:
 
-- **Ignore (default)**: Exception is neither collected nor thrown; it is raised on `OnEventHandlerErrorOccurred`
+- **Ignore (default)**: Exception is neither collected nor thrown; it is raised on `OnEventHandlerErrorOccurred` and logged on `OnLogMessage` at `Warn`
 - **Collect**: Exception is stored in a list for later inspection
 - **Terminate**: Exception is stored and thrown when you send the next command
 
@@ -159,10 +159,10 @@ can watch for it without changing the behavior:
 
 | Error | Still reported through |
 |---|---|
-| Event handler exception | `OnEventHandlerErrorOccurred`, and the `EventHandlerError` EventSource event |
-| Protocol error | `OnLogMessage` at `Error`, and, for a payload that cannot be deserialized, the `ProtocolError` EventSource event as well. A fault of the message-processing loop itself raises that EventSource event and is not logged. No observable event is raised for any of them |
-| Unknown message | `OnUnknownMessageReceived`, and the `UnknownMessageReceived` EventSource event; a message that is not valid JSON is also written to `OnLogMessage` at `Error` |
-| Unexpected error | `OnUnexpectedErrorReceived` |
+| Event handler exception | `OnEventHandlerErrorOccurred`, `OnLogMessage` at `Warn`, and the `EventHandlerError` EventSource event |
+| Protocol error | `OnLogMessage`, at `Error` for the error itself and at `Warn` for its being ignored, and, for a payload that cannot be deserialized, the `ProtocolError` EventSource event as well. A fault of the message-processing loop itself raises that EventSource event and is logged only at `Warn`. No observable event is raised for any of them |
+| Unknown message | `OnUnknownMessageReceived`, `OnLogMessage` at `Warn`, and the `UnknownMessageReceived` EventSource event; a message that is not valid JSON is also written to `OnLogMessage` at `Error` |
+| Unexpected error | `OnUnexpectedErrorReceived`, and `OnLogMessage` at `Warn` |
 
 
 [!code-csharp[Ignore Mode](../../code/error-handling/ErrorHandlingSamples.cs#IgnoreMode)]
@@ -233,7 +233,7 @@ Terminate mode stores exceptions from event handlers and throws them when you se
 
 | Mode | Event Handler Exceptions | Protocol Errors | Command Errors | When Error Surfaces |
 |------|-------------------------|-----------------|----------------|---------------------|
-| **Ignore (default)** | Neither stored nor thrown; raised on `OnEventHandlerErrorOccurred`, including exceptions from asynchronously run handlers when those tasks are not capture-session-owned | Discarded and logged | Always throws immediately | Never |
+| **Ignore (default)** | Neither stored nor thrown; raised on `OnEventHandlerErrorOccurred` and logged, including exceptions from asynchronously run handlers when those tasks are not capture-session-owned | Discarded and logged | Always throws immediately | Never |
 | **Collect** | Stored in list, including exceptions from asynchronously run handlers when those tasks are not capture-session-owned | Stored in list | Always throws immediately | When driver stopped |
 | **Terminate** | Throws on next command, including exceptions from asynchronously run handlers when those tasks are not capture-session-owned | Throws on next command | Always throws immediately | Synchronization point (next command); `WebDriverBiDiException` for one error, `AggregateException` for several |
 

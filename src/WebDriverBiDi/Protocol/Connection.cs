@@ -354,7 +354,16 @@ public abstract class Connection : IAsyncDisposable
     /// <summary>
     /// Gets an observable event that notifies when a log message is written.
     /// </summary>
+    /// <remarks>
+    /// The messages of this connection, and of the <see cref="Transport"/> and <see cref="BiDiDriver"/> that use it, are
+    /// delivered one at a time and in order, in the background. Nothing that logs a message waits for an observer.
+    /// </remarks>
     public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.logMessageEventSource.Event;
+
+    /// <summary>
+    /// Gets the queue that delivers the diagnostic events of this connection, and of the transport and driver using it.
+    /// </summary>
+    internal DiagnosticEventQueue DiagnosticEvents { get; } = new();
 
     /// <summary>
     /// Gets a value indicating whether this connection has been disposed.
@@ -552,9 +561,7 @@ public abstract class Connection : IAsyncDisposable
             throw new WebDriverBiDiConnectionException($"The {this.ConnectionKind} connection is not active; it has not been started, it has already been closed, or its receive loop has ended.");
         }
 
-        // Notify log-message observers before acquiring the send semaphore to avoid
-        // potential deadlocks in a malformed observer on the logging event. Decoding the payload for
-        // the message is only worth doing when a Trace message would actually be raised.
+        // Decoding the payload for the message is only worth doing when a Trace message would actually be raised.
         await this.LogMessageContentAsync(LogSendMessagePrefix, data, data.Length).ConfigureAwait(false);
 
         // Only one send operation at a time can be active for many connection types (e.g.,
@@ -679,7 +686,7 @@ public abstract class Connection : IAsyncDisposable
     /// </remarks>
     public bool IsLogLevelEnabled(WebDriverBiDiLogLevel level)
     {
-        return level != WebDriverBiDiLogLevel.Off && level >= this.LogLevel && this.OnLogMessage.CurrentObserverCount > 0;
+        return level != WebDriverBiDiLogLevel.Off && level >= this.LogLevel && this.OnLogMessage.HasObserversToQueueFor;
     }
 
     /// <summary>
@@ -693,8 +700,7 @@ public abstract class Connection : IAsyncDisposable
     /// observer's failure as it happens, and an asynchronously-run observer's failure after its handler has
     /// returned. The connection starts with a reporter that only records the failure as the
     /// <see cref="WebDriverBiDiEventSource.EventHandlerError"/> event, because a connection on its own has
-    /// no error pipeline to route it to, so that a failing log observer, for example, cannot keep
-    /// <see cref="StopAsync"/> from canceling the connection or <see cref="DisposeAsync"/> from releasing it.
+    /// no error pipeline to route it to.
     /// <see cref="Transport"/> calls this so that such a failure is instead routed through the
     /// same unhandled-error pipeline as a failure in an observer of a transport, driver, or
     /// module event, and is therefore governed by
@@ -962,12 +968,10 @@ public abstract class Connection : IAsyncDisposable
             return;
         }
 
-        // A failing log observer is reported through this connection's observer-error reporter rather than
-        // thrown, so logging the message cannot prevent its delivery.
         await this.LogMessageContentAsync(LogReceiveMessagePrefix, messageOwner.Memory, messageLength).ConfigureAwait(false);
         if (!await this.dataReceivedEventSource.Event.NotifyObserversAsync(new ConnectionDataReceivedEventArgs(messageOwner, messageLength)).ConfigureAwait(false))
         {
-            // The last observer left while the message was being logged.
+            // The last observer has left since it was counted above.
             messageOwner.Dispose();
         }
     }
@@ -989,23 +993,16 @@ public abstract class Connection : IAsyncDisposable
     /// reacting to the error, such as a <see cref="Transport"/> tearing its session down, already sees that it is over.
     /// </para>
     /// <para>
-    /// A failing observer of <see cref="OnLogMessage"/> or of <see cref="OnConnectionError"/> is reported through
-    /// the connection's observer-error reporter rather than thrown, so
-    /// it neither prevents the observers of <see cref="OnConnectionError"/> from being notified nor fails the
+    /// A failing observer of <see cref="OnConnectionError"/> is reported through the connection's observer-error
+    /// reporter rather than thrown, so it neither prevents the other observers from being notified nor fails the
     /// receive loop.
     /// </para>
     /// </remarks>
     protected async Task NotifyConnectionErrorObserversAsync(string logMessage, Exception exception)
     {
         await this.RecordReceiveLoopEndAsync().ConfigureAwait(false);
-        try
-        {
-            await this.LogAsync(logMessage, WebDriverBiDiLogLevel.Error).ConfigureAwait(false);
-        }
-        finally
-        {
-            await this.connectionErrorEventSource.NotifyObserversAsync(new ConnectionErrorEventArgs(exception)).ConfigureAwait(false);
-        }
+        await this.LogAsync(logMessage, WebDriverBiDiLogLevel.Error).ConfigureAwait(false);
+        await this.connectionErrorEventSource.NotifyObserversAsync(new ConnectionErrorEventArgs(exception)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1025,34 +1022,35 @@ public abstract class Connection : IAsyncDisposable
     }
 
     /// <summary>
-    /// Asynchronously raises a logging event at the Info log level.
+    /// Raises a logging event at the Info log level, without waiting for it to be delivered.
     /// </summary>
     /// <param name="message">The log message to raise in the event.</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <returns>A completed task.</returns>
     protected Task LogAsync(string message)
     {
         return this.LogAsync(message, WebDriverBiDiLogLevel.Info);
     }
 
     /// <summary>
-    /// Asynchronously raises a logging event at the specified log level.
+    /// Raises a logging event at the specified log level, without waiting for it to be delivered.
     /// </summary>
     /// <param name="message">The log message to raise in the event.</param>
     /// <param name="level">The <see cref="WebDriverBiDiLogLevel"/> at which to raise the event.</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <returns>A completed task.</returns>
     /// <remarks>
     /// A message below <see cref="LogLevel"/> is discarded here rather than raised. Callers whose
     /// message is expensive to compose should also test <see cref="IsLogLevelEnabled"/> first, because the
     /// message has already been built by the time it reaches this method.
     /// </remarks>
-    protected async Task LogAsync(string message, WebDriverBiDiLogLevel level)
+    protected Task LogAsync(string message, WebDriverBiDiLogLevel level)
     {
         if (!this.IsLogLevelEnabled(level))
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        await this.logMessageEventSource.NotifyObserversAsync(new LogMessageEventArgs(message, level, LoggerComponentName)).ConfigureAwait(false);
+        this.OnLogMessage.QueueNotification(this.DiagnosticEvents, new LogMessageEventArgs(message, level, LoggerComponentName));
+        return Task.CompletedTask;
     }
 
     private Task RecordObserverError(EventObserverErrorInfo errorInfo)

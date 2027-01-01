@@ -128,6 +128,11 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <summary>
     /// Stops observing the event.
     /// </summary>
+    /// <remarks>
+    /// The handler can still be called for an occurrence already being delivered, and for occurrences of
+    /// <see cref="BiDiDriver.OnLogMessage"/> and <see cref="BiDiDriver.OnEventHandlerErrorOccurred"/> raised before this
+    /// call, which are delivered in the background.
+    /// </remarks>
     public void Unobserve()
     {
         this.observableEvent.RemoveObserver(this.Id);
@@ -521,8 +526,9 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// Notifies this observer that the observed event has occurred.
     /// </summary>
     /// <param name="notifyData">The object containing information about the event.</param>
+    /// <param name="deliveryKind">The reason the event is being delivered, which is passed on if the handler fails.</param>
     /// <returns>A <see cref="Task"/> representing the result of the asynchronous operation.</returns>
-    internal async Task NotifyAsync(T notifyData)
+    internal async Task NotifyAsync(T notifyData, EventDeliveryKind deliveryKind = EventDeliveryKind.Ordinary)
     {
         bool isHandlerRunAsynchronously = this.handlerOptions == ObservableEventHandlerOptions.RunHandlerAsynchronously;
 
@@ -590,6 +596,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
                 Exception = ex,
                 IsAsynchronousHandler = false,
                 FaultOccurredAfterHandlerReturned = false,
+                DeliveryKind = deliveryKind,
             }).ConfigureAwait(false);
             return;
         }
@@ -599,7 +606,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         // drain in WaitForCapturedTasksAsync — is attributed to the concrete protocol
         // event that produced this invocation, regardless of which path reports it.
         string reportedEventName = GetObserverErrorEventName(notifyData, this.observableEvent.EventName);
-        bool isCaptured = this.CaptureTask(invocationSession, executingTask, reportedEventName);
+        bool isCaptured = this.CaptureTask(invocationSession, new CapturedTask(executingTask, reportedEventName, deliveryKind));
         if (isHandlerRunAsynchronously)
         {
             // A failure of the task returned by an asynchronously-run handler is never thrown
@@ -622,7 +629,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             // an UnobservedTaskException, and forwarding the exception to the higher-
             // level error reporting pipeline.
             AsyncHandlerTaskMetrics.IncrementInFlight();
-            this.AttachCompletionContinuation(executingTask, reportedEventName, !isCaptured, decrementInFlightCount: true);
+            this.AttachCompletionContinuation(new CapturedTask(executingTask, reportedEventName, deliveryKind), !isCaptured, decrementInFlightCount: true);
         }
     }
 
@@ -811,7 +818,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     {
         foreach (CapturedTask capturedTask in capturedTasks)
         {
-            this.AttachCompletionContinuation(capturedTask.Task, capturedTask.ReportedEventName, true, decrementInFlightCount: false);
+            this.AttachCompletionContinuation(capturedTask, true, decrementInFlightCount: false);
         }
     }
 
@@ -884,21 +891,21 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         }
     }
 
-    private void AttachCompletionContinuation(Task task, string eventName, bool shouldReport, bool decrementInFlightCount)
+    private void AttachCompletionContinuation(CapturedTask capturedTask, bool shouldReport, bool decrementInFlightCount)
     {
-        _ = task.ContinueWith(
+        _ = capturedTask.Task.ContinueWith(
             this.HandlerCompletedContinuation,
-            new AsynchronousFaultState(eventName, shouldReport, decrementInFlightCount),
+            new AsynchronousFaultState(capturedTask.ReportedEventName, capturedTask.DeliveryKind, shouldReport, decrementInFlightCount),
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
     }
 
-    private bool CaptureTask(CaptureSession? session, Task executingTask, string reportedEventName)
+    private bool CaptureTask(CaptureSession? session, CapturedTask capturedTask)
     {
         lock (this.captureLock)
         {
-            return session is not null && session.TryAddTask(new CapturedTask(executingTask, reportedEventName));
+            return session is not null && session.TryAddTask(capturedTask);
         }
     }
 
@@ -929,6 +936,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             Exception = exception,
             IsAsynchronousHandler = true,
             FaultOccurredAfterHandlerReturned = true,
+            DeliveryKind = state.DeliveryKind,
         });
         reportingTask?.ContinueWith(
             static t => _ = t.Exception,
@@ -944,15 +952,18 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// </summary>
     private readonly struct CapturedTask
     {
-        public CapturedTask(Task task, string reportedEventName)
+        public CapturedTask(Task task, string reportedEventName, EventDeliveryKind deliveryKind)
         {
             this.Task = task;
             this.ReportedEventName = reportedEventName;
+            this.DeliveryKind = deliveryKind;
         }
 
         public Task Task { get; }
 
         public string ReportedEventName { get; }
+
+        public EventDeliveryKind DeliveryKind { get; }
     }
 
     /// <summary>
@@ -1014,9 +1025,10 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// </summary>
     private class AsynchronousFaultState
     {
-        public AsynchronousFaultState(string reportedEventName, bool shouldReportAsyncFault, bool shouldDecrementInFlight)
+        public AsynchronousFaultState(string reportedEventName, EventDeliveryKind deliveryKind, bool shouldReportAsyncFault, bool shouldDecrementInFlight)
         {
             this.ReportedEventName = reportedEventName;
+            this.DeliveryKind = deliveryKind;
             this.ShouldReportAsyncFault = shouldReportAsyncFault;
             this.ShouldDecrementInFlight = shouldDecrementInFlight;
         }
@@ -1024,6 +1036,8 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         public bool ShouldDecrementInFlight { get; }
 
         public string ReportedEventName { get; }
+
+        public EventDeliveryKind DeliveryKind { get; }
 
         public bool ShouldReportAsyncFault { get; }
     }

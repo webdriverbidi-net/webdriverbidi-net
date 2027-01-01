@@ -376,16 +376,11 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await using Server server = this.CreateServer();
         await server.StartAsync();
 
-        List<LogMessageEventArgs> allLogs = [];
         await using WebSocketConnection connection = new();
         // This test asserts on Debug or Trace messages, which the default minimum level excludes.
         connection.LogLevel = WebDriverBiDiLogLevel.Trace;
         connection.OnDataReceived.AddObserver(this.OnConnectionDataReceivedAsync);
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            allLogs.Add(e);
-            return Task.CompletedTask;
-        });
+        LogRecorder allLogs = new(connection.OnLogMessage);
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
         string registeredConnectionId = this.WaitForServerToRegisterConnection();
         this.serverDataReceivedObserver = server.OnDataReceived.AddObserver(this.OnSocketDataReceived);
@@ -396,10 +391,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
         this.WaitForConnectionToReceiveData();
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
-        Assert.Contains(allLogs,
-            e => e.Message.StartsWith("SEND >>> ") && e.Level == WebDriverBiDiLogLevel.Trace);
-        Assert.Contains(allLogs,
-            e => e.Message.StartsWith("RECV <<< ") && e.Level == WebDriverBiDiLogLevel.Trace);
+        await allLogs.WaitForAsync(e => e.Message.StartsWith("SEND >>> ") && e.Level == WebDriverBiDiLogLevel.Trace, TestContext.Current.CancellationToken);
+        await allLogs.WaitForAsync(e => e.Message.StartsWith("RECV <<< ") && e.Level == WebDriverBiDiLogLevel.Trace, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -408,18 +401,9 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await using Server server = this.CreateServer();
         await server.StartAsync();
 
-        List<LogMessageEventArgs> logValues = [];
         await using WebSocketConnection connection = new();
         connection.OnDataReceived.AddObserver(this.OnConnectionDataReceivedAsync);
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            if (e.Level >= WebDriverBiDiLogLevel.Info)
-            {
-                logValues.Add(e);
-            }
-
-            return Task.CompletedTask;
-        });
+        LogRecorder logValues = new(connection.OnLogMessage, e => e.Level >= WebDriverBiDiLogLevel.Info);
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
         string registeredConnectionId = this.WaitForServerToRegisterConnection();
         this.serverDataReceivedObserver = server.OnDataReceived.AddObserver(this.OnSocketDataReceived);
@@ -430,19 +414,13 @@ public class WebSocketConnectionTests : IAsyncDisposable
         this.WaitForConnectionToReceiveData();
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
-        List<string> messages = [];
-        foreach (LogMessageEventArgs logValue in logValues)
+        await logValues.WaitForAsync("WebSocket connection closed", TestContext.Current.CancellationToken);
+        Assert.Equal(6, logValues.Count());
+        Assert.All(logValues, args =>
         {
-            messages.Add(logValue.Message);
-        }
-
-        Assert.Equal(6, logValues.Count);
-        foreach (LogMessageEventArgs args in logValues)
-        {
-
             Assert.Equal(WebDriverBiDiLogLevel.Info, args.Level);
             Assert.NotNull(args.Message);
-        }
+        });
     }
 
     [Fact]
@@ -597,15 +575,10 @@ public class WebSocketConnectionTests : IAsyncDisposable
     [Fact]
     public async Task TestStopWithoutStartLogsClientStateNone()
     {
-        List<string> connectionLog = [];
         await using WebSocketConnection connection = new();
         // This test asserts on Debug or Trace messages, which the default minimum level excludes.
         connection.LogLevel = WebDriverBiDiLogLevel.Trace;
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            connectionLog.Add(e.Message);
-            return Task.CompletedTask;
-        });
+        LogRecorder connectionLog = new(connection.OnLogMessage);
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
         List<string> expectedLogEntries =
@@ -614,7 +587,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
             "Client state is None",
             "WebSocket connection closed"
         ];
-        Assert.Equal(expectedLogEntries, connectionLog);
+        await connectionLog.WaitForAsync("WebSocket connection closed", TestContext.Current.CancellationToken);
+        Assert.Equal(expectedLogEntries, connectionLog.Messages);
     }
 
     [Fact]
@@ -648,15 +622,10 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await using Server server = this.CreateServer();
         await server.StartAsync();
 
-        List<string> connectionLog = [];
         await using WebSocketConnection connection = new();
         // This test asserts on Debug or Trace messages, which the default minimum level excludes.
         connection.LogLevel = WebDriverBiDiLogLevel.Trace;
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            connectionLog.Add(e.Message);
-            return Task.CompletedTask;
-        });
+        LogRecorder connectionLog = new(connection.OnLogMessage);
         connection.OnDataReceived.AddObserver(this.OnConnectionDataReceivedAsync);
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
         this.WaitForServerToRegisterConnection();
@@ -666,9 +635,10 @@ public class WebSocketConnectionTests : IAsyncDisposable
         // First call: socket Open -> close handshake -> "Client state is Closed"
         // Second call: socket Closed -> early-exit -> "Client state is Closed"
         // Also: "Ending processing loop in state Closed" from receive loop
-        Assert.Equal(2, connectionLog.Count(item => item == "Closing WebSocket connection"));
-        Assert.Equal(2, connectionLog.Count(item => item == "Client state is Closed"));
-        Assert.Contains("Ending processing loop in state Closed", connectionLog);
+        await connectionLog.WaitForCountAsync("WebSocket connection closed", 2, TestContext.Current.CancellationToken);
+        Assert.Equal(2, connectionLog.Messages.Count(item => item == "Closing WebSocket connection"));
+        Assert.Equal(2, connectionLog.Messages.Count(item => item == "Client state is Closed"));
+        await connectionLog.WaitForAsync("Ending processing loop in state Closed", TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -691,29 +661,13 @@ public class WebSocketConnectionTests : IAsyncDisposable
             "WebSocket connection closed"
         ];
 
-        object logLock = new();
-        List<LogMessageEventArgs> connectionLog = [];
-        TaskCompletionSource receiveLoopEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using WebSocketConnection connection = new()
         {
             ShutdownTimeout = TimeSpan.FromSeconds(1),
         };
         // This test asserts on Debug or Trace messages, which the default minimum level excludes.
         connection.LogLevel = WebDriverBiDiLogLevel.Trace;
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            lock (logLock)
-            {
-                connectionLog.Add(e);
-            }
-
-            if (e.Message.StartsWith("Ending processing loop in state Aborted", StringComparison.Ordinal))
-            {
-                receiveLoopEnded.TrySetResult();
-            }
-
-            return Task.CompletedTask;
-        });
+        LogRecorder connectionLog = new(connection.OnLogMessage);
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
         this.WaitForServerToRegisterConnection();
         await server.StopAsync();
@@ -723,25 +677,19 @@ public class WebSocketConnectionTests : IAsyncDisposable
         // socket has definitively transitioned to Aborted, so StopAsync could observe State == Open,
         // take the close path instead of the early-exit path, and never log "Client state is Aborted".
         // The receive loop logs "Ending processing loop in state Aborted" only once client.State is
-        // Aborted (a terminal state), so gating on it guarantees StopAsync sees Aborted, and it also
-        // ensures the loop is no longer logging concurrently with the assertion below.
-        await receiveLoopEnded.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        // Aborted (a terminal state), so gating on it guarantees StopAsync sees Aborted.
+        await connectionLog.WaitForAsync("Ending processing loop in state Aborted", TestContext.Current.CancellationToken);
 
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
-        LogMessageEventArgs[] logSnapshot;
-        lock (logLock)
-        {
-            logSnapshot = [.. connectionLog];
-        }
-
-        Assert.Equal(expectedLogEntries, logSnapshot.Select(log => log.Message));
+        await connectionLog.WaitForAsync("WebSocket connection closed", TestContext.Current.CancellationToken);
+        Assert.Equal(expectedLogEntries, connectionLog.Messages);
 
         // The sequence assertion above compares message text only. A failure that ends the receive
         // loop is an error, not information, so that one entry's level is pinned separately: a
         // consumer filtering at Warn or above must still see the message carrying the socket-level
         // detail.
-        Assert.Contains(logSnapshot, log => log.Message.StartsWith("Unexpected error during receive of data", StringComparison.Ordinal) && log.Level == WebDriverBiDiLogLevel.Error);
+        Assert.Contains(connectionLog, log => log.Message.StartsWith("Unexpected error during receive of data", StringComparison.Ordinal) && log.Level == WebDriverBiDiLogLevel.Error);
     }
 
     [Fact]
@@ -879,17 +827,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
             }
         };
 
-        object logLock = new();
-        List<string> connectionLog = [];
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            lock (logLock)
-            {
-                connectionLog.Add(e.Message);
-            }
-
-            return Task.CompletedTask;
-        });
+        LogRecorder connectionLog = new(connection.OnLogMessage);
 
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
         this.WaitForServerToRegisterConnection();
@@ -905,10 +843,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
         timeProvider.Advance(connection.ShutdownTimeout);
         await stopTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
-        lock (logLock)
-        {
-            Assert.Equal(expectedLogEntries, connectionLog);
-        }
+        await connectionLog.WaitForAsync("WebSocket connection closed", TestContext.Current.CancellationToken);
+        Assert.Equal(expectedLogEntries, connectionLog.Messages);
     }
 
     /// <summary>
@@ -1042,9 +978,13 @@ public class WebSocketConnectionTests : IAsyncDisposable
         {
             BypassStart = false,
             BypassStop = false,
-            LogLevel = WebDriverBiDiLogLevel.Debug,
             StartBarrierReached = connectStarted,
             StartBarrier = releaseConnect,
+            StopReturning = () =>
+            {
+                stopEntered.TrySetResult();
+                return releaseStop.Task;
+            },
 
             // Ends when the stop cancels it, without a read of the socket whose cancellation would close it.
             ReceiveHandler = async (buffer, cancellationToken, callCount) =>
@@ -1053,15 +993,6 @@ public class WebSocketConnectionTests : IAsyncDisposable
                 return new(0, WebSocketMessageType.Text, true);
             },
         };
-        connection.OnLogMessage.AddObserver(async e =>
-        {
-            if (e.Message.StartsWith("Client state is None", StringComparison.Ordinal))
-            {
-                stopEntered.TrySetResult();
-                await releaseStop.Task;
-            }
-        });
-
         string url = $"ws://127.0.0.1:{server.Port}";
         Task startTask = connection.StartAsync(url, testCancellationToken);
         await connectStarted.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
@@ -1105,17 +1036,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
             },
         };
 
-        object logLock = new();
-        List<string> connectionLog = [];
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            lock (logLock)
-            {
-                connectionLog.Add(e.Message);
-            }
-
-            return Task.CompletedTask;
-        });
+        LogRecorder connectionLog = new(connection.OnLogMessage);
 
         try
         {
@@ -1133,13 +1054,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
             await timeProvider.AdvanceUntilCompletedAsync(stopTask, connection.ShutdownTimeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
             await stopTask;
 
-            string[] logSnapshot;
-            lock (logLock)
-            {
-                logSnapshot = [.. connectionLog];
-            }
 
-            Assert.Contains("Timed out waiting for WebSocket connection receive loop to complete during shutdown", logSnapshot);
+            await connectionLog.WaitForAsync("Timed out waiting for WebSocket connection receive loop to complete during shutdown", TestContext.Current.CancellationToken);
 
             // The double skips the close handshake, but the connection has been stopped all the same.
             Assert.False(connection.IsActive);
@@ -1168,14 +1084,9 @@ public class WebSocketConnectionTests : IAsyncDisposable
             "WebSocket connection closed"
         ];
 
-        List<string> connectionLog = [];
         Exception? connectionError = null;
         await using WebSocketConnection connection = new();
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            connectionLog.Add(e.Message);
-            return Task.CompletedTask;
-        });
+        LogRecorder connectionLog = new(connection.OnLogMessage);
         connection.OnConnectionError.AddObserver(e =>
         {
             connectionError = e.Exception;
@@ -1188,7 +1099,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
         // Checked first so that a failure names its cause: the log comparison below truncates the error's
         // message, and says nothing of where in the close the error was raised.
         Assert.True(connectionError is null, $"The connection reported an error during a clean local close: {connectionError}");
-        Assert.Equal(expectedLogEntries, connectionLog);
+        await connectionLog.WaitForAsync("WebSocket connection closed", TestContext.Current.CancellationToken);
+        Assert.Equal(expectedLogEntries, connectionLog.Messages);
     }
 
     [Fact]
@@ -1208,29 +1120,13 @@ public class WebSocketConnectionTests : IAsyncDisposable
             "WebSocket connection closed"
         ];
 
-        List<string> connectionLog = [];
-        object logLock = new();
-        TaskCompletionSource receiveLoopEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using WebSocketConnection connection = new()
         {
             ShutdownTimeout = TimeSpan.FromSeconds(1),
         };
         // This test asserts on Debug or Trace messages, which the default minimum level excludes.
         connection.LogLevel = WebDriverBiDiLogLevel.Trace;
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            lock (logLock)
-            {
-                connectionLog.Add(e.Message);
-            }
-
-            if (e.Message.StartsWith("Ending processing loop", StringComparison.Ordinal))
-            {
-                receiveLoopEnded.TrySetResult();
-            }
-
-            return Task.CompletedTask;
-        });
+        LogRecorder connectionLog = new(connection.OnLogMessage);
 
         // This test has failed intermittently in CI with nothing but a timeout to go on, which cannot
         // distinguish a Close frame the server never sent (for instance, to a connection other than the
@@ -1253,30 +1149,19 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await server.DisconnectAsync(registeredConnectionId);
         try
         {
-            await receiveLoopEnded.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+            await connectionLog.WaitForAsync(entry => entry.Message.StartsWith("Ending processing loop", StringComparison.Ordinal), TestContext.Current.CancellationToken);
         }
-        catch (TimeoutException)
+        catch (TimeoutException ex)
         {
-            string log;
-            lock (logLock)
-            {
-                log = connectionLog.Count == 0 ? "(none)" : string.Join(" | ", connectionLog);
-            }
-
             IReadOnlyList<string> serverLog = server.Log;
             string serverLogText = serverLog.Count == 0 ? "(none)" : string.Join(" | ", serverLog);
-            Assert.Fail($"The server disconnected connection {registeredConnectionId} but the receive loop never ended. Connection error: {connectionError?.GetType().Name ?? "(none)"}: {connectionError?.Message ?? string.Empty}. Connection log: {log}. Server log: {serverLogText}");
+            Assert.Fail($"The server disconnected connection {registeredConnectionId} but the receive loop never ended. Connection error: {connectionError?.GetType().Name ?? "(none)"}: {connectionError?.Message ?? string.Empty}. {ex.Message}. Server log: {serverLogText}");
         }
 
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
-        string[] logSnapshot;
-        lock (logLock)
-        {
-            logSnapshot = [.. connectionLog];
-        }
-
-        Assert.Equal(expectedLogEntries, logSnapshot);
+        await connectionLog.WaitForAsync("WebSocket connection closed", TestContext.Current.CancellationToken);
+        Assert.Equal(expectedLogEntries, connectionLog.Messages);
     }
 
     [Fact]
@@ -1295,20 +1180,16 @@ public class WebSocketConnectionTests : IAsyncDisposable
             "WebSocket connection closed"
         ];
 
-        List<string> connectionLog = [];
         await using WebSocketConnection connection = new();
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            connectionLog.Add(e.Message);
-            return Task.CompletedTask;
-        });
+        LogRecorder connectionLog = new(connection.OnLogMessage);
 
         IReadOnlyList<string> serverLog = server.Log;
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
         string registeredConnectionId = this.WaitForServerToRegisterConnection();
         server.IgnoreCloseConnectionRequest(registeredConnectionId, true);
         await connection.StopAsync(TestContext.Current.CancellationToken);
-        Assert.Equal(expectedLogEntries, connectionLog);
+        await connectionLog.WaitForAsync("WebSocket connection closed", TestContext.Current.CancellationToken);
+        Assert.Equal(expectedLogEntries, connectionLog.Messages);
     }
 
     [Fact]
@@ -1690,17 +1571,16 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await using Server server = this.CreateServer();
         await server.StartAsync();
 
-        WebSocketConnection connection = new();
-        List<string> logMessages = [];
-        connection.OnLogMessage.AddObserver(e => logMessages.Add(e.Message));
+        TestWebSocketConnection connection = new() { BypassStart = false, BypassStop = false };
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
         await connection.DisposeAsync();
-        logMessages.Clear();
+        LogRecorder logMessages = new(connection.OnLogMessage);
 
         // Disposal has already stopped the connection, so a stop after it neither throws nor raises the
         // "Closing" log message.
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
+        await logMessages.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
         Assert.Empty(logMessages);
         Assert.False(connection.IsActive);
     }
@@ -1800,17 +1680,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
             },
         };
 
-        object logLock = new();
-        List<string> connectionLog = [];
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            lock (logLock)
-            {
-                connectionLog.Add(e.Message);
-            }
-
-            return Task.CompletedTask;
-        });
+        LogRecorder connectionLog = new(connection.OnLogMessage);
 
         try
         {
@@ -1820,13 +1690,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
 
             await connection.StopAsync(TestContext.Current.CancellationToken).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
-            string[] logSnapshot;
-            lock (logLock)
-            {
-                logSnapshot = [.. connectionLog];
-            }
 
-            Assert.Contains("Timed out waiting for WebSocket connection receive loop to complete during shutdown", logSnapshot);
+            await connectionLog.WaitForAsync("Timed out waiting for WebSocket connection receive loop to complete during shutdown", TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -1961,24 +1826,18 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await using Server server = this.CreateServer();
         await server.StartAsync();
 
-        List<LogMessageEventArgs> logs = [];
         TestWebSocketConnection connection = new();
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            logs.Add(e);
-            return Task.CompletedTask;
-        });
+        LogRecorder logs = new(connection.OnLogMessage);
         // TestWebSocketConnection bypasses the real connect by default, so there is no client
         // connection for the server to register and nothing to wait for here.
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
         connection.ThrowOnStop = true;
         connection.BypassStop = false;
         await connection.DisposeAsync();
-        Assert.Contains(logs,
-            log => log.Message.Contains("Unexpected exception during disposal")
+        await logs.WaitForAsync(log => log.Message.Contains("Unexpected exception during disposal")
                    && log.Message.Contains("Simulated stop failure")
                    && log.Level == WebDriverBiDiLogLevel.Warn
-                   && log.ComponentName == Connection.LoggerComponentName);
+                   && log.ComponentName == Connection.LoggerComponentName, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -2036,29 +1895,16 @@ public class WebSocketConnectionTests : IAsyncDisposable
 
         // Trace also makes the connection log the reassembled message, so this covers the traffic
         // message for the multi-frame path as well as the reassembly itself.
-        List<LogMessageEventArgs> logs = [];
         connection.LogLevel = WebDriverBiDiLogLevel.Trace;
-        object logLock = new();
-        connection.OnLogMessage.AddObserver((e) =>
-        {
-            lock (logLock)
-            {
-                logs.Add(e);
-            }
-        });
+        LogRecorder logs = new(connection.OnLogMessage);
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
         this.WaitForServerToRegisterConnection();
         byte[] dataReceivedByConnection = this.WaitForConnectionToReceiveData();
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
-        LogMessageEventArgs[] logSnapshot;
-        lock (logLock)
-        {
-            logSnapshot = [.. logs];
-        }
 
         Assert.Equal("Hello, World!", Encoding.UTF8.GetString(dataReceivedByConnection));
-        Assert.Contains(logSnapshot, log => log.Level == WebDriverBiDiLogLevel.Trace && log.Message.Contains("RECV <<< Hello, World!"));
+        await logs.WaitForAsync(log => log.Level == WebDriverBiDiLogLevel.Trace && log.Message.Contains("RECV <<< Hello, World!"), TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -2272,8 +2118,6 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await using Server server = this.CreateServer();
         await server.StartAsync();
 
-        object logLock = new();
-        List<LogMessageEventArgs> logs = [];
         List<ConnectionErrorEventArgs> connectionErrors = [];
         TaskCompletionSource bothMessagesProcessed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestWebSocketConnection connection = new()
@@ -2307,15 +2151,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
         // No observer is added to OnDataReceived; that absence is the whole point of this test.
         // This test asserts on Trace messages, which the default minimum level excludes.
         connection.LogLevel = WebDriverBiDiLogLevel.Trace;
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            lock (logLock)
-            {
-                logs.Add(e);
-            }
-
-            return Task.CompletedTask;
-        });
+        LogRecorder logs = new(connection.OnLogMessage);
         connection.OnConnectionError.AddObserver(e =>
         {
             connectionErrors.Add(e);
@@ -2330,20 +2166,17 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await connection.SendDataAsync("Anyone there?"u8.ToArray(), TestContext.Current.CancellationToken);
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
-        LogMessageEventArgs[] logSnapshot;
-        lock (logLock)
-        {
-            logSnapshot = [.. logs];
-        }
 
-        Assert.Contains(logSnapshot, log => log.Level == WebDriverBiDiLogLevel.Trace && log.Message.StartsWith("SEND >>> ", StringComparison.Ordinal));
-        Assert.DoesNotContain(logSnapshot, log => log.Message.StartsWith("RECV <<< ", StringComparison.Ordinal));
+        await logs.WaitForAsync(log => log.Level == WebDriverBiDiLogLevel.Trace && log.Message.StartsWith("SEND >>> ", StringComparison.Ordinal), TestContext.Current.CancellationToken);
+        await logs.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(logs, log => log.Message.StartsWith("RECV <<< ", StringComparison.Ordinal));
 
         // Disposing a block that was still in use, or disposing one twice, would surface here.
         Assert.Empty(connectionErrors);
     }
 
     [Fact]
+    [Trait("Rule", "C-62")]
     public async Task TestConnectionDeliversMessageWhenTrafficLogObserverThrows()
     {
         // The received message is logged before it is handed on. A log observer that throws is reported
@@ -2520,18 +2353,9 @@ public class WebSocketConnectionTests : IAsyncDisposable
         // distinguish a close frame that never arrived from one whose receive faulted. Both leave the
         // event unraised, and only the second reports an error, so the connection's own account of what
         // happened is collected here and read back in the failure message.
-        List<string> connectionLog = [];
         Exception? connectionError = null;
         connection.LogLevel = WebDriverBiDiLogLevel.Trace;
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            lock (connectionLog)
-            {
-                connectionLog.Add(e.Message);
-            }
-
-            return Task.CompletedTask;
-        });
+        LogRecorder connectionLog = new(connection.OnLogMessage);
         connection.OnConnectionError.AddObserver(e =>
         {
             connectionError = e.Exception;
@@ -2559,10 +2383,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
         catch (TimeoutException)
         {
             string log;
-            lock (connectionLog)
-            {
-                log = connectionLog.Count == 0 ? "(none)" : string.Join(" | ", connectionLog);
-            }
+            log = connectionLog.Messages.Count == 0 ? "(none)" : string.Join(" | ", connectionLog.Messages);
 
             Assert.Fail(
                 $"The server closed the connection but OnRemoteDisconnected was never raised. Connection error: {connectionError?.GetType().Name ?? "(none)"}: {connectionError?.Message ?? string.Empty}. Connection log: {log}");
@@ -2665,10 +2486,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
 
         TaskCompletionSource closeFrameSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource closeFrameReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource receiveLoopEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int remoteDisconnectedCount = 0;
         Exception? connectionError = null;
-        List<string> logs = [];
         TestTimeProvider timeProvider = new();
         TestWebSocketConnection connection = new(timeProvider)
         {
@@ -2697,18 +2516,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
         {
             connectionError = e.Exception;
         });
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            lock (logs)
-            {
-                logs.Add(e.Message);
-            }
-
-            if (e.Message.StartsWith("Ending processing loop", StringComparison.Ordinal))
-            {
-                receiveLoopEnded.TrySetResult();
-            }
-        });
+        LogRecorder logs = new(connection.OnLogMessage);
 
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
         Task stopTask = connection.StopAsync(TestContext.Current.CancellationToken);
@@ -2724,15 +2532,12 @@ public class WebSocketConnectionTests : IAsyncDisposable
 
         // The precondition the test depends on: the Close result reached the loop while the socket was CloseSent.
         Assert.Equal(WebSocketState.CloseSent, stateWhenCloseFrameDelivered);
-        Assert.True(receiveLoopEnded.Task.IsCompleted, "The receive loop did not end before the stop returned.");
+        Assert.True(connection.ReceiveLoopTask?.IsCompleted, "The receive loop did not end before the stop returned.");
 
         Assert.Null(connectionError);
         Assert.Equal(0, Interlocked.CompareExchange(ref remoteDisconnectedCount, 0, 0));
-        lock (logs)
-        {
-            Assert.DoesNotContain(logs, message => message.StartsWith("Acknowledging Close frame", StringComparison.Ordinal));
-            Assert.Contains("Ending processing loop in state CloseSent", logs);
-        }
+        await logs.WaitForAsync("Ending processing loop in state CloseSent", TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(logs, log => log.Message.StartsWith("Acknowledging Close frame", StringComparison.Ordinal));
 
         await connection.DisposeAsync();
     }
@@ -2824,7 +2629,6 @@ public class WebSocketConnectionTests : IAsyncDisposable
         WebSocketState? stateWhenAnswerDelivered = null;
         int remoteDisconnectedCount = 0;
         Exception? connectionError = null;
-        List<string> logs = [];
         List<ClientWebSocket> sockets = [];
         TestWebSocketConnection connection = new()
         {
@@ -2847,13 +2651,9 @@ public class WebSocketConnectionTests : IAsyncDisposable
         };
         connection.OnRemoteDisconnected.AddObserver(e => Interlocked.Increment(ref remoteDisconnectedCount));
         connection.OnConnectionError.AddObserver(e => connectionError = e.Exception);
+        LogRecorder logs = new(connection.OnLogMessage);
         connection.OnLogMessage.AddObserver(e =>
         {
-            lock (logs)
-            {
-                logs.Add(e.Message);
-            }
-
             if (e.Message.StartsWith("Close frame received from server responding to close initiated by this end", StringComparison.Ordinal) || e.Message.StartsWith("Acknowledging Close frame", StringComparison.Ordinal))
             {
                 transportStream!.ReleaseHeldWrite();
@@ -2873,15 +2673,12 @@ public class WebSocketConnectionTests : IAsyncDisposable
 
         Assert.True(connectionError is null, $"The connection reported an error during a clean local close: {connectionError}");
         Assert.Equal(0, Interlocked.CompareExchange(ref remoteDisconnectedCount, 0, 0));
-        lock (logs)
-        {
-            Assert.DoesNotContain(logs, message => message.StartsWith("Acknowledging Close frame", StringComparison.Ordinal));
 
-            // The loop ends only once the send has been recorded, so it ends Closed exactly as it does when the
-            // send returns before the answer arrives.
-            Assert.Contains("Ending processing loop in state Closed", logs);
-            Assert.Contains("Client state is Closed", logs);
-        }
+        // The loop ends only once the send has been recorded, so it ends Closed exactly as it does when the
+        // send returns before the answer arrives.
+        await logs.WaitForAsync("Ending processing loop in state Closed", TestContext.Current.CancellationToken);
+        await logs.WaitForAsync("Client state is Closed", TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(logs, log => log.Message.StartsWith("Acknowledging Close frame", StringComparison.Ordinal));
 
         await connection.DisposeAsync();
     }
@@ -2896,7 +2693,6 @@ public class WebSocketConnectionTests : IAsyncDisposable
 
         HeldWriteStream? transportStream = null;
         TaskCompletionSource remoteDisconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        List<LogMessageEventArgs> warnings = [];
         TestTimeProvider timeProvider = new();
         TestWebSocketConnection connection = new(timeProvider)
         {
@@ -2907,13 +2703,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
             BypassDataSend = false,
         };
         connection.OnRemoteDisconnected.AddObserver(e => remoteDisconnected.TrySetResult());
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            if (e.Level == WebDriverBiDiLogLevel.Warn)
-            {
-                warnings.Add(e with { });
-            }
-        });
+        LogRecorder warnings = new(connection.OnLogMessage, e => e.Level == WebDriverBiDiLogLevel.Warn);
 
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
         string registeredConnectionId = this.WaitForServerToRegisterConnection();
@@ -2926,6 +2716,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await timeProvider.AdvanceUntilCompletedAsync(remoteDisconnected.Task, connection.ShutdownTimeout, TestContext.Current.CancellationToken);
 
         Assert.False(connection.IsActive);
+        await warnings.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
         Assert.StartsWith("Could not acknowledge the Close frame", Assert.Single(warnings).Message, StringComparison.Ordinal);
 
         transportStream.ReleaseHeldWrite();
@@ -2943,7 +2734,6 @@ public class WebSocketConnectionTests : IAsyncDisposable
         TaskCompletionSource clientDisconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
         server.OnClientDisconnected.AddObserver(_ => clientDisconnected.TrySetResult());
 
-        List<LogMessageEventArgs> warnings = [];
         TestWebSocketConnection connection = new()
         {
             BypassStart = false,
@@ -2958,26 +2748,14 @@ public class WebSocketConnectionTests : IAsyncDisposable
                 return new(0, WebSocketMessageType.Text, true);
             },
         };
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            if (e.Level == WebDriverBiDiLogLevel.Warn)
-            {
-                lock (warnings)
-                {
-                    warnings.Add(e);
-                }
-            }
-        });
+        LogRecorder warnings = new(connection.OnLogMessage, e => e.Level == WebDriverBiDiLogLevel.Warn);
 
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
         this.WaitForServerToRegisterConnection();
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
         Assert.False(connection.IsActive);
-        lock (warnings)
-        {
-            Assert.Contains(warnings, warning => warning.Message.StartsWith("Could not send the Close frame", StringComparison.Ordinal) && warning.Message.Contains("Simulated close frame failure"));
-        }
+        await warnings.WaitForAsync(warning => warning.Message.StartsWith("Could not send the Close frame", StringComparison.Ordinal) && warning.Message.Contains("Simulated close frame failure"), TestContext.Current.CancellationToken);
 
         // The socket is closed by the stop itself, rather than left open until the connection is disposed.
         await clientDisconnected.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
@@ -2995,17 +2773,15 @@ public class WebSocketConnectionTests : IAsyncDisposable
         // and leave the remote end with an abnormal closure: it waits for the loop to finish first.
         //
         // The order is fixed rather than raced. The loop is handed a Close result while the real socket is Open,
-        // and is held in its acknowledgement log message, after it has claimed the close and before it sends
-        // anything. The stop runs while it is held there, and the loop is let go only once the stop has found the
-        // close claimed and is about to wait for the loop.
+        // and is held in the write of its answer, after it has claimed the close and before the socket records
+        // that it sent anything. The stop runs while it is held there, and the loop is let go only once the stop
+        // has found the close claimed and is about to wait for the loop.
         await using Server server = this.CreateServer();
         await server.StartAsync();
 
         TaskCompletionSource closeFrameSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource acknowledgementReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource acknowledgementReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        HeldWriteStream? transportStream = null;
         Exception? connectionError = null;
-        List<string> logs = [];
         TestTimeProvider timeProvider = new();
         TestWebSocketConnection connection = new(timeProvider)
         {
@@ -3013,10 +2789,13 @@ public class WebSocketConnectionTests : IAsyncDisposable
             BypassStop = false,
             LogLevel = WebDriverBiDiLogLevel.Debug,
             CloseFrameSentSignal = closeFrameSent,
+            ConfigureClientWebSocket = socket => socket.Options.KeepAliveInterval = Timeout.InfiniteTimeSpan,
+            NetworkStreamWrapper = stream => transportStream = new HeldWriteStream(stream),
             ReceiveHandler = async (buffer, cancellationToken, callCount) =>
             {
                 if (callCount == 1)
                 {
+                    transportStream!.HoldNextWrite();
                     return new WebSocketReceiveResult(0, WebSocketMessageType.Close, true);
                 }
 
@@ -3026,49 +2805,23 @@ public class WebSocketConnectionTests : IAsyncDisposable
             },
         };
         connection.OnConnectionError.AddObserver(e => connectionError = e.Exception);
-        connection.OnLogMessage.AddObserver(async e =>
-        {
-            lock (logs)
-            {
-                logs.Add(e.Message);
-            }
-
-            if (e.Message.StartsWith("Acknowledging Close frame", StringComparison.Ordinal))
-            {
-                acknowledgementReached.TrySetResult();
-                await acknowledgementReleased.Task;
-            }
-            else if (e.Message == "Client state is Open")
-            {
-                // The stop has found the close claimed by the loop, and is about to wait for it.
-                acknowledgementReleased.TrySetResult();
-            }
-        });
+        LogRecorder logs = new(connection.OnLogMessage);
 
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
-        await acknowledgementReached.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-        using CancellationTokenRegistration markCancellation = connection.ObservedConnectionCancellationToken.Register(() =>
-        {
-            lock (logs)
-            {
-                logs.Add("<connection canceled>");
-            }
-        });
-        await connection.StopAsync(TestContext.Current.CancellationToken).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.NotNull(transportStream);
+        await transportStream.HeldWriteSent.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        bool? isLoopEndedWhenCanceled = null;
+        using CancellationTokenRegistration markCancellation = connection.ObservedConnectionCancellationToken.Register(() => isLoopEndedWhenCanceled = connection.ReceiveLoopTask?.IsCompleted);
+        Task stopTask = connection.StopAsync(TestContext.Current.CancellationToken);
+
+        // The stop has found the socket Open and the close claimed by the loop, and is about to wait for it.
+        await logs.WaitForAsync("Client state is Open", TestContext.Current.CancellationToken);
+        transportStream.ReleaseHeldWrite();
+        await stopTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.False(closeFrameSent.Task.IsCompleted, "The stop began a close handshake although the receive loop had claimed the close.");
         Assert.True(connectionError is null, $"The connection reported an error: {connectionError}");
-        lock (logs)
-        {
-            // The precondition the test depends on: the stop found the socket Open, and still started no handshake.
-            Assert.Contains("Client state is Open", logs);
-
-            // The loop finished answering before the stop canceled the connection.
-            int loopEndedIndex = logs.FindIndex(message => message.StartsWith("Ending processing loop", StringComparison.Ordinal));
-            int canceledIndex = logs.IndexOf("<connection canceled>");
-            Assert.True(loopEndedIndex >= 0, "The receive loop did not end.");
-            Assert.True(canceledIndex > loopEndedIndex, "The stop canceled the connection before the receive loop had finished answering the remote end's Close frame.");
-        }
+        Assert.True(isLoopEndedWhenCanceled, "The stop canceled the connection before the receive loop had finished answering the remote end's Close frame.");
 
         await connection.DisposeAsync();
     }
@@ -3079,24 +2832,19 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await using Server server = this.CreateServer();
         await server.StartAsync();
 
-        List<string> connectionLog = [];
         await using WebSocketConnection connection = new();
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            connectionLog.Add(e.Message);
-            return Task.CompletedTask;
-        });
+        LogRecorder connectionLog = new(connection.OnLogMessage);
         connection.OnDataReceived.AddObserver(this.OnConnectionDataReceivedAsync);
 
         await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
         this.WaitForServerToRegisterConnection();
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
-        Assert.Contains(connectionLog, s => s.StartsWith("Opening WebSocket connection to "));
-        Assert.Contains("WebSocket connection opened", connectionLog);
-        Assert.Contains("Closing WebSocket connection", connectionLog);
-        Assert.Contains(connectionLog, s => s.StartsWith("Client state is "));
-        Assert.Contains(connectionLog, s => s.StartsWith("Ending processing loop in state "));
+        await connectionLog.WaitForAsync(entry => entry.Message.StartsWith("Opening WebSocket connection to "), TestContext.Current.CancellationToken);
+        await connectionLog.WaitForAsync("WebSocket connection opened", TestContext.Current.CancellationToken);
+        await connectionLog.WaitForAsync("Closing WebSocket connection", TestContext.Current.CancellationToken);
+        await connectionLog.WaitForAsync(entry => entry.Message.StartsWith("Client state is "), TestContext.Current.CancellationToken);
+        await connectionLog.WaitForAsync(entry => entry.Message.StartsWith("Ending processing loop in state "), TestContext.Current.CancellationToken);
     }
 
     [Fact]

@@ -49,12 +49,27 @@ public interface IBiDiDriverEvents
     /// <remarks>
     /// This event is for diagnostic and observability purposes, and does not prevent
     /// the propagation of the error back to the Transport class.
+    /// <para>
+    /// Like <see cref="OnLogMessage"/>, it is delivered in the background: see the remarks there.
+    /// </para>
     /// </remarks>
     ObservableEvent<EventHandlerErrorOccurredEventArgs> OnEventHandlerErrorOccurred { get; }
 
     /// <summary>
     /// Gets an observable event that notifies when a log message is emitted by this driver.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The occurrences of this event and of <see cref="OnEventHandlerErrorOccurred"/> are delivered one at a time and in
+    /// order, in the background, so nothing that logs a message waits for an observer. An observer can send
+    /// commands and wait for their results.
+    /// </para>
+    /// <para>
+    /// An observer that runs synchronously holds up the delivery of later occurrences, which wait in memory without a
+    /// limit on their number. Stopping or disposing the driver waits for them for at most
+    /// <see cref="ITransportConfiguration.ShutdownTimeout"/>.
+    /// </para>
+    /// </remarks>
     ObservableEvent<LogMessageEventArgs> OnLogMessage { get; }
 
     /// <summary>

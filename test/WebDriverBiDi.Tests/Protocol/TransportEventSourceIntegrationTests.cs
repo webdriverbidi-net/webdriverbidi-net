@@ -810,6 +810,7 @@ public class TransportEventSourceIntegrationTests
     }
 
     [Fact]
+    [Trait("Rule", "C-62")]
     public async Task TestStandaloneConnectionRecordsObserverFailureAsEventHandlerError()
     {
         // A connection used without a transport has no error pipeline, so its default reporter records a failing
@@ -821,9 +822,9 @@ public class TransportEventSourceIntegrationTests
 
         await connection.StartAsync("custom://remote", TestContext.Current.CancellationToken);
 
-        // Starting logs more than one message, and each failure is recorded.
-        List<EventWrittenEventArgs> events = listener.GetEventsForEventName("EventHandlerError");
-        Assert.NotEmpty(events);
+        // Starting logs two messages, and each failure is recorded.
+        List<EventWrittenEventArgs> events = listener.WaitForEventCount("EventHandlerError", 2, TestTimeouts.SafetyBound);
+        Assert.Equal(2, events.Count);
         Assert.All(events, handlerError =>
         {
             ReadOnlyCollection<object?>? payload = handlerError.Payload;

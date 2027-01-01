@@ -126,7 +126,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private readonly EventObserver<ConnectionDataReceivedEventArgs> connectionDataReceivedObserver;
     private readonly EventObserver<ConnectionErrorEventArgs> connectionErrorObserver;
     private readonly EventObserver<ConnectionDisconnectedEventArgs> connectionRemoteDisconnectObserver;
-    private readonly EventObserver<LogMessageEventArgs> connectionLogMessageObserver;
 
     // Canceled when disposal begins. Separate from disconnectRequestedTokenSource so that what ended an attempt is never in doubt,
     // and never disposed for the same reasons.
@@ -247,7 +246,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         this.connectionDataReceivedObserver = connection.OnDataReceived.AddObserver(this.OnConnectionDataReceivedAsync);
         this.connectionErrorObserver = connection.OnConnectionError.AddObserver(this.OnConnectionErrorAsync);
         this.connectionRemoteDisconnectObserver = connection.OnRemoteDisconnected.AddObserver(this.OnConnectionRemotelyDisconnectedAsync);
-        this.connectionLogMessageObserver = connection.OnLogMessage.AddObserver(this.OnConnectionLogMessageAsync);
+        connection.OnLogMessage.ForwardTo(this.OnLogMessage);
     }
 
     /// <summary>
@@ -274,6 +273,18 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <summary>
     /// Gets an observable event that notifies when a log message is written.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The occurrences of this event and of <see cref="OnEventHandlerErrorOccurred"/> are delivered one at a time and in
+    /// order, in the background, so nothing that logs a message waits for an observer. An observer can send
+    /// commands and wait for their results.
+    /// </para>
+    /// <para>
+    /// An observer that runs synchronously holds up the delivery of later occurrences, which wait in memory without a
+    /// limit on their number. Disconnecting or disposing the transport waits for them for at most
+    /// <see cref="ShutdownTimeout"/>.
+    /// </para>
+    /// </remarks>
     public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.logMessageEventSource.Event;
 
     /// <summary>
@@ -295,7 +306,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// Gets or sets a value indicating how this <see cref="Transport"/> should behave when an
     /// observer of an observable event throws, or the task it returns faults.
     /// Defaults to <see cref="TransportErrorBehavior.Ignore"/>, in which case the error is neither
-    /// collected nor thrown from a later call; it is still raised on <see cref="OnEventHandlerErrorOccurred"/>
+    /// collected nor thrown from a later call; it is logged on <see cref="OnLogMessage"/> at
+    /// <see cref="WebDriverBiDiLogLevel.Warn"/>. Whatever the behavior, it is raised on <see cref="OnEventHandlerErrorOccurred"/>
     /// and as the <c>EventHandlerError</c> event of <see cref="WebDriverBiDiEventSource"/>.
     /// </summary>
     public TransportErrorBehavior EventHandlerExceptionBehavior { get => this.UnhandledErrors.EventHandlerExceptionBehavior; set => this.UnhandledErrors.EventHandlerExceptionBehavior = value; }
@@ -307,11 +319,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// An error response whose ID matches a pending command is not a protocol error; it fails that command.
     /// A message that cannot be parsed as JSON at all is an unknown message (see <see cref="UnknownMessageBehavior"/>).
     /// Defaults to <see cref="TransportErrorBehavior.Ignore"/>, in which case the error is neither
-    /// collected nor thrown from a later call; it is still written to <see cref="OnLogMessage"/> at
+    /// collected nor thrown from a later call; that it was ignored is logged on <see cref="OnLogMessage"/> at
+    /// <see cref="WebDriverBiDiLogLevel.Warn"/>. Whatever the behavior, the error itself is logged at
     /// <see cref="WebDriverBiDiLogLevel.Error"/> and, for a payload that cannot be deserialized, raised as the
     /// <c>ProtocolError</c> event of <see cref="WebDriverBiDiEventSource"/> as well. A fault of the
-    /// message-processing loop itself raises that EventSource event and is not logged. No observable event is
-    /// raised for any of them.
+    /// message-processing loop itself raises that EventSource event and is not logged as an error. No observable
+    /// event is raised for any of them.
     /// </summary>
     public TransportErrorBehavior ProtocolErrorBehavior { get => this.UnhandledErrors.ProtocolErrorBehavior; set => this.UnhandledErrors.ProtocolErrorBehavior = value; }
 
@@ -321,7 +334,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// command response, an error response, or an event registered with this transport, such as a
     /// response for a command ID that was never issued or an event whose name is not registered.
     /// Defaults to <see cref="TransportErrorBehavior.Ignore"/>, in which case the error is neither
-    /// collected nor thrown from a later call; it is still raised on <see cref="OnUnknownMessageReceived"/>
+    /// collected nor thrown from a later call; it is logged on <see cref="OnLogMessage"/> at
+    /// <see cref="WebDriverBiDiLogLevel.Warn"/>. Whatever the behavior, it is raised on <see cref="OnUnknownMessageReceived"/>
     /// and as the <c>UnknownMessageReceived</c> event of <see cref="WebDriverBiDiEventSource"/>, and a message
     /// that cannot be parsed is also written to <see cref="OnLogMessage"/> at <see cref="WebDriverBiDiLogLevel.Error"/>.
     /// A response for a command that has timed out or been canceled is
@@ -335,7 +349,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// unexpected error is encountered, meaning an error response received with no corresponding
     /// command.
     /// Defaults to <see cref="TransportErrorBehavior.Ignore"/>, in which case the error is neither
-    /// collected nor thrown from a later call; it is still raised on <see cref="OnUnexpectedErrorReceived"/>.
+    /// collected nor thrown from a later call; it is logged on <see cref="OnLogMessage"/> at
+    /// <see cref="WebDriverBiDiLogLevel.Warn"/>. Whatever the behavior, it is raised on <see cref="OnUnexpectedErrorReceived"/>.
     /// An error response for a command that has timed out or been canceled is
     /// not an unexpected error; it is recognized, logged, and discarded (see
     /// <see cref="CancelCommand(Command, CommandCancellationReason)"/>).
@@ -382,6 +397,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// being processed in the background, and their handlers go on running; what this timeout bounds is
     /// how long the shutdown waits for them, not whether they run.
     /// </para>
+    /// <para>
+    /// Once the session is over, disconnecting and disposal wait for at most one more such period, which they share, for
+    /// the occurrences of <see cref="OnLogMessage"/> and <see cref="OnEventHandlerErrorOccurred"/> raised so far to
+    /// be delivered. What is left then is still delivered in the background.
+    /// </para>
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// Thrown when the value is negative (other than <see cref="Timeout.InfiniteTimeSpan"/>) or exceeds
@@ -414,12 +434,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <see cref="ConnectAsync"/>, <see cref="DisconnectAsync(CancellationToken)"/> and
     /// <see cref="SendCommandAsync"/> each take exclusive access for the duration of their work, so one of them waits while another is in
     /// progress. Bounding that wait keeps an operation issued from code this transport itself
-    /// invoked while holding the access — a synchronous observer of <see cref="OnLogMessage"/> that
-    /// sends a command, for example — from waiting on an operation that is itself waiting on the
-    /// observer to return. Such an operation fails with <see cref="WebDriverBiDiTimeoutException"/>
-    /// instead of never completing. An observer that needs to drive the transport should be
-    /// registered with <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/> so that
-    /// it does not hold up the operation it was dispatched from.
+    /// invoked while holding the access — a method of a custom <see cref="Connection"/> that sends a
+    /// command, for example — from waiting on an operation that is itself waiting on that code to
+    /// return. Such an operation fails with <see cref="WebDriverBiDiTimeoutException"/> instead of never
+    /// completing. No observer of <see cref="OnLogMessage"/> or <see cref="OnEventHandlerErrorOccurred"/> is
+    /// invoked while the access is held.
     /// </para>
     /// <para>
     /// The default is deliberately longer than the longest legitimate hold, so that lowering it is
@@ -574,6 +593,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// Gets the identifier of the connection, for the diagnostic events raised by this transport.
     /// </summary>
     internal string ConnectionId => this.Connection.Id;
+
+    /// <summary>
+    /// Gets the queue that delivers the diagnostic events of this transport, its connection, and its driver.
+    /// </summary>
+    internal DiagnosticEventQueue DiagnosticEvents => this.Connection.DiagnosticEvents;
 
     /// <summary>
     /// Gets the identifier of the session, for the diagnostic events raised by this transport. Until the session
@@ -740,6 +764,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// session still ends, messages already received go on being processed in the background, and this method then
     /// throws <see cref="OperationCanceledException"/>. Collected errors are not lost; a further call throws them.
     /// </para>
+    /// <para>
+    /// Last, this method waits for the occurrences of <see cref="OnLogMessage"/> and
+    /// <see cref="OnEventHandlerErrorOccurred"/> raised so far to be delivered, for at most one more
+    /// <see cref="ShutdownTimeout"/>. Called from an observer of either that runs synchronously, it waits for the whole
+    /// of that time.
+    /// </para>
     /// </remarks>
     /// <exception cref="AggregateException">
     /// Thrown when <see cref="TransportErrorBehavior.Collect"/> is configured for any error category and one
@@ -854,12 +884,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             throw new WebDriverBiDiSerializationException($"Could not serialize command '{command.CommandName}' (command ID: {command.CommandId}): {ex.Message}", ex);
         }
 
-        // Notify log-message observers before acquiring the connection lock. Emitting this inside the
-        // lock would deadlock if a synchronous observer re-entered the transport (for example, by
-        // sending another command or disconnecting): the observer would block acquiring the same
-        // non-reentrant lock the notifying call already holds. The command is already created and
-        // serialized here, so its name and id are available, and this keeps the notification ordered
-        // ahead of the send.
+        // Logged before waiting for the connection lock, so that the log shows a command that is held up there.
         if (this.IsLogLevelEnabled(WebDriverBiDiLogLevel.Debug))
         {
             await this.LogAsync($"Sending command data for command '{command.CommandName}' (command ID: {command.CommandId})", WebDriverBiDiLogLevel.Debug).ConfigureAwait(false);
@@ -878,13 +903,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             await this.PendingCommands.AddPendingCommandAsync(command, cancellationToken).ConfigureAwait(false);
             try
             {
-                // Start timing and raise the command-sending event. The log-message notification for
-                // this command was emitted before the connection lock was acquired (see above), so a
-                // synchronous observer of it re-enters the transport without contending for the lock at
-                // all. That hoist does not cover the connection's own Trace-level traffic message, which
-                // Connection.SendDataAsync raises below while this lock is held: an observer of that
-                // message which re-enters the transport waits for a lock this call holds, and is bounded
-                // by ConnectionLockTimeout rather than waiting indefinitely.
                 command.StartTiming();
                 WebDriverBiDiEventSource.RaiseEvent.CommandSending(this.ConnectionId, this.CurrentSessionId, command.CommandId, command.CommandName);
 
@@ -993,7 +1011,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// </remarks>
     public bool IsLogLevelEnabled(WebDriverBiDiLogLevel level)
     {
-        return level != WebDriverBiDiLogLevel.Off && level >= this.LogLevel && this.OnLogMessage.CurrentObserverCount > 0;
+        return level != WebDriverBiDiLogLevel.Off && level >= this.LogLevel && this.OnLogMessage.HasObserversToQueueFor;
     }
 
     /// <summary>
@@ -1042,7 +1060,14 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     {
         if (this.SetDisposed())
         {
-            await this.DisposeAsyncCore().ConfigureAwait(false);
+            try
+            {
+                await this.DisposeAsyncCore().ConfigureAwait(false);
+            }
+            finally
+            {
+                await this.WaitForDiagnosticEventsAsync(CancellationToken.None).ConfigureAwait(false);
+            }
         }
 
         GC.SuppressFinalize(this);
@@ -1088,8 +1113,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // resulted. An operation that has not yet acquired the lock cannot run afterwards: the
         // transport is already marked disposed, which ConnectAsync checks once it holds the lock,
         // and a disconnect finds nothing left to do. The wait is bounded by ShutdownTimeout so a
-        // pathological disposal from code the lock holder itself invoked (such as a synchronous
-        // log observer) degrades to a logged, time-bounded wait rather than a deadlock; on timeout,
+        // pathological disposal from code the lock holder itself invoked (such as a method of a
+        // custom connection) degrades to a logged, time-bounded wait rather than a deadlock; on timeout,
         // disposal proceeds without the serialization, and must not wait for the lock again. That is
         // safe because only one caller can end the connected state, and because the lock itself is
         // never disposed (see below). The wait goes through AcquireConnectionLockAsync,
@@ -1121,32 +1146,37 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
-    /// Reports an error thrown by an event handler to this transport's unhandled-error pipeline,
-    /// optionally without raising <see cref="OnEventHandlerErrorOccurred"/>.
+    /// Reports the failure of an event handler: raises <see cref="OnEventHandlerErrorOccurred"/>, and treats the failure
+    /// as <see cref="EventHandlerExceptionBehavior"/> says, logging it if that is <see cref="TransportErrorBehavior.Ignore"/>.
     /// </summary>
     /// <param name="errorInfo">The details of the observer failure.</param>
-    /// <param name="notifyObservers">
-    /// <see langword="true"/> to raise <see cref="OnEventHandlerErrorOccurred"/> for the failure;
-    /// <see langword="false"/> to capture the failure without raising the event, which callers
-    /// use when the failing observer belongs to an error-occurred event and re-raising would
-    /// re-invoke that same observer in a feedback loop.
-    /// </param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     /// <remarks>
-    /// This method never throws for a failure in an observer of
-    /// <see cref="OnEventHandlerErrorOccurred"/> itself. Such a failure is reported by that observer,
-    /// through the event's own reporter, as a separate event-handler error, without re-raising the
-    /// error event; the original handler failure is captured regardless.
+    /// The failure of a handler of a diagnostic event is neither raised nor logged to that handler, and if the handler
+    /// was itself being told of such a failure, to nobody, so that failing handlers cannot set each other off.
     /// </remarks>
-    internal async Task ReportEventObserverErrorAsync(EventObserverErrorInfo errorInfo, bool notifyObservers)
+    internal Task ReportEventObserverErrorAsync(EventObserverErrorInfo errorInfo)
     {
         WebDriverBiDiEventSource.RaiseEvent.EventHandlerError(this.ConnectionId, this.CurrentSessionId, errorInfo.ObservableEventName, errorInfo.Exception.Message);
-        if (notifyObservers)
+        if (errorInfo.DeliveryKind != EventDeliveryKind.DiagnosticHandlerFailure)
         {
-            await this.eventHandlerErrorOccurredEventSource.NotifyObserversAsync(new EventHandlerErrorOccurredEventArgs(errorInfo)).ConfigureAwait(false);
+            EventDeliveryKind reportKind = errorInfo.DeliveryKind == EventDeliveryKind.Ordinary ? EventDeliveryKind.Diagnostic : EventDeliveryKind.DiagnosticHandlerFailure;
+            this.OnEventHandlerErrorOccurred.QueueNotification(this.DiagnosticEvents, new EventHandlerErrorOccurredEventArgs(errorInfo), reportKind, errorInfo.ObserverId);
+            if (this.EventHandlerExceptionBehavior == TransportErrorBehavior.Ignore)
+            {
+                this.Log($"Ignored an exception from an event handler (event: {errorInfo.ObservableEventName}, observer: {errorInfo.ObserverDescription}): {errorInfo.Exception.Message}", WebDriverBiDiLogLevel.Warn, reportKind, errorInfo.ObserverId);
+            }
         }
 
-        this.CaptureUnhandledError(UnhandledErrorKind.EventHandlerException, errorInfo.Exception, this.GetEventHandlerTerminalReason(errorInfo.ObservableEventName));
+        try
+        {
+            this.CaptureUnhandledError(UnhandledErrorKind.EventHandlerException, errorInfo.Exception, this.GetEventHandlerTerminalReason(errorInfo.ObservableEventName));
+            return Task.CompletedTask;
+        }
+        catch (Exception ex)
+        {
+            return Task.FromException(ex);
+        }
     }
 
     /// <summary>
@@ -1270,24 +1300,53 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // The transport may have already been marked disconnected by a remote
         // disconnect or connection error (see HandleConnectionDisconnectionAsync),
         // which closes the incoming message queue but does not run the rest of
-        // the teardown below and therefore never reaches the collected-exceptions
-        // throw at the end of this method. This is the only remaining opportunity
-        // to surface Collect-mode errors to a caller of StopAsync/DisconnectAsync
-        // for that session.
-        if (this.State != TransportState.Connected)
-        {
-            await this.SurfaceCollectedExceptionsAsync(throwCollectedExceptions, cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
-        await this.AcquireConnectionLockForDisconnectAsync(cancellationToken).ConfigureAwait(false);
+        // the teardown below. This is the only remaining opportunity to surface
+        // Collect-mode errors to a caller of StopAsync/DisconnectAsync for that session.
+        List<Exception> collectedExceptions = [];
+        bool isDeliveryAwaited = true;
         try
         {
-            await this.TearDownSessionAsync(throwCollectedExceptions, cancellationToken).ConfigureAwait(false);
+            if (this.State != TransportState.Connected)
+            {
+                await this.TakeCollectedExceptionsOnceProcessedAsync(throwCollectedExceptions, collectedExceptions, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await this.AcquireConnectionLockForDisconnectAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await this.TearDownSessionAsync(throwCollectedExceptions, collectedExceptions, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    this.ReleaseConnectionLock();
+                }
+            }
         }
         finally
         {
-            this.ReleaseConnectionLock();
+            // Waits without the lock, so that a handler of a diagnostic event can use the transport. A disposal waits
+            // once it has done the rest of its work.
+            if (throwCollectedExceptions)
+            {
+                isDeliveryAwaited = await this.WaitForDiagnosticEventsAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        if (throwCollectedExceptions)
+        {
+            // Includes the failures of the handlers waited for above.
+            this.TakeCollectedExceptions(collectedExceptions);
+        }
+
+        if (collectedExceptions.Count > 0)
+        {
+            throw this.CreateTerminationException(collectedExceptions, TransportErrorBehavior.Collect);
+        }
+
+        if (!isDeliveryAwaited)
+        {
+            throw new OperationCanceledException(cancellationToken);
         }
     }
 
@@ -1321,7 +1380,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             try
             {
-                Task disconnectTask = isLockAvailable ? this.DisconnectAsync(false) : this.TearDownSessionAsync(false, CancellationToken.None);
+                Task disconnectTask = isLockAvailable ? this.DisconnectAsync(false) : this.TearDownSessionAsync(false, [], CancellationToken.None);
                 await disconnectTask.ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -1370,8 +1429,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         }
         finally
         {
-            // Removed last, so that what the connection logs while it is disposed is still forwarded.
-            this.connectionLogMessageObserver.Dispose();
+            await this.WaitForDiagnosticEventsAsync(CancellationToken.None).ConfigureAwait(false);
 
             // A stop may still hold the lock this disposal gave up on, so the errors are left for it to throw.
             bool hasCollectedExceptions = isLockAvailable
@@ -1401,13 +1459,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// clock.
     /// </para>
     /// <para>
-    /// Bounding the wait is what keeps a re-entrant call from hanging forever. This transport dispatches
-    /// observers while holding the lock — the connection raises its own traffic message from inside
-    /// <see cref="Connection.SendDataAsync"/>, and both the connection and this transport log around
-    /// connect and disconnect — so a synchronous observer that calls back into the transport arrives
-    /// here for a lock its own caller holds. It now fails with a
-    /// <see cref="WebDriverBiDiTimeoutException"/> naming the cause, and the operation it interrupted
-    /// proceeds, rather than the two waiting on each other indefinitely.
+    /// Bounding the wait is what keeps a re-entrant call from hanging forever. This transport calls the
+    /// connection's methods while holding the lock, so an implementation of one of them that calls back into the
+    /// transport arrives here for a lock its own caller holds. It fails with a
+    /// <see cref="WebDriverBiDiTimeoutException"/> naming the cause, rather than the two waiting on each
+    /// other indefinitely.
     /// </para>
     /// </remarks>
     protected virtual async Task AcquireConnectionLockAsync(CancellationToken cancellationToken = default)
@@ -1430,7 +1486,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             // The caller did not cancel, so the linked token can only have fired for the timeout.
-            throw new WebDriverBiDiTimeoutException($"Timed out after {this.ConnectionLockTimeout} waiting for exclusive access to the connection. An operation issued from an observer that this transport invoked while holding that access cannot proceed until the holder finishes; run such an observer asynchronously with ObservableEventHandlerOptions.RunHandlerAsynchronously.");
+            throw new WebDriverBiDiTimeoutException($"Timed out after {this.ConnectionLockTimeout} waiting for exclusive access to the connection. An operation issued from code that this transport invoked while holding that access, such as a method of a custom connection, cannot proceed until the holder finishes.");
         }
         catch (OperationCanceledException ex)
         {
@@ -1520,29 +1576,25 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// </remarks>
     protected virtual void CaptureUnhandledError(UnhandledErrorKind errorType, Exception ex, string terminalReason)
     {
-        bool isTerminalError = false;
-        switch (errorType)
+        TransportErrorBehavior errorBehavior = errorType switch
         {
-            case UnhandledErrorKind.ProtocolError:
-                isTerminalError = this.ProtocolErrorBehavior == TransportErrorBehavior.Terminate;
-                break;
-            case UnhandledErrorKind.UnknownMessage:
-                isTerminalError = this.UnknownMessageBehavior == TransportErrorBehavior.Terminate;
-                break;
-            case UnhandledErrorKind.UnexpectedError:
-                isTerminalError = this.UnexpectedErrorBehavior == TransportErrorBehavior.Terminate;
-                break;
-            case UnhandledErrorKind.EventHandlerException:
-                isTerminalError = this.EventHandlerExceptionBehavior == TransportErrorBehavior.Terminate;
-                break;
-        }
+            UnhandledErrorKind.ProtocolError => this.ProtocolErrorBehavior,
+            UnhandledErrorKind.UnknownMessage => this.UnknownMessageBehavior,
+            UnhandledErrorKind.UnexpectedError => this.UnexpectedErrorBehavior,
+            _ => this.EventHandlerExceptionBehavior,
+        };
 
         // Note carefully that if handling of the error type is "Ignore", adding to the
         // unhandled errors collection is a no-op.
         this.UnhandledErrors.AddUnhandledError(errorType, ex);
-        if (isTerminalError)
+        if (errorBehavior == TransportErrorBehavior.Terminate)
         {
             this.TerminationReason = terminalReason;
+        }
+        else if (errorBehavior == TransportErrorBehavior.Ignore && errorType != UnhandledErrorKind.EventHandlerException)
+        {
+            // The failure of an event handler is logged where it is reported, which knows whose it was.
+            this.Log($"Ignored an error ({errorType}): {ex.Message}", WebDriverBiDiLogLevel.Warn, EventDeliveryKind.Diagnostic, string.Empty);
         }
     }
 
@@ -1674,17 +1726,56 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             await this.LogAsync($"Waiting for message processing to complete (timeout: {timeout})", WebDriverBiDiLogLevel.Debug).ConfigureAwait(false);
         }
 
+        Task waitTask = await this.WaitForCompletionAsync(task, timeout, cancellationToken).ConfigureAwait(false);
+        if (waitTask != task)
+        {
+            await this.LogAbandonedWaitAsync(waitTask, timeoutLogMessage).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Waits for the diagnostic events raised so far to be delivered. All such waits for the session share one period
+    /// of <see cref="ShutdownTimeout"/>, which begins with the first.
+    /// </summary>
+    /// <param name="cancellationToken">A token that ends the wait early.</param>
+    /// <returns><see langword="false"/> if the token ended the wait; otherwise, <see langword="true"/>.</returns>
+    private async Task<bool> WaitForDiagnosticEventsAsync(CancellationToken cancellationToken)
+    {
+        Task deliveryTask = this.DiagnosticEvents.WhenDeliveredAsync();
+        if (deliveryTask.IsCompleted)
+        {
+            return true;
+        }
+
+        TimeSpan elapsed = this.TimeProvider.GetElapsedTime(this.session.BeginDiagnosticEventWait(this.TimeProvider.GetTimestamp()));
+        Task waitTask = await this.WaitForCompletionAsync(deliveryTask, TimeoutUtilities.GetRemainingTimeout(this.ShutdownTimeout, elapsed), cancellationToken).ConfigureAwait(false);
+        if (waitTask.IsCanceled)
+        {
+            return false;
+        }
+
+        // Logged once, though a stop and a disposal can both reach the limit.
+        if (waitTask != deliveryTask && this.session.TryReportDiagnosticEventTimeout())
+        {
+            await this.LogAsync("Timed out waiting for log messages to be delivered when the session ended; a handler of OnLogMessage or OnEventHandlerErrorOccurred has not returned", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    // Returns the task if it completed first. Otherwise, returns the task of the timeout, which is canceled if the token
+    // ended the wait.
+    private async Task<Task> WaitForCompletionAsync(Task task, TimeSpan timeout, CancellationToken cancellationToken)
+    {
         using CancellationTokenSource waitCancelTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task waitTask = TimeoutUtilities.DelayAsync(this.TimeProvider, timeout, waitCancelTokenSource.Token);
-        Task completedTask = await Task.WhenAny(task, waitTask).ConfigureAwait(false);
+        Task timeoutTask = TimeoutUtilities.DelayAsync(this.TimeProvider, timeout, waitCancelTokenSource.Token);
+        Task completedTask = await Task.WhenAny(task, timeoutTask).ConfigureAwait(false);
         if (completedTask == task)
         {
             waitCancelTokenSource.Cancel();
         }
-        else if (!waitTask.IsCanceled)
-        {
-            await this.LogAsync(timeoutLogMessage, WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
-        }
+
+        return completedTask;
     }
 
     private TimeSpan GetElapsedDisposalTime()
@@ -1800,11 +1891,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         return this.unknownMessageReceivedEventSource.NotifyObserversAsync(e);
     }
 
-    private Task OnConnectionLogMessageAsync(LogMessageEventArgs e)
-    {
-        return this.NotifyLogMessageObserversAsync(e);
-    }
-
     private Task OnConnectionDataReceivedAsync(ConnectionDataReceivedEventArgs e)
     {
         // Queuing a message fails only after the queue has been closed, which DisconnectAsync
@@ -1831,10 +1917,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// Ends the connected session. The caller holds the connection lock, except for a disposal that gave up
     /// waiting for it.
     /// </summary>
-    /// <param name="throwCollectedExceptions"><see langword="true"/> to throw any collected exceptions; otherwise, <see langword="false"/>.</param>
+    /// <param name="takeCollectedExceptions"><see langword="true"/> to take the collected exceptions, for the caller to throw; otherwise, <see langword="false"/>.</param>
+    /// <param name="collectedExceptions">The list to which the exceptions taken are added.</param>
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
     /// <returns>A task that represents the asynchronous teardown.</returns>
-    private async Task TearDownSessionAsync(bool throwCollectedExceptions, CancellationToken cancellationToken)
+    private async Task TearDownSessionAsync(bool takeCollectedExceptions, List<Exception> collectedExceptions, CancellationToken cancellationToken)
     {
         // Mark disconnected before performing teardown so that any
         // re-entrant calls (e.g., from event handlers still executing
@@ -1843,7 +1930,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // If another thread has already disconnected, we can safely return.
         if (!this.TryEndConnectedState())
         {
-            await this.SurfaceCollectedExceptionsAsync(throwCollectedExceptions, cancellationToken).ConfigureAwait(false);
+            await this.TakeCollectedExceptionsOnceProcessedAsync(takeCollectedExceptions, collectedExceptions, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -1871,9 +1958,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
             // The collected errors are left in place, so a later disconnect can still throw them.
             cancellationToken.ThrowIfCancellationRequested();
-            if (throwCollectedExceptions)
+            if (takeCollectedExceptions)
             {
-                this.ThrowCollectedExceptions();
+                // Taken while the lock is held, so that a disposal waiting for it cannot log them instead.
+                this.TakeCollectedExceptions(collectedExceptions);
             }
         }
         finally
@@ -2060,7 +2148,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // below, because a loss reported from the moment that call begins belongs to this attempt.
             Interlocked.Exchange(ref this.connectionLostWhileConnecting, null);
 
-            // Logged only now, so that the failure of a log observer is collected by this session.
+            // Logged only now, so that the failure of a log observer is not cleared with the errors before this session.
             await this.LogAsync("Transport connecting", WebDriverBiDiLogLevel.Info).ConfigureAwait(false);
             if (discardedMessageCount > 0)
             {
@@ -2631,23 +2719,18 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         }
     }
 
-    private async Task LogAsync(string message, WebDriverBiDiLogLevel level)
+    private Task LogAsync(string message, WebDriverBiDiLogLevel level)
     {
-        if (!this.IsLogLevelEnabled(level))
-        {
-            return;
-        }
-
-        await this.NotifyLogMessageObserversAsync(new LogMessageEventArgs(message, level, LoggerComponentName)).ConfigureAwait(false);
+        this.Log(message, level, EventDeliveryKind.Diagnostic, string.Empty);
+        return Task.CompletedTask;
     }
 
-    private async Task NotifyLogMessageObserversAsync(LogMessageEventArgs e)
+    private void Log(string message, WebDriverBiDiLogLevel level, EventDeliveryKind deliveryKind, string excludedObserverId)
     {
-        // A failing log observer is reported by the observer itself, through the event's reporter, so it
-        // does not propagate into whatever operation happened to emit the log message, and is governed by
-        // EventHandlerExceptionBehavior like any other observer. ReportEventObserverErrorAsync logs nothing
-        // for the failure of a log observer, so reporting such a failure cannot recurse.
-        await this.logMessageEventSource.NotifyObserversAsync(e).ConfigureAwait(false);
+        if (this.IsLogLevelEnabled(level))
+        {
+            this.OnLogMessage.QueueNotification(this.DiagnosticEvents, new LogMessageEventArgs(message, level, LoggerComponentName), deliveryKind, excludedObserverId);
+        }
     }
 
     private Exception CreateTerminationException(IList<Exception> exceptions, TransportErrorBehavior errorBehavior = TransportErrorBehavior.Terminate)
@@ -2662,15 +2745,16 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
-    /// Throws the errors collected by a session that has already ended, once its reader has finished: after a
+    /// Takes the errors collected by a session that has already ended, once its reader has finished: after a
     /// connection loss or a canceled disconnect, the reader goes on processing the messages already received.
     /// </summary>
-    /// <param name="throwCollectedExceptions"><see langword="true"/> to throw any collected exceptions; <see langword="false"/> to do nothing.</param>
+    /// <param name="takeCollectedExceptions"><see langword="true"/> to take the collected exceptions; <see langword="false"/> to do nothing.</param>
+    /// <param name="collectedExceptions">The list to which the exceptions taken are added.</param>
     /// <param name="cancellationToken">A token that ends the wait early, leaving the collected errors in place.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    private async Task SurfaceCollectedExceptionsAsync(bool throwCollectedExceptions, CancellationToken cancellationToken)
+    private async Task TakeCollectedExceptionsOnceProcessedAsync(bool takeCollectedExceptions, List<Exception> collectedExceptions, CancellationToken cancellationToken)
     {
-        if (!throwCollectedExceptions)
+        if (!takeCollectedExceptions)
         {
             return;
         }
@@ -2681,15 +2765,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             cancellationToken.ThrowIfCancellationRequested();
         }
 
-        this.ThrowCollectedExceptions();
+        this.TakeCollectedExceptions(collectedExceptions);
     }
 
-    // Each error is removed as it is thrown, so that one that arises later is left for a later disconnect, or disposal.
-    private void ThrowCollectedExceptions()
+    // Each error is removed as it is taken, so that one that arises later is left for a later disconnect, or disposal.
+    private void TakeCollectedExceptions(List<Exception> collectedExceptions)
     {
-        if (this.UnhandledErrors.TryTakeExceptions(TransportErrorBehavior.Collect, out IList<Exception> collectedExceptions))
+        if (this.UnhandledErrors.TryTakeExceptions(TransportErrorBehavior.Collect, out IList<Exception> takenExceptions))
         {
-            throw this.CreateTerminationException(collectedExceptions, TransportErrorBehavior.Collect);
+            collectedExceptions.AddRange(takenExceptions);
         }
     }
 
@@ -2716,17 +2800,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         return eventSource;
     }
 
-    private async Task ReportEventObserverErrorAsync(EventObserverErrorInfo errorInfo)
-    {
-        // A failure in an observer of OnEventHandlerErrorOccurred itself must not be reported
-        // by re-raising OnEventHandlerErrorOccurred: that would invoke the same failing
-        // observer again, and for an asynchronously faulting observer would produce an
-        // unbounded feedback loop of error events. Capture such a failure without notifying
-        // the event that produced it.
-        bool notifyObservers = errorInfo.ObservableEventName != EventHandlerErrorOccurredEventName;
-        await this.ReportEventObserverErrorAsync(errorInfo, notifyObservers).ConfigureAwait(false);
-    }
-
     /// <summary>
     /// The state of the transport's session: the queue of messages received on its connection,
     /// its pending commands, and its message statistics.
@@ -2746,6 +2819,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // Held only to change or copy the queue. The receive loop waits for it, so nothing is parsed under it.
         private readonly object queueLock = new();
         private long? processingReplyCommandId;
+        private long diagnosticEventWaitTimestamp = ElapsedTimeUtilities.TimestampNotSet;
+        private int isDiagnosticEventTimeoutReportedFlag = 0;
         private long commandMessagesSent = 0;
         private long commandResponseMessagesReceived = 0;
         private long eventMessagesReceived = 0;
@@ -3028,6 +3103,26 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                     Interlocked.Increment(ref this.eventMessagesReceived);
                     break;
             }
+        }
+
+        /// <summary>
+        /// Records when the first wait for diagnostic events began.
+        /// </summary>
+        /// <param name="timestamp">The current timestamp.</param>
+        /// <returns>The timestamp at which the first wait began.</returns>
+        public long BeginDiagnosticEventWait(long timestamp)
+        {
+            long recordedTimestamp = Interlocked.CompareExchange(ref this.diagnosticEventWaitTimestamp, timestamp, ElapsedTimeUtilities.TimestampNotSet);
+            return recordedTimestamp == ElapsedTimeUtilities.TimestampNotSet ? timestamp : recordedTimestamp;
+        }
+
+        /// <summary>
+        /// Claims the report that a wait for diagnostic events reached its limit.
+        /// </summary>
+        /// <returns><see langword="true"/> for the first caller only.</returns>
+        public bool TryReportDiagnosticEventTimeout()
+        {
+            return Interlocked.Exchange(ref this.isDiagnosticEventTimeoutReportedFlag, 1) == 0;
         }
 
         /// <summary>

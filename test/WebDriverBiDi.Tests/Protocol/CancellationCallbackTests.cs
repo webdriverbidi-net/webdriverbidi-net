@@ -49,7 +49,7 @@ public class CancellationCallbackTests
 
         Assert.True(isLoopAwaited);
         Assert.Empty(connection.ConnectionString);
-        Assert.True(callbackFailureLogged.IsCompleted);
+        await callbackFailureLogged.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public class CancellationCallbackTests
 
         Assert.True(isLoopAwaited);
         Assert.True(connection.WasReceiveLoopCompletedAtRelease);
-        Assert.True(callbackFailureLogged.IsCompleted);
+        await callbackFailureLogged.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public class CancellationCallbackTests
         await transport.DisconnectAsync(cancellationToken).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
         Assert.Equal(TransportState.Disconnected, transport.State);
-        Assert.True(callbackFailureLogged.IsCompleted);
+        await callbackFailureLogged.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await connectTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
     }
 
@@ -98,7 +98,7 @@ public class CancellationCallbackTests
         await transport.DisposeAsync().AsTask().WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
         Assert.NotNull(connection.WasReceiveLoopCompletedAtRelease);
-        Assert.True(callbackFailureLogged.IsCompleted);
+        await callbackFailureLogged.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         await Assert.ThrowsAsync<ObjectDisposedException>(async () => await connectTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
     }
 
@@ -117,7 +117,7 @@ public class CancellationCallbackTests
 
         CommandCancellationReason reason = await transport.CommandCanceled.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         Assert.Equal(CommandCancellationReason.TimedOut, reason);
-        Assert.True(callbackFailureLogged.IsCompleted);
+        await callbackFailureLogged.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
     }
 
     private static Task ObserveCallbackFailure(ObservableEvent<LogMessageEventArgs> logEvent)

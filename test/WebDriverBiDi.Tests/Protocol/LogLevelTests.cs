@@ -47,48 +47,36 @@ public class LogLevelTests
     [InlineData(WebDriverBiDiLogLevel.Warn, true)]
     [InlineData(WebDriverBiDiLogLevel.Error, true)]
     [InlineData(WebDriverBiDiLogLevel.Fatal, true)]
+    [Trait("Rule", "E-49")]
     public async Task TestMessagesBelowTheMinimumLevelAreNotRaised(WebDriverBiDiLogLevel level, bool expectRaised)
     {
-        List<LogMessageEventArgs> received = [];
         TestWebSocketConnection connection = new();
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            received.Add(e);
-            return Task.CompletedTask;
-        });
+        LogRecorder received = new(connection.OnLogMessage);
 
         await connection.RaiseLogMessageEventAsync("message", level);
-        Assert.Equal(expectRaised, received.Count == 1);
+        await received.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
+        Assert.Equal(expectRaised ? 1 : 0, received.Count());
     }
 
     [Fact]
     public async Task TestRaisingTheLevelDeliversTheLowerLevels()
     {
-        List<LogMessageEventArgs> received = [];
         TestWebSocketConnection connection = new();
         connection.LogLevel = WebDriverBiDiLogLevel.Trace;
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            received.Add(e);
-            return Task.CompletedTask;
-        });
+        LogRecorder received = new(connection.OnLogMessage);
 
         await connection.RaiseLogMessageEventAsync("trace", WebDriverBiDiLogLevel.Trace);
         await connection.RaiseLogMessageEventAsync("debug", WebDriverBiDiLogLevel.Debug);
-        Assert.Equal(2, received.Count);
+        await received.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
+        Assert.Equal(["trace", "debug"], received.Messages);
     }
 
     [Fact]
     public async Task TestOffSuppressesEveryMessageIncludingFatal()
     {
-        List<LogMessageEventArgs> received = [];
         TestWebSocketConnection connection = new();
         connection.LogLevel = WebDriverBiDiLogLevel.Off;
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            received.Add(e);
-            return Task.CompletedTask;
-        });
+        LogRecorder received = new(connection.OnLogMessage);
 
         foreach (WebDriverBiDiLogLevel level in Enum.GetValues<WebDriverBiDiLogLevel>())
         {
@@ -97,6 +85,8 @@ public class LogLevelTests
             await connection.RaiseLogMessageEventAsync("message", level);
         }
 
+        connection.LogLevel = WebDriverBiDiLogLevel.Info;
+        await received.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
         Assert.Empty(received);
     }
 
@@ -165,26 +155,29 @@ public class LogLevelTests
     }
 
     [Fact]
+    [Trait("Rule", "C-63")]
     public async Task TestProtocolTrafficIsNotLoggedAtTheDefaultLevel()
     {
         // The SEND message is composed by decoding the whole payload, so not raising it at the default
         // level is what keeps that decode from happening for every message.
-        List<LogMessageEventArgs> received = [];
-        TestWebSocketConnection connection = CreateSendableConnection(received);
+        TestWebSocketConnection connection = CreateSendableConnection();
+        LogRecorder received = new(connection.OnLogMessage);
 
         await connection.SendDataAsync(Encoding.UTF8.GetBytes("{\"id\":1}"), TestContext.Current.CancellationToken);
         Assert.Equal("{\"id\":1}", connection.DataSent);
+        await received.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
         Assert.DoesNotContain(received, log => log.Message.Contains("SEND >>>"));
     }
 
     [Fact]
     public async Task TestProtocolTrafficIsLoggedWhenTheLevelIsRaisedToTrace()
     {
-        List<LogMessageEventArgs> received = [];
-        TestWebSocketConnection connection = CreateSendableConnection(received);
+        TestWebSocketConnection connection = CreateSendableConnection();
+        LogRecorder received = new(connection.OnLogMessage);
         connection.LogLevel = WebDriverBiDiLogLevel.Trace;
 
         await connection.SendDataAsync(Encoding.UTF8.GetBytes("{\"id\":1}"), TestContext.Current.CancellationToken);
+        await received.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
         LogMessageEventArgs trafficLog = Assert.Single(received, log => log.Message.Contains("SEND >>>"));
         Assert.Equal(WebDriverBiDiLogLevel.Trace, trafficLog.Level);
         Assert.Contains("{\"id\":1}", trafficLog.Message);
@@ -271,19 +264,16 @@ public class LogLevelTests
     {
         // The driver logs at Warn when disposal cannot stop cleanly. With the level at Off, not even
         // that is raised.
-        List<LogMessageEventArgs> received = [];
         TestWebSocketConnection connection = new();
         TestTransport transport = new(connection) { ThrowOnDisconnect = true };
         BiDiDriver driver = new(TimeSpan.FromSeconds(1), transport);
         driver.TransportConfiguration.LogLevel = WebDriverBiDiLogLevel.Off;
-        driver.OnLogMessage.AddObserver(e =>
-        {
-            received.Add(e);
-            return Task.CompletedTask;
-        });
+        LogRecorder received = new(driver.OnLogMessage);
 
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         await driver.DisposeAsync();
+        driver.TransportConfiguration.LogLevel = WebDriverBiDiLogLevel.Info;
+        await received.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
         Assert.Empty(received);
     }
 
@@ -292,17 +282,10 @@ public class LogLevelTests
     /// traffic message is composed. The test double otherwise short-circuits to the derived send, which
     /// would skip that code entirely and let a traffic assertion pass without exercising anything.
     /// </summary>
-    /// <param name="received">The list to which log messages are recorded.</param>
     /// <returns>The connection.</returns>
-    private static TestWebSocketConnection CreateSendableConnection(List<LogMessageEventArgs> received)
+    private static TestWebSocketConnection CreateSendableConnection()
     {
-        TestWebSocketConnection connection = new() { BypassStart = false, IsConnectionOpenOverride = () => true };
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            received.Add(e);
-            return Task.CompletedTask;
-        });
-        return connection;
+        return new TestWebSocketConnection { BypassStart = false, IsConnectionOpenOverride = () => true };
     }
 
     [Fact]
@@ -355,44 +338,38 @@ public class LogLevelTests
     [Fact]
     public async Task TestTheConnectionNeverRaisesAMessageAtOff()
     {
-        List<LogMessageEventArgs> received = [];
         TestWebSocketConnection connection = new();
 
         // Trace is the most permissive setting there is; if anything would let an Off message through,
         // this would.
         connection.LogLevel = WebDriverBiDiLogLevel.Trace;
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            received.Add(e);
-            return Task.CompletedTask;
-        });
+        LogRecorder received = new(connection.OnLogMessage);
 
         await connection.RaiseLogMessageEventAsync("message", WebDriverBiDiLogLevel.Off);
+        await received.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
         Assert.Empty(received);
 
         // The observer is wired correctly; it is the level that was rejected.
         await connection.RaiseLogMessageEventAsync("message", WebDriverBiDiLogLevel.Trace);
+        await received.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
         Assert.Single(received);
     }
 
     [Fact]
     public async Task TestTheDriverNeverRaisesAMessageAtOff()
     {
-        List<LogMessageEventArgs> received = [];
         TestWebSocketConnection connection = new();
         Transport transport = new(connection);
         LoggingDriver driver = new(transport);
         driver.TransportConfiguration.LogLevel = WebDriverBiDiLogLevel.Trace;
-        driver.OnLogMessage.AddObserver(e =>
-        {
-            received.Add(e);
-            return Task.CompletedTask;
-        });
+        LogRecorder received = new(driver.OnLogMessage);
 
         await driver.RaiseFilteredLogMessageAsync("message", WebDriverBiDiLogLevel.Off);
+        await received.FlushAsync(driver.RaiseFilteredLogMessageAsync, TestContext.Current.CancellationToken);
         Assert.Empty(received);
 
         await driver.RaiseFilteredLogMessageAsync("message", WebDriverBiDiLogLevel.Trace);
+        await received.FlushAsync(driver.RaiseFilteredLogMessageAsync, TestContext.Current.CancellationToken);
         Assert.Single(received);
     }
 

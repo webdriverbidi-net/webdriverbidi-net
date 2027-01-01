@@ -19,7 +19,6 @@ public class FailedStopTests
         using TestEventListener listener = new();
         TaskCompletionSource handlerEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        List<string> logMessages = [];
         TestWebSocketConnection connection = new() { BypassStop = false };
         TestTransport transport = new(connection, new TestTimeProvider()) { LogLevel = WebDriverBiDiLogLevel.Info };
         transport.RegisterEventMessage<TestEventArgs>("protocol.event");
@@ -28,7 +27,7 @@ public class FailedStopTests
             handlerEntered.TrySetResult();
             await releaseHandler.Task;
         });
-        transport.OnLogMessage.AddObserver(e => logMessages.Add(e.Message));
+        LogRecorder logMessages = new(transport.OnLogMessage);
         await transport.ConnectAsync(Url, cancellationToken);
         connection.ThrowOnStop = true;
         Command pendingCommand = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
@@ -45,7 +44,7 @@ public class FailedStopTests
 
         Assert.Equal("Simulated stop failure", exception.Message);
         Assert.Single(listener.GetEventsForEventName("MessageStatistics"));
-        Assert.Contains("Transport disconnected", logMessages);
+        await logMessages.WaitForAsync("Transport disconnected", cancellationToken);
         connection.ThrowOnStop = false;
         await transport.DisposeAsync();
     }
@@ -54,12 +53,11 @@ public class FailedStopTests
     public async Task TestTerminatedSessionThrowsTheErrorThatEndedIt()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        List<LogMessageEventArgs> logs = [];
         TestWebSocketConnection connection = new() { BypassStop = false };
         await using TestTransport transport = new(connection) { EventHandlerExceptionBehavior = TransportErrorBehavior.Terminate };
         transport.RegisterEventMessage<TestEventArgs>("protocol.event");
         transport.OnEventReceived.AddObserver(new Action<EventReceivedEventArgs>(_ => throw new InvalidOperationException("handler failure")));
-        transport.OnLogMessage.AddObserver(e => logs.Add(e));
+        LogRecorder logs = new(transport.OnLogMessage);
         await transport.ConnectAsync(Url, cancellationToken);
         connection.ThrowOnStop = true;
         await connection.RaiseDataReceivedEventAsync(EventJson);
@@ -68,7 +66,7 @@ public class FailedStopTests
         WebDriverBiDiException exception = await Assert.ThrowsAsync<WebDriverBiDiException>(async () => await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken));
 
         Assert.Equal("handler failure", exception.InnerException!.Message);
-        Assert.Contains(logs, log => log.Level == WebDriverBiDiLogLevel.Warn && log.Message.EndsWith("Simulated stop failure", StringComparison.Ordinal));
+        await logs.WaitForAsync(log => log.Level == WebDriverBiDiLogLevel.Warn && log.Message.EndsWith("Simulated stop failure", StringComparison.Ordinal), cancellationToken);
         Assert.Equal(TransportState.Disconnected, transport.State);
         connection.ThrowOnStop = false;
     }

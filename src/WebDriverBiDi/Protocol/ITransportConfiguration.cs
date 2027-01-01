@@ -55,7 +55,8 @@ public interface ITransportConfiguration
     /// Gets or sets a value indicating the behavior for handling exceptions thrown by event handlers.
     /// Defaults to <see cref="TransportErrorBehavior.Ignore"/>, meaning that such an exception is neither
     /// collected nor thrown from a later call, and does not stop the driver processing messages from the
-    /// transport; it is still raised on <see cref="BiDiDriver.OnEventHandlerErrorOccurred"/> and as the
+    /// transport; it is logged on <see cref="BiDiDriver.OnLogMessage"/> at <see cref="WebDriverBiDiLogLevel.Warn"/>.
+    /// Whatever the behavior, it is raised on <see cref="BiDiDriver.OnEventHandlerErrorOccurred"/> and as the
     /// <c>EventHandlerError</c> event of <see cref="WebDriverBiDiEventSource"/>.
     /// </summary>
     /// <remarks>
@@ -75,7 +76,8 @@ public interface ITransportConfiguration
     /// its failure belongs to the caller in the same way. So does a handler that throws <em>before returning
     /// a task at all</em>, which is treated as having returned a faulted task. A synchronously-run handler's
     /// exception is never thrown at the code raising the event either: it is reported, and governed by this
-    /// property.
+    /// property. The failure of a handler of <see cref="BiDiDriver.OnLogMessage"/> or
+    /// <see cref="BiDiDriver.OnEventHandlerErrorOccurred"/> is neither logged nor raised to that same handler.
     /// </remarks>
     TransportErrorBehavior EventHandlerExceptionBehavior { get; set; }
 
@@ -86,7 +88,8 @@ public interface ITransportConfiguration
     /// fails that command instead, and a message that cannot be parsed as JSON is an unknown message.
     /// Defaults to <see cref="TransportErrorBehavior.Ignore"/>, meaning that the error is neither collected
     /// nor thrown from a later call, and does not stop the driver processing messages from the transport;
-    /// it is still written to <see cref="BiDiDriver.OnLogMessage"/> at <see cref="WebDriverBiDiLogLevel.Error"/>
+    /// that it was ignored is logged on <see cref="BiDiDriver.OnLogMessage"/> at <see cref="WebDriverBiDiLogLevel.Warn"/>.
+    /// Whatever the behavior, the error itself is logged at <see cref="WebDriverBiDiLogLevel.Error"/>
     /// and, for a payload that cannot be deserialized, raised as the <c>ProtocolError</c> event of
     /// <see cref="WebDriverBiDiEventSource"/>. No observable event is raised for it.
     /// </summary>
@@ -98,7 +101,8 @@ public interface ITransportConfiguration
     /// as a response for a command ID that was never issued or an event whose name is not registered.
     /// Defaults to <see cref="TransportErrorBehavior.Ignore"/>, meaning that the error is neither collected
     /// nor thrown from a later call, and does not stop the driver processing messages from the transport; it
-    /// is still raised on <see cref="BiDiDriver.OnUnknownMessageReceived"/> and as the
+    /// is logged on <see cref="BiDiDriver.OnLogMessage"/> at <see cref="WebDriverBiDiLogLevel.Warn"/>. Whatever
+    /// the behavior, it is raised on <see cref="BiDiDriver.OnUnknownMessageReceived"/> and as the
     /// <c>UnknownMessageReceived</c> event of <see cref="WebDriverBiDiEventSource"/>, and a message that
     /// cannot be parsed is also written to <see cref="BiDiDriver.OnLogMessage"/> at <see cref="WebDriverBiDiLogLevel.Error"/>.
     /// A response that arrives for a command after that command has timed out or been canceled is not
@@ -110,8 +114,9 @@ public interface ITransportConfiguration
     /// Gets or sets a value indicating the behavior for handling exceptions when an unexpected error is
     /// encountered, such as an error response received with no corresponding command. Defaults to
     /// <see cref="TransportErrorBehavior.Ignore"/>, meaning that the error is neither collected nor thrown
-    /// from a later call, and does not stop the driver processing messages from the transport; it is still
-    /// raised on <see cref="BiDiDriver.OnUnexpectedErrorReceived"/>.
+    /// from a later call, and does not stop the driver processing messages from the transport; it is logged
+    /// on <see cref="BiDiDriver.OnLogMessage"/> at <see cref="WebDriverBiDiLogLevel.Warn"/>. Whatever the behavior,
+    /// it is raised on <see cref="BiDiDriver.OnUnexpectedErrorReceived"/>.
     /// An error response that arrives for a command after that command has timed out or been canceled is
     /// not an unexpected error; it is logged and discarded without affecting this behavior.
     /// </summary>
@@ -133,6 +138,11 @@ public interface ITransportConfiguration
     /// processed in the background, and their handlers go on running; what this timeout bounds is how
     /// long the shutdown waits for them, not whether they run.
     /// </para>
+    /// <para>
+    /// Once the session is over, stopping and disposal wait for at most one more such period, which they share, for the
+    /// occurrences of <see cref="BiDiDriver.OnLogMessage"/> and <see cref="BiDiDriver.OnEventHandlerErrorOccurred"/>
+    /// raised so far to be delivered. What is left then is still delivered in the background.
+    /// </para>
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// Thrown when the value is negative (other than <see cref="Timeout.InfiniteTimeSpan"/>) or exceeds
@@ -148,12 +158,11 @@ public interface ITransportConfiguration
     /// <para>
     /// Connecting, disconnecting and sending a command each take exclusive access for the duration of their work, so one of them waits while another is in
     /// progress. Bounding that wait keeps an operation issued from code the transport itself invoked
-    /// while holding the access — a synchronous observer of <see cref="BiDiDriver.OnLogMessage"/> that
-    /// sends a command, for example — from waiting on an operation that is itself waiting on the observer
-    /// to return. Such an operation fails with <see cref="WebDriverBiDiTimeoutException"/> instead of
-    /// never completing. An observer that needs to drive the driver should be registered with
-    /// <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/> so that it does not hold up
-    /// the operation it was dispatched from.
+    /// while holding the access — a method of a custom <see cref="Connection"/> that sends a command, for
+    /// example — from waiting on an operation that is itself waiting on that code to return. Such an
+    /// operation fails with <see cref="WebDriverBiDiTimeoutException"/> instead of never completing. No
+    /// observer of <see cref="BiDiDriver.OnLogMessage"/> or <see cref="BiDiDriver.OnEventHandlerErrorOccurred"/>
+    /// is invoked while the access is held.
     /// </para>
     /// <para>
     /// The default is deliberately longer than the longest legitimate hold, so that lowering it is a

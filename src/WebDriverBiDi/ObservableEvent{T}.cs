@@ -6,6 +6,7 @@
 namespace WebDriverBiDi;
 
 using System.Runtime.ExceptionServices;
+using WebDriverBiDi.Internal;
 
 /// <summary>
 /// Implementation of a subject in the Observer pattern for events. It can optionally be limited
@@ -46,9 +47,14 @@ public sealed class ObservableEvent<T>
     //
     // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required.
     // The comparand equals the value being exchanged, so a read neither changes the field nor needs
-    // a value to write, exactly as the int flags elsewhere in this library are read.
+    // a value to write, exactly as the int flags elsewhere in this library are read. The null! arguments of a
+    // read are for that reason never stored, as neither this field nor forwardingTargets is ever null.
     private EventObserver<T>[] sortedObservers = [];
     private uint observerSequence = 0;
+
+    // The events that also receive what this one raises through a queue. Replaced rather than modified, like the
+    // observers, and guarded by the same lock.
+    private ObservableEvent<T>[] forwardingTargets = [];
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ObservableEvent{T}"/> class.
@@ -92,6 +98,11 @@ public sealed class ObservableEvent<T>
     /// that already carries observers of its events is the case that requires this.
     /// </remarks>
     internal Func<EventObserverErrorInfo, Task>? ObserverErrorReporter { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether anyone observes this event, or an event it is forwarded to.
+    /// </summary>
+    internal bool HasObserversToQueueFor => this.CurrentObserverCount > 0 || Interlocked.CompareExchange(ref this.forwardingTargets, null!, null!).Any(target => target.HasObserversToQueueFor);
 
     /// <summary>
     /// Adds a function to observe the event that takes an argument of type T and returns void.
@@ -236,6 +247,36 @@ public sealed class ObservableEvent<T>
     }
 
     /// <summary>
+    /// Passes every later occurrence that this event queues on to another event as well, after its own observers.
+    /// </summary>
+    /// <param name="target">The event to pass occurrences on to.</param>
+    internal void ForwardTo(ObservableEvent<T> target)
+    {
+        lock (this.observerLock)
+        {
+            Interlocked.Exchange(ref this.forwardingTargets, [.. this.forwardingTargets, target]);
+        }
+    }
+
+    /// <summary>
+    /// Adds an occurrence of a diagnostic event to a queue, for those who observe the event, or one it is forwarded
+    /// to, at the time of this call.
+    /// </summary>
+    /// <param name="queue">The queue that calls the observers.</param>
+    /// <param name="notifyData">The data of the event.</param>
+    /// <param name="deliveryKind">The reason for the occurrence.</param>
+    /// <param name="excludedObserverId">The ID of an observer not to call, or an empty string for none.</param>
+    internal void QueueNotification(DiagnosticEventQueue queue, T notifyData, EventDeliveryKind deliveryKind = EventDeliveryKind.Diagnostic, string excludedObserverId = "")
+    {
+        List<EventObserver<T>> recipients = [];
+        this.AddRecipients(recipients, excludedObserverId);
+        if (recipients.Count > 0)
+        {
+            queue.Add(() => NotifyRecipientsAsync(recipients, notifyData, deliveryKind));
+        }
+    }
+
+    /// <summary>
     /// Asynchronously notifies observers when this observable event occurs. Each observer is
     /// notified independently; an exception thrown by one observer does not prevent subsequent
     /// observers from being notified.
@@ -314,6 +355,31 @@ public sealed class ObservableEvent<T>
         }
 
         return true;
+    }
+
+    private static async Task NotifyRecipientsAsync(List<EventObserver<T>> recipients, T notifyData, EventDeliveryKind deliveryKind)
+    {
+        foreach (EventObserver<T> recipient in recipients)
+        {
+            try
+            {
+                await recipient.NotifyAsync(notifyData, deliveryKind).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The handler's own failure has been reported. Only reporting it can throw, if an override of
+                // Transport.CaptureUnhandledError does, and reporting that the same way could go on for ever.
+            }
+        }
+    }
+
+    private void AddRecipients(List<EventObserver<T>> recipients, string excludedObserverId)
+    {
+        recipients.AddRange(Interlocked.CompareExchange(ref this.sortedObservers, null!, null!).Where(observer => observer.Id != excludedObserverId));
+        foreach (ObservableEvent<T> target in Interlocked.CompareExchange(ref this.forwardingTargets, null!, null!))
+        {
+            target.AddRecipients(recipients, excludedObserverId);
+        }
     }
 
     /// <summary>

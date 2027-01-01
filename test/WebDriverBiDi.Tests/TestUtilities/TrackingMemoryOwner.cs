@@ -21,7 +21,19 @@ public sealed class TrackingMemoryOwner : IMemoryOwner<byte>
 
     public bool IsDisposed { get; private set; }
 
-    public Memory<byte> Memory => this.inner.Memory;
+    /// <summary>
+    /// Gets or sets a delegate called whenever <see cref="Memory"/> is read.
+    /// </summary>
+    public Action? MemoryRead { get; set; }
+
+    public Memory<byte> Memory
+    {
+        get
+        {
+            this.MemoryRead?.Invoke();
+            return this.inner.Memory;
+        }
+    }
 
     public void Dispose()
     {

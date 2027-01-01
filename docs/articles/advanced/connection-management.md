@@ -110,6 +110,8 @@ A custom `Connection` must therefore allow `StopAsync` to run while a send is in
 
 **Cancellation and shutdown:** The `CancellationToken` passed to `StartAsync` or `StopAsync` ends these waits early, those bounded by either `ShutdownTimeout`. A canceled `StartAsync` throws `OperationCanceledException` and leaves the driver stopped. A `StopAsync` canceled before it has begun to stop the driver leaves it started; canceled later, it still stops the driver, without waiting for the messages already received, and then throws. Errors collected during the session are kept, and a further `StopAsync` throws them.
 
+**Delivery of log messages:** Once the session is over, `StopAsync` and `DisposeAsync` wait for the occurrences of `OnLogMessage` and `OnEventHandlerErrorOccurred` already raised to be delivered, for at most one more `ShutdownTimeout` between them. What is left then is still delivered in the background. See [Delivery of Diagnostic Events](../events-observables.md#delivery-of-diagnostic-events).
+
 Most users never need to tune this. Consider adjusting it only in specialized scenarios:
 
 - **Reduce** (e.g., to 1–2 seconds) for tests that want fail-fast behavior when a misbehaving handler would otherwise hold shutdown open.
@@ -127,17 +129,17 @@ An event handler must not wait for the stop itself. `StopAsync()` and `DisposeAs
 
 `ConnectionLockTimeout`, reached through `BiDiDriver.TransportConfiguration` (default: 60 seconds), bounds how long an operation waits for exclusive access to the connection while another operation holds it. `ConnectAsync`, `DisconnectAsync` and `SendCommandAsync` each take that access for the duration of their work, so one of them waits while another is in progress. Ordinary concurrent use never notices the bound: commands issued from several threads at once contend only for as long as a send takes.
 
-The bound exists for one situation, which is otherwise unrecoverable. The transport dispatches observers while it holds the access, so an observer that calls back into the driver asks for access its own caller holds, and the two would wait on each other indefinitely. This is not confined to `Trace`: the connection raises its `SEND >>>` traffic message from inside the send, but the connection and the transport also log around connect and disconnect at the default `Info` level, so an observer that calls `StopAsync` when it sees "Transport connecting" reaches the same point.
+The bound exists for one situation, which is otherwise unrecoverable. The transport calls the methods of its `Connection` while it holds the access, so a custom connection whose `StartConnectionAsync` or `SendConnectionDataAsync`, for example, waits for a command it sends through the driver asks for access its own caller holds, and the two would wait on each other indefinitely. Handlers of `OnLogMessage` and `OnEventHandlerErrorOccurred` cannot cause this: they run in the background, and no operation waits for them.
 
-With the bound in place, the re-entrant operation fails with `WebDriverBiDiTimeoutException` naming the cause, and the operation it interrupted goes on to complete, unless the re-entrant call was a `StopAsync` that canceled a connect attempt. A re-entrant command fails at its command timeout instead if that is no longer than this bound. A re-entrant `StopAsync` issued from inside a send is the exception to the second half: it has already stopped the connection to interrupt that send, so the send fails, and `StopAsync` must be called again to finish the teardown. This is a diagnosable failure rather than a hang, not a licence to re-enter: register any observer that drives the driver with `ObservableEventHandlerOptions.RunHandlerAsynchronously`, so that it no longer runs inside the operation that dispatched it.
+With the bound in place, the re-entrant operation fails with `WebDriverBiDiTimeoutException` naming the cause. A re-entrant command fails at its command timeout instead if that is no longer than this bound. What becomes of the operation it interrupted depends on what the connection does with that exception. This is a diagnosable failure rather than a hang, not a licence to re-enter: a custom connection must not use the driver or transport that is calling it.
 
 [!code-csharp[Transport Connection Lock Timeout](../../code/advanced/ConnectionManagementSamples.cs#TransportConnectionLockTimeout)]
 
-The failure surfaces the same way whichever event the observer was added to — `driver.OnLogMessage`, `transport.OnLogMessage`, or `connection.OnLogMessage` directly: the observer's exception is reported, identifying that observer, and routed through [`EventHandlerExceptionBehavior`](error-handling.md#transport-error-behavior-configuration), so the interrupted operation still completes. No throwing observer of any event fails the operation that raised the event. That holds for a connection used on its own, without a transport, too: having no error pipeline to route the failure to, it records it as the `EventHandlerError` EventSource event (see [Observability](observability.md)).
+No throwing observer of any event fails the operation that raised the event. Its exception is reported, identifying the observer, and routed through [`EventHandlerExceptionBehavior`](error-handling.md#transport-error-behavior-configuration), whether the observer was added to an event of the driver, the transport or the connection. That holds for a connection used on its own, without a transport, too: having no error pipeline to route the failure to, it records it as the `EventHandlerError` EventSource event (see [Observability](observability.md)).
 
-The default is deliberately longer than the longest legitimate hold, so that lowering it is a deliberate choice. A disconnect that exhausts every wait it is allowed holds the access for the connection's close handshake and its receive-loop wait (each bounded by `Connection.ShutdownTimeout`) and then for the message-queue drain (bounded by `Transport.ShutdownTimeout`), roughly 30 seconds at the default settings. Reduce it when you would rather find a re-entrant observer quickly than wait a minute for it; set it to `Timeout.InfiniteTimeSpan` to restore an unbounded wait, and `TimeSpan.Zero` to never wait at all.
+The default is deliberately longer than the longest legitimate hold, so that lowering it is a deliberate choice. A disconnect that exhausts every wait it is allowed holds the access for the connection's close handshake and its receive-loop wait (each bounded by `Connection.ShutdownTimeout`) and then for the message-queue drain (bounded by `Transport.ShutdownTimeout`), roughly 30 seconds at the default settings. Reduce it when you would rather find a re-entrant call quickly than wait a minute for it; set it to `Timeout.InfiniteTimeSpan` to restore an unbounded wait, and `TimeSpan.Zero` to never wait at all.
 
-Handling a lost connection waits for the access as well, and it is the one waiter with no caller to report a failure to, because it runs on the connection's receive loop. A send in progress does not hold it up, because losing the connection interrupts the send. If that wait is abandoned all the same — for example, because a custom `Connection` ignores the token it is given to send with, or a log observer is holding up the send, for longer than the bound — the loss is not applied to the session: the transport stays connected, its in-flight commands end at their own command timeouts rather than failing at once, and a `Warn` message naming the cause is raised on `OnLogMessage`. Call `StopAsync()` to tear the session down. Applying the loss without the access is the alternative, and a worse one: each step of that teardown is thread-safe on its own, but performing them outside the access could interleave with the operation that holds it.
+Handling a lost connection waits for the access as well, and it is the one waiter with no caller to report a failure to, because it runs on the connection's receive loop. A send in progress does not hold it up, because losing the connection interrupts the send. If that wait is abandoned all the same — for example, because a custom `Connection` ignores the token it is given to send with, for longer than the bound — the loss is not applied to the session: the transport stays connected, its in-flight commands end at their own command timeouts rather than failing at once, and a `Warn` message naming the cause is raised on `OnLogMessage`. Call `StopAsync()` to tear the session down. Applying the loss without the access is the alternative, and a worse one: each step of that teardown is thread-safe on its own, but performing them outside the access could interleave with the operation that holds it.
 
 ### Canceled Command Tracking
 
@@ -166,7 +168,7 @@ anywhere sets it everywhere:
 
 | Level | What it adds |
 |-------|--------------|
-| `Warn` and above | Shutdown timeouts, disposal problems, connection errors |
+| `Warn` and above | Errors discarded under `TransportErrorBehavior.Ignore`, shutdown timeouts, disposal problems, connection errors |
 | `Info` (default) | Connection and transport lifecycle |
 | `Debug` | A message per command sent, answered, or discarded as a late response, and one per event received, which dominates the volume on a subscribed session |
 | `Trace` | Every message received from the remote end (`RECV <<<`), and every message about to be sent to it (`SEND >>>`). The latter is logged before the send, so it appears even if the send then fails or is canceled |
@@ -217,7 +219,7 @@ Monitors connection errors:
 
 ### OnLogMessage Event
 
-Internal connection logging:
+Internal connection logging, delivered in the background (see [Delivery of Diagnostic Events](../events-observables.md#delivery-of-diagnostic-events)):
 
 [!code-csharp[OnLogMessage Event](../../code/advanced/ConnectionManagementSamples.cs#OnLogMessageEvent)]
 
@@ -435,8 +437,8 @@ A custom connection also inherits members it does not have to supply, but will g
 | Member | Purpose |
 | --- | --- |
 | `NotifyDataReceivedObserverAsync` | `protected`. Call from the receive loop to deliver a completed message, transferring ownership of its pooled memory. Does nothing when the accumulator is empty, so it is safe to call at every point a message may have completed. An overload takes an `IMemoryOwner<byte>` and a length instead, for a connection that already holds the complete message in pooled memory; it rejects a length outside that memory. Either way it is the only way to raise `OnDataReceived`. |
-| `LogAsync` | `protected`. Raises `OnLogMessage` at the given level, or at `Info` when no level is given, discarding a message that `LogLevel` excludes. It is the only way to raise that event. |
-| `NotifyConnectionErrorObserversAsync` | `protected`. Call from the receive loop, as its last act, when a failure ends it. Logs the message at `Error` and raises `OnConnectionError`. The observers are notified even if logging the message fails. An exception that escapes the receive loop outside a stop, including an `OperationCanceledException`, is reported through this method on the loop's behalf. |
+| `LogAsync` | `protected`. Queues a message for `OnLogMessage` at the given level, or at `Info` when no level is given, discarding a message that `LogLevel` excludes. It returns a completed task without waiting for the observers, and is the only way to raise that event. |
+| `NotifyConnectionErrorObserversAsync` | `protected`. Call from the receive loop, as its last act, when a failure ends it. Logs the message at `Error` and raises `OnConnectionError`. An exception that escapes the receive loop outside a stop, including an `OperationCanceledException`, is reported through this method on the loop's behalf. |
 | `NotifyRemoteDisconnectedObserversAsync` | `protected`. Call from the receive loop, as its last act, when the remote end closes the connection. Raises `OnRemoteDisconnected`, and is the only way to raise that event. |
 | `ConnectionCancellationToken` | `protected`, read-only. The token cancelled when the connection stops. A new token is supplied for each attempt to start the connection, so read it when the receive loop or the send begins. It stays safe to use after disposal. |
 | `DataReceiveTask` | `protected`, read-only. The task the receive loop runs on, for a shutdown that needs to observe it. |
@@ -527,6 +529,20 @@ once the connection has opened, a further `Connection.StartAsync` or `Transport.
   ended as well as during it.
 - **A transport passed to a `BiDiDriver`:** it must never have been connected or disposed, or the constructor throws
   `ArgumentException`.
+
+### Updating Custom Implementations for Queued Log Messages
+
+Earlier versions called the observers of `OnLogMessage` and `OnEventHandlerErrorOccurred` from inside the operation that
+logged, which waited for them. They are now called in the background; see
+[Delivery of Diagnostic Events](../events-observables.md#delivery-of-diagnostic-events). Custom implementations need no change to compile,
+but check for these:
+
+- **Code after `await this.LogAsync(...)`:** the call no longer waits for the observers, so the code cannot rely on their
+  having run. An observer can't delay or interrupt the operation from there either.
+- **Code or tests that read what an observer recorded:** wait for the message to arrive, or stop the transport or driver
+  first, which waits for delivery. Stopping a `Connection` used on its own does not wait.
+- **Observers that used `RunHandlerAsynchronously` only to be able to send commands:** they no longer need it. Without it,
+  they are called one at a time and in order.
 
 **Use cases for custom connections:**
 - Research into new transport protocols

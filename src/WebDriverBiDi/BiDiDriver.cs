@@ -75,8 +75,6 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     private readonly EventObserver<EventReceivedEventArgs> transportEventReceivedObserver;
     private readonly EventObserver<ErrorReceivedEventArgs> transportErrorReceivedObserver;
     private readonly EventObserver<UnknownMessageReceivedEventArgs> transportUnknownMessageReceivedObserver;
-    private readonly EventObserver<LogMessageEventArgs> transportLogMessageObserver;
-    private readonly EventObserver<EventHandlerErrorOccurredEventArgs> transportEventHandlerErrorOccurredObserver;
     private readonly EventObserver<ConnectionLostEventArgs> transportConnectionLostObserver;
 
     private readonly ObservableEventSource<EventReceivedEventArgs> eventReceivedEventSource;
@@ -215,8 +213,6 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         this.transportEventReceivedObserver = this.transport.OnEventReceived.AddObserver(this.OnTransportEventReceivedAsync, description: "driver dispatch of protocol events to modules and driver observers");
         this.transportErrorReceivedObserver = this.transport.OnUnexpectedErrorReceived.AddObserver(this.OnTransportErrorEventReceivedAsync, description: "driver dispatch of unexpected errors");
         this.transportUnknownMessageReceivedObserver = this.transport.OnUnknownMessageReceived.AddObserver(this.OnTransportUnknownMessageReceivedAsync, description: "driver dispatch of unknown messages");
-        this.transportLogMessageObserver = this.transport.OnLogMessage.AddObserver(this.OnTransportLogMessageAsync, description: "driver dispatch of transport log messages");
-        this.transportEventHandlerErrorOccurredObserver = this.transport.OnEventHandlerErrorOccurred.AddObserver(this.OnTransportEventHandlerErrorOccurredAsync, description: "driver dispatch of event handler errors");
         this.transportConnectionLostObserver = this.transport.OnConnectionLost.AddObserver(this.OnTransportConnectionLostAsync, description: "driver dispatch of connection loss");
 
         this.eventReceivedEventSource = this.CreateEventSource<EventReceivedEventArgs>(EventReceivedEventName);
@@ -224,6 +220,8 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         this.unknownMessageReceivedEventSource = this.CreateEventSource<UnknownMessageReceivedEventArgs>(UnknownMessageReceivedEventName);
         this.eventHandlerErrorOccurredEventSource = this.CreateEventSource<EventHandlerErrorOccurredEventArgs>(EventHandlerErrorOccurredEventName);
         this.logMessageEventSource = this.CreateEventSource<LogMessageEventArgs>(LogMessageEventName);
+        this.transport.OnEventHandlerErrorOccurred.ForwardTo(this.OnEventHandlerErrorOccurred);
+        this.transport.OnLogMessage.ForwardTo(this.OnLogMessage);
         this.connectionLostEventSource = this.CreateEventSource<ConnectionLostEventArgs>(ConnectionLostEventName);
 
         this.moduleExecutor = new(this);
@@ -297,12 +295,27 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <remarks>
     /// This event is for diagnostic and observability purposes, and does not prevent
     /// the propagation of the error back to the Transport class.
+    /// <para>
+    /// Like <see cref="OnLogMessage"/>, it is delivered in the background: see the remarks there.
+    /// </para>
     /// </remarks>
     public ObservableEvent<EventHandlerErrorOccurredEventArgs> OnEventHandlerErrorOccurred => this.eventHandlerErrorOccurredEventSource.Event;
 
     /// <summary>
     /// Gets an observable event that notifies when a log message is emitted by this driver.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The occurrences of this event and of <see cref="OnEventHandlerErrorOccurred"/> are delivered one at a time and in
+    /// order, in the background, so nothing that logs a message waits for an observer. An observer can send
+    /// commands and wait for their results.
+    /// </para>
+    /// <para>
+    /// An observer that runs synchronously holds up the delivery of later occurrences, which wait in memory without a
+    /// limit on their number. Stopping or disposing the driver waits for them for at most
+    /// <see cref="ITransportConfiguration.ShutdownTimeout"/>.
+    /// </para>
+    /// </remarks>
     public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.logMessageEventSource.Event;
 
     /// <summary>
@@ -463,7 +476,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <summary>
     /// Gets the callback used to report errors thrown by event handlers to the underlying transport.
     /// </summary>
-    Func<EventObserverErrorInfo, Task> IEventObserverErrorReporter.EventObserverErrorReporter => this.ReportObservableEventObserverError;
+    Func<EventObserverErrorInfo, Task> IEventObserverErrorReporter.EventObserverErrorReporter => this.transport.ReportEventObserverErrorAsync;
 
     /// <summary>
     /// Gets a value indicating whether this driver is disposed.
@@ -529,6 +542,8 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// Do not await this method, or disposal, in an event handler that runs synchronously. The stop waits for
     /// the handlers of the messages already received, so such a handler would wait for itself until
     /// <see cref="ITransportConfiguration.ShutdownTimeout"/> elapses. Signal the code that owns the driver instead.
+    /// Last, this method waits, for at most one more <see cref="ITransportConfiguration.ShutdownTimeout"/>, for the
+    /// occurrences of <see cref="OnLogMessage"/> and <see cref="OnEventHandlerErrorOccurred"/> raised so far to be delivered.
     /// </remarks>
     public virtual Task StopAsync(CancellationToken cancellationToken = default)
     {
@@ -876,38 +891,33 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         await this.transportEventReceivedObserver.DisposeAsync().ConfigureAwait(false);
         await this.transportErrorReceivedObserver.DisposeAsync().ConfigureAwait(false);
         await this.transportUnknownMessageReceivedObserver.DisposeAsync().ConfigureAwait(false);
-        await this.transportLogMessageObserver.DisposeAsync().ConfigureAwait(false);
-        await this.transportEventHandlerErrorOccurredObserver.DisposeAsync().ConfigureAwait(false);
         await this.transportConnectionLostObserver.DisposeAsync().ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Asynchronously raises a logging event at the specified log level.
+    /// Raises a logging event at the specified log level, without waiting for it to be delivered.
     /// </summary>
     /// <param name="message">The log message to raise in the event.</param>
     /// <param name="logLevel">The <see cref="WebDriverBiDiLogLevel"/> at which to raise the event.</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <returns>A completed task.</returns>
     /// <remarks>
     /// <para>
     /// A message below <see cref="ITransportConfiguration.LogLevel"/> is discarded rather than raised.
     /// </para>
     /// <para>
-    /// This method never throws for a failure in an observer of <see cref="OnLogMessage"/>;
-    /// such a failure is routed through the observer-error pipeline, where it is governed
-    /// by <see cref="ITransportConfiguration.EventHandlerExceptionBehavior"/>.
+    /// A failure in an observer of <see cref="OnLogMessage"/> is routed through the observer-error pipeline, where
+    /// it is governed by <see cref="ITransportConfiguration.EventHandlerExceptionBehavior"/>.
     /// </para>
     /// </remarks>
-    protected async Task LogAsync(string message, WebDriverBiDiLogLevel logLevel)
+    protected Task LogAsync(string message, WebDriverBiDiLogLevel logLevel)
     {
         if (!this.IsLogLevelEnabled(logLevel))
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        // A failing log observer is reported by the observer itself, through the event's reporter, so it
-        // does not propagate into whatever operation happened to emit the log message; disposal in
-        // particular is not interrupted.
-        await this.logMessageEventSource.NotifyObserversAsync(new LogMessageEventArgs(message, logLevel, LoggerComponentName)).ConfigureAwait(false);
+        this.OnLogMessage.QueueNotification(this.transport.DiagnosticEvents, new LogMessageEventArgs(message, logLevel, LoggerComponentName));
+        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -994,22 +1004,11 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         }
     }
 
-    private Task ReportObservableEventObserverError(EventObserverErrorInfo errorInfo)
-    {
-        // A failure in an observer of the driver's own OnEventHandlerErrorOccurred must not be
-        // reported by raising the transport's error-occurred event: the driver forwards that
-        // event back into its own OnEventHandlerErrorOccurred, which would re-invoke the same
-        // failing observer in an unbounded feedback loop. Capture such a failure without
-        // notifying. The transport applies the same guard for its own error-occurred event.
-        bool notifyObservers = errorInfo.ObservableEventName != EventHandlerErrorOccurredEventName;
-        return this.transport.ReportEventObserverErrorAsync(errorInfo, notifyObservers);
-    }
-
     private ObservableEventSource<T> CreateEventSource<T>(string eventName)
         where T : WebDriverBiDiEventArgs
     {
         ObservableEventSource<T> eventSource = new(eventName);
-        eventSource.SetObserverErrorReporter(this.ReportObservableEventObserverError);
+        eventSource.SetObserverErrorReporter(this.transport.ReportEventObserverErrorAsync);
         return eventSource;
     }
 
@@ -1143,16 +1142,6 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     private Task OnTransportUnknownMessageReceivedAsync(UnknownMessageReceivedEventArgs e)
     {
         return this.unknownMessageReceivedEventSource.NotifyObserversAsync(e);
-    }
-
-    private Task OnTransportEventHandlerErrorOccurredAsync(EventHandlerErrorOccurredEventArgs e)
-    {
-        return this.eventHandlerErrorOccurredEventSource.NotifyObserversAsync(e);
-    }
-
-    private Task OnTransportLogMessageAsync(LogMessageEventArgs e)
-    {
-        return this.logMessageEventSource.NotifyObserversAsync(e);
     }
 
     private Task OnTransportConnectionLostAsync(ConnectionLostEventArgs e)

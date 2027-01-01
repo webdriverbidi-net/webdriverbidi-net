@@ -164,7 +164,7 @@ exceptions from `ExecuteCommandAsync`.
 
 The `ErrorData` property is an `ErrorResult` containing `ErrorCode`, `ErrorMessage`, and an optional
 `StackTrace`. Whether this event causes the driver to throw depends on `UnexpectedErrorBehavior`
-(default: `TransportErrorBehavior.Ignore`).
+(default: `TransportErrorBehavior.Ignore`, which logs the error on `OnLogMessage` at `Warn`).
 
 #### OnUnknownMessageReceived
 
@@ -175,13 +175,19 @@ message text is available in `Message`.
 [!code-csharp[OnUnknownMessageReceived](../code/events-observables/EventObserverSamples.cs#OnUnknownMessageReceived)]
 
 Whether this event causes the driver to throw depends on `UnknownMessageBehavior` (default:
-`TransportErrorBehavior.Ignore`).
+`TransportErrorBehavior.Ignore`, which logs the error on `OnLogMessage` at `Warn`).
 
 #### OnEventHandlerErrorOccurred
 
 Fires when an exception is thrown inside any observer registered on any `ObservableEvent<T>` in the
 driver — including module-level events. This is a cross-cutting diagnostic hook; it fires in addition to
-(not instead of) the normal error-behavior flow controlled by `EventHandlerExceptionBehavior`.
+(not instead of) the normal error-behavior flow controlled by `EventHandlerExceptionBehavior`. Under
+`TransportErrorBehavior.Ignore`, the default, the exception is also logged on `OnLogMessage` at `Warn`.
+
+This event is delivered in the background, in order with the messages of `OnLogMessage`; see
+[Delivery of Diagnostic Events](#delivery-of-diagnostic-events). A handler of either event that throws is reported to
+the other handlers, but not to itself. If one of those handlers throws in turn, that second exception is neither
+raised nor logged, so failing handlers cannot set each other off; `EventHandlerExceptionBehavior` still applies to it.
 
 [!code-csharp[OnEventHandlerErrorOccurred](../code/events-observables/EventObserverSamples.cs#OnEventHandlerErrorOccurred)]
 
@@ -215,6 +221,21 @@ it suppresses everything.
 
 > **Note:** For browser console log messages, use `driver.Log.OnEntryAdded` (a module-level event that
 > requires `session.SubscribeAsync`). `OnLogMessage` is for library diagnostics only.
+
+#### Delivery of Diagnostic Events
+
+`OnLogMessage` and `OnEventHandlerErrorOccurred` are delivered differently from every other event. Their occurrences
+wait in a queue, and are delivered in the background, one at a time and in the order they were raised:
+
+- **Nothing waits for their handlers.** Sending a command, receiving a message and stopping all go on while a handler runs, so
+  a message can reach your handler after the operation that logged it has finished. `Timestamp` says when it was logged.
+- **A handler can send commands and wait for their results,** without `RunHandlerAsynchronously`. Choose which messages
+  it does so for: each command logs messages of its own, so a handler that sends one for every message never finishes.
+- **A synchronously run handler holds up later occurrences** of both events, which wait in memory with no limit on their
+  number. Keep such a handler quick, especially at the `Trace` level.
+- **`StopAsync()` and `DisposeAsync()` wait for what is in the queue,** for at most one more
+  `TransportConfiguration.ShutdownTimeout`. What is left then is still delivered, but nothing waits for it. A synchronously run handler
+  that waits for its own driver to stop is therefore held until that limit.
 
 #### OnConnectionLost
 
@@ -524,7 +545,7 @@ Use `RunHandlerAsynchronously` for I/O operations or long-running work:
 
 > **Warning:** With this option, one call to a handler does not wait for the previous one, so calls can overlap and finish out of order. Guard whatever they share: write to a file under a lock or from a single writer, create a `DbContext` for each call, and use a concurrent collection or a lock for a list. Otherwise entries are lost.
 
-The BIDI007 and BIDI023 analyzers report handlers where the option is present but cannot help. That means every blocking operation or module command in a non-`async` `Task`-returning handler, and those an `async` one can reach before it has awaited anything (an `await` inside a branch that may be skipped does not count for the code after it). Their code fix converts a non-`async` lambda into an `async` one that awaits `Task.Yield()` first, and inserts `await Task.Yield();` at the top of an `async` lambda.
+The BIDI007 and BIDI023 analyzers report handlers where the option is present but cannot help. That means every blocking operation or module command in a non-`async` `Task`-returning handler, and those an `async` one can reach before it has awaited anything (an `await` inside a branch that may be skipped does not count for the code after it). Their code fix converts a non-`async` lambda into an `async` one that awaits `Task.Yield()` first, and inserts `await Task.Yield();` at the top of an `async` lambda. BIDI023 does not report handlers of `OnLogMessage` and `OnEventHandlerErrorOccurred`, which [can wait for commands](#delivery-of-diagnostic-events).
 
 ### Practical Examples
 

@@ -62,7 +62,7 @@ public sealed class EventDataCollector<T> : IDisposable, IAsyncDisposable
     {
         this.filter = filter;
 
-        // Not single-writer: notifications are not serialized, and some events, such as OnLogMessage, are raised by concurrent callers.
+        // Not single-writer: notifications are not serialized, and an event can be raised by concurrent callers.
         this.channel = Channel.CreateUnbounded<T>(new UnboundedChannelOptions
         {
             SingleReader = false,

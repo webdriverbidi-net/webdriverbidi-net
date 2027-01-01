@@ -859,26 +859,25 @@ public class BiDiDriverTests
     [Fact]
     public async Task TestDriverCanEmitLogMessagesFromProtocol()
     {
-        List<LogMessageEventArgs> logs = [];
         TestWebSocketConnection connection = new();
         Transport transport = new(connection);
         await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(100), transport);
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
         // Add the log observer after the connect to prevent capturing connection diagnostic messages.
-        driver.OnLogMessage.AddObserver(logs.Add);
+        LogRecorder logs = new(driver.OnLogMessage);
         await connection.RaiseLogMessageEventAsync("test log message", WebDriverBiDiLogLevel.Warn);
+        LogMessageEventArgs entry = await logs.WaitForAsync("test log message", TestContext.Current.CancellationToken);
         Assert.Single(logs);
 
-        Assert.Equal("test log message", logs[0].Message);
-        Assert.Equal(WebDriverBiDiLogLevel.Warn, logs[0].Level);
+        Assert.Equal(WebDriverBiDiLogLevel.Warn, entry.Level);
         // LogMessageEventArgs.Timestamp is DateTime.UtcNow with no TimeProvider seam, so comparing it
         // against another DateTime.UtcNow read taken earlier in the test compares two samples of a
         // clock that can step backwards. What is actually knowable without a seam is that the property
         // was populated and carries the UTC kind its documentation promises.
-        Assert.Equal(DateTimeKind.Utc, logs[0].Timestamp.Kind);
-        Assert.NotEqual(default, logs[0].Timestamp);
-        Assert.Equal(Connection.LoggerComponentName, logs[0].ComponentName);
+        Assert.Equal(DateTimeKind.Utc, entry.Timestamp.Kind);
+        Assert.NotEqual(default, entry.Timestamp);
+        Assert.Equal(Connection.LoggerComponentName, entry.ComponentName);
     }
 
     [Fact]
@@ -1618,22 +1617,17 @@ public class BiDiDriverTests
     [Fact]
     public async Task TestDisposeLogsExceptionFromStopAsync()
     {
-        List<LogMessageEventArgs> logs = [];
         TestWebSocketConnection connection = new();
         TestTransport transport = new(connection);
         await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(500), transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
-        driver.OnLogMessage.AddObserver(e =>
-        {
-            logs.Add(e);
-        });
+        LogRecorder logs = new(driver.OnLogMessage);
         transport.ThrowOnDisconnect = true;
         await driver.DisposeAsync();
-        Assert.Contains(logs,
-            log => log.Message.Contains("Unexpected exception during disposal")
+        await logs.WaitForAsync(log => log.Message.Contains("Unexpected exception during disposal")
                    && log.Message.Contains("Simulated disconnect failure")
                    && log.Level == WebDriverBiDiLogLevel.Warn
-                   && log.ComponentName == BiDiDriver.LoggerComponentName);
+                   && log.ComponentName == BiDiDriver.LoggerComponentName, TestContext.Current.CancellationToken);
     }
 
     [Fact]
