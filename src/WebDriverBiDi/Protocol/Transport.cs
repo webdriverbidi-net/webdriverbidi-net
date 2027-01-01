@@ -393,7 +393,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// being processed in the background, and their handlers go on running; what this timeout bounds is
     /// how long the shutdown waits for them, not whether they run. A subsequent <see cref="ConnectAsync"/>
     /// waits for that processing to finish, bounded by this same timeout, before opening a new
-    /// connection.
+    /// connection. It also waits, bounded in the same way, for an earlier disconnect that is still stopping
+    /// the previous connection. With <see cref="Timeout.InfiniteTimeSpan"/>, a custom connection whose stop
+    /// never finishes therefore holds up the reconnect until the connect is canceled.
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
@@ -640,6 +642,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// Use this collection to inspect unhandled errors that have been captured, and to clear
     /// captured errors if desired.
     /// </summary>
+    /// <remarks>
+    /// A disconnect removes the errors it throws, a disposal removes those it logs, and a connect clears the
+    /// collection. To keep a record of every error, override <see cref="CaptureUnhandledError"/>.
+    /// </remarks>
     protected UnhandledErrorCollection UnhandledErrors { get; } = new();
 
     private string TerminationReason
@@ -763,7 +769,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// Thrown when <see cref="TransportErrorBehavior.Collect"/> is configured for any error category and one
     /// or more errors were collected during the session. The aggregated exceptions describe the collected
     /// errors. Each one is thrown once: an error that arises after a disconnect has thrown is thrown by the next one,
-    /// or logged by <see cref="DisposeAsync"/>.
+    /// or logged by <see cref="DisposeAsync"/> if it arises before the disposal ends. A <see cref="ConnectAsync"/> that
+    /// comes first discards it. A disposal that gives up waiting for a disconnect in progress logs the errors and leaves
+    /// them for that disconnect to throw.
     /// </exception>
     /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the connection is not obtained within <see cref="ConnectionLockTimeout"/>.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
@@ -1424,9 +1432,14 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             // Removed last, so that what the connection logs while it is disposed is still forwarded.
             this.connectionLogMessageObserver.Dispose();
-            if (this.UnhandledErrors.TryTakeExceptions(TransportErrorBehavior.Collect, out IList<Exception> collectedExceptions))
+
+            // A stop may still hold the lock this disposal gave up on, so the errors are left for it to throw.
+            bool hasCollectedExceptions = isLockAvailable
+                ? this.UnhandledErrors.TryTakeExceptions(TransportErrorBehavior.Collect, out IList<Exception> collectedExceptions)
+                : this.UnhandledErrors.TryGetExceptions(TransportErrorBehavior.Collect, out collectedExceptions);
+            if (hasCollectedExceptions)
             {
-                await this.LogAsync($"Discarded collected errors during disposal: {this.CreateTerminationException(collectedExceptions, TransportErrorBehavior.Collect).Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+                await this.LogAsync($"Collected errors not thrown before disposal: {this.CreateTerminationException(collectedExceptions, TransportErrorBehavior.Collect).Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
             }
         }
     }
@@ -1944,7 +1957,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
         // Cancel every pending command that nothing received can still complete. An event handler may be waiting for
         // one, and would hold up the messages queued behind its own until the wait below timed out.
-        this.PendingCommands.ClearExcept(this.session.GetUnprocessedReplyCommandIds(timeoutTask));
+        // Only the timeout ends the search for replies: a caller that cancels has still received them.
+        long searchTimestamp = this.TimeProvider.GetTimestamp();
+        this.PendingCommands.ClearExcept(this.session.GetUnprocessedReplyCommandIds(
+            () => TimeoutUtilities.GetRemainingTimeout(this.ShutdownTimeout, this.TimeProvider.GetElapsedTime(searchTimestamp)) == TimeSpan.Zero));
 
         // Mark the incoming message queue as closed for writing, indicating
         // no further messages will be written to the queue. Existing messages
@@ -3198,9 +3214,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// Gets the IDs of the commands whose replies have been received but not yet processed. The messages
         /// stay queued, in order.
         /// </summary>
-        /// <param name="abandonTask">A task whose completion ends the search early, or <see langword="null"/> to search every message.</param>
+        /// <param name="isTimeoutElapsed">Whether to end the search early, asked before each message, or <see langword="null"/> to search every message.</param>
         /// <returns>The command IDs found.</returns>
-        public HashSet<long> GetUnprocessedReplyCommandIds(Task? abandonTask = null)
+        public HashSet<long> GetUnprocessedReplyCommandIds(Func<bool>? isTimeoutElapsed = null)
         {
             HashSet<long> commandIds = [];
             if (this.PendingCommands.PendingCommandCount == 0)
@@ -3223,7 +3239,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
                 foreach (IncomingMessage message in messages)
                 {
-                    if (abandonTask is { IsCompleted: true })
+                    if (isTimeoutElapsed?.Invoke() == true)
                     {
                         break;
                     }

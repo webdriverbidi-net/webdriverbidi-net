@@ -209,7 +209,6 @@ public class SessionEndingTests
         await transport.DisposeAsync();
     }
 
-    // A custom connection whose remote end stops reading, and which does nothing of its own to end a send.
     [Fact]
     public async Task TestDisposalDuringAStopLeavesReceivedMessagesToBeProcessed()
     {
@@ -393,9 +392,137 @@ public class SessionEndingTests
         await timeProvider.AdvanceUntilCompletedAsync(disposeTask, transport.ShutdownTimeout, cancellationToken);
         await disposeTask;
         releaseLock.TrySetResult();
-        await Record.ExceptionAsync(async () => await sendTask);
+        await Record.ExceptionAsync(async () => await sendTask).AsTask().WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
         Assert.Single(warnings, warning => warning.Contains("simulated handler failure", StringComparison.Ordinal));
+
+        // Left in place only for a stop that may hold the lock.
+        Exception? laterStopException = await Record.ExceptionAsync(async () => await transport.DisconnectAsync(cancellationToken));
+        Assert.Equal(isLockHeld, laterStopException is AggregateException);
+    }
+
+    [Fact]
+    public async Task TestStopAfterDisposalDoesNotThrowTheErrorsDisposalLogged()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TestTransport transport = new(new TestWebSocketConnection(), new TestTimeProvider())
+        {
+            EventHandlerExceptionBehavior = TransportErrorBehavior.Collect,
+        };
+        await transport.ConnectAsync(Url, cancellationToken);
+        transport.CaptureEventHandlerError(new InvalidOperationException("simulated handler failure"));
+
+        await transport.DisposeAsync();
+        await transport.DisconnectAsync(cancellationToken);
+    }
+
+    [Fact]
+    public async Task TestStopOverlappedByADisposalStillThrowsCollectedErrors()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TestTimeProvider timeProvider = new();
+        StallingStopConnection connection = new();
+        TestTransport transport = new(connection, timeProvider)
+        {
+            EventHandlerExceptionBehavior = TransportErrorBehavior.Collect,
+        };
+        await transport.ConnectAsync(Url, cancellationToken);
+        InvalidOperationException collectedError = new("simulated handler failure");
+        transport.CaptureEventHandlerError(collectedError);
+        Task stopTask = transport.DisconnectAsync(cancellationToken);
+        await connection.StopEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+
+        // The disposal gives up waiting for the stop, and finishes first.
+        TimeSpan step = transport.ShutdownTimeout + connection.ShutdownTimeout;
+        Task disposeTask = transport.DisposeAsync().AsTask();
+        await timeProvider.AdvanceUntilCompletedAsync(disposeTask, step, cancellationToken);
+        await disposeTask;
+        connection.ReleaseStop.TrySetResult();
+
+        AggregateException exception = await Assert.ThrowsAsync<AggregateException>(async () => await stopTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
+        Assert.Same(collectedError, Assert.Single(exception.InnerExceptions));
+    }
+
+    [Fact]
+    public async Task TestCanceledStopLeavesAnAnsweredCommandToItsReply()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource handlerEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        StallingStopConnection connection = new();
+        await using TestTransport transport = new(connection, new TestTimeProvider())
+        {
+            LogLevel = WebDriverBiDiLogLevel.Info,
+        };
+        transport.RegisterEventMessage<TestEventArgs>("protocol.event");
+        transport.OnEventReceived.AddObserver(async _ =>
+        {
+            handlerEntered.TrySetResult();
+            await releaseHandler.Task;
+        });
+        await transport.ConnectAsync(Url, cancellationToken);
+        try
+        {
+            Command answered = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
+            Command unanswered = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
+
+            // Logged once the stop has given up its waits, and before it cancels the commands still pending.
+            bool? isUnansweredCanceledFirst = null;
+            transport.OnLogMessage.AddObserver(async e =>
+            {
+                if (e.Message == "Transport disconnected")
+                {
+                    isUnansweredCanceledFirst = unanswered.IsCanceled;
+                    releaseHandler.TrySetResult();
+                    await answered.WaitForCompletionAsync(TestTimeouts.SafetyBound, cancellationToken);
+                }
+            });
+            await connection.RaiseDataReceivedEventAsync(EventJson);
+            await handlerEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{answered.CommandId}}, "result": { "value": "answer" } }""");
+
+            using CancellationTokenSource stopCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task stopTask = transport.DisconnectAsync(stopCancellation.Token);
+            await connection.StopEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            stopCancellation.Cancel();
+            connection.ReleaseStop.TrySetResult();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await stopTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
+
+            Assert.True(isUnansweredCanceledFirst);
+            Assert.False(answered.IsCanceled);
+            Assert.True(answered.TryGetResult(out _));
+        }
+        finally
+        {
+            connection.ReleaseStop.TrySetResult();
+            releaseHandler.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task TestStopWithoutShutdownTimeoutCancelsPendingCommandsBeforeItLogs()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await using TestTransport transport = new(new TestWebSocketConnection(), new TestTimeProvider())
+        {
+            LogLevel = WebDriverBiDiLogLevel.Info,
+            ShutdownTimeout = TimeSpan.Zero,
+        };
+        await transport.ConnectAsync(Url, cancellationToken);
+        Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
+
+        // An observer may wait for a handler that is itself waiting for the command.
+        bool? isCanceledFirst = null;
+        transport.OnLogMessage.AddObserver(e =>
+        {
+            if (e.Message == "Transport disconnected")
+            {
+                isCanceledFirst = command.IsCanceled;
+            }
+        });
+        await transport.DisconnectAsync(cancellationToken);
+
+        Assert.True(isCanceledFirst);
     }
 
     private sealed class ParseObservingTransport(WebSocketConnection connection, TimeProvider timeProvider) : TestTransport(connection, timeProvider)
@@ -425,6 +552,7 @@ public class SessionEndingTests
         }
     }
 
+    // A custom connection whose remote end stops reading, and which does nothing of its own to end a send.
     private sealed class StallingSendConnection : Connection
     {
         private readonly TaskCompletionSource<bool> connectionLost = new(TaskCreationOptions.RunContinuationsAsynchronously);
