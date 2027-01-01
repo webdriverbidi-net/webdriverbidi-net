@@ -113,6 +113,26 @@ public class StatementMoveTests
     }
 
     /// <summary>
+    /// Tests that a call between counts as changing a variable that a function declared elsewhere in the method changes.
+    /// </summary>
+    /// <param name="read">The string that the moved statement reads.</param>
+    /// <param name="function">The function, which stands before the driver.</param>
+    /// <param name="between">The code between the statement and the start.</param>
+    /// <param name="expectFix">Whether a fix is expected.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("local", "Action change = () => local = \"x\";", "change();", false)]
+    [InlineData("local", "void Change() => local = \"x\";", "Change();", false)]
+    [InlineData("local", "void Change() => local = \"x\";", "this.renamed();", false)]
+    [InlineData("url", "void Change() => url = \"x\";", "Change();", false)]
+    [InlineData("string.Concat(names)", "Action change = () => names.Add(\"x\");", "change();", false)]
+    [InlineData("local", "Action change = () => url = \"x\";", "change();", true)]
+    public async Task MoveAcrossACallOfAFunctionDeclaredElsewhere_IsJudgedByWhatItChanges(string read, string function, string between, bool expectFix)
+    {
+        await VerifyAllAsync(read, between, expectFix, function: function);
+    }
+
+    /// <summary>
     /// Tests that no fix is offered where the code between yields to the caller, which may not come back.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
@@ -145,15 +165,15 @@ public class StatementMoveTests
         await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>($"foreach (int attempt in new[] {{ 1, 2 }}) {{ BiDiDriver driver = new BiDiDriver(); {CreateCommand(read)} {start} }}", expectFix, "async Task");
     }
 
-    private static async Task VerifyAllAsync(string read, string between, bool expectFix, string returnType = "Task")
+    private static async Task VerifyAllAsync(string read, string between, bool expectFix, string returnType = "Task", string function = "")
     {
         const string Start = "await driver.StartAsync(url);";
-        const string Create = "BiDiDriver driver = new BiDiDriver();";
+        string create = $"{function} BiDiDriver driver = new BiDiDriver();";
         returnType = $"async {returnType}";
-        await VerifyAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>($"{Create} {Start} {between} driver.RegisterModule(new CustomModule(driver, {read}));", expectFix, returnType);
-        await VerifyAsync<BiDiDriver002_EventRegistrationAfterStartAnalyzer, BiDiDriver002_EventRegistrationAfterStartCodeFixProvider>($"{Create} {Start} {between} driver.RegisterEvent<string>({read}, eventInfo => Task.CompletedTask);", expectFix, returnType);
-        await VerifyAsync<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer, BiDiDriver003_TypeInfoResolverRegistrationAfterStartCodeFixProvider>($"{Create} {Start} {between} driver.RegisterTypeInfoResolver(new CustomResolver({read}));", expectFix, returnType);
-        await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>($"{Create} {CreateCommand(read)} {between} {Start}", expectFix, returnType);
+        await VerifyAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer, BiDiDriver001_ModuleRegistrationAfterStartCodeFixProvider>($"{create} {Start} {between} driver.RegisterModule(new CustomModule(driver, {read}));", expectFix, returnType);
+        await VerifyAsync<BiDiDriver002_EventRegistrationAfterStartAnalyzer, BiDiDriver002_EventRegistrationAfterStartCodeFixProvider>($"{create} {Start} {between} driver.RegisterEvent<string>({read}, eventInfo => Task.CompletedTask);", expectFix, returnType);
+        await VerifyAsync<BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer, BiDiDriver003_TypeInfoResolverRegistrationAfterStartCodeFixProvider>($"{create} {Start} {between} driver.RegisterTypeInfoResolver(new CustomResolver({read}));", expectFix, returnType);
+        await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>($"{create} {CreateCommand(read)} {between} {Start}", expectFix, returnType);
     }
 
     private static string CreateCommand(string read) => $"await driver.Session.SubscribeAsync(new SubscribeCommandParameters({read}));";
