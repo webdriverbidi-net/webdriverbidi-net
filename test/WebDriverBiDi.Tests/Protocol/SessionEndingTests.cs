@@ -332,6 +332,72 @@ public class SessionEndingTests
         Assert.Equal(hasPendingCommand, command?.IsCanceled ?? false);
     }
 
+    [Fact]
+    public async Task TestErrorCollectedAfterAStopHasThrownIsThrownByTheNextStop()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await using TestTransport transport = new(new TestWebSocketConnection(), new TestTimeProvider())
+        {
+            EventHandlerExceptionBehavior = TransportErrorBehavior.Collect,
+        };
+        await transport.ConnectAsync(Url, cancellationToken);
+
+        foreach (string message in new string[] { "first", "second" })
+        {
+            transport.CaptureEventHandlerError(new InvalidOperationException(message));
+            AggregateException exception = await Assert.ThrowsAsync<AggregateException>(async () => await transport.DisconnectAsync(cancellationToken));
+            Assert.Equal(message, Assert.Single(exception.InnerExceptions).Message);
+        }
+
+        await transport.DisconnectAsync(cancellationToken);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestDisposalLogsAnErrorThatNoStopHasThrown(bool isLockHeld)
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TestTimeProvider timeProvider = new();
+        TestWebSocketConnection connection = new();
+        TaskCompletionSource releaseLock = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource lockHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestTransport transport = new(connection, timeProvider)
+        {
+            EventHandlerExceptionBehavior = TransportErrorBehavior.Collect,
+        };
+        BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
+        List<string> warnings = [];
+        driver.OnLogMessage.AddObserver(e =>
+        {
+            if (e.Level == WebDriverBiDiLogLevel.Warn)
+            {
+                warnings.Add(e.Message);
+            }
+        });
+        await driver.StartAsync(Url, cancellationToken);
+        transport.CaptureEventHandlerError(new InvalidOperationException("simulated handler failure"));
+        Task sendTask = Task.CompletedTask;
+        if (isLockHeld)
+        {
+            connection.SendWebSocketDataOverride = async _ =>
+            {
+                lockHeld.TrySetResult();
+                await releaseLock.Task;
+            };
+            sendTask = transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
+            await lockHeld.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        }
+
+        Task disposeTask = driver.DisposeAsync().AsTask();
+        await timeProvider.AdvanceUntilCompletedAsync(disposeTask, transport.ShutdownTimeout, cancellationToken);
+        await disposeTask;
+        releaseLock.TrySetResult();
+        await Record.ExceptionAsync(async () => await sendTask);
+
+        Assert.Single(warnings, warning => warning.Contains("simulated handler failure", StringComparison.Ordinal));
+    }
+
     private sealed class ParseObservingTransport(WebSocketConnection connection, TimeProvider timeProvider) : TestTransport(connection, timeProvider)
     {
         public Action? ParseObserver { get; set; }

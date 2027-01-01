@@ -199,7 +199,8 @@ This includes exceptions from handlers being run asynchronously unless you have 
 the resulting `AggregateException`, logs it at `Warn` level through `OnLogMessage`, and does not rethrow. If you rely on
 `await using` (or a bare `DisposeAsync()`) without calling `StopAsync()` first, every collected error is discarded after that single log message.
 Always call `await driver.StopAsync()` inside a `try` block and observe the `AggregateException` there, as the sample above
-does; the [BIDI043](analyzers.md#available-analyzers) analyzer reports a warning when a `Collect` behavior is configured
+does. Each error is thrown once: one that arises after `StopAsync()` has thrown, such as the later failure of a handler
+run asynchronously, is thrown by the next `StopAsync()`, or logged by `DisposeAsync()`. The [BIDI043](analyzers.md#available-analyzers) analyzer reports a warning when a `Collect` behavior is configured
 in a method that disposes the driver without stopping it first.
 
 **Errors belong to the session they arose in.** An error that arises while the transport processes a message received

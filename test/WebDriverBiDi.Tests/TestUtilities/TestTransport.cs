@@ -334,6 +334,15 @@ public class TestTransport : Transport
     /// </remarks>
     public Exception? ReaderFault { get; set; }
 
+    /// <summary>
+    /// Captures an error as the failure of an event handler.
+    /// </summary>
+    /// <param name="exception">The error to capture.</param>
+    public void CaptureEventHandlerError(Exception exception)
+    {
+        this.CaptureUnhandledError(UnhandledErrorKind.EventHandlerException, exception, "Simulated failure of an event handler");
+    }
+
     protected override void CaptureUnhandledError(UnhandledErrorKind errorType, Exception ex, string terminalReason)
     {
         if (terminalReason == "Unexpected error in message processing loop" && this.ReaderFault is Exception readerFault)
