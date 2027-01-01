@@ -1,5 +1,6 @@
 namespace WebDriverBiDi.Protocol;
 
+using System.Buffers;
 using WebDriverBiDi.TestUtilities;
 
 /// <summary>
@@ -253,6 +254,96 @@ public class SessionEndingTests
 
         await allHandled.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         Assert.Equal(0, transport.IncomingQueueDepth);
+    }
+
+    [Fact]
+    public async Task TestReceivingIsNotHeldUpByParsing()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource parseEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim releaseParse = new();
+        TestWebSocketConnection connection = new();
+        await using ParseObservingTransport transport = new(connection, new TestTimeProvider());
+        transport.ParseObserver = () =>
+        {
+            parseEntered.TrySetResult();
+            releaseParse.Wait(TestTimeouts.SafetyBound);
+        };
+        await transport.ConnectAsync(Url, cancellationToken);
+        try
+        {
+            await connection.RaiseDataReceivedEventAsync(EventJson);
+            await parseEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+
+            await Task.Run(() => connection.RaiseDataReceivedEventAsync(EventJson), cancellationToken).WaitAsync(TestTimeouts.SafetyBound / 2, cancellationToken);
+            Assert.Equal(1, transport.IncomingQueueDepth);
+        }
+        finally
+        {
+            releaseParse.Set();
+        }
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task TestStopParsesQueuedMessagesOnlyForAPendingCommandAndUntilShutdownTimeout(bool hasPendingCommand, int expectedParseCount)
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource handlerEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestTimeProvider timeProvider = new();
+        TestWebSocketConnection connection = new();
+        await using ParseObservingTransport transport = new(connection, timeProvider);
+        transport.RegisterEventMessage<TestEventArgs>("protocol.event");
+        transport.OnEventReceived.AddObserver(async _ =>
+        {
+            handlerEntered.TrySetResult();
+            await releaseHandler.Task;
+        });
+        await transport.ConnectAsync(Url, cancellationToken);
+        Command? command = hasPendingCommand ? await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken) : null;
+        for (int i = 0; i < 4; i++)
+        {
+            await connection.RaiseDataReceivedEventAsync(EventJson);
+        }
+
+        await handlerEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        int parseCount = 0;
+        transport.ParseObserver = () =>
+        {
+            // Parsing the first of the three queued messages takes all the time there is.
+            parseCount++;
+            timeProvider.Advance(transport.ShutdownTimeout);
+        };
+        Task stopTask = transport.DisconnectAsync(cancellationToken);
+        if (!hasPendingCommand)
+        {
+            // Otherwise only the parsing takes time, so that the stop cannot run out of it before then.
+            await timeProvider.AdvanceUntilCompletedAsync(stopTask, transport.ShutdownTimeout, cancellationToken);
+        }
+
+        await stopTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        int parseCountDuringStop = parseCount;
+        transport.ParseObserver = null;
+        releaseHandler.TrySetResult();
+
+        Assert.Equal(expectedParseCount, parseCountDuringStop);
+        Assert.Equal(hasPendingCommand, command?.IsCanceled ?? false);
+    }
+
+    private sealed class ParseObservingTransport(WebSocketConnection connection, TimeProvider timeProvider) : TestTransport(connection, timeProvider)
+    {
+        public Action? ParseObserver { get; set; }
+
+        protected override IncomingMessage CreateIncomingMessage(IMemoryOwner<byte> owner, int length)
+        {
+            return new IncomingMessage(owner, length, document =>
+            {
+                this.ParseObserver?.Invoke();
+                return document;
+            });
+        }
     }
 
     private sealed class StallingStopConnection : TestWebSocketConnection
