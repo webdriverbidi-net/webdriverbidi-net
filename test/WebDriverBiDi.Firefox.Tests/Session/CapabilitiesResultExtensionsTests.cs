@@ -1,5 +1,6 @@
 namespace WebDriverBiDi.Firefox.Session;
 
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using WebDriverBiDi.Session;
@@ -53,7 +54,7 @@ public class CapabilitiesResultExtensionsTests
     [InlineData(-922337203685477)]
     public void TestShutdownTimeoutCanBeLargestRepresentableTime(long milliseconds)
     {
-        CapabilitiesResult? target = JsonSerializer.Deserialize<CapabilitiesResult>(CreateJson($""","moz:shutdownTimeout":{milliseconds} """), new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
+        CapabilitiesResult? target = JsonSerializer.Deserialize<CapabilitiesResult>(CreateJson($""","moz:shutdownTimeout":{milliseconds.ToString(CultureInfo.InvariantCulture)} """), new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
         Assert.NotNull(target);
         Assert.Equal(new TimeSpan(milliseconds * TimeSpan.TicksPerMillisecond), target.ShutdownTimeout);
     }
@@ -65,7 +66,7 @@ public class CapabilitiesResultExtensionsTests
     [InlineData(long.MinValue)]
     public void TestShutdownTimeoutIsNullWhenTooLargeForTimeSpan(long milliseconds)
     {
-        CapabilitiesResult? target = JsonSerializer.Deserialize<CapabilitiesResult>(CreateJson($""","moz:shutdownTimeout":{milliseconds} """), new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
+        CapabilitiesResult? target = JsonSerializer.Deserialize<CapabilitiesResult>(CreateJson($""","moz:shutdownTimeout":{milliseconds.ToString(CultureInfo.InvariantCulture)} """), new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
         Assert.NotNull(target);
         Assert.Null(target.ShutdownTimeout);
     }
