@@ -213,14 +213,115 @@ public class SessionReplacementTests
         };
     }
 
-    private static async Task AssertSessionIsUntouchedAsync(TestTransport transport, TestWebSocketConnection connection, CancellationToken cancellationToken)
+    private static async Task AssertSessionIsUntouchedAsync(TestTransport transport, TestWebSocketConnection connection, CancellationToken cancellationToken, int earlierStopCount = 1)
     {
         Assert.Equal(TransportState.Connected, transport.State);
         Assert.Equal(1, transport.PendingCommandCount);
-        Assert.Equal(1, connection.StopCallCount);
+        Assert.Equal(earlierStopCount, connection.StopCallCount);
         Assert.Equal("ws://second", connection.ConnectionString);
         await transport.SendCommandAsync(new TestCommandParameters("module.afterWait"), cancellationToken);
         Assert.Equal(2, transport.PendingCommandCount);
+    }
+
+    [Fact]
+    public async Task TestConnectWaitsForADisconnectStillInterruptingASendOfTheLastSession()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource sendEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseSend = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new()
+        {
+            SendWebSocketDataOverride = async _ =>
+            {
+                sendEntered.TrySetResult();
+                await releaseSend.Task;
+            },
+        };
+        await using TestTransport transport = new(connection);
+        Task connectIsWaiting = ObserveConnectWaiting(transport);
+        LogGate closingGate = new(connection, "Closing");
+        await transport.ConnectAsync("ws://first", testCancellationToken);
+        Task sendTask = transport.SendCommandAsync(new TestCommandParameters("module.command"), testCancellationToken);
+        await sendEntered.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+
+        // The first disconnect is held up as it stops the connection; the second ends the session meanwhile.
+        Task heldDisconnectTask = transport.DisconnectAsync(testCancellationToken);
+        await closingGate.Entered.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        connection.SendWebSocketDataOverride = null;
+        releaseSend.TrySetResult();
+        await sendTask;
+        await transport.DisconnectAsync(testCancellationToken);
+        Task connectTask = transport.ConnectAsync("ws://second", testCancellationToken);
+        Task firstCompleted = await Task.WhenAny(connectIsWaiting, connectTask).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        closingGate.Release();
+        await connectTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        await heldDisconnectTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        await transport.SendCommandAsync(new TestCommandParameters("module.newSession"), testCancellationToken);
+
+        // Both disconnects stopped the first session's connection.
+        Assert.Same(connectIsWaiting, firstCompleted);
+        await AssertSessionIsUntouchedAsync(transport, connection, testCancellationToken, earlierStopCount: 2);
+    }
+
+    [Fact]
+    public async Task TestTerminatingSendDoesNotEndASessionThatBeginsBeforeItsDisconnect()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        TestWebSocketConnection connection = new();
+        await using HeldTerminationTransport transport = new(connection)
+        {
+            EventHandlerExceptionBehavior = TransportErrorBehavior.Terminate,
+        };
+        Task connectIsWaiting = ObserveConnectWaiting(transport);
+        await transport.ConnectAsync("ws://first", testCancellationToken);
+        transport.CaptureEventHandlerError(new InvalidOperationException("Simulated handler failure"));
+        Task sendTask = Task.Run(() => transport.SendCommandAsync(new TestCommandParameters("module.command"), testCancellationToken), testCancellationToken);
+        await transport.TerminationEntered.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+
+        await transport.DisconnectAsync(testCancellationToken);
+        Task connectTask = transport.ConnectAsync("ws://second", testCancellationToken);
+        await Task.WhenAny(connectIsWaiting, connectTask).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        transport.ReleaseTermination.Set();
+        await Assert.ThrowsAsync<WebDriverBiDiException>(async () => await sendTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken));
+        await connectTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        await transport.SendCommandAsync(new TestCommandParameters("module.newSession"), testCancellationToken);
+
+        await AssertSessionIsUntouchedAsync(transport, connection, testCancellationToken);
+    }
+
+    private static Task ObserveConnectWaiting(TestTransport transport)
+    {
+        TaskCompletionSource connectIsWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.LogLevel = WebDriverBiDiLogLevel.Debug;
+        transport.OnLogMessage.AddObserver(e =>
+        {
+            if (e.Message.StartsWith("Waiting for an earlier disconnect", StringComparison.Ordinal))
+            {
+                connectIsWaiting.TrySetResult();
+            }
+        });
+        return connectIsWaiting.Task;
+    }
+
+    /// <summary>
+    /// Holds up, on the calling thread, the disconnect with which a send ends a terminated session.
+    /// </summary>
+    private sealed class HeldTerminationTransport(WebSocketConnection connection) : TestTransport(connection)
+    {
+        public TaskCompletionSource TerminationEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public ManualResetEventSlim ReleaseTermination { get; } = new();
+
+        protected override Task DisconnectAsync(bool throwCollectedExceptions, CancellationToken cancellationToken = default)
+        {
+            if (!throwCollectedExceptions && !this.ReleaseTermination.IsSet)
+            {
+                this.TerminationEntered.TrySetResult();
+                this.ReleaseTermination.Wait(TestTimeouts.SafetyBound, CancellationToken.None);
+            }
+
+            return base.DisconnectAsync(throwCollectedExceptions, cancellationToken);
+        }
     }
 
     /// <summary>
