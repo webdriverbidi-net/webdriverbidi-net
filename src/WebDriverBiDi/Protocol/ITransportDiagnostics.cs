@@ -41,18 +41,9 @@ public interface ITransportDiagnostics
     /// processed by the reader task.
     /// </summary>
     /// <remarks>
-    /// <para>
     /// A persistently growing value indicates that event handlers are not keeping up with the incoming
     /// message rate, and should prompt investigation of handler duration or the use of
     /// <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/>.
-    /// </para>
-    /// <para>
-    /// The value reflects the queue for the <em>current</em> connection. Each connect installs a fresh
-    /// queue whose depth begins at zero, and every message is counted against the queue it was written to
-    /// for as long as that queue is being drained. A reconnect that gives up waiting for the previous
-    /// connection's reader therefore reports only the current connection's backlog, even while the
-    /// previous reader is still draining what remains of its own queue.
-    /// </para>
     /// </remarks>
     int IncomingQueueDepth { get; }
 

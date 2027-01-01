@@ -12,9 +12,9 @@ namespace WebDriverBiDi.Protocol;
 public enum TransportState
 {
     /// <summary>
-    /// The transport is not connected to a remote end. This is the initial state, the state after a
-    /// completed disconnect or the loss of an established connection, and the state a failed connection
-    /// attempt rolls back to.
+    /// The transport is not connected to a remote end. This is the initial state, and the state a failed connection
+    /// attempt rolls back to. It is also the final state, after a disconnect or the loss of an established
+    /// connection, from which the transport cannot be connected again.
     /// </summary>
     Disconnected,
 

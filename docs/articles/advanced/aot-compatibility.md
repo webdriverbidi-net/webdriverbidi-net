@@ -83,9 +83,9 @@ Several modules of one package can share a context, because registering the same
 
 If types are not being serialized correctly:
 
-- Ensure `RegisterTypeInfoResolver` is called **before** `StartAsync`. Registering after the transport
-  has connected throws `InvalidOperationException` with the message "Cannot register a type info resolver
-  after the transport is connected". The transport rebuilds its serializer options around each new resolver,
+- Ensure `RegisterTypeInfoResolver` is called **before** `StartAsync`. Registering once the
+  transport has started connecting throws `InvalidOperationException` with the message "Cannot register a type
+  info resolver after the transport has started connecting". The transport rebuilds its serializer options around each new resolver,
   so this is a lifecycle restriction rather than a frozen-options one.
 - Verify that every custom `CommandParameters`, `CommandResult` and event args type is listed in your context; the library's envelope types (`CommandResponseMessage<T>`, `EventMessage<T>`) must **not** be.
 

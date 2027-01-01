@@ -80,7 +80,7 @@ public class TestPipeConnection : PipeConnection
     /// <summary>
     /// Gets the token of the current session, so that a test can wait for the connection to be
     /// canceled rather than guessing when a stop or a disposal has reached that point. Snapshot it
-    /// after <c>StartAsync</c>, which replaces the source for the new session.
+    /// after <c>StartAsync</c>, which replaces the source.
     /// </summary>
     public CancellationToken SessionToken => this.ConnectionCancellationToken;
 

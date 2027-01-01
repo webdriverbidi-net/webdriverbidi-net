@@ -161,28 +161,40 @@ public static class ConnectionManagementSamples
     }
 
     /// <summary>
-    /// Reconnecting after StopAsync: the same driver instance can be started again.
+    /// Connecting again after StopAsync: each session needs a new driver.
     /// </summary>
-    public static async Task ReconnectAfterStop(string webSocketUrl, string newWebSocketUrl)
+    public static async Task ConnectAgainWithNewDriver(string webSocketUrl, string newWebSocketUrl)
     {
-        #region ReconnectAfterStop
-        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+        #region ConnectAgainWithNewDriver
+        // Sets up and starts a driver. Everything a session needs is here, so every driver gets it.
+        static async Task<BiDiDriver> StartDriverAsync(string url)
+        {
+            BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
+            try
+            {
+                driver.Log.OnEntryAdded.AddObserver((e) => Console.WriteLine(e.Text));
+                await driver.StartAsync(url);
+                await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));
+                return driver;
+            }
+            catch
+            {
+                await driver.DisposeAsync();
+                throw;
+            }
+        }
 
-        // Observers survive a restart, so add them once.
-        driver.Log.OnEntryAdded.AddObserver((e) => Console.WriteLine(e.Text));
+        await using (BiDiDriver firstDriver = await StartDriverAsync(webSocketUrl))
+        {
+            // ... use the first session ...
+            await firstDriver.StopAsync();
+        }
 
-        await driver.StartAsync(webSocketUrl);
-        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));
-        // ... use the session ...
-        await driver.StopAsync();
-
-        // IsStarted is now false. Modules, custom events and type-info resolvers
-        // may be registered again at this point, exactly as before the first start.
-        await driver.StartAsync(newWebSocketUrl);
-
-        // Subscriptions belong to the browser session, not to the driver:
-        // subscribe again after every reconnect.
-        await driver.Session.SubscribeAsync(new SubscribeCommandParameters(driver.Log.OnEntryAdded.EventName));
+        await using (BiDiDriver secondDriver = await StartDriverAsync(newWebSocketUrl))
+        {
+            // ... use the second session ...
+            await secondDriver.StopAsync();
+        }
         #endregion
     }
 
@@ -192,33 +204,43 @@ public static class ConnectionManagementSamples
     public static async Task RecoverFromRemoteDisconnect(string webSocketUrl)
     {
         #region RecoverFromRemoteDisconnect
-        WebSocketConnection connection = new WebSocketConnection();
-        Transport transport = new Transport(connection);
-        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30), transport);
-
-        // Raised when the browser closes the connection or a read fails, once the
-        // transport is marked disconnected and earlier events have been delivered.
-        driver.OnConnectionLost.AddObserver((ConnectionLostEventArgs e) =>
+        static BiDiDriver CreateDriver()
         {
-            Console.WriteLine($"Connection lost: {e.Exception.Message}");
-        });
+            BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
 
-        await driver.StartAsync(webSocketUrl);
+            // Raised when the browser closes the connection or a read fails, once the
+            // transport is marked disconnected and earlier events have been delivered.
+            driver.OnConnectionLost.AddObserver((ConnectionLostEventArgs e) =>
+            {
+                Console.WriteLine($"Connection lost: {e.Exception.Message}");
+            });
+            return driver;
+        }
 
+        BiDiDriver driver = CreateDriver();
         try
         {
-            await driver.Session.StatusAsync(new StatusCommandParameters());
-        }
-        catch (WebDriverBiDiConnectionException) when (!driver.IsStarted)
-        {
-            // In-flight commands fail with WebDriverBiDiConnectionException and
-            // IsStarted becomes false. StopAsync is safe to call here; it returns
-            // promptly and also surfaces any errors accumulated under Collect mode.
-            await driver.StopAsync();
-
-            // Then start again. StartAsync waits (up to Transport.ShutdownTimeout) for
-            // the previous connection's message processing to finish before connecting.
             await driver.StartAsync(webSocketUrl);
+            try
+            {
+                await driver.Session.StatusAsync(new StatusCommandParameters());
+            }
+            catch (WebDriverBiDiConnectionException) when (!driver.IsStarted)
+            {
+                // In-flight commands fail with WebDriverBiDiConnectionException and
+                // IsStarted becomes false. StopAsync is safe to call here; it also
+                // throws any errors accumulated under Collect mode.
+                await driver.StopAsync();
+                await driver.DisposeAsync();
+
+                // The old driver cannot be started again, so continue with a new one.
+                driver = CreateDriver();
+                await driver.StartAsync(webSocketUrl);
+            }
+        }
+        finally
+        {
+            await driver.DisposeAsync();
         }
         #endregion
     }
@@ -297,7 +319,7 @@ public static class ConnectionManagementSamples
         // Check before critical operations
         if (!connectionHealthy || !connection.IsActive)
         {
-            // Handle error or reconnect
+            // Handle the error, or connect again with a new driver
         }
         #endregion
     }
@@ -539,7 +561,7 @@ public static class ConnectionManagementSamples
         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
 
         // Before StartAsync the transport is Disconnected; module and event
-        // registration is legal only in this state.
+        // registration is legal only before the driver is started.
         Console.WriteLine($"Before start: {driver.TransportDiagnostics.State}");
 
         await driver.StartAsync(url);
@@ -554,8 +576,8 @@ public static class ConnectionManagementSamples
             await driver.StopAsync();
         }
 
-        // A completed stop returns the transport to Disconnected, making
-        // registration legal again.
+        // A completed stop returns the transport to Disconnected. The driver
+        // cannot be started again, so registration stays illegal.
         Console.WriteLine($"After stop: {driver.TransportDiagnostics.State}");
         #endregion
     }
@@ -620,8 +642,8 @@ public class CustomConnection : Connection
 {
     private volatile bool isOpen;
 
-    // Report the real state of your transport. This must be false before the first start and after a
-    // stop: StartAsync refuses to start a connection that is already open.
+    // Report the real state of your transport. This must be false before the connection is started and
+    // after it is stopped.
     protected override bool IsConnectionOpen => isOpen;
 
     public override ConnectionKind ConnectionKind => ConnectionKind.WebSocket;
@@ -636,8 +658,8 @@ public class CustomConnection : Connection
         // Because parsing a value is usually what proves it is valid, keep whatever the connect will
         // need instead of parsing again in StartConnectionAsync: that method is never reached without
         // this one having run first for the same attempt. The reverse does not hold -- a start can be
-        // refused between the two, for instance because a previous session's receive loop is still
-        // running -- so what is kept here is good for the next connect, not a promise of one.
+        // canceled between the two -- so what is kept here is good for the next connect, not a promise
+        // of one.
         if (string.IsNullOrWhiteSpace(connectionString))
         {
             throw new ArgumentException("A connection string is required", nameof(connectionString));
@@ -647,8 +669,8 @@ public class CustomConnection : Connection
     protected override async Task StartConnectionAsync(CancellationToken cancellationToken)
     {
         // Your startup logic. Connection.StartAsync provides the surrounding startup sequence, which is
-        // the same for every connection: it rejects a disposed, already-active, or still-unwinding
-        // connection, readies the connection's cancellation token for the new session, records the
+        // the same for every connection: it rejects a connection that is disposed or has already
+        // been open, readies the connection's cancellation token for this attempt, records the
         // connection string (readable here as ConnectionString), and starts the receive loop once this
         // method returns. Return only once the connection is established, and throw if it cannot be.
         await LogAsync($"Custom connection starting: {ConnectionString}");
@@ -690,8 +712,8 @@ public class CustomConnection : Connection
 
             // When your transport reports that the remote end has closed the connection, end the loop by
             // saying so. Reporting the end makes IsActive false before any observer is notified, so a
-            // Transport tearing its session down already sees a connection it must start again rather than
-            // adopt, even while your channel may still be open.
+            // Transport tearing its session down already sees that the connection is over, even while your
+            // channel may still be open.
             await NotifyRemoteDisconnectedObserversAsync();
         }
         catch (IOException ex)

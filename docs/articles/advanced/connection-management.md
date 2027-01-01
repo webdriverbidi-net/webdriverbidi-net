@@ -92,7 +92,7 @@ Connections have three timeout properties (default: 10 seconds each):
 
 **StartupTimeout**: Connection establishment timeout. WebSocket connections retry every 500ms until the timeout elapses, and each individual connect attempt is bounded by the time remaining in the budget, so a host that never completes the handshake cannot hold `StartAsync` open past the timeout. When the budget is exhausted, `StartAsync` throws `WebDriverBiDiTimeoutException`, whose `InnerException` is the `WebSocketException` the last failed attempt raised, if any attempt failed.
 
-**ShutdownTimeout**: Bounds shutting the connection down. It bounds the transport's own close (e.g., the WebSocket close handshake), and it separately bounds the wait for the connection's receive loop to finish. That wait happens at both ends of a session: `StopAsync` waits for the loop it is ending, and `StartAsync` waits for a loop a previous `StopAsync` had to abandon, since a second loop must not run alongside it. A receive-loop wait that is not satisfied does not throw — it raises a `Warn` message on `OnLogMessage` and proceeds, leaving the loop running in the background; `StartAsync` then refuses to begin a new session while it is, throwing `WebDriverBiDiConnectionException`. Note that this is distinct from `Transport.ShutdownTimeout`, described below.
+**ShutdownTimeout**: Bounds shutting the connection down. It bounds the transport's own close (e.g., the WebSocket close handshake), and it separately bounds the wait for the connection's receive loop to finish. A receive-loop wait that is not satisfied does not throw — it raises a `Warn` message on `OnLogMessage` and proceeds, leaving the loop running in the background. Note that this is distinct from `Transport.ShutdownTimeout`, described below.
 
 **DataTimeout**: How long a send waits for exclusive access to the connection while another send is in progress. It does not bound the send or the receive itself, so it is not a guard against a hung connection; a send that waits longer than this fails to acquire access and throws a `WebDriverBiDiTimeoutException` instead of queueing behind the send ahead of it. A zero value keeps its non-blocking meaning: access is taken only if it is free right now.
 
@@ -117,7 +117,7 @@ Most users never need to tune this. Consider adjusting it only in specialized sc
 
 [!code-csharp[Transport Shutdown Timeout](../../code/advanced/ConnectionManagementSamples.cs#TransportShutdownTimeout)]
 
-`Transport.ShutdownTimeout` governs the transport's own waits: the message-processing drain during `DisconnectAsync`, including one called after the connection has been lost, the wait for the previous connection's processing to finish when `StartAsync` reconnects, the wait at that point for an earlier disconnect that is still stopping the previous connection, and, during disposal, the wait for any connection operation in progress to finish before resources are released: a connect attempt, a disconnect, or the teardown after a connection loss. That last wait goes through the connection lock, so `ConnectionLockTimeout`, described below, bounds it as well; whichever elapses first ends it. Disposal then tears the session down without that operation, ending every pending command, even if the operation never finishes. A connect attempt still in progress when disposal begins fails with `ObjectDisposedException` rather than connecting the transport being disposed. It does not affect the underlying connection's close handshake, which is governed by `Connection.ShutdownTimeout`. Both timeouts may apply during `driver.StopAsync()`, at different stages of teardown.
+`Transport.ShutdownTimeout` governs the transport's own waits: the message-processing drain during `DisconnectAsync`, including one called after the connection has been lost and, during disposal, the wait for any connection operation in progress to finish before resources are released: a connect attempt, a disconnect, or the teardown after a connection loss. That last wait goes through the connection lock, so `ConnectionLockTimeout`, described below, bounds it as well; whichever elapses first ends it. Disposal then tears the session down without that operation, ending every pending command, even if the operation never finishes. A connect attempt still in progress when disposal begins fails with `ObjectDisposedException` rather than connecting the transport being disposed. It does not affect the underlying connection's close handshake, which is governed by `Connection.ShutdownTimeout`. Both timeouts may apply during `driver.StopAsync()`, at different stages of teardown.
 
 An event handler that is still running while `StopAsync()` drains the queue may itself try to send a command. Such a command fails immediately with `WebDriverBiDiConnectionException` ("Transport must be connected to a remote end to execute commands") rather than waiting out the shutdown timeout, so a handler cannot deadlock shutdown by sending; it simply observes the exception. A command that such a handler was already waiting for is canceled as the stop begins, unless its reply has been received.
 
@@ -127,9 +127,9 @@ An event handler must not wait for the stop itself. `StopAsync()` and `DisposeAs
 
 `ConnectionLockTimeout`, reached through `BiDiDriver.TransportConfiguration` (default: 60 seconds), bounds how long an operation waits for exclusive access to the connection while another operation holds it. `ConnectAsync`, `DisconnectAsync` and `SendCommandAsync` each take that access for the duration of their work, so one of them waits while another is in progress. Ordinary concurrent use never notices the bound: commands issued from several threads at once contend only for as long as a send takes.
 
-The bound exists for one situation, which is otherwise unrecoverable. The transport dispatches observers while it holds the access, so an observer that calls back into the driver asks for access its own caller holds, and the two would wait on each other indefinitely. This is not confined to `Trace`: the connection raises its `SEND >>>` traffic message from inside the send, but the connection and the transport also log around connect and disconnect at the default `Info` level, so an observer that reconnects when it sees "Transport disconnected" reaches the same point.
+The bound exists for one situation, which is otherwise unrecoverable. The transport dispatches observers while it holds the access, so an observer that calls back into the driver asks for access its own caller holds, and the two would wait on each other indefinitely. This is not confined to `Trace`: the connection raises its `SEND >>>` traffic message from inside the send, but the connection and the transport also log around connect and disconnect at the default `Info` level, so an observer that calls `StopAsync` when it sees "Transport connecting" reaches the same point.
 
-With the bound in place, the re-entrant operation fails with `WebDriverBiDiTimeoutException` naming the cause, and the operation it interrupted goes on to complete. A re-entrant command fails at its command timeout instead if that is no longer than this bound. A re-entrant `StopAsync` issued from inside a send is the exception to the second half: it has already stopped the connection to interrupt that send, so the send fails, and `StopAsync` must be called again to finish the teardown. This is a diagnosable failure rather than a hang, not a licence to re-enter: register any observer that drives the driver with `ObservableEventHandlerOptions.RunHandlerAsynchronously`, so that it no longer runs inside the operation that dispatched it.
+With the bound in place, the re-entrant operation fails with `WebDriverBiDiTimeoutException` naming the cause, and the operation it interrupted goes on to complete, unless the re-entrant call was a `StopAsync` that canceled a connect attempt. A re-entrant command fails at its command timeout instead if that is no longer than this bound. A re-entrant `StopAsync` issued from inside a send is the exception to the second half: it has already stopped the connection to interrupt that send, so the send fails, and `StopAsync` must be called again to finish the teardown. This is a diagnosable failure rather than a hang, not a licence to re-enter: register any observer that drives the driver with `ObservableEventHandlerOptions.RunHandlerAsynchronously`, so that it no longer runs inside the operation that dispatched it.
 
 [!code-csharp[Transport Connection Lock Timeout](../../code/advanced/ConnectionManagementSamples.cs#TransportConnectionLockTimeout)]
 
@@ -137,11 +137,11 @@ The failure surfaces the same way whichever event the observer was added to — 
 
 The default is deliberately longer than the longest legitimate hold, so that lowering it is a deliberate choice. A disconnect that exhausts every wait it is allowed holds the access for the connection's close handshake and its receive-loop wait (each bounded by `Connection.ShutdownTimeout`) and then for the message-queue drain (bounded by `Transport.ShutdownTimeout`), roughly 30 seconds at the default settings. Reduce it when you would rather find a re-entrant observer quickly than wait a minute for it; set it to `Timeout.InfiniteTimeSpan` to restore an unbounded wait, and `TimeSpan.Zero` to never wait at all.
 
-Handling a lost connection waits for the access as well, and it is the one waiter with no caller to report a failure to, because it runs on the connection's receive loop. A send in progress does not hold it up, because losing the connection interrupts the send. If that wait is abandoned all the same — for example, because a custom `Connection` ignores the token it is given to send with, or a log observer is holding up the send, for longer than the bound — the loss is not applied to the session: the transport stays connected, its in-flight commands end at their own command timeouts rather than failing at once, and a `Warn` message naming the cause is raised on `OnLogMessage`. Call `StopAsync()` to tear the session down. Applying the loss without the access is the alternative, and a worse one: each step of that teardown is thread-safe on its own, but performing them outside the access could interleave with a reconnect and close the pending-command collection of a session the loss has nothing to do with.
+Handling a lost connection waits for the access as well, and it is the one waiter with no caller to report a failure to, because it runs on the connection's receive loop. A send in progress does not hold it up, because losing the connection interrupts the send. If that wait is abandoned all the same — for example, because a custom `Connection` ignores the token it is given to send with, or a log observer is holding up the send, for longer than the bound — the loss is not applied to the session: the transport stays connected, its in-flight commands end at their own command timeouts rather than failing at once, and a `Warn` message naming the cause is raised on `OnLogMessage`. Call `StopAsync()` to tear the session down. Applying the loss without the access is the alternative, and a worse one: each step of that teardown is thread-safe on its own, but performing them outside the access could interleave with the operation that holds it.
 
 ### Canceled Command Tracking
 
-`MaxTrackedCanceledCommands`, reached through `BiDiDriver.TransportConfiguration` (default: 1,024), sets how many of the most recent command cancellations the transport remembers. A command that times out or is canceled may still be answered by the browser; a response for a remembered command is discarded quietly, while a response for one that has been forgotten, because that many further commands were canceled after it, is treated as an unknown message or an unexpected error (see [Error Handling](error-handling.md#transport-error-behavior-configuration)). Raise it if a session cancels many commands whose responses may arrive long afterwards, particularly under `TransportErrorBehavior.Terminate`; `0` disables the tracking. Canceled commands are remembered per session, so a change takes effect when the transport next connects.
+`MaxTrackedCanceledCommands`, reached through `BiDiDriver.TransportConfiguration` (default: 1,024), sets how many of the most recent command cancellations the transport remembers. A command that times out or is canceled may still be answered by the browser; a response for a remembered command is discarded quietly, while a response for one that has been forgotten, because that many further commands were canceled after it, is treated as an unknown message or an unexpected error (see [Error Handling](error-handling.md#transport-error-behavior-configuration)). Raise it if a session cancels many commands whose responses may arrive long afterwards, particularly under `TransportErrorBehavior.Terminate`; `0` disables the tracking. Set it before `StartAsync`; a change made later has no effect on the session in progress.
 
 ### Buffer Size
 
@@ -229,7 +229,7 @@ In addition to the `Connection`-level observable events above, the transport exp
 
 ### State
 
-`TransportDiagnostics.State` reports where the transport is in its connection lifecycle as a `TransportState` value: `Disconnected` (the initial state, the state after a completed disconnect or the loss of an established connection, and the state a failed connection attempt rolls back to), `Connecting` (a connection attempt is in flight but not yet complete), or `Connected` (the transport can exchange messages with the remote end). `BiDiDriver.IsStarted` derives from it (it is `true` exactly when the state is `Connected`), and so does registration legality: `RegisterModule` and `RegisterEvent` are rejected once the transport has left `Disconnected`, and become legal again when a stop or a connection loss returns it there.
+`TransportDiagnostics.State` reports where the transport is in its connection lifecycle as a `TransportState` value: `Disconnected` (the initial state, the state after a completed disconnect or the loss of an established connection, and the state a failed connection attempt rolls back to), `Connecting` (a connection attempt is in flight but not yet complete), or `Connected` (the transport can exchange messages with the remote end). `BiDiDriver.IsStarted` derives from it (it is `true` exactly when the state is `Connected`), and so does registration legality: `RegisterModule` and `RegisterEvent` are rejected once the transport has left `Disconnected`, and stay rejected after the session has ended, although the state is then `Disconnected` again. They are legal again only after a connection attempt that failed before the connection opened.
 
 [!code-csharp[Transport State Diagnostic](../../code/advanced/ConnectionManagementSamples.cs#TransportStateDiagnostic)]
 
@@ -237,9 +237,9 @@ In addition to the `Connection`-level observable events above, the transport exp
 
 `TransportDiagnostics.IncomingQueueDepth` reports the number of raw messages received from the connection that are waiting to be processed by the transport's reader task. A persistently growing value indicates that event handlers are not keeping up with the incoming message rate; consider using `ObservableEventHandlerOptions.RunHandlerAsynchronously` for I/O-heavy handlers so that they do not block the reader.
 
-Each call to `ConnectAsync` installs a fresh queue whose depth begins at zero, and every message is counted against the queue it was written to. The value therefore reports only the current connection's backlog, even when a reconnect gave up waiting for the previous connection's reader and that reader is still draining what remains of its own queue. Reading it before `ConnectAsync` has ever been called, or after `DisconnectAsync`, returns the depth of the remaining (possibly drained) queue rather than throwing.
+Reading it before `ConnectAsync` has ever been called, or after `DisconnectAsync`, returns the depth of the remaining (possibly drained) queue rather than throwing.
 
-A transport begins observing its connection as soon as it is constructed, so a connection that is already open when the transport adopts it can deliver messages before the first `ConnectAsync`. Those messages belong to no session the transport established, so replaying them into the new session would deliver events and responses the new session never asked for. `ConnectAsync` therefore discards them, and logs a warning naming how many were discarded rather than dropping them silently; disposing a transport that never connected discards them the same way. A depth reported before the first `ConnectAsync` is the count of such messages, and it returns to zero once they are discarded. Messages already held by a running reader are never discarded this way, so a reconnect leaves a still-draining previous reader to finish its own queue.
+A transport begins observing its connection as soon as it is constructed, so a connection that is already open when the transport adopts it can deliver messages before the first `ConnectAsync`. Those messages belong to no session the transport established, so replaying them into the session would deliver events and responses it never asked for. `ConnectAsync` therefore discards them, and logs a warning naming how many were discarded rather than dropping them silently; disposing a transport that never connected discards them the same way. A depth reported before the first `ConnectAsync` is the count of such messages, and it returns to zero once they are discarded.
 
 [!code-csharp[Transport IncomingQueueDepth Diagnostic](../../code/advanced/ConnectionManagementSamples.cs#TransportIncomingQueueDepthDiagnostic)]
 
@@ -289,8 +289,7 @@ Hand the derived connection to a `Transport`, and the transport to the driver:
 
 [!code-csharp[Using a Configured WebSocket Connection](../../code/advanced/ConnectionManagementSamples.cs#UsingConfiguredWebSocketConnection)]
 
-The connection calls `CreateClientWebSocket` immediately before every session connects, including the
-first, and again after each attempt that the remote end refuses or that runs out of `StartupTimeout` (see
+The connection calls `CreateClientWebSocket` immediately before it connects, and again after each attempt that the remote end refuses or that runs out of `StartupTimeout` (see
 [Automatic Retry](#automatic-retry)), because a socket whose connect did not succeed cannot be used again.
 Two rules follow from that:
 
@@ -299,7 +298,7 @@ Two rules follow from that:
   kept and returned a second time would already be disposed.
 - **Rely on your own state.** The method is never called while the connection is being constructed, so
   fields your constructor assigns and properties set in an object initializer are available to it. A value
-  changed between sessions is picked up by the next session.
+  changed between attempts is picked up by the next attempt.
 
 `Options.RemoteCertificateValidationCallback` replaces the operating system's certificate checks for the
 connection. Validate what you expect, as the sample does by pinning one certificate's thumbprint, rather
@@ -349,10 +348,8 @@ operation. A send is never interrupted by canceling a command once it has begun 
 in the pipe.
 
 Stopping the connection does interrupt a send that is blocked, for example because the browser has stopped
-reading. Part of a message may then be left in the pipe, and the browser would read the next message as the rest
-of it. Stopping it while a message is arriving has the same effect the other way round: a new receive loop would
-take the rest of the old message for the start of a new one. Do not start a pipe connection again after stopping
-it during a send or a receive: launch a new browser with a new `PipeConnection`.
+reading. Part of a message may then be left in the pipe. This does no harm, because a pipe connection cannot be started
+again: to connect again, launch a new browser with a new `PipeConnection`.
 
 ### Limitations
 
@@ -366,19 +363,25 @@ holds it open, though it may then take a few seconds.
 
 ## Reconnection and Recovery
 
-### Reconnecting After StopAsync
+### One Session for Each Driver
 
-A `BiDiDriver` is reusable: after `StopAsync()` completes, `IsStarted` is `false` and `StartAsync()` may be called again, with the same or a different connection string. `WebSocketConnection` supports this for any URL. A `PipeConnection` can also be restarted, but only against the browser process it was created for (its pipes are inherited by that process) and only until the connection is disposed; connecting to a different browser process requires a new `PipeConnection` and `Transport`. Between the stop and the restart the driver is in the same state as before its first start, so modules, custom events and type-info resolvers may be registered again. Observers added to `ObservableEvent<T>` properties are kept across the restart, but event subscriptions live in the browser session and must be re-established with `Session.SubscribeAsync` after reconnecting.
+A `BiDiDriver` serves one session, and so do its `Transport` and `Connection`. Once the session has ended, because you stopped the driver or because the connection was lost, `StartAsync` throws `WebDriverBiDiConnectionException`. This is the same for every kind of connection. To connect again, create a new driver:
 
-[!code-csharp[Reconnect After Stop](../../code/advanced/ConnectionManagementSamples.cs#ReconnectAfterStop)]
+[!code-csharp[Connect Again With a New Driver](../../code/advanced/ConnectionManagementSamples.cs#ConnectAgainWithNewDriver)]
+
+Observers, data collectors, modules, custom events, type-info resolvers, settings and event subscriptions all belong to the old driver, so set the new one up in the same way. A method that creates, sets up and starts a driver, as in the sample, keeps the two alike. If you supply your own `Transport`, create a new one, over a new `Connection`, for each driver.
+
+Over a WebSocket, the new driver can connect to the same running browser. A `PipeConnection` works only with the browser process it was created for, so launch a new browser with a new `PipeConnection`.
+
+An attempt that fails before the connection opens, for example because the browser is not listening yet, does not use the driver up: call `StartAsync` again on the same driver.
 
 ### Recovering From a Remote Disconnect
 
-When the browser closes the connection (or a read fails), the connection raises `OnRemoteDisconnected` (or `OnConnectionError`) and the transport immediately marks itself disconnected: every in-flight command fails with `WebDriverBiDiConnectionException`, except one whose reply was received before the loss, which completes with that reply; later commands throw the same exception without waiting, and `driver.IsStarted` becomes `false`. The driver then raises `OnConnectionLost` (the transport raises its own `OnConnectionLost` first), after the events received before the loss have been delivered, so an application learns of the loss without having to send a command; see [OnConnectionLost](../events-observables.md#onconnectionlost). Reconnect from outside its observer, or from one added with `ObservableEventHandlerOptions.RunHandlerAsynchronously`: `StartAsync` waits for the loop that runs observers to finish. The library does not reconnect automatically.
+When the browser closes the connection (or a read fails), the connection raises `OnRemoteDisconnected` (or `OnConnectionError`) and the transport immediately marks itself disconnected: every in-flight command fails with `WebDriverBiDiConnectionException`, except one whose reply was received before the loss, which completes with that reply; later commands throw the same exception without waiting, and `driver.IsStarted` becomes `false`. The driver then raises `OnConnectionLost` (the transport raises its own `OnConnectionLost` first), after the events received before the loss have been delivered, so an application learns of the loss without having to send a command; see [OnConnectionLost](../events-observables.md#onconnectionlost). The library does not reconnect automatically.
 
-To recover, call `StopAsync()` and then `StartAsync()` again. `StopAsync()` waits (bounded by `Transport.ShutdownTimeout`) for the messages received before the loss to be processed, and then throws the `AggregateException` of any errors accumulated under `TransportErrorBehavior.Collect`. Called from an observer that is handling one of those messages, or the loss itself, it does not wait, and throws the errors collected so far. Registration of modules, custom events and type-info resolvers is already permitted from the moment the transport publishes `Disconnected`, so nothing has to be cleared first. `StartAsync` waits (bounded by `Transport.ShutdownTimeout`) for the previous connection's message processing to finish before opening the new connection. At `Debug` log level the transport logs when it begins that wait, and at `Warn` level when the wait times out. If the wait times out, because a handler is still running, the new session starts anyway, and the previous connection's messages continue to be processed alongside it once that handler returns. A response among them is matched only against the previous session's commands, so it never completes a command of the new session; command IDs are also never reused across sessions, so a late response the connection delivers after the reconnect cannot match one either. Events among them are still delivered to your observers, which belong to the transport rather than to a session. An error that processing gives rise to, including a fault in one of your handlers, is not collected by the new session; it is logged at `Warn` level instead (see [Errors belong to the session they arose in](error-handling.md#collect-mode)).
+To recover, stop and dispose the old driver, then create and start a new one. Do this outside the observer of `OnConnectionLost`, or in one added with `ObservableEventHandlerOptions.RunHandlerAsynchronously`. `StopAsync()` waits (bounded by `Transport.ShutdownTimeout`) for the messages received before the loss to be processed, and then throws the `AggregateException` of any errors accumulated under `TransportErrorBehavior.Collect`. Called from a synchronously run observer that is handling one of those messages, or the loss itself, it waits for itself, until that timeout elapses.
 
-The `StopAsync()` call is not optional if you use `Collect` mode. Because the driver is already stopped after a remote disconnect, `StartAsync()` accepts the call directly, but starting a new session clears the previous session's collected errors without throwing them: only `StopAsync()` throws collected errors, exactly as with [`DisposeAsync()`](error-handling.md#collect-mode). Reconnecting without stopping first silently discards everything the lost session collected.
+If you use `Collect` mode, call `StopAsync()` rather than only disposing the driver: [`DisposeAsync()`](error-handling.md#collect-mode) logs the collected errors instead of throwing them.
 
 [!code-csharp[Recover From Remote Disconnect](../../code/advanced/ConnectionManagementSamples.cs#RecoverFromRemoteDisconnect)]
 
@@ -386,12 +389,11 @@ The `StopAsync()` call is not optional if you use `Collect` mode. Because the dr
 
 A connection can also be lost during `StartAsync`, before the session is ever established. The connection's receive loop is already running by the time it reports that the connection is open, so a remote end that accepts the connection and then immediately closes it — a browser shutting down, an endpoint that rejects the session after the handshake, a Chromium process that exits just after inheriting the pipes — is reported while the transport is still connecting.
 
-`StartAsync` fails in that case with `WebDriverBiDiConnectionException`, carrying whatever the connection reported as its inner exception, and `OnConnectionLost` is not raised. The transport is left disconnected, so the attempt can simply be retried; nothing needs to be stopped first. This is deliberately a failure rather than a success followed by a disconnect, because a session that never started is not one a caller can use, and reporting it as started would leave `IsStarted` describing a connection that is already gone.
+`StartAsync` fails in that case with `WebDriverBiDiConnectionException`, carrying whatever the connection reported as its inner exception, and `OnConnectionLost` is not raised. The connection had opened, so the driver cannot be started again: dispose it, and retry with a new one. This is deliberately a failure rather than a success followed by a disconnect, because a session that never started is not one a caller can use, and reporting it as started would leave `IsStarted` describing a connection that is already gone.
 
 ### Stopping while connecting
 
-Calling `StopAsync` while `StartAsync` is still connecting ends the attempt: `StartAsync` throws `OperationCanceledException`, and `StopAsync` returns once the attempt has ended. The driver is left stopped, and can be started again. Disposing the driver ends the attempt in the same way.
-
+Calling `StopAsync` while `StartAsync` is still connecting ends the attempt: `StartAsync` throws `OperationCanceledException`, and `StopAsync` returns once the attempt has ended. Create a new driver to connect again. Disposing the driver ends the attempt in the same way.
 
 ## Error Handling
 
@@ -436,7 +438,7 @@ A custom connection also inherits members it does not have to supply, but will g
 | `LogAsync` | `protected`. Raises `OnLogMessage` at the given level, or at `Info` when no level is given, discarding a message that `LogLevel` excludes. It is the only way to raise that event. |
 | `NotifyConnectionErrorObserversAsync` | `protected`. Call from the receive loop, as its last act, when a failure ends it. Logs the message at `Error` and raises `OnConnectionError`. The observers are notified even if logging the message fails. An exception that escapes the receive loop outside a stop, including an `OperationCanceledException`, is reported through this method on the loop's behalf. |
 | `NotifyRemoteDisconnectedObserversAsync` | `protected`. Call from the receive loop, as its last act, when the remote end closes the connection. Raises `OnRemoteDisconnected`, and is the only way to raise that event. |
-| `ConnectionCancellationToken` | `protected`, read-only. The token cancelled when the connection stops. A new token is supplied each time the connection starts, so read it when the receive loop or the send begins. It stays safe to use after disposal. |
+| `ConnectionCancellationToken` | `protected`, read-only. The token cancelled when the connection stops. A new token is supplied for each attempt to start the connection, so read it when the receive loop or the send begins. It stays safe to use after disposal. |
 | `DataReceiveTask` | `protected`, read-only. The task the receive loop runs on, for a shutdown that needs to observe it. |
 | `IsLogLevelEnabled` | `public`. Test before composing any log message that is not free to build; the `SEND` and `RECV` traffic messages decode the whole payload, so they are guarded by it. |
 | `TimeProvider` | `protected`, settable. The clock `StartupTimeout`, `ShutdownTimeout` and `DataTimeout` are measured on. Substitute one to drive them with virtual time in a test. |
@@ -445,11 +447,9 @@ A custom connection also inherits members it does not have to supply, but will g
 `IsActive` is implemented by `Connection` itself. A connection is active while `IsConnectionOpen` reports it
 open and its receive loop is still running. Both notification methods mark the connection inactive before
 they notify anyone, a loop that has returned or thrown leaves it inactive whether or not it reported
-anything, and it stays inactive until the next `StartAsync` starts a new loop, even though the underlying
-channel may still be open. That ordering is what lets a `Transport` recover from
-the loss: its next connect starts the connection again instead of adopting it, because a connection that
-nothing reads can never answer a command. `DisposeAsync` still stops a connection whose channel is open,
-whatever the state of its loop.
+anything, and it stays inactive, even though the underlying channel may still be open. That ordering lets a
+`Transport` reacting to the loss see that the connection is over. `DisposeAsync` still stops a connection whose
+channel is open, whatever the state of its loop.
 
 This applies even to a transport that needs no loop because it delivers messages to you, such as through an event or
 a callback. Do not return `Task.CompletedTask` from `ReceiveDataAsync` in that case: the connection becomes inactive
@@ -485,22 +485,48 @@ parsing a URL both proves it is one and produces the value to connect with — s
 does both, and a transport that must parse keeps the result for `StartConnectionAsync` instead of
 parsing again there. That is safe to rely on because `StartAsync` is not overridable: it calls
 `ResolveConnectionString` on every path that reaches `StartConnectionAsync`, and nothing in between can
-invalidate what was resolved. The reverse does not hold — a start can still be refused between the two,
-for instance because a previous session's receive loop is still running — so what is kept is good for
-the next connect rather than a promise that one follows. It is also why `StartConnectionAsync` takes no
+invalidate what was resolved. The reverse does not hold — a start can still be canceled between
+the two — so what is kept is good for the next connect rather than a promise that one follows. It is also why `StartConnectionAsync` takes no
 connection string: by the time it runs, the string has already been interpreted, and a transport that
 wants the raw value reads `ConnectionString`.
 
 The split exists for a second reason: `ResolveConnectionString` runs before `StartAsync` does anything
-that can take time. Folded into `StartConnectionAsync`, a malformed connection string would be reported
-only after the bounded wait for a previous session's receive loop, which on a reconnect can be as long
-as `ShutdownTimeout` — a wait to be told about a fault that costs nothing to detect.
+that can take time, so a malformed connection string is reported at once.
 
 [!code-csharp[Custom Connection Implementation](../../code/advanced/ConnectionManagementSamples.cs#CustomConnectionImplementation)]
 
 Usage: create the custom connection, wrap in transport, and pass to BiDiDriver:
 
 [!code-csharp[Custom Connection Usage](../../code/advanced/ConnectionManagementSamples.cs#CustomConnectionUsage)]
+
+### Updating Custom Implementations for One Session
+
+Earlier versions let a `Connection` and a `Transport` be started again after a stop or a loss. Each now serves one session:
+once the connection has opened, a further `Connection.StartAsync` or `Transport.ConnectAsync` throws
+`WebDriverBiDiConnectionException`. If you maintain a custom implementation, or code that drives one:
+
+- **Code that reconnects:** create a new connection, transport and driver instead of starting the old ones again.
+
+  <!-- inline-csharp: a before-and-after comparison whose first half shows a pattern that no longer works -->
+  ```csharp
+  // Before
+  await driver.StopAsync();
+  await driver.StartAsync(url);
+
+  // After
+  await driver.DisposeAsync();
+  driver = new BiDiDriver(commandTimeout, new Transport(new CustomConnection()));
+  await driver.StartAsync(url);
+  ```
+
+- **A custom `Connection`:** you can remove code in `StartConnectionAsync` that prepares for a second session. Keep code
+  that cleans up after an attempt that failed, because such an attempt may still be repeated.
+- **A custom `Transport`:** `PendingCommands`, `UnhandledErrors` and command IDs belong to the one session, so an override no
+  longer has to tell one session's messages from another's. `RegisterEventMessage<T>`,
+  `RegisterEventMessagePrefix<T>` and `RegisterTypeInfoResolver` throw `InvalidOperationException` after the session has
+  ended as well as during it.
+- **A transport passed to a `BiDiDriver`:** it must never have been connected or disposed, or the constructor throws
+  `ArgumentException`.
 
 **Use cases for custom connections:**
 - Research into new transport protocols

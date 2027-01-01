@@ -184,8 +184,7 @@ public interface ITransportConfiguration
     /// of zero disables the tracking.
     /// </para>
     /// <para>
-    /// Canceled commands are remembered per session, so the value takes effect for the session started by
-    /// the next connect, and does not change the session in progress.
+    /// The value takes effect when the driver starts, and does not change a session in progress.
     /// </para>
     /// </remarks>
     uint MaxTrackedCanceledCommands { get; set; }

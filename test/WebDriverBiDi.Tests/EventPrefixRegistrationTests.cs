@@ -226,41 +226,44 @@ public class EventPrefixRegistrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TestTypeInfoIsRebuiltAfterResolverIsRegistered(bool registerThroughBuiltInModuleHost)
+    public async Task TestResolverRegisteredAfterAnEventPrefixAppliesToItsEvents(bool registerThroughBuiltInModuleHost)
     {
-        TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
-        TaskCompletionSource<JsonSerializerOptions?> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        driver.RegisterEventPrefix<OptionsCapturingPayload>("module.", info =>
+        JsonSerializerOptions withoutResolver = await GetOptionsOfReceivedEventAsync(_ => { });
+        JsonSerializerOptions withResolver = await GetOptionsOfReceivedEventAsync(driver =>
         {
-            received.TrySetResult(info.EventData.Options);
-            return Task.CompletedTask;
+            IBiDiModuleHost host = driver;
+            if (registerThroughBuiltInModuleHost)
+            {
+                // No built-in module registers a resolver, and Module.Driver is protected, so reflection is the only way in.
+                PropertyInfo? hostProperty = typeof(Module).GetProperty("Driver", BindingFlags.Instance | BindingFlags.NonPublic);
+                host = Assert.IsAssignableFrom<IBiDiModuleHost>(hostProperty?.GetValue(driver.Session));
+                Assert.NotSame(driver, host);
+            }
+
+            host.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver());
         });
 
-        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
-        await connection.RaiseDataReceivedEventAsync(CreateEvent("module.event", "value"));
-        JsonSerializerOptions? before = await received.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-        await driver.StopAsync(TestContext.Current.CancellationToken);
-
-        received = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        IBiDiModuleHost host = driver;
-        if (registerThroughBuiltInModuleHost)
-        {
-            // No built-in module registers a resolver, and Module.Driver is protected, so reflection is the only way in.
-            PropertyInfo? hostProperty = typeof(Module).GetProperty("Driver", BindingFlags.Instance | BindingFlags.NonPublic);
-            host = Assert.IsAssignableFrom<IBiDiModuleHost>(hostProperty?.GetValue(driver.Session));
-            Assert.NotSame(driver, host);
-        }
-
-        host.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver());
-        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
-        await connection.RaiseDataReceivedEventAsync(CreateEvent("module.event", "value"));
-        JsonSerializerOptions? after = await received.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-
         // Type info bound to the options in effect before the registration would ignore the new resolver.
-        Assert.NotNull(before);
-        Assert.NotNull(after);
-        Assert.NotSame(before, after);
+        Assert.Equal(withoutResolver.TypeInfoResolverChain.Count + 1, withResolver.TypeInfoResolverChain.Count);
+
+        static async Task<JsonSerializerOptions> GetOptionsOfReceivedEventAsync(Action<BiDiDriver> configureDriver)
+        {
+            TestWebSocketConnection connection = new();
+            await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
+            TaskCompletionSource<JsonSerializerOptions?> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            driver.RegisterEventPrefix<OptionsCapturingPayload>("module.", info =>
+            {
+                received.TrySetResult(info.EventData.Options);
+                return Task.CompletedTask;
+            });
+            configureDriver(driver);
+
+            await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+            await connection.RaiseDataReceivedEventAsync(CreateEvent("module.event", "value"));
+            JsonSerializerOptions? options = await received.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+            Assert.NotNull(options);
+            return options;
+        }
     }
 
     private static string CreateEvent(string eventName, string paramValue)

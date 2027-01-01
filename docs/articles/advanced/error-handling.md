@@ -36,7 +36,7 @@ Exception
 | `WebDriverBiDiCommandException` | The browser answers a command with an error response | From the command call (`NavigateAsync`, `ExecuteCommandAsync`, ...) |
 | `WebDriverBiDiProtocolException` | The browser sends an error response that matches no pending command | Never from a command call; routed through `UnexpectedErrorBehavior` (ignored, collected, or thrown from the next command) |
 | `WebDriverBiDiTimeoutException` | A command is not sent and answered within the command timeout; a connection does not open within its `StartupTimeout`; a send does not obtain exclusive access to the connection within its `DataTimeout`; or an operation does not obtain exclusive access to the connection within `Transport.ConnectionLockTimeout` (see [Transport Connection Lock Timeout](connection-management.md#transport-connection-lock-timeout)) | From the command call, or from `StartAsync` or `StopAsync` |
-| `WebDriverBiDiConnectionException` | Sending while not connected; starting an already-started driver; the connection drops before a command is sent and answered, or is stopped before it is sent; the connection cannot be opened; or the connection is lost while the session is being established (see [Losing the connection while connecting](connection-management.md#losing-the-connection-while-connecting)) | From the command call, or from `StartAsync` |
+| `WebDriverBiDiConnectionException` | Sending while not connected; starting a driver that is already started, or whose session has ended; the connection drops before a command is sent and answered, or is stopped before it is sent; the connection cannot be opened; or the connection is lost while the session is being established (see [Losing the connection while connecting](connection-management.md#losing-the-connection-while-connecting)) | From the command call, or from `StartAsync` |
 | `WebDriverBiDiSerializationException` | Command parameters cannot be serialized, or a response cannot be deserialized | From the command call. A malformed error response or event that belongs to no command is routed through `ProtocolErrorBehavior` instead, and a message that is not valid JSON through `UnknownMessageBehavior` |
 | `WebDriverBiDiException` (directly) | The driver is stopped while a command waits for its response; a command returns no result or a result of the wrong type; a duplicate command ID; exactly one error was recorded under `TransportErrorBehavior.Terminate`, which becomes the `InnerException`; an `As<T>()` cast fails on a `RemoteValue`, `EvaluateResult`, `RealmInfo`, `EntryAddedEventArgs`, `DownloadEndEventArgs` or `ProxyConfigurationResult`; a conversion to a `LocalValue` or a remote reference fails; an observer is added to an event that already has its maximum number; `StartCapturingTasks()` is called while a capture session is active; event arguments of an unexpected type | From the call that performed the cast, conversion, registration, capture, or command |
 
@@ -81,10 +81,7 @@ a slow navigation that times out and then completes does not terminate the sessi
 Only a response whose command ID was never issued, or whose command has been forgotten because a full window of
 further commands was canceled after it, is treated as an unknown message or unexpected error. The window
 counts cancellations, so a command can be forgotten even when the late responses for the commands canceled
-after it have already arrived. The commands remembered are those of the current session, so a response to a
-command of an earlier session that the connection delivers only after the transport has reconnected is also
-treated as an unknown message or unexpected error; command IDs are never reused, so it cannot be mistaken
-for the response to a command of the new session.
+after it have already arrived.
 
 Each remembered entry is a `CanceledCommandInfo`, carrying the command's `CommandId` and `CommandName`, the
 `ResponseType` the answer would have been deserialized to, the `TimeSinceCancellation`, and a `Reason` of type
@@ -201,20 +198,14 @@ the resulting `AggregateException`, logs it at `Warn` level through `OnLogMessag
 Always call `await driver.StopAsync()` inside a `try` block and observe the `AggregateException` there, as the sample above
 does. Each error is thrown once: one that arises after `StopAsync()` has thrown, such as the later failure of a handler
 run asynchronously, is thrown by the next `StopAsync()`, or logged by `DisposeAsync()` if it arises before the disposal
-ends. Calling `StartAsync()` first discards it, without an exception or a log message. A `DisposeAsync()` that gives up
+ends. A `DisposeAsync()` that gives up
 waiting for a `StopAsync()` still in progress logs the errors and leaves them for that `StopAsync()` to throw.
 The [BIDI043](analyzers.md#available-analyzers) analyzer reports a warning when a `Collect` behavior is configured
 in a method that disposes the driver without stopping it first.
 
-**Errors belong to the session they arose in.** An error that arises while the transport processes a message received
-in one session, including a fault in a handler run for that message, even one run asynchronously that faults much
-later, is collected by that session alone. If the transport has reconnected by the time the error arises, that session
-has ended: its collected errors can no longer be thrown by stopping it, and it can no longer be terminated. The error is
-therefore not collected by the new session, under `Collect` or `Terminate`; it is logged at `Warn` level through
-`OnLogMessage` instead, so it cannot fail or terminate a session it has nothing to do with. The one exception is the
-failure of an `OnLogMessage` observer itself: logging it would call the failing observer again, so it is only raised
-through `OnEventHandlerErrorOccurred`. An operation you call from an event handler, such as sending a command, works for
-the session that is current when you call it, even if the handler was run for an earlier one.
+**Errors belong to one session.** A driver serves one session, so the errors a driver collects, including the later fault of
+a handler run asynchronously, never reach another driver. To connect again after stopping, create a new driver; see
+[One Session for Each Driver](connection-management.md#one-session-for-each-driver).
 
 ### Terminate Mode
 
@@ -487,7 +478,8 @@ When multiple handlers are registered, they all execute in sequence. With synchr
 | "Transport must be connected to a remote end to execute commands" | Commands sent before `StartAsync` or after disconnect | Ensure `StartAsync` has completed before sending commands. Check `IsStarted` before operations. |
 | "no such frame" / "no such window" | Browsing context was closed or no longer exists | Verify the context ID is still valid. Use `GetTreeAsync` to refresh context list. |
 | "Timed out executing command" | Command exceeded the timeout | Increase `timeoutOverride` for the command, or construct the driver with a larger `DefaultCommandTimeout` (it is set via the `BiDiDriver` constructor). |
-| "Cannot register a type info resolver after the transport is connected" | `RegisterTypeInfoResolver` called after `StartAsync` | Register type resolvers before calling `StartAsync`. |
+| "Cannot register a type info resolver after the transport has started connecting" | `RegisterTypeInfoResolver` called after `StartAsync` | Register type resolvers before calling `StartAsync`. |
+| "…; a transport serves one session, so create a new driver to connect again" | `StartAsync` called on a driver that is started, or whose session has ended | Create a new driver. See [One Session for Each Driver](connection-management.md#one-session-for-each-driver). |
 | "This observable event only allows N observer(s)" | Too many observers added to an event with `MaxObserverCount` | Remove observers with `Unobserve()` or `Dispose()` before adding new ones. |
 | "This observable event only allows 1 observer" on `OnDataReceived` | `OnDataReceived` transfers ownership of a pooled buffer, so it admits only the `Transport` | Do not observe `OnDataReceived`. To inspect traffic, set `LogLevel` to `Trace` and observe `OnLogMessage`. See [Connection Management](connection-management.md). |
 | "The provided connection already has a listener for its OnDataReceived event" | A `Transport` was constructed over a connection whose `OnDataReceived` was already observed | Remove the observer; the `Transport` requires exclusive use of that event. |

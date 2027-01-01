@@ -281,19 +281,15 @@ public class PipeConnectionTests
     }
 
     [Fact]
-    public async Task TestRemoteEndOfFileWhileProcessRunningMarksConnectionInactiveAndAllowsRestart()
+    public async Task TestRemoteEndOfFileWhileProcessRunningMarksConnectionInactive()
     {
-        // The remote end can close its end of the pipe while its process keeps running, so
-        // IsActive cannot rely on the process check alone; the end-of-file must clear the
-        // connection's active flag, and a subsequent StartAsync must be able to begin a
-        // new session.
+        // The remote end can close its end of the pipe while its process keeps running, so IsActive cannot rely
+        // on the process check alone.
         TaskCompletionSource remoteDisconnectedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource<int> secondSessionReadBlock = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using TestPipeServer testPipeServer = new();
         TestPipeConnection connection = new(testPipeServer)
         {
-            ReadHandler = (buffer, offset, count, callNumber) =>
-                callNumber == 1 ? Task.FromResult(0) : secondSessionReadBlock.Task,
+            ReadHandler = (buffer, offset, count, callNumber) => Task.FromResult(0),
         };
         connection.OnRemoteDisconnected.AddObserver(e =>
         {
@@ -309,10 +305,9 @@ public class PipeConnectionTests
         Assert.False(testPipeServer.PipeServerProcess!.HasExited);
         Assert.False(connection.IsActive);
 
-        await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
-        Assert.True(connection.IsActive);
+        WebDriverBiDiConnectionException exception = await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken));
+        Assert.Contains("has already been closed; a connection serves one session", exception.Message);
 
-        secondSessionReadBlock.SetResult(0);
         await connection.StopAsync(TestContext.Current.CancellationToken);
         testPipeServer.Stop();
     }
@@ -468,15 +463,13 @@ public class PipeConnectionTests
     }
 
     [Fact]
-    public async Task TestStartAsyncRefusesSecondReceiveLoopWhileAbandonedLoopStillRuns()
+    public async Task TestStopAbandonsAReceiveLoopThatIgnoresCancellation()
     {
-        // StopAsync abandons a receive loop that does not respond to cancellation (see its
-        // remarks). Restarting while that loop is still blocked must be refused: a second
-        // loop reading the same pipe would interleave reads arbitrarily and corrupt message
-        // framing. Once the abandoned loop finally exits, a new session can start. (That a read
-        // completing with data after cancellation is discarded rather than dispatched is covered by
-        // TestReceiveLoopDiscardsDataReadAfterTheConnectionIsCanceled; the read released below
-        // returns end-of-file, which dispatches nothing either way.)
+        // StopAsync abandons a receive loop that does not respond to cancellation (see its remarks). A later start
+        // is refused at once, rather than waiting for that loop. (That a read completing with data after
+        // cancellation is discarded rather than dispatched is covered by
+        // TestReceiveLoopDiscardsDataReadAfterTheConnectionIsCanceled; the read released below returns
+        // end-of-file, which dispatches nothing either way.)
         TaskCompletionSource<int> receiveBlockSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource receiveBlockEnteredSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource receiveLoopEndedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -511,28 +504,15 @@ public class PipeConnectionTests
         await stopTask;
         Assert.False(connection.IsActive);
 
-        // The restart gives the abandoned loop a bounded chance to finish, on the virtual clock,
-        // before refusing.
         Task refusedStartTask = connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
-        await timeProvider.AdvanceUntilCompletedAsync(refusedStartTask, connection.ShutdownTimeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
+        Assert.True(refusedStartTask.IsCompleted, "StartAsync waited for the abandoned receive loop");
         WebDriverBiDiConnectionException exception = await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(() => refusedStartTask);
-        Assert.Contains("receive loop from a previous session", exception.Message);
+        Assert.Contains("has already been closed; a connection serves one session", exception.Message);
 
         // Release the blocked read with end-of-file. The loop observes its canceled token and exits.
         receiveBlockSignal.SetResult(0);
         await receiveLoopEndedSignal.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Empty(receivedData);
-
-        // With the previous loop finished, a new session can start against the real pipe.
-        connection.ReceiveBlockSignal = null;
-        await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
-        Assert.True(connection.IsActive);
-
-        // A pipe read does not observe cancellation, so this stop also ends by its shutdown timeout,
-        // which is on the virtual clock.
-        Task finalStopTask = connection.StopAsync(TestContext.Current.CancellationToken);
-        await timeProvider.AdvanceUntilCompletedAsync(finalStopTask, connection.ShutdownTimeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
-        await finalStopTask;
         testPipeServer.Stop();
     }
 
@@ -1055,7 +1035,6 @@ public class PipeConnectionTests
         using TestPipeServer testPipeServer = new();
         await using PipeConnection connection = new(testPipeServer);
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
-        await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
         testPipeServer.Stop();
 
         Assert.Contains("External process has already exited or been disposed", (await Assert.ThrowsAnyAsync<WebDriverBiDiConnectionException>(async () => await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken))).Message);

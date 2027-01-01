@@ -83,10 +83,9 @@ public class ConnectionTests
     }
 
     [Fact]
-    public async Task TestStartAfterReceiveLoopEndedStartsConnectionThatIsStillOpen()
+    public async Task TestStartAfterReceiveLoopEndedIsRefusedThoughTheChannelIsStillOpen()
     {
-        // The connection is inactive but its channel is still open. Starting it must not be refused as starting a
-        // connection that is already connected, and the new session must be judged by its own receive loop.
+        // The connection is inactive but its channel is still open. The refusal must not say that it is connected.
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
         await using TestReportingConnection connection = new();
         TaskCompletionSource notified = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -100,10 +99,9 @@ public class ConnectionTests
         await notified.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         Assert.False(connection.IsActive);
 
-        await connection.StartAsync(ConnectionString, testCancellationToken);
-
-        Assert.Equal(2, connection.StartConnectionCallCount);
-        Assert.True(connection.IsActive);
+        WebDriverBiDiConnectionException exception = await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await connection.StartAsync(ConnectionString, testCancellationToken));
+        Assert.Contains("has already been closed; a connection serves one session", exception.Message);
+        Assert.Equal(1, connection.StartConnectionCallCount);
     }
 
     [Theory]
@@ -225,7 +223,7 @@ public class ConnectionTests
     {
         // A stop whose close handshake the remote end never answers can leave the channel reporting itself open
         // after the receive loop has exited on the cancellation. The connection must report itself inactive, so
-        // that it is started again rather than adopted, and starting it again must succeed.
+        // that a transport does not adopt it.
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
         await using TestReportingConnection connection = new()
         {
@@ -236,10 +234,6 @@ public class ConnectionTests
 
         Assert.True(connection.IsOpen);
         Assert.False(connection.IsActive);
-
-        await connection.StartAsync(ConnectionString, testCancellationToken);
-        Assert.Equal(2, connection.StartConnectionCallCount);
-        Assert.True(connection.IsActive);
     }
 
     [Fact]
@@ -262,11 +256,7 @@ public class ConnectionTests
         Assert.True(receiveLoopTask.IsCompleted);
         Assert.False(connection.IsActive);
 
-        await connection.StartAsync(ConnectionString, testCancellationToken);
-        Assert.True(connection.IsActive);
-
         await connection.DisposeAsync();
-        Assert.Equal(2, connection.StopConnectionCallCount);
         Assert.Equal(1, connection.DisposeCoreCallCount);
     }
 
@@ -436,9 +426,9 @@ public class ConnectionTests
         Assert.False(connection.IsOpen);
         Assert.Null(connection.ReceiveLoopTask);
 
-        // Only that start was stopped, so the connection can be started again.
-        await connection.StartAsync(ConnectionString, testCancellationToken);
-        Assert.True(connection.IsActive);
+        // The channel had opened, so the one session the connection serves is over.
+        WebDriverBiDiConnectionException exception = await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await connection.StartAsync(ConnectionString, testCancellationToken));
+        Assert.Contains("has already been closed; a connection serves one session", exception.Message);
     }
 
     [Fact]

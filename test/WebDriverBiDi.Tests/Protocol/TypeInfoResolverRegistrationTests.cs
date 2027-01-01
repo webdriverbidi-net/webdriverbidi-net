@@ -87,32 +87,27 @@ public class TypeInfoResolverRegistrationTests
     }
 
     [Fact]
-    public async Task TestRegisteredResolverCanBeRegisteredAfterStopAndUsedAfterReconnect()
+    [Trait("Rule", "T-8")]
+    public async Task TestResolverRegisteredAfterFailedStartIsUsedByTheNextStart()
     {
-        TestWebSocketConnection connection = new();
-        connection.OnDataSendComplete.AddObserver(async e =>
+        bool isStartFailing = true;
+        TestWebSocketConnection connection = new()
         {
-            // Answer the command just sent; command IDs continue across the reconnect.
-            long commandId = JObject.Parse(connection.DataSent ?? "").Value<long>("id");
-            await connection.RaiseDataReceivedEventAsync("""{"type":"success","id":""" + commandId + ""","result":{"output":"HELLO"}}""");
-        });
+            BypassStart = false,
+            ConnectWebSocketOverride = (_, _) => isStartFailing ? Task.FromException(new InvalidOperationException("Simulated connect failure")) : Task.CompletedTask,
+        };
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
+        driver.RegisterTypeInfoResolver(new RecordingResolver());
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken));
 
-        Transport transport = new(connection);
-        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
-
-        // First session: start and run a command so the serializer options are used (and thereby
-        // become read-only), then stop.
-        await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
-        _ = await driver.ExecuteCommandAsync(new CustomCommandParameters("hello"), cancellationToken: TestContext.Current.CancellationToken);
-        await driver.StopAsync(TestContext.Current.CancellationToken);
-
-        // Registration after a stop must succeed (the documented reconnect contract), rather than
-        // throwing from a now read-only JsonSerializerOptions.
+        // The failed start already built serializer state, which the library must rebuild rather than modify.
+        isStartFailing = false;
+        connection.BypassStart = true;
+        connection.OnDataSendComplete.AddObserver(async _ => await connection.RaiseDataReceivedEventAsync("""{"type":"success","id":1,"result":{"output":"HELLO"}}"""));
         driver.RegisterTypeInfoResolver(CustomCommandJsonContext.Default);
-
-        // Reconnect and confirm the rebuilt serializer state still round-trips the custom command.
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
         CustomCommandResult result = await driver.ExecuteCommandAsync(new CustomCommandParameters("hello"), cancellationToken: TestContext.Current.CancellationToken);
+
         Assert.Equal("HELLO", result.Output);
     }
 
@@ -145,33 +140,6 @@ public class TypeInfoResolverRegistrationTests
         driver.RegisterTypeInfoResolver(CustomCommandJsonContext.Default);
         await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
-        CustomCommandResult result = await driver.ExecuteCommandAsync(new CustomCommandParameters("hello"), cancellationToken: TestContext.Current.CancellationToken);
-
-        Assert.Equal("HELLO", result.Output);
-    }
-
-    [Fact]
-    public async Task TestResolverRegisteredWhileThePreviousSessionIsStillReadingTakesEffectOnReconnect()
-    {
-        TestWebSocketConnection connection = RespondingConnection.Create("""{"output":"HELLO"}""");
-        Transport transport = new(connection) { ShutdownTimeout = TimeSpan.Zero };
-        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
-        TaskCompletionSource readerHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource releaseReader = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        driver.RegisterEvent<TestEventArgs>("module.event", async info =>
-        {
-            readerHeld.TrySetResult();
-            await releaseReader.Task;
-        });
-        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
-        await connection.RaiseDataReceivedEventAsync("""{"type":"event","method":"module.event","params":{"paramName":"value"}}""");
-        await readerHeld.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-
-        await driver.StopAsync(TestContext.Current.CancellationToken);
-        driver.RegisterTypeInfoResolver(CustomCommandJsonContext.Default);
-        transport.ShutdownTimeout = TestTimeouts.SafetyBound;
-        releaseReader.SetResult();
-        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         CustomCommandResult result = await driver.ExecuteCommandAsync(new CustomCommandParameters("hello"), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal("HELLO", result.Output);

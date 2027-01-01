@@ -91,7 +91,6 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     private readonly ConcurrentDictionary<string, Module> modules = [];
     private readonly ConcurrentDictionary<string, EventInvoker> eventInvokers = [];
     private readonly EventNamePrefixMap<EventInvoker> eventPrefixInvokers = new();
-    private readonly object registrationLock = new();
 
     // Track when constructor work is completed for custom event registration observability.
     private readonly bool isInitializationComplete = false;
@@ -124,8 +123,8 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <param name="transport">The protocol transport object used to communicate with the browser.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="transport"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">
-    /// Thrown when the <see cref="Transport.State"/> property of the supplied <paramref name="transport"/> is other than
-    /// <see cref="TransportState.Disconnected"/>.
+    /// Thrown when the supplied <paramref name="transport"/> is connecting or connected, has already served a session,
+    /// or has been disposed.
     /// </exception>
     /// <remarks>
     /// <para>
@@ -137,8 +136,8 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <see cref="DisposeAsync"/> disposes the transport, which in turn disposes its
     /// <see cref="Connection"/>. A transport shared between drivers is therefore torn down for
     /// every one of them as soon as the first is disposed, so a shared transport must outlive all
-    /// of its drivers, or the drivers must not be disposed. Additionally, a transport must be
-    /// disconnected when passed to the driver, as the driver must register modules and events
+    /// of its drivers, or the drivers must not be disposed. Additionally, a transport must never
+    /// have been connected when passed to the driver, as the driver must register modules and events
     /// with the transport, and cannot do so once a connection has been started.
     /// </para>
     /// </remarks>
@@ -163,8 +162,8 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// or exceeds the maximum supported timer duration.
     /// </exception>
     /// <exception cref="ArgumentException">
-    /// Thrown when the <see cref="Transport.State"/> property of the supplied <paramref name="transport"/> is other than
-    /// <see cref="TransportState.Disconnected"/>.
+    /// Thrown when the supplied <paramref name="transport"/> is connecting or connected, has already served a session,
+    /// or has been disposed.
     /// </exception>
     /// <remarks>
     /// <para>
@@ -181,8 +180,8 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <see cref="DisposeAsync"/> disposes the transport, which in turn disposes its
     /// <see cref="Connection"/>. A transport shared between drivers is therefore torn down for
     /// every one of them as soon as the first is disposed, so a shared transport must outlive all
-    /// of its drivers, or the drivers must not be disposed. Additionally, a transport must be
-    /// disconnected when passed to the driver, as the driver must register modules and events
+    /// of its drivers, or the drivers must not be disposed. Additionally, a transport must never
+    /// have been connected when passed to the driver, as the driver must register modules and events
     /// with the transport, and cannot do so once a connection has been started.
     /// </para>
     /// <para>
@@ -202,10 +201,9 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
             throw new ArgumentNullException(nameof(transport), "The transport parameter must not be null");
         }
 
-        TransportState transportState = transport.State;
-        if (transportState != TransportState.Disconnected)
+        if (!transport.CanRegister)
         {
-            throw new ArgumentException($"The transport must be disconnected; its current state is {transportState}", nameof(transport));
+            throw new ArgumentException($"The transport must never have been connected or disposed; its current state is {transport.State}", nameof(transport));
         }
 
         this.DefaultCommandTimeout = defaultCommandWaitTimeout;
@@ -313,13 +311,12 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// </summary>
     /// <remarks>
     /// It is raised after the events received before the loss, once the session has been torn down:
-    /// <see cref="IsStarted"/> is <see langword="false"/> and commands with no reply have failed. Starting the driver
-    /// again from inside an observer waits for the loop that runs it, as for any event observer, so restart from
-    /// outside the observer, or from one added with <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/>.
-    /// It is not raised when the driver is stopped, nor for a
+    /// <see cref="IsStarted"/> is <see langword="false"/> and commands with no reply have failed. A driver serves one
+    /// session, so to go on, create and start another one, which an observer may do. An observer that stops or
+    /// disposes this driver should be added with <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/>,
+    /// because both wait for the loop that runs it.
+    /// The event is not raised when the driver is stopped, nor for a
     /// connection lost while it is being established, which fails <see cref="StartAsync(string, CancellationToken)"/> instead.
-    /// If the driver has been started again before the loss could be reported, because an observer held up the loop for
-    /// longer than <see cref="ITransportConfiguration.ShutdownTimeout"/>, a warning is logged instead.
     /// </remarks>
     public ObservableEvent<ConnectionLostEventArgs> OnConnectionLost => this.connectionLostEventSource.Event;
 
@@ -480,7 +477,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <param name="connectionString">The connection string used to connect to the remote end. Usually the URL to the WebSocket used to communicate with the remote end.</param>
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
-    /// <exception cref="WebDriverBiDiConnectionException">Thrown when the driver has already been started, or when the underlying <see cref="Connection"/> refuses to open.</exception>
+    /// <exception cref="WebDriverBiDiConnectionException">Thrown when the driver has already been started, whether or not it has since stopped, or when the underlying <see cref="Connection"/> refuses to open.</exception>
     /// <exception cref="WebDriverBiDiTimeoutException">
     /// Thrown when the underlying <see cref="Connection"/> is not established within its
     /// <see cref="Connection.StartupTimeout"/>. The default WebSocket connection retries until that
@@ -496,21 +493,15 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled, or when <see cref="StopAsync(CancellationToken)"/> is called before the driver has started.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when attempting to call this method after the driver is disposed.</exception>
     /// <remarks>
-    /// Starting begins a new session and clears the errors the previous session accumulated under
-    /// <see cref="TransportErrorBehavior.Collect"/>. Those errors are thrown only by
-    /// <see cref="StopAsync(CancellationToken)"/>. After a remote disconnect the driver is already stopped
-    /// (<see cref="IsStarted"/> is <see langword="false"/>), so this method proceeds; to observe the errors
-    /// collected by the session that was lost, call <see cref="StopAsync(CancellationToken)"/>, which throws them,
-    /// before starting again. Starting directly discards them.
+    /// A driver serves one session. Once its connection has opened, it cannot be started again, however the session
+    /// ends; create a new driver instead. A start that fails or is canceled before the connection opens leaves the
+    /// driver able to be started, and to register modules and events.
     /// </remarks>
     public virtual async Task StartAsync(string connectionString, CancellationToken cancellationToken = default)
     {
         this.ThrowIfDisposed();
 
-        // ConnectAsync publishes the transport's Connecting state before its first await and rolls it
-        // back to Disconnected on failure, so the driver holds no start flag of its own: RegisterModule
-        // and RegisterEvent reject once the transport leaves the Disconnected state, and a failed start
-        // re-opens registration automatically.
+        // The transport decides whether a start or a registration is allowed, so the driver keeps no state of its own.
         await this.transport.ConnectAsync(connectionString, cancellationToken).ConfigureAwait(false);
     }
 
@@ -534,17 +525,13 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// method then throws. Errors collected during the session are not lost; a further call throws them.
     /// If the session has already ended, because the connection was lost or an earlier call was canceled, this method
     /// waits, for at most <see cref="ITransportConfiguration.ShutdownTimeout"/>, for the messages already received to be
-    /// processed, and then throws the errors collected. Called from an observer that is handling one of those messages,
-    /// or the loss itself, it does not wait, and throws the errors collected so far.
-    /// Otherwise, do not await this method, or disposal, in an event handler that runs synchronously. The stop waits for
+    /// processed, and then throws the errors collected.
+    /// Do not await this method, or disposal, in an event handler that runs synchronously. The stop waits for
     /// the handlers of the messages already received, so such a handler would wait for itself until
     /// <see cref="ITransportConfiguration.ShutdownTimeout"/> elapses. Signal the code that owns the driver instead.
     /// </remarks>
     public virtual Task StopAsync(CancellationToken cancellationToken = default)
     {
-        // Registration legality is derived entirely from the transport's State (registration re-opens
-        // once teardown returns the transport to Disconnected), so the driver keeps no flag to clear
-        // here and simply delegates the teardown to the transport.
         return this.transport.DisconnectAsync(cancellationToken);
     }
 
@@ -740,14 +727,8 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// </para>
     /// <para>
     /// <strong>Thread safety:</strong> This method is thread-safe and can be safely called from multiple
-    /// threads concurrently. Two locks cooperate to make that so. A registration lock serializes concurrent
-    /// registrations with one another, and the transport tests its own lifecycle state and performs the
-    /// registration under the same lock it uses to publish the start of a connect. A registration therefore
-    /// either completes in full while the transport is still idle, or is rejected because it is not; it
-    /// cannot land part-way through a <see cref="StartAsync(string, CancellationToken)"/> running on another
-    /// thread. The check is against the transport's state, not <see cref="IsStarted"/>: registration is
-    /// rejected once the transport has left <c>Disconnected</c>, which is as soon as a connect is in flight,
-    /// and <see cref="IsStarted"/> is still false at that point.
+    /// threads concurrently. A registration either completes before the driver begins to start, or is rejected,
+    /// even while <see cref="IsStarted"/> is still <see langword="false"/>.
     /// </para>
     /// <para>
     /// This method is used for registering custom modules that extend the WebDriver BiDi protocol.
@@ -807,9 +788,8 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// Registers an additional <see cref="IJsonTypeInfoResolver"/> for JSON serialization
     /// and deserialization. This allows custom types, such as those from user-defined modules,
     /// to be serialized in AOT scenarios where reflection-based serialization is unavailable.
-    /// This method must be called while the driver is not started: before the first call to
-    /// <see cref="StartAsync(string, CancellationToken)"/>, or after a call to
-    /// <see cref="StopAsync(CancellationToken)"/>. Resolvers registered earlier remain in effect.
+    /// This method must be called before <see cref="StartAsync(string, CancellationToken)"/>. Resolvers registered
+    /// earlier remain in effect.
     /// </summary>
     /// <param name="resolver">The type info resolver to add. Registering the same instance again has no effect.</param>
     /// <exception cref="ArgumentNullException">Thrown when the resolver argument is <see langword="null"/>.</exception>
@@ -1041,31 +1021,24 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
             throw new ArgumentNullException(nameof(module), "Module object may not be null");
         }
 
-        // Action for registering a module, executed under Transport's connection state lock
-        // so that it can only be executed while the Transport is disconnected, and cannot
-        // interleave with a call to Transport.ConnectAsync().
+        // Read first, because the registration runs under a lock of the transport.
+        string moduleName = module.ModuleName;
         void RegistrationAction()
         {
-            if (!this.modules.TryAdd(module.ModuleName, module))
+            if (!this.modules.TryAdd(moduleName, module))
             {
-                throw new ArgumentException($"A module with the name '{module.ModuleName}' has already been registered", nameof(module));
+                throw new ArgumentException($"A module with the name '{moduleName}' has already been registered", nameof(module));
             }
         }
 
-        lock (this.registrationLock)
+        if (!this.transport.TryExecuteBeforeSession(RegistrationAction))
         {
-            // The transport owns the lifecycle state: registration is rejected once the transport has
-            // left the Disconnected state (a connect is in flight or completed) and is legal again once
-            // a teardown returns it to Disconnected.
-            if (!this.transport.TryExecuteWhileDisconnected(RegistrationAction))
-            {
-                throw new InvalidOperationException("Cannot register a module after the driver has started");
-            }
+            throw new InvalidOperationException("Cannot register a module after the driver has started");
+        }
 
-            if (this.isInitializationComplete)
-            {
-                WebDriverBiDiEventSource.RaiseEvent.CustomModuleRegistered(this.transport.ConnectionId, string.Empty, module.ModuleName);
-            }
+        if (this.isInitializationComplete)
+        {
+            WebDriverBiDiEventSource.RaiseEvent.CustomModuleRegistered(this.transport.ConnectionId, string.Empty, moduleName);
         }
     }
 
@@ -1082,17 +1055,15 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
             throw new ArgumentNullException(nameof(eventInvoker), "Event invoker may not be null");
         }
 
-        void RegistrationAction()
+        void AddInvoker()
         {
             if (!this.eventInvokers.TryAdd(eventName, new EventInvoker<T>(eventInvoker)))
             {
                 throw new ArgumentException($"An event named '{eventName}' has already been registered.", nameof(eventName));
             }
-
-            this.transport.RegisterEventMessage<T>(eventName);
         }
 
-        this.ExecuteEventRegistration<T>(eventName, RegistrationAction);
+        this.ExecuteEventRegistration<T>(eventName, AddInvoker, () => this.transport.RegisterEventMessage<T>(eventName), () => this.eventInvokers.TryRemove(eventName, out _));
     }
 
     private void RegisterEventPrefixCore<T>(string eventNamePrefix, Func<EventInfo<T>, Task> eventInvoker)
@@ -1103,34 +1074,33 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
             throw new ArgumentNullException(nameof(eventInvoker), "Event invoker may not be null");
         }
 
-        void RegistrationAction()
-        {
-            // The transport goes first because a prefix can be registered with it directly, and it rejects
-            // an overlap; nothing is then left half registered here.
-            this.transport.RegisterEventMessagePrefix<T>(eventNamePrefix);
-            this.eventPrefixInvokers.Add(eventNamePrefix, new EventInvoker<T>(eventInvoker));
-        }
+        void AddInvoker() => this.eventPrefixInvokers.Add(eventNamePrefix, new EventInvoker<T>(eventInvoker));
 
-        this.ExecuteEventRegistration<T>(eventNamePrefix, RegistrationAction);
+        this.ExecuteEventRegistration<T>(eventNamePrefix, AddInvoker, () => this.transport.RegisterEventMessagePrefix<T>(eventNamePrefix), () => this.eventPrefixInvokers.Remove(eventNamePrefix));
     }
 
-    private void ExecuteEventRegistration<T>(string registeredName, Action registrationAction)
+    private void ExecuteEventRegistration<T>(string registeredName, Action addInvoker, Action registerWithTransport, Action removeInvoker)
     {
-        lock (this.registrationLock)
+        if (!this.transport.TryExecuteBeforeSession(addInvoker))
         {
-            // The transport owns the lifecycle state: registration is rejected once the transport has
-            // left the Disconnected state (a connect is in flight or completed) and is legal again once
-            // a teardown returns it to Disconnected. The action runs under the transport's connection
-            // state lock, so it cannot interleave with a call to Transport.ConnectAsync().
-            if (!this.transport.TryExecuteWhileDisconnected(registrationAction))
-            {
-                throw new InvalidOperationException("Cannot register an event after the driver has started");
-            }
+            throw new InvalidOperationException("Cannot register an event after the driver has started");
+        }
 
-            if (this.isInitializationComplete)
-            {
-                WebDriverBiDiEventSource.RaiseEvent.CustomEventRegistered(this.transport.ConnectionId, string.Empty, registeredName, typeof(T).ToString());
-            }
+        try
+        {
+            // Can be overridden, so it is called without the transport's lock. The transport itself rejects the
+            // registration if a start has begun since the invoker was added.
+            registerWithTransport();
+        }
+        catch
+        {
+            removeInvoker();
+            throw;
+        }
+
+        if (this.isInitializationComplete)
+        {
+            WebDriverBiDiEventSource.RaiseEvent.CustomEventRegistered(this.transport.ConnectionId, string.Empty, registeredName, typeof(T).ToString());
         }
     }
 

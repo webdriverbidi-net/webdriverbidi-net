@@ -271,12 +271,12 @@ Pass your custom transport to `BiDiDriver` via the constructor overload that acc
 | `AddEventMessageType` | `protected`. Register an arbitrary message `Type` for an event name, for a message shape `RegisterEventMessage<T>` cannot express. The envelope is then read through the serializer's metadata for that type rather than the library's envelope converter — keeping the path AOT-safe, at the cost of accepting a missing or null `params`, which surfaces later as a protocol error. Prefer `RegisterEventMessage<T>` when the payload type is known at compile time. To intercept or rewrite registrations, override `RegisterEventMessage<T>` |
 | `SerializeCommand` | `protected virtual`. Turn a `Command` into the UTF-8 bytes put on the wire. Override to log or post-process the exact payload |
 | `ProcessMessageAsync` | `protected virtual`. Handle one inbound message after it is read from the queue. Override to observe or delay individual messages |
-| `CaptureUnhandledError` | `protected virtual`. The single point every non-command failure passes through, identified by its `UnhandledErrorKind`, before `TransportErrorBehavior` is applied. A failure that arises in a session a reconnect has since replaced is logged and discarded without reaching it. Override to observe failures without changing the behavior |
+| `CaptureUnhandledError` | `protected virtual`. The single point every non-command failure passes through, identified by its `UnhandledErrorKind`, before `TransportErrorBehavior` is applied. Override to observe failures without changing the behavior |
 | `AcquireConnectionLockAsync` / `ReleaseConnectionLock` | `protected virtual`. Take and release the exclusive access that connecting, disconnecting and sending each hold. Override to instrument contention |
-| `PendingCommands` | `protected`, read-only. The current session's pending-command collection. Each session has its own, created when the transport connects, so the collection changes on reconnect. The size of the window of recent cancellations within which it remembers canceled commands is set by the public `MaxTrackedCanceledCommands` setting |
+| `PendingCommands` | `protected`, read-only. The session's pending-command collection. It is created when the transport connects, so the one read before then is not the one the session uses. The size of the window of recent cancellations within which it remembers canceled commands is set by the public `MaxTrackedCanceledCommands` setting |
 | `TimeProvider` | `protected` settable. The clock the transport's `ShutdownTimeout` waits and its commands' timeouts are measured on. Substitute one to drive those waits with virtual time in a test |
 | `UnhandledErrors` | `protected`, read-only. The `UnhandledErrorCollection` the transport records failures in under its `TransportErrorBehavior` settings; see [Pending commands and unhandled errors](#pending-commands-and-unhandled-errors) |
-| `LastCommandId` / `GetNextCommandId` | `protected`. The ID of the most recently created command, and the method that issues the next one. An override of `CreateCommand` that builds its own `Command` should take its ID from `GetNextCommandId`, or call the base implementation, so that IDs stay unique. IDs are unique for the lifetime of the transport and are not reset when it reconnects |
+| `LastCommandId` / `GetNextCommandId` | `protected`. The ID of the most recently created command, and the method that issues the next one. An override of `CreateCommand` that builds its own `Command` should take its ID from `GetNextCommandId`, or call the base implementation, so that IDs stay unique. IDs are unique for the lifetime of the transport |
 
 ### Working with the `Command` you were handed
 
@@ -321,7 +321,7 @@ transport's properties of the same names forward to. `AddUnhandledError(kind, ex
 one behavior, `Exceptions` returns a snapshot of all of them, and `ClearUnhandledErrors` empties the collection. The
 transport records its own failures through `CaptureUnhandledError`, which is the place to observe them. Read the
 collection while the session lasts: `DisconnectAsync` removes the errors it throws, `DisposeAsync` removes those it logs,
-and `ConnectAsync` clears the collection.
+and `ConnectAsync` clears errors that arose before it.
 
 ### Filtering or rewriting inbound messages
 

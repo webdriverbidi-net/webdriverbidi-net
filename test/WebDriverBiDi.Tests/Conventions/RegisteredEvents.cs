@@ -33,16 +33,17 @@ internal static class RegisteredEvents
         Assert.True(registry.Count >= 30, $"The event payload sweep found only {registry.Count} registered events; the walk is broken.");
 
         object? prefixMap = GetField(transport, "eventMessagePrefixTypes");
-        IEnumerable<object>? prefixRegistrations = prefixMap?.GetType().GetProperty("Values")?.GetValue(prefixMap) as IEnumerable<object>;
-        Assert.NotNull(prefixRegistrations);
+        IEnumerable? prefixEntries = GetField(prefixMap, "entries") as IEnumerable;
+        Assert.NotNull(prefixEntries);
+        List<object> prefixRegistrations = [.. prefixEntries.Cast<object>().Select(entry => entry.GetType().GetProperty("Value")?.GetValue(entry)).OfType<object>()];
         Assert.NotEmpty(prefixRegistrations);
 
         return [.. registry.Values.Cast<object>().Concat(prefixRegistrations).Select(GetPayloadType)];
     }
 
-    private static object? GetField(Transport transport, string name)
+    private static object? GetField(object? owner, string name)
     {
-        return transport.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(transport);
+        return owner?.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(owner);
     }
 
     private static Type GetPayloadType(object registration)

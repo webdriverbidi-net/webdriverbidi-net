@@ -107,7 +107,7 @@ public class PipeConnection : Connection
     /// pipe-based remote debugging option do (Chromium's <c>--remote-debugging-io-pipes=&lt;read&gt;,&lt;write&gt;</c>).
     /// </para>
     /// <para>
-    /// Returns an empty string once the connection has started: the first start disposes this process's local
+    /// Returns an empty string once the connection has started: starting it disposes this process's local
     /// copy of the client handle, which the external process has inherited by then. Read the handle before
     /// starting the connection.
     /// </para>
@@ -122,7 +122,7 @@ public class PipeConnection : Connection
     /// The names of the two handles take the external process's point of view; see <see cref="ReadPipeHandle"/>.
     /// </para>
     /// <para>
-    /// Returns an empty string once the connection has started: the first start disposes this process's local
+    /// Returns an empty string once the connection has started: starting it disposes this process's local
     /// copy of the client handle, which the external process has inherited by then. Read the handle before
     /// starting the connection.
     /// </para>
@@ -205,18 +205,13 @@ public class PipeConnection : Connection
         }
 
         TaskCompletionSource<int> processExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        this.watchedProcess?.Dispose();
         this.watchedProcess = OpenProcess(pipeServerProcess.Id, (sender, e) => processExited.TrySetResult(0));
         this.watchedProcessExited = processExited.Task;
 
-        // Dispose client handles in parent process only on first start - the external process has inherited them
-        if (!this.AreConnectionPipesDisposed)
-        {
-            this.pipeToProcess.DisposeLocalCopyOfClientHandle();
-            this.pipeFromProcess.DisposeLocalCopyOfClientHandle();
-            this.AreConnectionPipesDisposed = true;
-        }
-
+        // The external process has inherited the client handles.
+        this.pipeToProcess.DisposeLocalCopyOfClientHandle();
+        this.pipeFromProcess.DisposeLocalCopyOfClientHandle();
+        this.AreConnectionPipesDisposed = true;
         this.IsConnectionActive = true;
         return Task.CompletedTask;
     }
@@ -292,8 +287,7 @@ public class PipeConnection : Connection
     /// The only cancellation that reaches this method is the stopping of the connection; a caller's
     /// cancellation is honored only before the send begins (see <see cref="Connection.SendDataAsync"/>).
     /// Stopping the connection can interrupt a write that is blocked because the remote end is not reading, and
-    /// so leave part of a message in the pipe. A session started afterwards on the same pipe would be out of
-    /// step from its first message. The flush that follows the write uses <see cref="CancellationToken.None"/>,
+    /// so leave part of a message in the pipe. The flush that follows the write uses <see cref="CancellationToken.None"/>,
     /// because by then the bytes are already committed to the stream.
     /// </para>
     /// </remarks>
@@ -479,8 +473,7 @@ public class PipeConnection : Connection
     /// </summary>
     /// <returns>A task that represents the asynchronous dispose operation.</returns>
     /// <remarks>
-    /// Special note: We don't dispose the external process here, as it's owned by the caller and may be
-    /// used across multiple connection sessions. Disposing it here could cause
+    /// Special note: We don't dispose the external process here, as it's owned by the caller. Disposing it here could cause
     /// <see cref="ObjectDisposedException"/> in the caller if they attempt to use the process after the
     /// connection is disposed.
     /// </remarks>
