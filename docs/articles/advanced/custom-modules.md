@@ -319,7 +319,9 @@ transport's properties of the same names forward to. `AddUnhandledError(kind, ex
 `UnhandledError`, with its `ErrorType` and `Exception`, unless the behavior for that kind is `Ignore`.
 `HasUnhandledErrors(behavior)` and `TryGetExceptions(behavior, out exceptions)` ask about the errors recorded under
 one behavior, `Exceptions` returns a snapshot of all of them, and `ClearUnhandledErrors` empties the collection. The
-transport records its own failures through `CaptureUnhandledError`, which is the place to observe them.
+transport records its own failures through `CaptureUnhandledError`, which is the place to observe them. Read the
+collection while the session lasts: `DisconnectAsync` removes the errors it throws, `DisposeAsync` removes those it logs,
+and `ConnectAsync` clears the collection.
 
 ### Filtering or rewriting inbound messages
 
