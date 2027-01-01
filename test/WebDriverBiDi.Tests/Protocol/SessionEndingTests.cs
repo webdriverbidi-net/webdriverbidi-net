@@ -21,6 +21,8 @@ public class SessionEndingTests
         TestTimeProvider timeProvider = new();
         TestWebSocketConnection connection = new()
         {
+            // The connection's own disposal waits on the real clock, which this test does not measure.
+            ShutdownTimeout = TimeSpan.Zero,
             StartBarrierReached = new(TaskCreationOptions.RunContinuationsAsynchronously),
             StartBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously),
         };

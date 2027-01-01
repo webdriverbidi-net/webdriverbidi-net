@@ -1217,6 +1217,9 @@ public class WebSocketConnectionTests : IAsyncDisposable
         Assert.False(connection.IsActive);
         await connection.StartAsync(url, testCancellationToken);
         Assert.True(connection.IsActive);
+
+        // The receive loop never sees the remote end's answer to a close, so disposal would wait for it in vain.
+        connection.BypassStop = true;
     }
 
     [Fact]
