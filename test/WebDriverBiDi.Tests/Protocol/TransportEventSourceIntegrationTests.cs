@@ -41,65 +41,19 @@ public class TransportEventSourceIntegrationTests
     }
 
     [Fact]
-    public async Task TestReconnectKeepsTheConnectionIdAndChangesTheSessionId()
+    public async Task TestEachTransportHasItsOwnConnectionIdAndSessionId()
     {
         using TestEventListener listener = new();
-        TestWebSocketConnection connection = new();
-        await using Transport transport = new(connection);
+        await using Transport first = new(new TestWebSocketConnection());
+        await using Transport second = new(new TestWebSocketConnection());
 
-        await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
-        await transport.DisconnectAsync(TestContext.Current.CancellationToken);
-        await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
+        await first.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
+        await second.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
 
         List<EventWrittenEventArgs> started = listener.GetEventsForEventName("TransportStarted");
         Assert.Equal(2, started.Count);
-        Assert.Equal(started[0].Payload![0], started[1].Payload![0]);
+        Assert.NotEqual(started[0].Payload![0], started[1].Payload![0]);
         Assert.NotEqual(started[0].Payload![1], started[1].Payload![1]);
-
-        await transport.DisconnectAsync(TestContext.Current.CancellationToken);
-    }
-
-    [Fact]
-    public async Task TestEventsOfSessionStartedFromConnectionLostObserverCarryItsSessionId()
-    {
-        // The observer runs in the lost session's flow, whose ID must not appear on the new session's events.
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        using TestEventListener listener = new();
-        TaskCompletionSource observerFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TestWebSocketConnection connection = new();
-        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
-        driver.OnConnectionLost.AddObserver(
-            async _ =>
-            {
-                try
-                {
-                    await driver.StartAsync("ws://localhost:9222", cancellationToken);
-                    await Assert.ThrowsAsync<WebDriverBiDiTimeoutException>(async () => await driver.ExecuteCommandAsync(new TestCommandParameters("module.unanswered"), TimeSpan.Zero, cancellationToken));
-                    connection.SendWebSocketDataOverride = _ => throw new InvalidOperationException("Simulated send failure");
-                    await Assert.ThrowsAsync<InvalidOperationException>(async () => await driver.ExecuteCommandAsync(new TestCommandParameters("module.unsent"), cancellationToken: cancellationToken));
-                    await driver.StopAsync(cancellationToken);
-                    observerFinished.TrySetResult();
-                }
-                catch (Exception ex)
-                {
-                    observerFinished.TrySetException(ex);
-                }
-            },
-            ObservableEventHandlerOptions.RunHandlerAsynchronously);
-
-        await driver.StartAsync("ws://localhost:9222", cancellationToken);
-        await connection.RaiseRemoteDisconnectedEventAsync();
-        await observerFinished.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
-
-        string[] eventNames = ["ConnectionOpened", "TransportStarted", "CommandSending", "PendingCommandCount", "CommandTimeout", "CommandSendFailed", "ConnectionClosing", "ConnectionClosed", "TransportStopped"];
-        List<EventWrittenEventArgs> events = listener.GetEventsForEventName(eventNames);
-        object? lostSessionId = events.First(e => e.EventName == "TransportStarted").Payload![1];
-        int newSessionIndex = events.FindLastIndex(e => e.EventName == "ConnectionOpened");
-        List<EventWrittenEventArgs> newSessionEvents = events.GetRange(newSessionIndex, events.Count - newSessionIndex);
-
-        Assert.Equal(eventNames.Order(), newSessionEvents.Select(e => e.EventName!).Distinct().Order());
-        object? newSessionId = Assert.Single(newSessionEvents.Select(e => e.Payload![1]).Distinct());
-        Assert.NotEqual(lostSessionId, newSessionId);
     }
 
     [Fact]
@@ -159,7 +113,7 @@ public class TransportEventSourceIntegrationTests
     }
 
     [Fact]
-    public async Task TestReconnectResetsTerminationReasonFromPriorTerminate()
+    public async Task TestTerminationReasonNamesTheErrorThatEndedTheSession()
     {
         TaskCompletionSource captured = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using TestEventListener listener = new();
@@ -170,28 +124,33 @@ public class TransportEventSourceIntegrationTests
             AfterUnhandledErrorCaptured = () => captured.TrySetResult(),
         };
 
-        // Session 1: a terminal unknown-message error sets the termination reason to a non-default
-        // value; the next command surfaces the error and forces the terminate teardown.
+        // The next command surfaces the error and ends the session.
         await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
         await connection.RaiseDataReceivedEventAsync("""{"someProperty":"someValue"}""");
         await captured.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await Assert.ThrowsAnyAsync<WebDriverBiDiException>(async () => await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken));
 
-        // The terminate teardown reported the non-default reason.
-        EventWrittenEventArgs terminateStopped = Assert.Single(listener.GetEventsForEventName(TestTimeouts.SafetyBound, "TransportStopped"));
-        Assert.NotNull(terminateStopped.Payload);
-        Assert.Equal("Unknown message from connection", terminateStopped.Payload[2]);
-        listener.ClearEvents();
+        EventWrittenEventArgs stopped = Assert.Single(listener.GetEventsForEventName(TestTimeouts.SafetyBound, "TransportStopped"));
+        Assert.NotNull(stopped.Payload);
+        Assert.Equal("Unknown message from connection", stopped.Payload[2]);
+    }
 
-        // Session 2: reconnecting resets the termination reason to its default, so a normal shutdown
-        // does not report the stale terminate reason from session 1.
+    [Fact]
+    public async Task TestTerminationReasonIsNotTakenFromAnErrorBeforeTheSession()
+    {
+        using TestEventListener listener = new();
+        await using TestTransport transport = new(new TestWebSocketConnection())
+        {
+            EventHandlerExceptionBehavior = TransportErrorBehavior.Terminate,
+        };
+        transport.CaptureEventHandlerError(new InvalidOperationException("Simulated early failure"));
+
         await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
         await transport.DisconnectAsync(TestContext.Current.CancellationToken);
 
         EventWrittenEventArgs stopped = Assert.Single(listener.GetEventsForEventName(TestTimeouts.SafetyBound, "TransportStopped"));
         Assert.NotNull(stopped.Payload);
         Assert.Equal("Normal shutdown", stopped.Payload[2]);
-
     }
 
     [Fact]
@@ -848,91 +807,6 @@ public class TransportEventSourceIntegrationTests
         Assert.Equal(1L, payload[3]);
         Assert.Equal(3L, payload[4]);
         Assert.Equal(1L, payload[5]);
-    }
-
-    [Fact]
-    public async Task TestMessageStatisticsExcludeMessagesProcessedByPreviousSessionReader()
-    {
-        // A reconnect that gives up waiting for a stuck handler leaves the previous session's reader
-        // still draining the previous session's queue. The messages it processes after the reconnect
-        // belong to the previous session, so the new session's statistics do not count them.
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        TaskCompletionSource firstHandlerBlockedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource releaseFirstHandlerTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource staleEventsProcessedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        int eventCount = 0;
-
-        using TestEventListener listener = new();
-        TestTimeProvider timeProvider = new();
-        TestWebSocketConnection connection = new();
-        await using TestTransport transport = new(connection, timeProvider)
-        {
-            ShutdownTimeout = TimeSpan.FromSeconds(10),
-        };
-        transport.RegisterEventMessage<TestEventArgs>("protocol.event");
-        transport.OnEventReceived.AddObserver(e =>
-        {
-            int currentCount = Interlocked.Increment(ref eventCount);
-            if (currentCount == 1)
-            {
-                firstHandlerBlockedTaskCompletionSource.TrySetResult();
-                releaseFirstHandlerTaskCompletionSource.Task.GetAwaiter().GetResult();
-            }
-            else if (currentCount == 3)
-            {
-                staleEventsProcessedTaskCompletionSource.TrySetResult();
-            }
-
-            return Task.CompletedTask;
-        });
-
-        string eventJson = """{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""";
-        await transport.ConnectAsync("ws://localhost", cancellationToken);
-
-        // The handler blocks the reader until the test releases it, and the transport's shutdown waits run on a
-        // virtual clock. If anything below fails before the release, disposing the transport would wait forever
-        // for that reader on a clock nothing advances, hanging the run instead of reporting the failure, so the
-        // finally block releases the handler and elapses every timeout. After a run that succeeded, there is
-        // nothing left for either to affect.
-        try
-        {
-            // The reader blocks in the handler for the first event, leaving two more unread on the first
-            // session's queue, and the reconnect gives up waiting for it.
-            await connection.RaiseDataReceivedEventAsync(eventJson);
-            await firstHandlerBlockedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
-            await connection.RaiseDataReceivedEventAsync(eventJson);
-            await connection.RaiseDataReceivedEventAsync(eventJson);
-            await connection.RaiseRemoteDisconnectedEventAsync();
-
-            Task reconnectTask = transport.ConnectAsync("ws://localhost", cancellationToken);
-            await timeProvider.AdvanceUntilCompletedAsync(reconnectTask, transport.ShutdownTimeout + TimeSpan.FromMilliseconds(1), cancellationToken);
-            await reconnectTask;
-
-            // The new session sends one command and receives its response.
-            Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
-            await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{command.CommandId}}, "result": { "value": "response value" } }""");
-            Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, cancellationToken));
-
-            // Releasing the handler lets the previous session's reader process all three events.
-            releaseFirstHandlerTaskCompletionSource.TrySetResult();
-            await staleEventsProcessedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
-
-            listener.ClearEvents();
-            await transport.DisconnectAsync(cancellationToken);
-        }
-        finally
-        {
-            releaseFirstHandlerTaskCompletionSource.TrySetResult();
-            timeProvider.Advance(TimeSpan.FromHours(1));
-        }
-
-        EventWrittenEventArgs statisticsEvent = Assert.Single(listener.GetEventsForEventName("MessageStatistics"));
-        ReadOnlyCollection<object?>? payload = statisticsEvent.Payload;
-        Assert.NotNull(payload);
-        Assert.Equal(1L, payload[2]);
-        Assert.Equal(1L, payload[3]);
-        Assert.Equal(0L, payload[4]);
-        Assert.Equal(0L, payload[5]);
     }
 
     [Fact]

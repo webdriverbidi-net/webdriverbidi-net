@@ -226,14 +226,13 @@ command fails.
 
 The event is raised by the loop that delivers events, after every event received before the loss, once the
 session has been torn down: `IsStarted` is `false` and commands with no reply have failed with
-`WebDriverBiDiConnectionException`. Like any observer run on that loop, an observer of it can call `StopAsync`,
-but calling `StartAsync` from it waits for the loop to finish, for at most `Transport.ShutdownTimeout`;
-reconnect from outside the observer, or from one added with `ObservableEventHandlerOptions.RunHandlerAsynchronously`. The
+`WebDriverBiDiConnectionException`. A driver serves one session, so to go on, create a new one. An observer that stops or
+disposes the old driver should be added with `ObservableEventHandlerOptions.RunHandlerAsynchronously`: both wait for the
+loop to finish, so a synchronously run observer would wait for itself, for at most `Transport.ShutdownTimeout`. The
 `Exception` property is a `WebDriverBiDiConnectionException` whose message says whether the remote end closed
 the connection or the connection failed; for a failure, its `InnerException` is the connection's error.
 `StopAsync` does not raise it, and neither does a connection lost while `StartAsync` is still connecting,
-which fails `StartAsync` instead. If the driver has already been started again, because a handler held up the
-loop for longer than `Transport.ShutdownTimeout`, the loss is logged at `Warn` level rather than raised. See [Recovering From a Remote Disconnect](advanced/connection-management.md#recovering-from-a-remote-disconnect)
+which fails `StartAsync` instead. See [Recovering From a Remote Disconnect](advanced/connection-management.md#recovering-from-a-remote-disconnect)
 for reconnecting afterwards.
 
 ### Event Names

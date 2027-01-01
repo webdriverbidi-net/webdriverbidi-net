@@ -21,11 +21,6 @@ internal sealed class EventNamePrefixMap<T>
     private volatile KeyValuePair<string, T>[] entries = [];
 
     /// <summary>
-    /// Gets the registered values.
-    /// </summary>
-    public IEnumerable<T> Values => this.entries.Select(entry => entry.Value);
-
-    /// <summary>
     /// Adds a value for a prefix.
     /// </summary>
     /// <param name="eventNamePrefix">The prefix, which must end in a period.</param>
@@ -49,6 +44,18 @@ internal sealed class EventNamePrefixMap<T>
             }
 
             this.entries = [.. this.entries, new KeyValuePair<string, T>(eventNamePrefix, value)];
+        }
+    }
+
+    /// <summary>
+    /// Removes the value registered for a prefix.
+    /// </summary>
+    /// <param name="eventNamePrefix">The prefix, exactly as it was added.</param>
+    public void Remove(string eventNamePrefix)
+    {
+        lock (this.writeLock)
+        {
+            this.entries = [.. this.entries.Where(entry => entry.Key != eventNamePrefix)];
         }
     }
 

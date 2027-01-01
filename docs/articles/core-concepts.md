@@ -53,7 +53,7 @@ The `RegisterModule` method is thread-safe and can be called concurrently from m
 
 [!code-csharp[Thread Safe Registration](../code/core-concepts/CoreConceptsSamples.cs#ThreadSafeRegistration)]
 
-Thread safety is enforced using an internal lock that makes the lifecycle check and the module addition atomic. The check is against the transport's state rather than `IsStarted`: registration is rejected as soon as the transport leaves `Disconnected`, which happens when a connect begins, not when it completes. Registration is legal again once a teardown returns the transport to `Disconnected`.
+Thread safety is enforced using an internal lock that makes the lifecycle check and the module addition atomic. The check is against the transport's state rather than `IsStarted`: registration is rejected as soon as the transport leaves `Disconnected`, which happens when a connect begins, not when it completes. It stays rejected after the session has ended, because a driver serves one session; only an attempt that fails before the connection opens makes it legal again.
 
 #### Command Timeout Configuration
 

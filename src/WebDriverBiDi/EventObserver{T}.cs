@@ -811,24 +811,8 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     {
         foreach (CapturedTask capturedTask in capturedTasks)
         {
-            // Reported in the flow the handler was invoked in, not that of whoever gave the task back, so that a
-            // reporter can tell what the handler was working for.
-            if (capturedTask.InvocationContext is ExecutionContext invocationContext)
-            {
-                ExecutionContext.Run(invocationContext, this.AttachReportingContinuation, capturedTask);
-            }
-            else
-            {
-                this.AttachReportingContinuation(capturedTask);
-            }
+            this.AttachCompletionContinuation(capturedTask.Task, capturedTask.ReportedEventName, true, decrementInFlightCount: false);
         }
-    }
-
-    private void AttachReportingContinuation(object? capturedTaskObject)
-    {
-        // ReportUnreturnedTasks, the only caller, always passes the task.
-        CapturedTask capturedTask = (CapturedTask)capturedTaskObject!;
-        this.AttachCompletionContinuation(capturedTask.Task, capturedTask.ReportedEventName, true, decrementInFlightCount: false);
     }
 
     private bool SetDisposed()
@@ -914,7 +898,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     {
         lock (this.captureLock)
         {
-            return session is not null && session.TryAddTask(new CapturedTask(executingTask, reportedEventName, ExecutionContext.Capture()));
+            return session is not null && session.TryAddTask(new CapturedTask(executingTask, reportedEventName));
         }
     }
 
@@ -960,21 +944,15 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// </summary>
     private readonly struct CapturedTask
     {
-        public CapturedTask(Task task, string reportedEventName, ExecutionContext? invocationContext)
+        public CapturedTask(Task task, string reportedEventName)
         {
             this.Task = task;
             this.ReportedEventName = reportedEventName;
-            this.InvocationContext = invocationContext;
         }
 
         public Task Task { get; }
 
         public string ReportedEventName { get; }
-
-        /// <summary>
-        /// Gets the execution context of the invocation, or <see langword="null"/> if its flow was suppressed.
-        /// </summary>
-        public ExecutionContext? InvocationContext { get; }
     }
 
     /// <summary>

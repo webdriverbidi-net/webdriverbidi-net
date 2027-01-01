@@ -35,7 +35,6 @@ using WebDriverBiDi.Internal;
 /// <item><description>Network flexibility (local and remote)</description></item>
 /// <item><description>Low latency for local connections</description></item>
 /// <item><description>Automatic retry on startup (retries every 500ms within StartupTimeout; both each attempt and the pause between attempts are bounded by the remaining StartupTimeout, so neither a host that never answers nor one that refuses immediately can hold startup open past the timeout)</description></item>
-/// <item><description>Supports reconnection after calling StopAsync</description></item>
 /// <item><description>Configurable socket options (request headers, proxy, keep-alive interval, certificate validation) through an override of <see cref="CreateClientWebSocket"/></description></item>
 /// </list>
 /// </para>
@@ -50,6 +49,10 @@ public class WebSocketConnection : Connection
     // was not yet listening. The pause is charged against StartupTimeout, never added to it.
     private static readonly TimeSpan ConnectionRetryInterval = TimeSpan.FromMilliseconds(500);
 
+    // Completed once the Close frame of a close this end initiated has been sent, or has failed to send, so
+    // that the receive loop can tell when the socket has finished recording the send.
+    private readonly TaskCompletionSource<int> localCloseFrameSentSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     // This is initialized with a placeholder that has never connected, so that IsActive, StopAsync
     // and disposal have a socket to consult before the first start.
     private ClientWebSocket client = new();
@@ -63,14 +66,10 @@ public class WebSocketConnection : Connection
     // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required.
     // Which end's close this session is ending with, as a WebSocketCloseInitiator value. It is held as an int
     // because Interlocked.CompareExchange accepts an enum only from .NET 9, and this library also targets
-    // netstandard2.0. It is claimed at most once per session, by StopConnectionAsync before it begins the close
+    // netstandard2.0. It is claimed at most once, by StopConnectionAsync before it begins the close
     // handshake or by the receive loop, which runs on its own task, before it answers a Close frame from the
     // remote end.
     private int closeInitiator = (int)WebSocketCloseInitiator.None;
-
-    // Completed once the Close frame of a close this end initiated has been sent, or has failed to send, so
-    // that the receive loop can tell when the socket has finished recording the send. Replaced for each session.
-    private TaskCompletionSource<int> localCloseFrameSentSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="WebSocketConnection" /> class.
@@ -156,19 +155,11 @@ public class WebSocketConnection : Connection
         // here and the null-forgiving operator is appropriate.
         Uri websocketUri = this.websocketUri!;
 
-        // Every session connects on a socket obtained from CreateClientWebSocket immediately before it.
-        // Connection.StartAsync has already established that this connection is not active, so the socket
-        // held here is the unconfigured placeholder created with this connection, a socket a previous
-        // session left closed or aborted, or a socket left by an earlier failed start. The first two
-        // cannot carry this session: a ClientWebSocket connects at most once, and takes its options only
-        // before it does. Replacing the socket unconditionally, rather than only once it has been used, is
-        // what applies an override's configuration to the first session, and it keeps the rule simple for
-        // the third case too: the configuration used is always the one the override produces at the start.
+        // The socket held here is the unconfigured placeholder created with this connection, or one left by an
+        // earlier failed start. Replacing it unconditionally is what applies an override's configuration to
+        // every start.
         this.client.Dispose();
         this.client = this.CreateClientWebSocket();
-
-        // A previous session may have ended with a close that either end claimed; this session has not.
-        this.ResetCloseOwnership();
 
         bool connected = false;
         bool startupTimedOut = false;
@@ -475,8 +466,7 @@ public class WebSocketConnection : Connection
     /// configure and return it.
     /// </para>
     /// <para>
-    /// <see cref="Connection.StartAsync"/> calls this method immediately before every session connects,
-    /// including the first, and again after each connection attempt that the remote end refuses or that
+    /// <see cref="Connection.StartAsync"/> calls this method immediately before connecting, and again after each connection attempt that the remote end refuses or that
     /// runs out of the <see cref="Connection.StartupTimeout"/> budget, because a socket whose connect did not
     /// succeed cannot be used again. A single start can therefore call it more than once. It is never
     /// called while the connection is being constructed, so an override may rely on state that its own
@@ -618,10 +608,6 @@ public class WebSocketConnection : Connection
     /// <returns>The task object representing the asynchronous operation.</returns>
     private async Task CloseClientWebSocketAsync(CancellationToken cancellationToken)
     {
-        // Another stop may end the session while this one waits, and a new session replaces both of these.
-        ClientWebSocket closingClient = this.client;
-        TaskCompletionSource<int> closeFrameSentSignal = this.localCloseFrameSentSignal;
-
         // Close the socket first, because ReceiveAsync leaves an invalid socket (state = aborted) when the token is cancelled
         using CancellationTokenSource timeoutTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.TimeProvider, this.ShutdownTimeout);
         using CancellationTokenSource linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutTokenSource.Token);
@@ -636,7 +622,7 @@ public class WebSocketConnection : Connection
             {
                 // The receive loop waits for this once it has read the remote end's answer, and this method
                 // waits for the receive loop next, so the signal is raised however the send ended.
-                closeFrameSentSignal.TrySetResult(0);
+                this.localCloseFrameSentSignal.TrySetResult(0);
             }
 
             // Wait for the receive loop to process the server's close response, which will transition the
@@ -652,7 +638,7 @@ public class WebSocketConnection : Connection
                 await Task.WhenAny(this.DataReceiveTask, TimeoutUtilities.DelayAsync(this.TimeProvider, Timeout.InfiniteTimeSpan, linkedTokenSource.Token)).ConfigureAwait(false);
             }
 
-            await this.LogAsync($"Client state is {closingClient.State}").ConfigureAwait(false);
+            await this.LogAsync($"Client state is {this.client.State}").ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -668,7 +654,7 @@ public class WebSocketConnection : Connection
         finally
         {
             // Still open if the handshake did not finish. This also ends any read the receive loop has in progress.
-            AbortIfOpen(closingClient);
+            AbortIfOpen(this.client);
         }
     }
 
@@ -700,7 +686,7 @@ public class WebSocketConnection : Connection
     }
 
     /// <summary>
-    /// Attempts to claim ownership of this session's close for the specified end.
+    /// Attempts to claim ownership of the close for the specified end.
     /// </summary>
     /// <param name="initiator">The end claiming the close.</param>
     /// <returns><see langword="true"/> if the close was unclaimed and now belongs to the specified end; otherwise, <see langword="false"/>.</returns>
@@ -713,11 +699,5 @@ public class WebSocketConnection : Connection
     private bool TryClaimCloseOwnership(WebSocketCloseInitiator initiator)
     {
         return Interlocked.CompareExchange(ref this.closeInitiator, (int)initiator, (int)WebSocketCloseInitiator.None) == (int)WebSocketCloseInitiator.None;
-    }
-
-    private void ResetCloseOwnership()
-    {
-        Interlocked.Exchange(ref this.closeInitiator, (int)WebSocketCloseInitiator.None);
-        Interlocked.Exchange(ref this.localCloseFrameSentSignal, new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously));
     }
 }

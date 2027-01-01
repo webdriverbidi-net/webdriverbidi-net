@@ -70,7 +70,7 @@ been retired.
 | `ConnectionClosed` | 4 | Info | Connection fully closed | `connectionId`, `sessionId` |
 | `ConnectionError` | 5 | Error | Connection error occurred | `connectionId`, `sessionId`, `errorMessage` |
 
-Every session the transport opens is closed out the same way, however it ends: a session that raised
+A session is closed out the same way, however it ends: one that raised
 `ConnectionOpened` and `TransportStarted` always ends with exactly one `ConnectionClosed` and one
 `TransportStopped`. A local stop raises `ConnectionClosing` first, with the termination reason, and raises the
 closing pair even if the connection's own stop fails. A session the remote end closes, or that ends in a
@@ -85,11 +85,11 @@ rendered message with `[connectionId/sessionId]`, so a line identifies the drive
 cross-referencing anything.
 
 `connectionId` is `Connection.Id`, a GUID string assigned when the `Connection` is constructed and stable for
-its lifetime, including across reconnects; read it from the connection object to correlate your own logging.
-`sessionId` is a GUID assigned to each session the transport opens, so it changes on every reconnect and
-distinguishes the work of one session from the next on the same connection. It is empty on `ConnectionOpening`,
-which precedes the session it opens, on the module and event registration events, which are only legal while
-the transport is disconnected, on the `ConnectionError` a `Connection` raises when an exception escapes its
+its lifetime; read it from the connection object to correlate your own logging.
+`sessionId` is a GUID assigned when the transport begins to connect. A transport serves one session, so it changes only
+when a failed attempt to connect is repeated. It is empty on `ConnectionOpening`,
+which precedes the session it opens, on the module and event registration events, which are only legal before
+the transport connects, on the `ConnectionError` a `Connection` raises when an exception escapes its
 receive loop, which the connection reports itself, and on events raised by a `Connection` used without a
 `Transport`, which has no sessions. `AsyncHandlerTaskCount` carries neither: it is a process-wide counter shared
 by every driver.

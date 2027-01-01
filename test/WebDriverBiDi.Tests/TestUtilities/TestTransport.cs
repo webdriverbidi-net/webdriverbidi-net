@@ -32,13 +32,6 @@ public class TestTransport : Transport
     public bool TestIsAcceptingCommands => this.PendingCommands.IsAcceptingCommands;
 
     /// <summary>
-    /// Gets the ID of the current pending command collection, which changes when the collection
-    /// is replaced by a reconnect. Used to assert that a reconnect actually replaced the
-    /// collection that <see cref="Transport.SendCommandAsync"/> compares against.
-    /// </summary>
-    public string TestPendingCommandCollectionId => this.PendingCommands.Id;
-
-    /// <summary>
     /// Gets the number of canceled commands the current session's pending command collection remembers, so
     /// that a test can assert which value of <see cref="Transport.MaxTrackedCanceledCommands"/> the session
     /// was created with.
@@ -154,6 +147,21 @@ public class TestTransport : Transport
         }
 
         return await base.SendCommandAsync(commandParameters, cancellationToken);
+    }
+
+    /// <summary>
+    /// Takes the connection lock, without the callbacks of this class, until <see cref="LetGoOfConnectionLock"/>.
+    /// </summary>
+    /// <param name="cancellationToken">A token that ends the wait for the lock.</param>
+    /// <returns>The task object representing the asynchronous operation.</returns>
+    public Task HoldConnectionLockAsync(CancellationToken cancellationToken)
+    {
+        return base.AcquireConnectionLockAsync(cancellationToken);
+    }
+
+    public void LetGoOfConnectionLock()
+    {
+        this.ReleaseConnectionLock();
     }
 
     public Connection GetConnection()

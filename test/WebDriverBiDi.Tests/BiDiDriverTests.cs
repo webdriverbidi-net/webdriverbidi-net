@@ -937,13 +937,11 @@ public class BiDiDriverTests
     }
 
     [Fact]
-    public async Task TestDriverRestartAfterReceiveLoopFaultOpensNewSession()
+    public async Task TestNewDriverOpensNewSessionAfterReceiveLoopFault()
     {
-        // A failure inside the connection's receive loop ends the loop while the socket is still open. The
-        // transport tears the session down when the connection reports the error. The documented recovery, StopAsync followed
-        // by StartAsync, must then open a new session whose responses are read. Were the connection still
-        // reporting itself active, StartAsync would adopt the old socket, which nothing reads any more,
-        // and every command sent on the new session would time out.
+        // A failure inside the connection's receive loop ends the loop while the socket is still open. The transport
+        // tears the session down when the connection reports the error. The documented recovery is a new driver,
+        // whose commands are answered; the first one refuses to start again.
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
         TaskCompletionSource<string> firstClientConnectedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<string> secondClientConnectedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1009,11 +1007,15 @@ public class BiDiDriverTests
         Assert.False(connection.IsActive);
 
         await driver.StopAsync(testCancellationToken);
-        await driver.StartAsync(connectionString, testCancellationToken);
+        WebDriverBiDiConnectionException exception = await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await driver.StartAsync(connectionString, testCancellationToken));
+        Assert.Contains("create a new driver", exception.Message);
+
+        await using BiDiDriver newDriver = new(TestTimeouts.SafetyBound);
+        await newDriver.StartAsync(connectionString, testCancellationToken);
         string secondConnectionId = await secondClientConnectedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         Assert.NotEqual(firstConnectionId, secondConnectionId);
 
-        StatusCommandResult status = await driver.Session.StatusAsync(cancellationToken: testCancellationToken);
+        StatusCommandResult status = await newDriver.Session.StatusAsync(cancellationToken: testCancellationToken);
         Assert.True(status.IsReady);
     }
 
@@ -1678,7 +1680,7 @@ public class BiDiDriverTests
         await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(500), transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
         InvalidOperationException exception = Assert.ThrowsAny<InvalidOperationException>(() => driver.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver()));
-        Assert.Contains("Cannot register a type info resolver after the transport is connected", exception.Message);
+        Assert.Contains("Cannot register a type info resolver after the transport has started connecting", exception.Message);
     }
 
     [Fact]
@@ -2179,7 +2181,7 @@ public class BiDiDriverTests
         await using TestTransport transport = new(connection);
         await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
         ArgumentException exception = Assert.ThrowsAny<ArgumentException>(() => _ = new BiDiDriver(TimeSpan.FromSeconds(1), transport));
-        Assert.Contains("must be disconnected", exception.Message);
+        Assert.Contains("must never have been connected or disposed", exception.Message);
     }
 
     [Fact]
@@ -2397,56 +2399,25 @@ public class BiDiDriverTests
     }
 
     [Fact]
-    public async Task TestRegistrationCannotInterleaveWithConnectStateTransition()
+    [Trait("Rule", "T-5")]
+    public async Task TestModuleIsRefusedWhenTheDriverStartsWhileItsNameIsRead()
     {
-        // A registration and the publication of the transport's Connecting state are performed under
-        // one and the same lock, so a registration that is under way cannot be overtaken by a connect
-        // beginning on another thread. The module's name is read while that lock is held, so the hook
-        // below runs at exactly the point a test needs to observe: the connect has been let all the
-        // way up to the instant before it would publish, and the state sampled from inside the
-        // registration must still be Disconnected. If the two could interleave, the sample could
-        // observe Connecting instead, and the registration would land against a transport that was
-        // no longer idle.
+        // The module's name is its author's code, so it is read before the transport's lock is taken. Were it read
+        // under that lock, the start below could not complete.
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        TaskCompletionSource registrationHoldsLock = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource connectReadyToPublish = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource releaseRegistration = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        TestWebSocketConnection connection = new();
-        TestTransport transport = new(connection)
-        {
-            // Fires once the connect owns the connection semaphore, which is the step immediately
-            // before it publishes the Connecting state. Waiting for it removes any dependence on
-            // how quickly the connect thread is scheduled.
-            AfterAcquireLockCallback = () => connectReadyToPublish.TrySetResult(),
-        };
-        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(500), transport);
-
-        // Seeded with a value the assertion would reject, so a hook that never runs fails the test
-        // rather than passing by default.
-        TransportState stateObservedDuringRegistration = TransportState.Connected;
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(new TestWebSocketConnection()));
+        bool isStarted = false;
         RegistrationHookModule module = new(driver, "hookedModule", () =>
         {
-            registrationHoldsLock.TrySetResult();
-            releaseRegistration.Task.GetAwaiter().GetResult();
-            stateObservedDuringRegistration = transport.State;
+            if (!isStarted)
+            {
+                isStarted = true;
+                Task.Run(() => driver.StartAsync("ws://localhost:5555", cancellationToken), cancellationToken).WaitAsync(TestTimeouts.SafetyBound, cancellationToken).GetAwaiter().GetResult();
+            }
         });
 
-        Task registrationTask = Task.Run(() => driver.RegisterModule(module), cancellationToken);
-        await registrationHoldsLock.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        Assert.Throws<InvalidOperationException>(() => driver.RegisterModule(module));
 
-        Task startTask = Task.Run(() => driver.StartAsync("ws://localhost:5555", cancellationToken), cancellationToken);
-        await connectReadyToPublish.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
-
-        releaseRegistration.SetResult();
-        await registrationTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
-        await startTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
-
-        Assert.Equal(TransportState.Disconnected, stateObservedDuringRegistration);
-
-        // The registration completed in full despite the concurrent connect, and the connect went on
-        // to succeed once the registration released the lock.
-        Assert.IsType<RegistrationHookModule>(driver.GetModule<RegistrationHookModule>("hookedModule"));
         Assert.True(driver.IsStarted);
     }
 
@@ -2472,33 +2443,32 @@ public class BiDiDriverTests
     }
 
     [Fact]
-    public async Task TestRegistrationIsAllowedAgainAfterStop()
+    [Trait("Rule", "T-5")]
+    public async Task TestRegistrationIsRefusedOnceTheDriverHasStarted()
     {
-        TestWebSocketConnection connection = new();
-        Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(500), transport);
-
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(new TestWebSocketConnection()));
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
-        Assert.ThrowsAny<InvalidOperationException>(() => driver.RegisterModule(new TestProtocolModule(driver, 0, false)));
+        AssertRegistrationIsRefused();
 
         await driver.StopAsync(TestContext.Current.CancellationToken);
         Assert.False(driver.IsStarted);
+        AssertRegistrationIsRefused();
 
-        driver.RegisterModule(new TestProtocolModule(driver, 0, false));
-        driver.RegisterEvent<TestEventArgs>("module.event", (e) => Task.CompletedTask);
-
-        await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
-        Assert.True(driver.IsStarted);
-        Assert.IsType<TestProtocolModule>(driver.GetModule<TestProtocolModule>("protocol"));
+        void AssertRegistrationIsRefused()
+        {
+            Assert.Throws<InvalidOperationException>(() => driver.RegisterModule(new TestProtocolModule(driver, 0, false)));
+            Assert.Throws<InvalidOperationException>(() => driver.RegisterEvent<TestEventArgs>("module.event", _ => Task.CompletedTask));
+            Assert.Throws<InvalidOperationException>(() => driver.RegisterEventPrefix<TestEventArgs>("module.", _ => Task.CompletedTask));
+            Assert.Throws<InvalidOperationException>(() => driver.RegisterTypeInfoResolver(new DefaultJsonTypeInfoResolver()));
+        }
     }
 
     [Fact]
-    public async Task TestRegistrationIsAllowedAgainAfterStopThrowsCollectedErrors()
+    public async Task TestDriverIsStoppedWhenStopThrowsCollectedErrors()
     {
         // With a Collect-mode error behavior, StopAsync surfaces the collected errors by
         // throwing an AggregateException after the transport teardown has fully completed.
-        // The driver must still end up stopped on that path: IsStarted false and
-        // registration legal again.
+        // The driver must still end up stopped on that path.
         TaskCompletionSource eventReceivedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestWebSocketConnection connection = new();
         Transport transport = new(connection);
@@ -2527,10 +2497,6 @@ public class BiDiDriverTests
         AggregateException exception = await Assert.ThrowsAnyAsync<AggregateException>(() => driver.StopAsync(TestContext.Current.CancellationToken));
         Assert.IsType<WebDriverBiDiException>(exception.InnerException);
         Assert.False(driver.IsStarted);
-
-        driver.RegisterModule(new TestProtocolModule(driver, 0, false));
-        driver.RegisterEvent<TestEventArgs>("module.otherEvent", (e) => Task.CompletedTask);
-        Assert.IsType<TestProtocolModule>(driver.GetModule<TestProtocolModule>("protocol"));
     }
 
     [Fact]
@@ -2718,7 +2684,9 @@ public class BiDiDriverTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => startTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
         await stopTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.False(driver.IsStarted);
-        driver.RegisterModule(new TestProtocolModule(driver, 0, false));
+
+        // The channel had opened, so the one session of the driver is over.
+        Assert.ThrowsAny<InvalidOperationException>(() => driver.RegisterModule(new TestProtocolModule(driver, 0, false)));
     }
 
     [Fact]
