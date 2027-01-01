@@ -1937,7 +1937,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
         // Cancel every pending command that nothing received can still complete. An event handler may be waiting for
         // one, and would hold up the messages queued behind its own until the wait below timed out.
-        this.PendingCommands.ClearExcept(this.session.GetUnprocessedReplyCommandIds());
+        this.PendingCommands.ClearExcept(this.session.GetUnprocessedReplyCommandIds(timeoutTask));
 
         // Mark the incoming message queue as closed for writing, indicating
         // no further messages will be written to the queue. Existing messages
@@ -2927,7 +2927,13 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         private readonly Channel<IncomingMessage> messageChannel;
         private readonly Task previousMessageQueueProcessingTask;
         private readonly Queue<IncomingMessage> queuedMessages = new();
-        private readonly object dequeueLock = new();
+
+        // Held while a message is taken from the queue and parsed, and while the queued messages are parsed, so that no
+        // message is parsed twice at once. It is taken before queueLock.
+        private readonly object processingLock = new();
+
+        // Held only to change or copy the queue. The receive loop waits for it, so nothing is parsed under it.
+        private readonly object queueLock = new();
         private Task? messageQueueProcessingTask;
         private long? processingReplyCommandId;
         private long commandMessagesSent = 0;
@@ -3018,7 +3024,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             get
             {
-                lock (this.dequeueLock)
+                lock (this.queueLock)
                 {
                     return this.queuedMessages.Count;
                 }
@@ -3085,7 +3091,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// </returns>
         public bool TryEnqueueMessage(IncomingMessage message)
         {
-            lock (this.dequeueLock)
+            lock (this.queueLock)
             {
                 if (!this.messageChannel.Writer.TryWrite(message))
                 {
@@ -3104,7 +3110,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// <returns><see langword="true"/> if a message was dequeued; otherwise, <see langword="false"/>.</returns>
         public bool TryDequeueMessage([NotNullWhen(true)] out IncomingMessage? message)
         {
-            lock (this.dequeueLock)
+            lock (this.queueLock)
             {
                 if (!this.messageChannel.Reader.TryRead(out message))
                 {
@@ -3124,7 +3130,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// <returns><see langword="true"/> if a message was dequeued; otherwise, <see langword="false"/>.</returns>
         public bool TryDequeueMessageForProcessing([NotNullWhen(true)] out IncomingMessage? message)
         {
-            lock (this.dequeueLock)
+            lock (this.processingLock)
             {
                 if (!this.TryDequeueMessage(out message))
                 {
@@ -3140,19 +3146,36 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// Gets the IDs of the commands whose replies have been received but not yet processed. The messages
         /// stay queued, in order.
         /// </summary>
-        /// <returns>The command IDs.</returns>
-        public HashSet<long> GetUnprocessedReplyCommandIds()
+        /// <param name="abandonTask">A task whose completion ends the search early, or <see langword="null"/> to search every message.</param>
+        /// <returns>The command IDs found.</returns>
+        public HashSet<long> GetUnprocessedReplyCommandIds(Task? abandonTask = null)
         {
             HashSet<long> commandIds = [];
-            lock (this.dequeueLock)
+            if (this.PendingCommands.PendingCommandCount == 0)
+            {
+                return commandIds;
+            }
+
+            lock (this.processingLock)
             {
                 if (this.processingReplyCommandId is long processingCommandId)
                 {
                     commandIds.Add(processingCommandId);
                 }
 
-                foreach (IncomingMessage message in this.queuedMessages)
+                IncomingMessage[] messages;
+                lock (this.queueLock)
                 {
+                    messages = [.. this.queuedMessages];
+                }
+
+                foreach (IncomingMessage message in messages)
+                {
+                    if (abandonTask is { IsCompleted: true })
+                    {
+                        break;
+                    }
+
                     if (GetReplyCommandId(message) is long queuedCommandId)
                     {
                         commandIds.Add(queuedCommandId);
