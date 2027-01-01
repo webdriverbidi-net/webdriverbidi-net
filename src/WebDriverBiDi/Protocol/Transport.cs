@@ -156,7 +156,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private TransportSession session;
 
     // Set once the connection is open, and never cleared: a transport serves one session, whatever becomes of it.
-    private volatile bool hasSessionBegun = false;
+    // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required
+    private int hasSessionBegunFlag = 0;
 
     // Guarded by sendInterruptionLock.
     private bool isSendInProgress = false;
@@ -567,7 +568,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// Gets a value indicating whether events and type info resolvers can still be registered: the transport is neither
     /// disposed nor connecting, and has not begun a session. The returned value may be stale by the time the caller observes it.
     /// </summary>
-    internal bool CanRegister => !this.IsDisposed && this.State == TransportState.Disconnected && !this.hasSessionBegun;
+    internal bool CanRegister => !this.IsDisposed && this.State == TransportState.Disconnected && !this.HasSessionBegun;
 
     /// <summary>
     /// Gets the identifier of the connection, for the diagnostic events raised by this transport.
@@ -624,6 +625,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// arose before it. To keep a record of every error, override <see cref="CaptureUnhandledError"/>.
     /// </remarks>
     protected UnhandledErrorCollection UnhandledErrors { get; } = new();
+
+    private bool HasSessionBegun => Interlocked.CompareExchange(ref this.hasSessionBegunFlag, 0, 0) == 1;
 
     private string TerminationReason
     {
@@ -1708,7 +1711,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
     private void ThrowIfSessionHasBegun()
     {
-        if (!this.hasSessionBegun)
+        if (!this.HasSessionBegun)
         {
             return;
         }
@@ -2077,7 +2080,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                 throw new ArgumentException($"The connection is already open to '{this.Connection.ConnectionString}'; connecting the transport cannot change the connection string of an open connection. Pass that same value to use the open connection.", nameof(connectionString));
             }
 
-            this.hasSessionBegun = true;
+            Interlocked.Exchange(ref this.hasSessionBegunFlag, 1);
 
             // The connection's receive loop is live once StartAsync returns, so a loss can be reported
             // at any moment from then on. Reading the record and publishing Connected under the lock

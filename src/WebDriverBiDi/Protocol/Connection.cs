@@ -117,13 +117,15 @@ public abstract class Connection : IAsyncDisposable
     private bool isReleaseDeferred;
 
     // Set once the channel has opened, and never cleared: a connection serves one session, whatever becomes of it.
-    private volatile bool hasSessionBegun;
+    // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required
+    private int hasSessionBegunFlag;
 
     // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required
     private int isDisposedFlag;
 
     // Set when the receive loop reports that it ended, and never cleared.
-    private volatile bool isReceiveLoopEnded;
+    // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required
+    private int receiveLoopEndedFlag;
 
     // Completes when the receive loop has ended and any end the loop failed to report has been
     // reported on its behalf; see StartDataReceiveTask.
@@ -182,7 +184,7 @@ public abstract class Connection : IAsyncDisposable
     /// sent on it would ever be answered.
     /// </para>
     /// </remarks>
-    public bool IsActive => this.IsConnectionOpen && !this.ConnectionCancellationToken.IsCancellationRequested && !this.isReceiveLoopEnded && this.DataReceiveTask is not { IsCompleted: true };
+    public bool IsActive => this.IsConnectionOpen && !this.ConnectionCancellationToken.IsCancellationRequested && !this.IsReceiveLoopEnded && this.DataReceiveTask is not { IsCompleted: true };
 
     /// <summary>
     /// Gets a value indicating the kind of data transport used by this connection.
@@ -403,6 +405,10 @@ public abstract class Connection : IAsyncDisposable
     /// still be running.
     /// </remarks>
     protected CancellationToken ConnectionCancellationToken { get; private set; }
+
+    private bool HasSessionBegun => Interlocked.CompareExchange(ref this.hasSessionBegunFlag, 0, 0) == 1;
+
+    private bool IsReceiveLoopEnded => Interlocked.CompareExchange(ref this.receiveLoopEndedFlag, 0, 0) == 1;
 
     private string StoppedWhileConnectingMessage => $"The {this.ConnectionKind} connection was stopped while it was connecting; the connection was not established.";
 
@@ -1126,7 +1132,7 @@ public abstract class Connection : IAsyncDisposable
 
     private Task RecordReceiveLoopEndAsync()
     {
-        this.isReceiveLoopEnded = true;
+        Interlocked.Exchange(ref this.receiveLoopEndedFlag, 1);
 
         // What is still being sent can never be answered, and may never finish.
         return CancellationUtilities.CancelAsync(Volatile.Read(ref this.sendCancellationTokenSource), this.LogAsync);
@@ -1142,7 +1148,7 @@ public abstract class Connection : IAsyncDisposable
 
     private void ThrowIfSessionHasBegun()
     {
-        if (this.hasSessionBegun)
+        if (this.HasSessionBegun)
         {
             string reason = this.IsActive
                 ? $"The {this.ConnectionKind} connection is already connected to {this.ConnectionString}"
@@ -1225,12 +1231,12 @@ public abstract class Connection : IAsyncDisposable
         try
         {
             await this.StartConnectionAsync(cancellationToken).ConfigureAwait(false);
-            this.hasSessionBegun = true;
+            Interlocked.Exchange(ref this.hasSessionBegunFlag, 1);
             if (this.ConnectionCancellationToken.IsCancellationRequested)
             {
                 // The connection was stopped or disposed while it was connecting, and that stop found nothing open
                 // to close. No receive loop will run, so close what has just been opened.
-                this.isReceiveLoopEnded = true;
+                Interlocked.Exchange(ref this.receiveLoopEndedFlag, 1);
                 await this.StopConnectionAsync(CancellationToken.None).ConfigureAwait(false);
                 throw new OperationCanceledException(this.StoppedWhileConnectingMessage, this.ConnectionCancellationToken);
             }
@@ -1440,7 +1446,7 @@ public abstract class Connection : IAsyncDisposable
         // An end during this session's stop is part of the stop, and a loop that reported its end before throwing
         // has already been heard.
         CancellationToken sessionToken = (CancellationToken)state!;
-        bool isEndExpected = sessionToken.IsCancellationRequested || this.isReceiveLoopEnded;
+        bool isEndExpected = sessionToken.IsCancellationRequested || this.IsReceiveLoopEnded;
         if (receiveTask.IsFaulted || !isEndExpected)
         {
             // A faulted loop that returned a combination of tasks can hold several exceptions, and the message of
