@@ -715,12 +715,12 @@ public class BiDiDriver002AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that RegisterEvent() called after StopAsync() does not report a diagnostic,
-    /// because the driver is no longer started.
+    /// Tests that RegisterEvent() called after StopAsync() reports a diagnostic, because a driver serves one session, so a
+    /// stopped driver rejects a registration as a started one does.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterEvent_AfterStopAsync_NoDiagnostic()
+    public async Task RegisterEvent_AfterStopAsync_ReportsDiagnostic()
     {
         string testCode = """
             using System;
@@ -736,7 +736,7 @@ public class BiDiDriver002AnalyzerTests
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         await driver.StartAsync("ws://localhost:9222");
                         await driver.StopAsync();
-                        driver.RegisterEvent<string>("test.event", async (e) => { });
+                        {|#0:driver.RegisterEvent<string>("test.event", async (e) => { })|};
                     }
                 }
             }
@@ -746,6 +746,7 @@ public class BiDiDriver002AnalyzerTests
         {
             TestCode = testCode,
         };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver002_EventRegistrationAfterStartAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error).WithLocation(0).WithArguments("test.event"));
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
@@ -1481,10 +1482,10 @@ public class BiDiDriver002AnalyzerTests
     }
 
     [Fact]
-    public async Task RegisterEvent_UnderBranchInLoopThatStopsTheDriver_ReportsNothing()
+    public async Task RegisterEvent_UnderBranchInLoopThatReplacesTheDriver_ReportsNothing()
     {
         // A registration under a branch in a loop body may first run on a later iteration, which an earlier one entered
-        // with the driver stopped.
+        // with a new driver.
         string testCode = """
             using System.Threading.Tasks;
             using WebDriverBiDi;
@@ -1504,7 +1505,7 @@ public class BiDiDriver002AnalyzerTests
                                 driver.RegisterEvent<string>("test.event", async (e) => { });
                             }
 
-                            await driver.StopAsync();
+                            driver = new BiDiDriver();
                         }
                     }
                 }

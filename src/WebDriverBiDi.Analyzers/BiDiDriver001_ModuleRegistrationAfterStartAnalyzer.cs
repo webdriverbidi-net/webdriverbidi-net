@@ -28,7 +28,7 @@ public class BiDiDriver001_ModuleRegistrationAfterStartAnalyzer : DiagnosticAnal
 
     private static readonly LocalizableString MessageFormat = "RegisterModule() cannot be called after StartAsync(). Module '{0}' should be registered before calling StartAsync().";
 
-    private static readonly LocalizableString Description = "Modules must be registered before calling StartAsync() on the BiDiDriver. Attempting to register modules after the driver has started will throw an InvalidOperationException at runtime.";
+    private static readonly LocalizableString Description = "Modules must be registered before calling StartAsync() on the BiDiDriver. Attempting to register modules after the driver has started, or after it has been stopped, will throw an InvalidOperationException at runtime.";
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,

@@ -696,12 +696,12 @@ public class BiDiDriver003AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that RegisterTypeInfoResolver called after StopAsync does not report a diagnostic,
-    /// because the driver is no longer started.
+    /// Tests that RegisterTypeInfoResolver() called after StopAsync() reports a diagnostic, because a driver serves one session, so a
+    /// stopped driver rejects a registration as a started one does.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterTypeInfoResolver_AfterStopAsync_NoDiagnostic()
+    public async Task RegisterTypeInfoResolver_AfterStopAsync_ReportsDiagnostic()
     {
         string test = """
             using System;
@@ -718,7 +718,7 @@ public class BiDiDriver003AnalyzerTests
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         await driver.StartAsync("ws://localhost:9222");
                         await driver.StopAsync();
-                        driver.RegisterTypeInfoResolver(resolver);
+                        {|#0:driver.RegisterTypeInfoResolver(resolver)|};
                     }
                 }
             }
@@ -728,6 +728,7 @@ public class BiDiDriver003AnalyzerTests
         {
             TestCode = test,
         };
+        testState.ExpectedDiagnostics.Add(new DiagnosticResult(BiDiDriver003_TypeInfoResolverRegistrationAfterStartAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error).WithLocation(0));
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
@@ -1330,10 +1331,10 @@ public class BiDiDriver003AnalyzerTests
     }
 
     [Fact]
-    public async Task RegisterTypeInfoResolver_UnderBranchInLoopThatStopsTheDriver_NoDiagnostic()
+    public async Task RegisterTypeInfoResolver_UnderBranchInLoopThatReplacesTheDriver_NoDiagnostic()
     {
         // A registration under a branch in a loop body may first run on a later iteration, which an earlier one entered
-        // with the driver stopped.
+        // with a new driver.
         string testCode = """
             using System.Text.Json.Serialization.Metadata;
             using System.Threading.Tasks;
@@ -1354,7 +1355,7 @@ public class BiDiDriver003AnalyzerTests
                                 driver.RegisterTypeInfoResolver(resolver);
                             }
 
-                            await driver.StopAsync();
+                            driver = new BiDiDriver();
                         }
                     }
                 }
