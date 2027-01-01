@@ -200,7 +200,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private int isDisposedFlag = 0;
     private long disposalTimestamp = ElapsedTimeUtilities.TimestampNotSet;
     private Task<bool>? disposalLockWait;
-    private int collectedErrorsReportedFlag = 0;
 
     private TimeSpan shutdownTimeout = TimeSpan.FromSeconds(10);
     private TimeSpan connectionLockTimeout = TimeSpan.FromSeconds(60);
@@ -763,7 +762,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <exception cref="AggregateException">
     /// Thrown when <see cref="TransportErrorBehavior.Collect"/> is configured for any error category and one
     /// or more errors were collected during the session. The aggregated exceptions describe the collected
-    /// errors. They are thrown at most once per session, by whichever disconnect claims them.
+    /// errors. Each one is thrown once: an error that arises after a disconnect has thrown is thrown by the next one,
+    /// or logged by <see cref="DisposeAsync"/>.
     /// </exception>
     /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the connection is not obtained within <see cref="ConnectionLockTimeout"/>.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
@@ -1422,6 +1422,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             // Removed last, so that what the connection logs while it is disposed is still forwarded.
             this.connectionLogMessageObserver.Dispose();
+            if (this.UnhandledErrors.TryTakeExceptions(TransportErrorBehavior.Collect, out IList<Exception> collectedExceptions))
+            {
+                await this.LogAsync($"Discarded collected errors during disposal: {this.CreateTerminationException(collectedExceptions, TransportErrorBehavior.Collect).Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+            }
         }
     }
 
@@ -1902,11 +1906,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                 await this.FinishMessageProcessingAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            // The collected errors are left unclaimed, so a later disconnect can still throw them.
+            // The collected errors are left in place, so a later disconnect can still throw them.
             cancellationToken.ThrowIfCancellationRequested();
             if (throwCollectedExceptions)
             {
-                this.ClaimAndThrowCollectedExceptions();
+                this.ThrowCollectedExceptions();
             }
         }
         finally
@@ -2106,7 +2110,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             lock (this.sessionErrorLock)
             {
                 this.session = new TransportSession(this.maxTrackedCanceledCommands, previousSession.MessageQueueProcessingTask);
-                this.ResetCollectedErrors();
+                this.UnhandledErrors.ClearUnhandledErrors();
 
                 // Reset the termination reason to its default so a reason carried over from a prior
                 // Terminate-triggered session is not reported by a subsequent normal shutdown.
@@ -2802,7 +2806,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// </summary>
     /// <param name="throwCollectedExceptions"><see langword="true"/> to throw any collected exceptions; <see langword="false"/> to do nothing.</param>
     /// <param name="callerFlow">What the flow that called the disconnect works for.</param>
-    /// <param name="cancellationToken">A token that ends the wait early, leaving the collected errors unclaimed.</param>
+    /// <param name="cancellationToken">A token that ends the wait early, leaving the collected errors in place.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
     private async Task SurfaceCollectedExceptionsAsync(bool throwCollectedExceptions, SessionFlow? callerFlow, CancellationToken cancellationToken)
     {
@@ -2829,39 +2833,18 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         {
             if (this.session == endedSession)
             {
-                this.ClaimAndThrowCollectedExceptions();
+                this.ThrowCollectedExceptions();
             }
         }
     }
 
-    private void ClaimAndThrowCollectedExceptions()
+    // Each error is removed as it is thrown, so that one that arises later is left for a later disconnect, or disposal.
+    private void ThrowCollectedExceptions()
     {
-        // Throws the collected Collect-mode exceptions for the current session, if any are
-        // pending and this call successfully claims them via ClaimCollectedErrors.
-        // Claiming is reset for each new session by ResetCollectedErrors.
-        if (this.UnhandledErrors.TryGetExceptions(TransportErrorBehavior.Collect, out IList<Exception> collectedExceptions) && this.ClaimCollectedErrors())
+        if (this.UnhandledErrors.TryTakeExceptions(TransportErrorBehavior.Collect, out IList<Exception> collectedExceptions))
         {
             throw this.CreateTerminationException(collectedExceptions, TransportErrorBehavior.Collect);
         }
-    }
-
-    private bool ClaimCollectedErrors()
-    {
-        // Atomically checks whether the Collect-mode errors for the current session have
-        // already been reported and, if not, marks them reported, in a single indivisible
-        // operation. This guarantees that <see cref="DisconnectAsync(bool, CancellationToken)"/>
-        // throws its collected exceptions at most once per session, even if multiple callers
-        // race on the pre-semaphore fast-path guard.
-        return Interlocked.CompareExchange(ref this.collectedErrorsReportedFlag, 1, 0) == 0;
-    }
-
-    private void ResetCollectedErrors()
-    {
-        // Clears UnhandledErrors of every category's errors from the prior session, and
-        // resets the collected-errors-reported flag so ClaimCollectedErrors can claim
-        // the new session's Collect-mode errors.
-        this.UnhandledErrors.ClearUnhandledErrors();
-        Interlocked.Exchange(ref this.collectedErrorsReportedFlag, 0);
     }
 
     private string GetEventHandlerTerminalReason(string observableEventName)

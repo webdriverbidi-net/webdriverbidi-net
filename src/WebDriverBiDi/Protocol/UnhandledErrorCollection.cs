@@ -221,4 +221,24 @@ public class UnhandledErrorCollection
             return true;
         }
     }
+
+    /// <summary>
+    /// Atomically removes the errors for the specified error behavior from the collection, and returns their exceptions.
+    /// </summary>
+    /// <param name="errorBehavior">The error behavior for which to remove errors.</param>
+    /// <param name="exceptions">When this method returns <see langword="true"/>, contains the exceptions removed; otherwise, an empty, read-only list.</param>
+    /// <returns><see langword="true"/> if the collection contained errors for the specified behavior; otherwise, <see langword="false"/>.</returns>
+    internal bool TryTakeExceptions(TransportErrorBehavior errorBehavior, out IList<Exception> exceptions)
+    {
+        lock (this.collectionLock)
+        {
+            if (!this.TryGetExceptions(errorBehavior, out exceptions))
+            {
+                return false;
+            }
+
+            this.unhandledErrors.RemoveAll(error => this.errorBehaviors[error.ErrorType] == errorBehavior);
+            return true;
+        }
+    }
 }

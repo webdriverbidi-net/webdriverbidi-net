@@ -4537,8 +4537,7 @@ public class TransportTests
         // Companion to TestCollectedExceptionsAreSurfacedOnDisconnectAfterRemoteDisconnect:
         // once collected exceptions have been thrown from one DisconnectAsync call, a
         // second call (e.g., a caller invoking StopAsync twice) must not re-throw the
-        // same stale exceptions, since UnhandledErrorCollection.TryGetExceptions does not
-        // remove entries from the collection.
+        // same stale exceptions.
         InvalidOperationException injectedFault = new("simulated outer-loop fault");
         TestWebSocketConnection connection = new();
         await using TestTransport transport = new(connection)
