@@ -20,10 +20,10 @@ $ErrorActionPreference = 'Stop'
 
 # -Help prints the header block above, matching the -h/--help behaviour of update-chromium-bidi.sh.
 if ($Help) {
-    Get-Content -LiteralPath $PSCommandPath |
-        Select-Object -Skip 1 -First 11 |
-        ForEach-Object { $_ -replace '^# ?', '' } |
-        Write-Host
+    foreach ($line in Get-Content -LiteralPath $PSCommandPath | Select-Object -Skip 1) {
+        if ($line -notlike '#*') { break }
+        Write-Host ($line -replace '^# ?', '')
+    }
     exit 0
 }
 
