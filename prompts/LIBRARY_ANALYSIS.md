@@ -9,9 +9,8 @@ analysis or memory of this project before performing your analysis in this pass.
 This also means you **must** ignore any ANALYSIS.md or similar documents you
 may find that already exist in the source tree. You must also ignore any items
 in the `prompts` directory, as the documents contained therein are outside
-the scope of your analysis. An earlier analysis report may be opened for one purpose
-only, the comparison made after your findings are final (see
-[Comparison with the previous pass](#comparison-with-the-previous-pass)).
+the scope of your analysis. Never open an earlier analysis report, at any point in
+the pass: nothing in this analysis uses one.
 
 After performing this analysis, make suggestions for how to make the library
 better, and where defective issues may occur. Note carefully that the code in
@@ -278,19 +277,19 @@ Generated files, `bin`, `obj` and `docs/_site` are excluded throughout.
 | Surface | Inventory | Questions for each item |
 |---|---|---|
 | **S1. Asynchronous operations** | Every public or protected method returning a task, in every shippable library | What does the caller see when it is canceled before it starts, while it waits for a lock, and while it does its work? Does the exception carry the caller's token? What happens on timeout, on disposal, on connection loss, when called twice, and when called from an event handler? Does the outcome match its XML documentation? |
-| **S2. Lifecycle** | Every operation that reads or changes the state of the driver, transport, connection, observer or collector, against every state it can be in (every member of `TransportState`, plus "connection lost, messages still being delivered") | Is the outcome right and documented for each pair? Is any message, event or collected error lost or reported twice? Does each path that ends early do what the full path does? |
-| **S3. Waits and shared state** | Every lock, semaphore, `Interlocked` call, channel, `WhenAny`, `WhenAll` and field used by more than one thread | What ends each wait, and is it bounded? What happens between a check and the action that relies on it? Is each failure observed exactly once, by the right party? |
-| **S4. Failure reporting** | Every `catch`, every task continuation, and every use of a `TransportErrorBehavior` property | Does each failure reach the caller, the error pipeline or the log, as documented? Are faulted, canceled and synchronous failures treated alike? With several failures, is each one reported once? |
-| **S5. Reading JSON** | Every converter, every hand-written read of a JSON value, and every type that can appear in a received message | What happens with a missing member, `null`, the wrong JSON type, the wrong or missing discriminator, text that is not valid Unicode, the numeric limits, and deep nesting? Is the failure contained to one message? |
-| **S6. Writing JSON** | Every type that can appear in a sent message | Does what is sent match the CDDL and the value the user set, including empty lists, `null`, special numbers, dates in any time zone and text that is not valid Unicode? Is anything changed or dropped silently? |
+| **S2. Lifecycle** | Every operation that reads or changes the state of the driver, transport, connection, observer or collector, against every state it can be in (every member of `TransportState`, plus "connection lost, messages still being delivered") | Is the outcome right and documented for each pair? Is any message, event or collected error lost or reported twice? Does each path that ends early do what the full path does? Does every path that ends a session do the same teardown steps? |
+| **S3. Waits and shared state** | Every lock, semaphore, `Interlocked` call, channel, `WhenAny`, `WhenAll` and field used by more than one thread | What ends each wait, and is it bounded? What happens between a check and the action that relies on it? Is each failure observed exactly once, by the right party? When a bounded wait gives up, what can the abandoned work still deliver, and to which session? |
+| **S4. Failure reporting** | Every `catch`, every task continuation, every use of a `TransportErrorBehavior` property, and every callback or override the library calls | Does each failure reach the caller, the error pipeline or the log, as documented? Are faulted, canceled and synchronous failures treated alike? Can one operation hold several exceptions, and is each one reported once? What happens when a callback or override throws, including a callback that `Cancel()` runs? |
+| **S5. Reading JSON** | Every converter, every hand-written read of a JSON value, and every type that can appear in a received message | What happens with a missing member, `null`, the wrong JSON type, the wrong or missing discriminator, text that is not valid Unicode, the numeric limits, and deep nesting? Is the failure contained to one message? What do real browsers send where the specification's algorithm assumes it cannot happen? Does each converter that replaces a built-in one support every role of its type, including dictionary keys, with reflection off? Which options of a consumer's registered serializer context take effect? |
+| **S6. Writing JSON** | Every type that can appear in a sent message | Does what is sent match the CDDL and the value the user set, including empty lists, `null`, special numbers, dates in any time zone and text that is not valid Unicode? Is anything changed or dropped silently? Do the last two questions of S5 have the same answers when writing? |
 | **S7. Protocol coverage** | Every command, event, type and enumeration value in the raw CDDL of each specification | Is it present, with the right name, type, optionality and limits? |
 | **S8. Public members** | Every public and protected member of every shippable library | Is its XML documentation true, including exceptions, defaults and units? Does it follow the convention its siblings follow? Can it be used wrongly in a way that a better signature would prevent, within the design invariants? |
-| **S9. Platform differences** | Every `NETSTANDARD2_0` conditional, and every use of culture, time zone, line endings, process handles or file paths | Do both branches behave the same? Is the result independent of the machine? |
+| **S9. Platform differences** | Every `NETSTANDARD2_0` conditional, and every use of culture, time zone, line endings, process handles or file paths | Do both branches behave the same? Is the result independent of the machine? Does a library compiled against the `netstandard2.0` build still load when the application uses a newer one? |
 | **S10. Tests** | Every shippable library's source, and every test file | See [Whether the tests protect the behavior](#whether-the-tests-protect-the-behavior) |
 | **S11. Documentation** | Every article, README and sample | Is each statement about behavior true of the code? Does each sample do what the text says? Do two pages contradict each other? |
 | **S12. Build and packaging** | Every workflow, script and package | Does each step check what its name says? Can it pass when what it checks is broken? |
-| **S13. Analyzers** | Every rule and every code fix | Does it crash, report correct code, offer a fix that does not compile or changes the meaning, or break a promise made in `analyzers.md`? What does it cost on a large file, or on deeply nested or very long code? |
-| **S14. Performance** | Every step a command, a reply and an event pass through, and every benchmark | Is any work repeated, any copy made or any collection grown without need? Does the cost stay in proportion to the size of the message and the number of observers and pending commands? A finding needs a measurement. |
+| **S13. Analyzers** | Every rule and every code fix | Does it crash, report correct code, offer a fix that does not compile or changes the meaning, or break a promise made in `analyzers.md`? What does it cost on a large file, or on deeply nested or very long code? Does a rule that tracks state assume that nothing outside the method can change it? Does each code fix leave every preprocessor configuration compiling, and keep the order of cleanup? Does it work on the lowest supported SDK, with source generation? |
+| **S14. Performance** | Every step a command, a reply and an event pass through, and every benchmark | Is any work repeated, any copy made or any collection grown without need? Does the cost stay in proportion to the size of the message and the number of observers and pending commands? Does a serializer callback that runs once per member do constant work? Do size calculations hold past 1 GiB? A finding needs a measurement. |
 
 Do not skip a question. If the search shows that one is missing, answer it for its whole surface in this
 pass, and propose it at the end of the report, so that the user can add it to this prompt; do not edit the
@@ -302,11 +301,13 @@ in old code; that is a cost to be taken once and on purpose, not rediscovered by
 Coverage shows that a line ran, not that a test would fail if the line were wrong. Check all three:
 * **Mutation.** In a copy outside the working tree, change the code one place at a time (invert a condition,
   remove a call, remove an assignment, change a boundary) and run the tests that load it. Cover every file with
-  logic of its own in every shippable library, not a sample. Read each change that no test caught and decide
-  whether a user could see the difference. Report the numbers made, caught and not caught, and how many of the
-  last had a visible effect.
+  logic of its own in every shippable library, not a sample. Include every entry of each list of names, every guard,
+  and every hop that passes a cancellation token on: removing any one of them should fail a test. Read
+  each change that no test caught and decide whether a user could see the difference. Report the numbers made, caught
+  and not caught, and how many of the last had a visible effect.
 * **Conditions.** For the culture, time zone and test order that CI uses, ask whether the tests would fail if the
-  library were wrong, not only whether they pass now.
+  library were wrong, not only whether they pass now. Run them also in a culture whose minus sign is not ASCII, such
+  as `sv-SE`.
 * **Names.** Confirm that each test that could pass for another reason (it asserts a timeout, an exception type
   shared by several causes, or that nothing happened) fails when the behavior it names is removed.
 
@@ -343,9 +344,12 @@ Search in rounds. In each round after the first, go through the checklist again 
 leads: give it to a fresh reader where you can (a separate agent told nothing about what was found), and otherwise
 take the surfaces in a different order. Mutation, coverage and other mechanical checks need only one run.
 
-The search is finished when a round adds no confirmed finding in code quality, API design, concurrency or
-performance for any library other than the analyzers. Run at least two rounds and at most four. If the fourth still
-adds one, stop and say plainly that the search did not converge, and on which surfaces. Report what each round added.
+The search is finished when a round adds no confirmed High or Medium finding in code quality, API design, concurrency
+or performance for any library other than the analyzers. Low findings are reported, but do not call for another round.
+Give each finding its [severity](#severity) when it is confirmed, before deciding whether to run another round, and do
+not lower one to end the search. Run at least two rounds and at most four. If the fourth still adds a High or Medium
+finding, stop and say plainly that the search did not converge, and on which surfaces. Report what each round added, by
+severity.
 
 ## Verification rules
 
@@ -671,6 +675,23 @@ projects, and need no new CI job.
 callers. A fix is new code, and in this library's lifecycle code a fix has often left or caused a neighboring defect.
 * **Report what turns up.** A defect found while fixing is a new finding: search for its class before moving on.
 
+### Reviewing the fixes together
+
+Fixes that are each correct can still break one another, or break something that none of them was about. When the last
+fix is made, and before the branch is merged, review all of them as one change:
+1. Give the review to a fresh reader where you can: a separate agent that is given the two commits, before the first
+fix and after the last, and the [checklist](#the-checklist), but not the findings, the report or the reasons for the
+changes. Otherwise, do it yourself from the combined diff, without the report open.
+2. Build both commits in copies outside the working tree. For every member the combined diff touches, and its callers,
+ask the questions of the checklist, and run the same probes against both builds. Include overlapping operations, hooks
+and callbacks that throw, and measurements of time and memory. Compare how long the test suites take as well.
+3. List every difference in behavior between the two builds. Only then compare the list with the commit messages. Each
+difference must be one that a commit intended. Any other is a regression, even if all the tests pass.
+4. Fix every regression before the merge, by the rules for [fixing a finding](#fixing-a-finding), then review those
+fixes in the same way. A defect that both builds have is a new finding, not a regression: report it to the user.
+
+Report the differences found, how many were intended, and what was done about the rest.
+
 ## Output
 
 ### Shippable artifacts
@@ -730,14 +751,32 @@ positives. If there are no suggestions to raise the score — either because the
 project's stated design constraints preclude all recommendations or because no
 verified gaps exist — that is a positive signal, not a neutral one.
 
+#### Severity
+
+Give every finding one of these levels, in every category and for every artifact. The levels and their deductions are
+fixed, so that a score means the same in every pass. Do not add levels between them, and do not adjust a deduction.
+
+| Severity | Deduction | When it applies |
+|---|---|---|
+| **High** | 6 | A supported scenario fails in normal use |
+| **Medium** | 3 | In a plausible situation, something is lost, hangs, is reported wrongly, slows down out of proportion, or misleads the user |
+| **Low** | 1 | It needs unusual input or a custom subclass, or it has little effect |
+
+Judge a documentation finding by what happens to a user who follows the text. Judge a testing finding by the defect that
+could go unnoticed, one level lower, because that defect does not exist yet; Low is the lowest. If two levels seem to
+fit, choose the lower one and say why. A finding for a class is deducted once, at the level of its worst place, however
+many places it lists. A score does not go below 0.
+
+#### Deriving the scores
+
 **Scores are derived from the Action Plan, not assigned independently.** Assign
 scores last, after the Action Plan is finalized. An artifact's score in a category equals 100
 minus the deductions from the verified Action Plan entries filed under that artifact and category. If the
 Action Plan contains no entries for an artifact's category, that score is 100.
 
 **A category with zero verified, actionable improvements must receive a score of 100.**
-The range 90–99 is only available when at least one verified improvement
-exists for that artifact's category but its severity is minor. Do not deduct points to
+A score below 100 is only available when at least one verified improvement
+exists for that artifact's category. Do not deduct points to
 "leave room" for suggestions that the constraints forbid you from making; phantom
 deductions for precluded suggestions are treated as false positives with the same
 severity as recommending changes for things already present.
@@ -797,7 +836,6 @@ Write the report in this order, so that a reader meets the main library's findin
    * the number of leads confirmed, refuted and unresolved, and what each round added;
    * the limitations, including every unresolved lead;
    * questions proposed for the checklist, if any.
-10. **Comparison with the previous pass**, as described below.
 
 Prefix each finding's ID with its artifact, so that an ID is unambiguous wherever it is quoted: `LIB-` for the
 main library, `VND-` for the vendor-specific libraries, `LOG-` for the logging library, `EXT-` for the extensions
@@ -807,24 +845,6 @@ library, and `ANA-` for the analyzers, followed by the category and a number (`L
 Keep each analyzer finding in proportion to its importance. State the defect, a reproduction, the fix and the
 evidence; do not reproduce the analyzer's implementation or restate its documented behavior at length. Where
 several analyzer defects share a cause or a fix, file them as one numbered finding.
-
-### Comparison with the previous pass
-
-Do this last, when the findings, the Action Plan and the scores are final. Only then open the most recent earlier
-report in `.local`, if there is one. The comparison measures the search. It must not add, remove or rescore a finding,
-with one exception: if it shows that an earlier finding was never fixed or has returned, verify that and file it.
-
-Label each finding with exactly one origin:
-* **New code:** the defect was introduced after the commit the earlier report analyzed. Name the commit.
-* **Same class:** the earlier report has a finding that breaks the same rule elsewhere. Name it.
-* **New question:** it was found by a question that the earlier pass did not ask.
-* **Missed:** the code is unchanged, and none of the above applies.
-
-Establish when the defect was introduced from the history of the behavior, not only from `git blame`, which names the last
-commit to touch a line. Report the number of each origin for each artifact, with the main library's code quality, API
-design, concurrency and performance findings counted separately. "Same class" and "missed" are the numbers that should
-fall to zero. For each finding of those two origins, say in one sentence which part of the search method should have
-caught it. If there is no earlier report, say so.
 
 ### Action plan verification
 
@@ -843,6 +863,7 @@ recommendation made without reading the declaration is a false positive.
 
 For each action item in the action plan, include:
 - **Artifact:** [main library, vendor-specific libraries (naming the package), logging library, extensions library, or analyzers, per the ownership rules above]
+- **Severity:** [High, Medium or Low, with the reason in one sentence, and the deduction]
 - **Rule:** [the general rule that is broken]
 - **Places:** [how the places the rule applies to were listed, how many there are, and which of them break it]
 - **Recommendation:** [what to do, for every place that breaks the rule, and the test that will guard the class]
@@ -874,4 +895,4 @@ Then confirm, for the report as a whole:
 [] Every surface of the checklist has a row, with its inventory count and what was not checked
 [] Every lead has an outcome
 [] The last round added no finding that keeps the search open, or the report says that the search did not converge
-[] Every finding has an origin, and the comparison changed no score, except for an earlier finding that was never fixed or has returned
+[] Every finding has a severity, and every score is 100 minus the fixed deductions of its action items
