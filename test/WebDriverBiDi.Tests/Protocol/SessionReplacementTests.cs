@@ -249,8 +249,8 @@ public class SessionReplacementTests
         await closingGate.Entered.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         connection.SendWebSocketDataOverride = null;
         releaseSend.TrySetResult();
-        await sendTask;
-        await transport.DisconnectAsync(testCancellationToken);
+        await sendTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        await transport.DisconnectAsync(testCancellationToken).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         Task connectTask = transport.ConnectAsync("ws://second", testCancellationToken);
         Task firstCompleted = await Task.WhenAny(connectIsWaiting, connectTask).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         closingGate.Release();
@@ -278,7 +278,7 @@ public class SessionReplacementTests
         Task sendTask = Task.Run(() => transport.SendCommandAsync(new TestCommandParameters("module.command"), testCancellationToken), testCancellationToken);
         await transport.TerminationEntered.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
 
-        await transport.DisconnectAsync(testCancellationToken);
+        await transport.DisconnectAsync(testCancellationToken).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         Task connectTask = transport.ConnectAsync("ws://second", testCancellationToken);
         await Task.WhenAny(connectIsWaiting, connectTask).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         transport.ReleaseTermination.Set();

@@ -45,9 +45,9 @@ public class CancellationCallbackTests
         Task callbackFailureLogged = ObserveCallbackFailure(connection.OnLogMessage);
         await connection.StartAsync(Url, cancellationToken);
 
-        await connection.StopAsync(cancellationToken);
+        bool isLoopAwaited = await connection.ReleaseLoopOnceAwaitedAsync(() => connection.StopAsync(cancellationToken), cancellationToken);
 
-        Assert.True(connection.IsReceiveLoopCompleted);
+        Assert.True(isLoopAwaited);
         Assert.Empty(connection.ConnectionString);
         Assert.True(callbackFailureLogged.IsCompleted);
     }
@@ -61,8 +61,9 @@ public class CancellationCallbackTests
         await connection.StartAsync(Url, cancellationToken);
         connection.CloseChannel();
 
-        await connection.DisposeAsync();
+        bool isLoopAwaited = await connection.ReleaseLoopOnceAwaitedAsync(() => connection.DisposeAsync().AsTask(), cancellationToken);
 
+        Assert.True(isLoopAwaited);
         Assert.True(connection.WasReceiveLoopCompletedAtRelease);
         Assert.True(callbackFailureLogged.IsCompleted);
     }
@@ -142,7 +143,14 @@ public class CancellationCallbackTests
         private readonly TaskCompletionSource startStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource sendStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource<bool> loopEnd = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource canceledLoopRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TestTimeProvider clock = new();
         private volatile bool isOpen;
+
+        public CallbackConnection()
+        {
+            this.TimeProvider = this.clock;
+        }
 
         public override ConnectionKind ConnectionKind => ConnectionKind.WebSocket;
 
@@ -165,6 +173,21 @@ public class CancellationCallbackTests
         public bool? WasReceiveLoopCompletedAtRelease { get; private set; }
 
         protected override bool IsConnectionOpen => this.isOpen;
+
+        /// <summary>
+        /// Holds the canceled receive loop until the operation waits for it, or completes without waiting.
+        /// </summary>
+        /// <returns><see langword="true"/> if the operation waited for the loop.</returns>
+        public async Task<bool> ReleaseLoopOnceAwaitedAsync(Func<Task> operation, CancellationToken cancellationToken)
+        {
+            // Waiting for the unfinished loop is what sets a timer, for the shutdown timeout.
+            Task waitStarted = this.clock.WaitForTimerCreatedAsync(this.clock.TimerCount);
+            Task operationTask = operation();
+            Task firstCompleted = await Task.WhenAny(waitStarted, operationTask).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            this.canceledLoopRelease.TrySetResult();
+            await operationTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            return firstCompleted == waitStarted;
+        }
 
         public void CloseChannel() => this.isOpen = false;
 
@@ -208,6 +231,11 @@ public class CancellationCallbackTests
             Task canceled = Task.Delay(Timeout.InfiniteTimeSpan, this.ConnectionCancellationToken);
             if (await Task.WhenAny(this.loopEnd.Task, canceled) == canceled)
             {
+                if (this.ThrowsFromSession)
+                {
+                    await this.canceledLoopRelease.Task;
+                }
+
                 return;
             }
 
