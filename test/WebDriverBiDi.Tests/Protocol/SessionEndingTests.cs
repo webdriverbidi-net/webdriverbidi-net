@@ -207,6 +207,65 @@ public class SessionEndingTests
     }
 
     // A custom connection whose remote end stops reading, and which does nothing of its own to end a send.
+    [Fact]
+    public async Task TestDisposalDuringAStopLeavesReceivedMessagesToBeProcessed()
+    {
+        const int MessageCount = 5;
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource handlerEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource allHandled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int handledCount = 0;
+        TestTimeProvider timeProvider = new();
+        StallingStopConnection connection = new();
+        TestTransport transport = new(connection, timeProvider);
+        transport.RegisterEventMessage<TestEventArgs>("protocol.event");
+        transport.OnEventReceived.AddObserver(async _ =>
+        {
+            handlerEntered.TrySetResult();
+            await releaseHandler.Task;
+            if (++handledCount == MessageCount)
+            {
+                allHandled.TrySetResult();
+            }
+        });
+        await transport.ConnectAsync(Url, cancellationToken);
+        for (int i = 0; i < MessageCount; i++)
+        {
+            await connection.RaiseDataReceivedEventAsync(EventJson);
+        }
+
+        await handlerEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        Task stopTask = transport.DisconnectAsync(cancellationToken);
+        await connection.StopEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+
+        // The disposal gives up waiting for the stop, and closes the queue the stop has yet to look through.
+        TimeSpan step = transport.ShutdownTimeout + connection.ShutdownTimeout;
+        Task disposeTask = transport.DisposeAsync().AsTask();
+        await timeProvider.AdvanceUntilCompletedAsync(disposeTask, step, cancellationToken);
+        await disposeTask;
+        connection.ReleaseStop.TrySetResult();
+        await timeProvider.AdvanceUntilCompletedAsync(stopTask, step, cancellationToken);
+        await stopTask;
+        releaseHandler.TrySetResult();
+
+        await allHandled.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        Assert.Equal(0, transport.IncomingQueueDepth);
+    }
+
+    private sealed class StallingStopConnection : TestWebSocketConnection
+    {
+        public TaskCompletionSource StopEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource ReleaseStop { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task StopConnectionAsync(CancellationToken cancellationToken)
+        {
+            this.StopEntered.TrySetResult();
+            await this.ReleaseStop.Task;
+        }
+    }
+
     private sealed class StallingSendConnection : Connection
     {
         private readonly TaskCompletionSource<bool> connectionLost = new(TaskCreationOptions.RunContinuationsAsynchronously);

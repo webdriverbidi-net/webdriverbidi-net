@@ -2926,10 +2926,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     {
         private readonly Channel<IncomingMessage> messageChannel;
         private readonly Task previousMessageQueueProcessingTask;
+        private readonly Queue<IncomingMessage> queuedMessages = new();
         private readonly object dequeueLock = new();
         private Task? messageQueueProcessingTask;
         private long? processingReplyCommandId;
-        private int queuedMessageCount = 0;
         private long commandMessagesSent = 0;
         private long commandResponseMessagesReceived = 0;
         private long eventMessagesReceived = 0;
@@ -2960,8 +2960,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // with a bounded channel, and add monitoring of the queue depth to
             // the transport events.
             //
-            // GetUnprocessedReplyCommandIds reads the queue while the processing loop may be waiting on it,
-            // so there is not a single reader.
+            // The messages are also kept in queuedMessages, because a channel cannot be read without emptying it.
             this.messageChannel = Channel.CreateUnbounded<IncomingMessage>(new UnboundedChannelOptions()
             {
                 SingleReader = false,
@@ -3007,23 +3006,24 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// </summary>
         /// <remarks>
         /// <para>
-        /// The count is maintained here, by <see cref="TryEnqueueMessage"/> and <see cref="TryDequeueMessage"/>,
-        /// rather than read from the channel, which <see cref="GetUnprocessedReplyCommandIds"/> empties and
-        /// refills.
-        /// </para>
-        /// <para>
         /// The count belongs to this session alone, which is what keeps it accurate across a
         /// reconnect: a reader still draining a previous session cannot decrement the current one.
-        /// Because a message is counted before it can be dequeued, the value is never negative. It can
-        /// briefly over-count by a message that is being queued, or whose queuing is about to be
-        /// rejected because the session is shutting down.
         /// </para>
         /// <para>
         /// This counter is used solely for observability, through
         /// <see cref="IncomingQueueDepth"/>; it does not affect correctness.
         /// </para>
         /// </remarks>
-        public int QueuedMessageCount => Interlocked.CompareExchange(ref this.queuedMessageCount, 0, 0);
+        public int QueuedMessageCount
+        {
+            get
+            {
+                lock (this.dequeueLock)
+                {
+                    return this.queuedMessages.Count;
+                }
+            }
+        }
 
         /// <summary>
         /// Gets a value indicating whether processing of this session's message queue has been started.
@@ -3083,26 +3083,18 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// <see langword="true"/> if the message was queued; <see langword="false"/> if the queue has been
         /// closed, in which case the caller still owns the message and must dispose of it.
         /// </returns>
-        /// <remarks>
-        /// The message is counted before it is written, and the count is withdrawn if the write is
-        /// rejected. Counting after the write would let the reader dequeue the message, and decrement
-        /// the count, in between, so the count would briefly read below zero.
-        /// </remarks>
         public bool TryEnqueueMessage(IncomingMessage message)
         {
-            Interlocked.Increment(ref this.queuedMessageCount);
-
-            // GetUnprocessedReplyCommandIds empties and refills the queue, which must not reorder it.
             lock (this.dequeueLock)
             {
-                if (this.messageChannel.Writer.TryWrite(message))
+                if (!this.messageChannel.Writer.TryWrite(message))
                 {
-                    return true;
+                    return false;
                 }
-            }
 
-            Interlocked.Decrement(ref this.queuedMessageCount);
-            return false;
+                this.queuedMessages.Enqueue(message);
+                return true;
+            }
         }
 
         /// <summary>
@@ -3112,13 +3104,16 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// <returns><see langword="true"/> if a message was dequeued; otherwise, <see langword="false"/>.</returns>
         public bool TryDequeueMessage([NotNullWhen(true)] out IncomingMessage? message)
         {
-            if (!this.messageChannel.Reader.TryRead(out message))
+            lock (this.dequeueLock)
             {
-                return false;
-            }
+                if (!this.messageChannel.Reader.TryRead(out message))
+                {
+                    return false;
+                }
 
-            Interlocked.Decrement(ref this.queuedMessageCount);
-            return true;
+                this.queuedMessages.Dequeue();
+                return true;
+            }
         }
 
         /// <summary>
@@ -3146,10 +3141,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// stay queued, in order.
         /// </summary>
         /// <returns>The command IDs.</returns>
-        /// <remarks>
-        /// The caller must ensure that no message is being queued and that the queue is open, as when handling
-        /// a lost connection, which happens on the connection's receive loop.
-        /// </remarks>
         public HashSet<long> GetUnprocessedReplyCommandIds()
         {
             HashSet<long> commandIds = [];
@@ -3160,20 +3151,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
                     commandIds.Add(processingCommandId);
                 }
 
-                List<IncomingMessage> messages = [];
-                while (this.messageChannel.Reader.TryRead(out IncomingMessage? message))
+                foreach (IncomingMessage message in this.queuedMessages)
                 {
                     if (GetReplyCommandId(message) is long queuedCommandId)
                     {
                         commandIds.Add(queuedCommandId);
                     }
-
-                    messages.Add(message);
-                }
-
-                foreach (IncomingMessage message in messages)
-                {
-                    this.messageChannel.Writer.TryWrite(message);
                 }
             }
 
