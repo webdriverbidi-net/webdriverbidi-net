@@ -808,13 +808,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             throw new ArgumentNullException(nameof(commandData), "Command parameters must not be null");
         }
 
+        // Read before the errors, which a new session clears, so that errors found are never taken for those of a later session.
+        TransportSession terminatedSession = this.session;
         if (this.UnhandledErrors.TryGetExceptions(TransportErrorBehavior.Terminate, out IList<Exception> terminationExceptions))
         {
             // Created before the disconnect, after which a new session may have reset the termination reason.
             Exception terminationException = this.CreateTerminationException(terminationExceptions);
             try
             {
-                await this.DisconnectAsync(false, cancellationToken).ConfigureAwait(false);
+                await this.DisconnectTerminatedSessionAsync(terminatedSession, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
@@ -1101,10 +1103,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         this.disposalStartedTokenSource.Cancel();
 
         // The request is never withdrawn, as nothing may be sent from here on.
-        _ = this.RequestDisconnect(out bool isSendInProgress);
-        if (isSendInProgress)
+        _ = this.RequestDisconnect(out TaskCompletionSource<int>? sendInterruption);
+        if (sendInterruption is not null)
         {
-            await this.InterruptSendAsync(CancellationToken.None).ConfigureAwait(false);
+            await this.InterruptSendAsync(sendInterruption, CancellationToken.None).ConfigureAwait(false);
         }
 
         // An operation that holds the connection lock -- a connect attempt, a disconnect, or the
@@ -1386,7 +1388,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // not wait for message processing. A disconnect that never finished has not
             // closed it, and its reader would otherwise wait for messages forever.
             this.session.CloseMessageQueue();
-            await this.WaitForMessageProcessingCompletionAsync(this.session.MessageQueueProcessingTask, TimeoutUtilities.GetRemainingTimeout(this.ShutdownTimeout, this.GetElapsedDisposalTime()), "Timed out waiting for message processing to complete during disposal", CancellationToken.None).ConfigureAwait(false);
+            await this.WaitForSessionTaskAsync(this.session.MessageQueueProcessingTask, TimeoutUtilities.GetRemainingTimeout(this.ShutdownTimeout, this.GetElapsedDisposalTime()), "Timed out waiting for message processing to complete during disposal", CancellationToken.None).ConfigureAwait(false);
         }
 
         // Whichever way the session ended, nothing can answer a command still pending, so end its wait here.
@@ -1694,25 +1696,26 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
-    /// Waits, for a limited time, for a session's message-processing task to finish, logging a warning and
-    /// returning if it does not. Canceling the token ends the wait without a warning.
+    /// Waits, for a limited time, for a task of a session to finish, which is its message processing unless described
+    /// otherwise, logging a warning and returning if it does not. Canceling the token ends the wait without a warning.
     /// </summary>
-    /// <param name="messageQueueProcessingTask">The <see cref="TransportSession.MessageQueueProcessingTask"/> of the session.</param>
+    /// <param name="task">The task to wait for.</param>
     /// <param name="timeout">How long to wait before giving up, or <see cref="Timeout.InfiniteTimeSpan"/> to wait indefinitely.</param>
     /// <param name="timeoutLogMessage">The warning to log if the task does not finish within the timeout.</param>
     /// <param name="cancellationToken">A token that ends the wait early.</param>
+    /// <param name="taskDescription">What is waited for, for the log.</param>
     /// <returns>A task representing the asynchronous wait.</returns>
     /// <remarks>
-    /// The task completes once the incoming message queue has been closed for writing and its remaining
+    /// The message-processing task completes once the incoming message queue has been closed for writing and its remaining
     /// messages have been dispatched. Every caller therefore closes the queue first; this method only waits.
     /// It never throws, so a caller on a teardown path is not derailed by a stuck message handler. A session
     /// that never started processing reports the processing task of the session before it (see
     /// <see cref="TransportSession.MessageQueueProcessingTask"/>), so a reader that outlived an earlier wait
     /// is waited for again rather than forgotten after a failed connect.
     /// </remarks>
-    private async Task WaitForMessageProcessingCompletionAsync(Task messageQueueProcessingTask, TimeSpan timeout, string timeoutLogMessage, CancellationToken cancellationToken)
+    private async Task WaitForSessionTaskAsync(Task task, TimeSpan timeout, string timeoutLogMessage, CancellationToken cancellationToken, string taskDescription = "message processing of the previous session")
     {
-        if (messageQueueProcessingTask.IsCompleted)
+        if (task.IsCompleted)
         {
             return;
         }
@@ -1721,17 +1724,17 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // disconnect, a reconnect or a disposal is blocked on the previous session's reader, and for how long at most.
         if (this.IsLogLevelEnabled(WebDriverBiDiLogLevel.Debug))
         {
-            await this.LogAsync($"Waiting for message processing of the previous session to complete (timeout: {timeout})", WebDriverBiDiLogLevel.Debug).ConfigureAwait(false);
+            await this.LogAsync($"Waiting for {taskDescription} to complete (timeout: {timeout})", WebDriverBiDiLogLevel.Debug).ConfigureAwait(false);
         }
 
-        using CancellationTokenSource processingWaitCancelTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task processingWaitTask = TimeoutUtilities.DelayAsync(this.TimeProvider, timeout, processingWaitCancelTokenSource.Token);
-        Task completedTask = await Task.WhenAny(messageQueueProcessingTask, processingWaitTask).ConfigureAwait(false);
-        if (completedTask == messageQueueProcessingTask)
+        using CancellationTokenSource waitCancelTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task waitTask = TimeoutUtilities.DelayAsync(this.TimeProvider, timeout, waitCancelTokenSource.Token);
+        Task completedTask = await Task.WhenAny(task, waitTask).ConfigureAwait(false);
+        if (completedTask == task)
         {
-            processingWaitCancelTokenSource.Cancel();
+            waitCancelTokenSource.Cancel();
         }
-        else if (!processingWaitTask.IsCanceled)
+        else if (!waitTask.IsCanceled)
         {
             await this.LogAsync(timeoutLogMessage, WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
         }
@@ -2010,29 +2013,70 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// <summary>
     /// Refuses any further send in the current session until the request is withdrawn.
     /// </summary>
-    /// <param name="isSendInProgress">When this method returns, a value indicating whether a send is already in progress, which only stopping the connection interrupts.</param>
+    /// <param name="sendInterruption">
+    /// When this method returns, a hold on the session to pass to <see cref="InterruptSendAsync"/> if a send is already in
+    /// progress, which only stopping the connection interrupts; otherwise, <see langword="null"/>.
+    /// </param>
     /// <returns>The session the request applies to.</returns>
-    private TransportSession RequestDisconnect(out bool isSendInProgress)
+    private TransportSession RequestDisconnect(out TaskCompletionSource<int>? sendInterruption)
     {
         lock (this.sendInterruptionLock)
         {
             TransportSession session = this.session;
             session.DisconnectRequestCount++;
-            isSendInProgress = this.isSendInProgress;
+            sendInterruption = this.isSendInProgress ? session.Hold() : null;
             return session;
         }
     }
 
-    private async Task InterruptSendAsync(CancellationToken cancellationToken)
+    // Stops the connection without the connection lock. The hold keeps it from being the next session's connection.
+    private async Task InterruptSendAsync(TaskCompletionSource<int> sendInterruption, CancellationToken cancellationToken)
     {
+        Exception? stopException = null;
         try
         {
             await this.Connection.StopAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
+            stopException = ex;
+        }
+        finally
+        {
+            sendInterruption.TrySetResult(0);
+        }
+
+        if (stopException is not null)
+        {
             // The teardown stops the connection again once it has the lock, and reports that outcome.
-            await this.LogAsync($"Unexpected exception stopping the connection to interrupt a send: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+            await this.LogAsync($"Unexpected exception stopping the connection to interrupt a send: {stopException.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
+        }
+    }
+
+    // Ends the session whose errors terminate it, unless a new one has already replaced it.
+    private Task DisconnectTerminatedSessionAsync(TransportSession terminatedSession, CancellationToken cancellationToken)
+    {
+        TaskCompletionSource<int> hold;
+        lock (this.sendInterruptionLock)
+        {
+            // A connect publishes its state before it waits for the holds, so it cannot miss one taken here.
+            bool isStillConnected = (this.session == terminatedSession) & (this.State == TransportState.Connected);
+            if (!isStillConnected)
+            {
+                return Task.CompletedTask;
+            }
+
+            hold = terminatedSession.Hold();
+        }
+
+        try
+        {
+            // The disconnect has settled which session it ends by the time it returns its task.
+            return this.DisconnectAsync(false, cancellationToken);
+        }
+        finally
+        {
+            hold.TrySetResult(0);
         }
     }
 
@@ -2087,7 +2131,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // connection may not be complete, even if the queue is closed during
             // disconnect. Wait for that processing to complete before recreating the
             // message processing task.
-            await this.WaitForMessageProcessingCompletionAsync(this.session.MessageQueueProcessingTask, this.ShutdownTimeout, "Timed out waiting for message processing of the previous connection to complete before reconnecting", cancellationToken).ConfigureAwait(false);
+            await this.WaitForSessionTaskAsync(this.session.MessageQueueProcessingTask, this.ShutdownTimeout, "Timed out waiting for message processing of the previous connection to complete before reconnecting", cancellationToken).ConfigureAwait(false);
+
+            Task sessionHoldsReleased;
+            lock (this.sendInterruptionLock)
+            {
+                sessionHoldsReleased = this.session.HoldsReleased;
+            }
+
+            await this.WaitForSessionTaskAsync(sessionHoldsReleased, this.ShutdownTimeout, "Timed out waiting for an earlier disconnect to finish with the previous connection before reconnecting", cancellationToken, "an earlier disconnect").ConfigureAwait(false);
 
             // Checked before the session is replaced, so a canceled attempt discards nothing of the previous one.
             cancellationToken.ThrowIfCancellationRequested();
@@ -2269,18 +2321,18 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private async Task<TransportSession> AcquireConnectionLockForDisconnectAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        TransportSession session = this.RequestDisconnect(out bool isSendInProgress);
+        TransportSession session = this.RequestDisconnect(out TaskCompletionSource<int>? sendInterruption);
         try
         {
-            if (isSendInProgress)
+            if (sendInterruption is not null)
             {
                 // A connection may report its own stop as a loss.
                 this.disconnectOwnedSignal.TrySetResult(1);
-                await this.InterruptSendAsync(cancellationToken).ConfigureAwait(false);
+                await this.InterruptSendAsync(sendInterruption, cancellationToken).ConfigureAwait(false);
             }
 
             // Once the connection is stopped, the session must be torn down even if the caller has since canceled.
-            await this.AcquireConnectionLockAsync(isSendInProgress ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
+            await this.AcquireConnectionLockAsync(sendInterruption is not null ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
             return session;
         }
         finally
@@ -2820,7 +2872,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         if (endedSession.IsMessageQueueProcessingStarted && callerFlow != endedSession.ReaderFlow)
         {
             Task messageQueueProcessingTask = endedSession.MessageQueueProcessingTask;
-            await this.WaitForMessageProcessingCompletionAsync(messageQueueProcessingTask, this.ShutdownTimeout, "Timed out waiting for message processing to complete after the session ended", cancellationToken).ConfigureAwait(false);
+            await this.WaitForSessionTaskAsync(messageQueueProcessingTask, this.ShutdownTimeout, "Timed out waiting for message processing to complete after the session ended", cancellationToken).ConfigureAwait(false);
             if (!messageQueueProcessingTask.IsCompleted)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -3047,6 +3099,23 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// Gets or sets the number of disconnects waiting to end this session. Guarded by <see cref="sendInterruptionLock"/>.
         /// </summary>
         public int DisconnectRequestCount { get; set; }
+
+        /// <summary>
+        /// Gets a task that completes once nothing holds this session. Guarded by <see cref="sendInterruptionLock"/>.
+        /// </summary>
+        public Task HoldsReleased { get; private set; } = Task.CompletedTask;
+
+        /// <summary>
+        /// Keeps a new session from replacing this one until the source returned is completed, for an operation that
+        /// acts on this session without the connection lock. Called with <see cref="sendInterruptionLock"/> held.
+        /// </summary>
+        /// <returns>The source that releases the hold.</returns>
+        public TaskCompletionSource<int> Hold()
+        {
+            TaskCompletionSource<int> hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            this.HoldsReleased = Task.WhenAll(this.HoldsReleased, hold.Task);
+            return hold;
+        }
 
         /// <summary>
         /// Starts processing this session's message queue.
