@@ -1740,15 +1740,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         }
     }
 
-    /// <summary>
-    /// Marks this <see cref="Transport"/> as disposed.
-    /// </summary>
-    /// <returns><see langword="true"/> if the object was not already disposed before calling this method; otherwise, <see langword="false"/>.</returns>
     private TimeSpan GetElapsedDisposalTime()
     {
         return this.TimeProvider.GetElapsedTime(Interlocked.Read(ref this.disposalTimestamp));
     }
 
+    /// <summary>
+    /// Marks this <see cref="Transport"/> as disposed.
+    /// </summary>
+    /// <returns><see langword="true"/> if the object was not already disposed before calling this method; otherwise, <see langword="false"/>.</returns>
     private bool SetDisposed()
     {
         return Interlocked.Exchange(ref this.isDisposedFlag, 1) == 0;
