@@ -997,7 +997,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     {
         using (sendCancellationTokenSource)
         {
-            sendCancellationTokenSource.Cancel();
+            await CancellationUtilities.CancelAsync(sendCancellationTokenSource, this.LogAsync).ConfigureAwait(false);
             try
             {
                 // Cancel the command once it is sent, so that its response is recognized and discarded.
