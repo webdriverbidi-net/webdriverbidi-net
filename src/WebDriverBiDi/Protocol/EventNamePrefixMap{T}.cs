@@ -18,7 +18,8 @@ internal sealed class EventNamePrefixMap<T>
     private readonly object writeLock = new();
 
     // Replaced rather than modified, so that a lookup needs no lock.
-    private volatile KeyValuePair<string, T>[] entries = [];
+    // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required.
+    private KeyValuePair<string, T>[] entries = [];
 
     /// <summary>
     /// Adds a value for a prefix.
@@ -43,7 +44,7 @@ internal sealed class EventNamePrefixMap<T>
                 }
             }
 
-            this.entries = [.. this.entries, new KeyValuePair<string, T>(eventNamePrefix, value)];
+            Interlocked.Exchange(ref this.entries, [.. this.entries, new KeyValuePair<string, T>(eventNamePrefix, value)]);
         }
     }
 
@@ -55,7 +56,7 @@ internal sealed class EventNamePrefixMap<T>
     {
         lock (this.writeLock)
         {
-            this.entries = [.. this.entries.Where(entry => entry.Key != eventNamePrefix)];
+            Interlocked.Exchange(ref this.entries, [.. this.entries.Where(entry => entry.Key != eventNamePrefix)]);
         }
     }
 
@@ -67,7 +68,8 @@ internal sealed class EventNamePrefixMap<T>
     /// <returns><see langword="true"/> if a prefix matches; otherwise, <see langword="false"/>.</returns>
     public bool TryGetValue(string eventName, [NotNullWhen(true)] out T? value)
     {
-        foreach (KeyValuePair<string, T> entry in this.entries)
+        // The null! arguments are never stored, because the field is never null.
+        foreach (KeyValuePair<string, T> entry in Interlocked.CompareExchange(ref this.entries, null!, null!))
         {
             if (eventName.StartsWith(entry.Key, StringComparison.Ordinal))
             {
