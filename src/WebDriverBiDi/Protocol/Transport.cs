@@ -770,7 +770,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     public virtual async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Interlocked.Exchange(ref this.disconnectRequestedTokenSource, new CancellationTokenSource()).Cancel();
+        await CancellationUtilities.CancelAsync(Interlocked.Exchange(ref this.disconnectRequestedTokenSource, new CancellationTokenSource()), this.LogAsync).ConfigureAwait(false);
         if (this.State == TransportState.Connecting)
         {
             // The attempt holds the lock until it has ended.
@@ -1100,7 +1100,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         Interlocked.CompareExchange(ref this.disposalTimestamp, this.TimeProvider.GetTimestamp(), ElapsedTimeUtilities.TimestampNotSet);
 
         // Ends an attempt to connect, which would otherwise hold the lock for as long as the remote end is silent.
-        this.disposalStartedTokenSource.Cancel();
+        await CancellationUtilities.CancelAsync(this.disposalStartedTokenSource, this.LogAsync).ConfigureAwait(false);
 
         // The request is never withdrawn, as nothing may be sent from here on.
         _ = this.RequestDisconnect(out TaskCompletionSource<int>? sendInterruption);

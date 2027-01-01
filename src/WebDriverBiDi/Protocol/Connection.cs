@@ -683,7 +683,7 @@ public abstract class Connection : IAsyncDisposable
                     // exited reports exactly that state. Cancel the session and wait for the loop, so that
                     // DisposeAsyncCore does not release the pipes or the socket underneath a loop
                     // that is still reading from them.
-                    this.CancelConnection();
+                    await this.CancelConnectionAsync().ConfigureAwait(false);
                     await this.WaitForReceiveTaskCompletionAsync($"Timed out waiting for {this.ConnectionKind} connection receive loop to complete during disposal", CancellationToken.None).ConfigureAwait(false);
                 }
 
@@ -1044,7 +1044,7 @@ public abstract class Connection : IAsyncDisposable
     /// </remarks>
     protected async Task NotifyConnectionErrorObserversAsync(string logMessage, Exception exception)
     {
-        this.RecordReceiveLoopEnd();
+        await this.RecordReceiveLoopEndAsync().ConfigureAwait(false);
         try
         {
             await this.LogAsync(logMessage, WebDriverBiDiLogLevel.Error).ConfigureAwait(false);
@@ -1067,7 +1067,7 @@ public abstract class Connection : IAsyncDisposable
     /// </remarks>
     protected async Task NotifyRemoteDisconnectedObserversAsync()
     {
-        this.RecordReceiveLoopEnd();
+        await this.RecordReceiveLoopEndAsync().ConfigureAwait(false);
         await this.remoteDisconnectedEventSource.NotifyObserversAsync(new ConnectionDisconnectedEventArgs()).ConfigureAwait(false);
     }
 
@@ -1177,12 +1177,12 @@ public abstract class Connection : IAsyncDisposable
             TaskScheduler.Default).Unwrap();
     }
 
-    private void RecordReceiveLoopEnd()
+    private Task RecordReceiveLoopEndAsync()
     {
         this.IsReceiveLoopEnded = true;
 
         // What is still being sent can never be answered, and may never finish.
-        Volatile.Read(ref this.sendCancellationTokenSource).Cancel();
+        return CancellationUtilities.CancelAsync(Volatile.Read(ref this.sendCancellationTokenSource), this.LogAsync);
     }
 
     private void ThrowIfDisposed()
@@ -1338,7 +1338,7 @@ public abstract class Connection : IAsyncDisposable
             // any in-flight send stop, then wait for the loop. A stop that reports a failure still
             // leaves the connection canceled and able to be started again, rather than leaving a
             // receive loop running against a connection its owner believes is finished with.
-            sessionTokenSource.Cancel();
+            await CancellationUtilities.CancelAsync(sessionTokenSource, this.LogAsync).ConfigureAwait(false);
 
             // If another stop ended the session first, it waited for that session's loop.
             Task sessionLoopCompletion = this.IsCurrentSession(sessionTokenSource) ? this.receiveLoopCompletion : Task.CompletedTask;
@@ -1390,9 +1390,10 @@ public abstract class Connection : IAsyncDisposable
     /// Requests cancellation of the operations of this connection, signaling the background
     /// receive loop and any in-flight send to stop.
     /// </summary>
-    private void CancelConnection()
+    /// <returns>The task object representing the asynchronous operation.</returns>
+    private Task CancelConnectionAsync()
     {
-        this.GetSessionTokenSource().Cancel();
+        return CancellationUtilities.CancelAsync(this.GetSessionTokenSource(), this.LogAsync);
     }
 
     // Read under the lock a start replaces it under, so that a disposal cancels the start it raced with.
