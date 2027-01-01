@@ -58,6 +58,7 @@ docs/
 │   │   ├── custom-modules.md
 │   │   └── aot-compatibility.md
 │   └── toc.yml             # Articles table of contents
+├── specs/                  # Design documents and specifications for maintainers (not published)
 ├── api/                    # API reference
 │   └── index.md            # API reference home
 ├── code/                   # Compilable snippets included in articles (see code/README.md)
