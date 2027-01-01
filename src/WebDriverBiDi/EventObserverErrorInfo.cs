@@ -5,6 +5,8 @@
 
 namespace WebDriverBiDi;
 
+using WebDriverBiDi.Internal;
+
 /// <summary>
 /// Describes a failure raised by an observable event observer.
 /// </summary>
@@ -45,4 +47,9 @@ public sealed record EventObserverErrorInfo
     /// even when the task the handler returned was already faulted.
     /// </remarks>
     public required bool FaultOccurredAfterHandlerReturned { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating why the event was being delivered to the observer.
+    /// </summary>
+    internal EventDeliveryKind DeliveryKind { get; init; }
 }

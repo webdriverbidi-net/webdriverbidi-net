@@ -42,15 +42,17 @@ internal static class PipeTransportScenario
         // branch actually ran; an observer alone silently stopped reaching it once the level gained a
         // default, and nothing failed.
         connection.LogLevel = WebDriverBiDiLogLevel.Trace;
-        List<string> traceMessages = new List<string>();
+        TaskCompletionSource<bool> sendTraced = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> receiveTraced = new(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.OnLogMessage.AddObserver(e =>
         {
-            if (e.Level == WebDriverBiDiLogLevel.Trace)
+            if (e.Message.StartsWith("SEND >>> ", StringComparison.Ordinal))
             {
-                lock (traceMessages)
-                {
-                    traceMessages.Add(e.Message);
-                }
+                sendTraced.TrySetResult(true);
+            }
+            else if (e.Message.StartsWith("RECV <<< ", StringComparison.Ordinal) && e.Message.Contains(expectedResponse))
+            {
+                receiveTraced.TrySetResult(true);
             }
         });
 
@@ -69,22 +71,10 @@ internal static class PipeTransportScenario
                 throw new InvalidOperationException($"Pipe peer returned unexpected data: '{received}'.");
             }
 
-            // Both directions must have gone through the netstandard2.0 decode branch.
-            string[] traces;
-            lock (traceMessages)
-            {
-                traces = traceMessages.ToArray();
-            }
-
-            if (!Array.Exists(traces, message => message.StartsWith("SEND >>> ", StringComparison.Ordinal)))
-            {
-                throw new InvalidOperationException("The netstandard2.0 SEND trace was never raised.");
-            }
-
-            if (!Array.Exists(traces, message => message.StartsWith("RECV <<< ", StringComparison.Ordinal) && message.Contains(expectedResponse)))
-            {
-                throw new InvalidOperationException("The netstandard2.0 RECV trace was never raised.");
-            }
+            // Both directions must have gone through the netstandard2.0 decode branch. Log messages are
+            // delivered in the background, so they can arrive after the response.
+            await WaitForTraceAsync(sendTraced.Task, "SEND");
+            await WaitForTraceAsync(receiveTraced.Task, "RECV");
 
             Console.WriteLine("Netstandard2.0 SEND and RECV trace logging exercised the message decode branch.");
         }
@@ -92,6 +82,18 @@ internal static class PipeTransportScenario
         {
             provider.Stop();
             await connection.StopAsync();
+        }
+    }
+
+    private static async Task WaitForTraceAsync(Task traced, string direction)
+    {
+        try
+        {
+            await traced.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        catch (TimeoutException ex)
+        {
+            throw new InvalidOperationException($"The netstandard2.0 {direction} trace was never raised.", ex);
         }
     }
 

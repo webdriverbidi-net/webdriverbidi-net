@@ -13,9 +13,9 @@ namespace WebDriverBiDi.Protocol;
 public enum TransportErrorBehavior
 {
     /// <summary>
-    /// Neither collect nor throw errors. An ignored error is still reported through the transport's diagnostic
-    /// channels, as described for each error behavior property of <see cref="Transport"/>: the corresponding
-    /// observable event where there is one, <see cref="Transport.OnLogMessage"/>, or
+    /// Neither collect nor throw errors. An ignored error is logged on <see cref="Transport.OnLogMessage"/> at
+    /// <see cref="WebDriverBiDiLogLevel.Warn"/> when it occurs. It is also reported as described for each error
+    /// behavior property of <see cref="Transport"/>: on the corresponding observable event where there is one, and by
     /// <see cref="WebDriverBiDiEventSource"/>.
     /// </summary>
     Ignore,

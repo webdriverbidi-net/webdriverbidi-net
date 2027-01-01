@@ -122,7 +122,7 @@ public class BiDiDriver023_ModuleCommandInEventHandlerAnalyzer : DiagnosticAnaly
         }
 
         IMethodSymbol? methodSymbol = context.SemanticModel.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
-        if (methodSymbol == null || !AnalyzerSymbolHelpers.IsObservableEventMethod(methodSymbol))
+        if (methodSymbol == null || !AnalyzerSymbolHelpers.IsObservableEventMethod(methodSymbol) || AnalyzerSymbolHelpers.IsDiagnosticEventMethod(methodSymbol))
         {
             return;
         }

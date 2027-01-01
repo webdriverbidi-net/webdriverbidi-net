@@ -397,21 +397,13 @@ public class PipeConnectionTests
     [Fact]
     public async Task TestCanLogMessages()
     {
-        List<string> receivedData = [];
         TaskCompletionSource remoteDisconnectedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using TestPipeServer testPipeServer = new();
         await using PipeConnection connection = new(testPipeServer);
         // This test asserts on Debug or Trace messages, which the default minimum level excludes.
         connection.LogLevel = WebDriverBiDiLogLevel.Trace;
         connection.OnDataReceived.AddObserver(e => Task.CompletedTask);
-        object logLock = new();
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            lock (logLock)
-            {
-                receivedData.Add(e.Message);
-            }
-        });
+        LogRecorder receivedData = new(connection.OnLogMessage);
         connection.OnRemoteDisconnected.AddObserver(e =>
         {
             remoteDisconnectedTaskCompletionSource.TrySetResult();
@@ -431,17 +423,13 @@ public class PipeConnectionTests
         await remoteDisconnectedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
-        string[] logSnapshot;
-        lock (logLock)
-        {
-            logSnapshot = [.. receivedData];
-        }
 
         // Strict equivalence rather than ordered equality: the peer writes its canned responses as
         // soon as it starts, which is necessarily before StartAsync runs, so the receive loop can log
         // "RECV <<<" before the test thread logs "Pipes connection opened". Strict mode still rejects
         // a missing or an extra entry; only the relative order of those two is not guaranteed.
-        Assert.Equal(9, logSnapshot.Length);
+        await receivedData.WaitForAsync("Pipes connection closed", TestContext.Current.CancellationToken);
+        Assert.Equal(9, receivedData.Messages.Count);
         Assert.Equivalent(new string[]
         {
             // The messages that bracket the session are logged by Connection.StartAsync and
@@ -459,7 +447,7 @@ public class PipeConnectionTests
             // shutdown has nothing left to record.
             "Pipe connection is not active",
             "Pipes connection closed",
-        }, logSnapshot, strict: true);
+        }, receivedData.Messages, strict: true);
     }
 
     [Fact]
@@ -530,8 +518,6 @@ public class PipeConnectionTests
         int remoteDisconnectedCount = 0;
         TaskCompletionSource readEnteredSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<int> readReturnedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource receiveLoopEndedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        List<LogMessageEventArgs> logs = [];
         using TestPipeServer testPipeServer = new();
         TestPipeConnection connection = new(testPipeServer);
         connection.ReadHandler = async (buffer, offset, count, callNumber) =>
@@ -553,16 +539,7 @@ public class PipeConnectionTests
         {
             Interlocked.Increment(ref remoteDisconnectedCount);
         });
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            logs.Add(e);
-            if (e.Message.StartsWith("Ending pipe receive loop", StringComparison.Ordinal))
-            {
-                receiveLoopEndedSignal.TrySetResult();
-            }
-
-            return Task.CompletedTask;
-        });
+        LogRecorder logs = new(connection.OnLogMessage);
 
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
         await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
@@ -576,7 +553,8 @@ public class PipeConnectionTests
         // The stop waits for the loop, and the loop ends as soon as the released read returns, so by now the read
         // has delivered its message and the loop has decided what to do with it.
         Assert.True(readReturnedSignal.Task.IsCompleted, "The blocked read did not return, so the loop never saw its data.");
-        Assert.True(receiveLoopEndedSignal.Task.IsCompleted, "The receive loop did not end before the stop returned.");
+        await logs.WaitForAsync("Pipes connection closed", TestContext.Current.CancellationToken);
+        Assert.Contains(logs, log => log.Message.StartsWith("Ending pipe receive loop", StringComparison.Ordinal));
         Assert.DoesNotContain(logs, log => log.Message.StartsWith("Timed out waiting", StringComparison.Ordinal));
 
         Assert.Empty(receivedData);
@@ -591,10 +569,8 @@ public class PipeConnectionTests
     [Fact]
     public async Task TestStopHonorsShutdownTimeoutWhenReceiveLoopDoesNotRespondToCancellation()
     {
-        List<LogMessageEventArgs> logs = [];
         TaskCompletionSource<int> receiveBlockSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource receiveBlockEnteredSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource receiveLoopEndedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using TestPipeServer testPipeServer = new();
         TestTimeProvider timeProvider = new();
         TestPipeConnection connection = new(testPipeServer, timeProvider)
@@ -603,16 +579,7 @@ public class PipeConnectionTests
             ReceiveBlockEnteredSignal = receiveBlockEnteredSignal,
             ShutdownTimeout = TimeSpan.FromSeconds(10),
         };
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            logs.Add(e);
-            if (e.Message.StartsWith("Ending pipe receive loop", StringComparison.Ordinal))
-            {
-                receiveLoopEndedSignal.TrySetResult();
-            }
-
-            return Task.CompletedTask;
-        });
+        LogRecorder logs = new(connection.OnLogMessage);
 
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
         await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
@@ -634,15 +601,14 @@ public class PipeConnectionTests
         await stopTask;
 
         Assert.False(connection.IsActive);
-        Assert.Contains(logs, log =>
-            log.Message == "Timed out waiting for Pipes connection receive loop to complete during shutdown"
-            && log.Level == WebDriverBiDiLogLevel.Warn
-            && log.ComponentName == Connection.LoggerComponentName);
+        LogMessageEventArgs warning = await logs.WaitForAsync("Timed out waiting for Pipes connection receive loop to complete during shutdown", TestContext.Current.CancellationToken);
+        Assert.Equal(WebDriverBiDiLogLevel.Warn, warning.Level);
+        Assert.Equal(Connection.LoggerComponentName, warning.ComponentName);
 
         // Release the blocked receive loop and let it drain gracefully before tearing down,
         // so the background task does not outlive the test and leak into later tests.
         receiveBlockSignal.TrySetResult(0);
-        await receiveLoopEndedSignal.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        await logs.WaitForAsync(log => log.Message.StartsWith("Ending pipe receive loop", StringComparison.Ordinal), TestContext.Current.CancellationToken);
 
         testPipeServer.Stop();
         await connection.DisposeAsync();
@@ -813,14 +779,9 @@ public class PipeConnectionTests
     [Fact]
     public async Task TestDisposeLogsExceptionFromStop()
     {
-        List<LogMessageEventArgs> logs = [];
         using TestPipeServer testPipeServer = new();
         TestPipeConnection connection = new(testPipeServer);
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            logs.Add(e);
-            return Task.CompletedTask;
-        });
+        LogRecorder logs = new(connection.OnLogMessage);
 
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
         await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
@@ -828,11 +789,10 @@ public class PipeConnectionTests
         await connection.DisposeAsync();
         testPipeServer.Stop();
 
-        Assert.Contains(logs,
-            log => log.Message.Contains("Unexpected exception during disposal")
+        await logs.WaitForAsync(log => log.Message.Contains("Unexpected exception during disposal")
                    && log.Message.Contains("Simulated stop failure")
                    && log.Level == WebDriverBiDiLogLevel.Warn
-                   && log.ComponentName == Connection.LoggerComponentName);
+                   && log.ComponentName == Connection.LoggerComponentName, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -930,19 +890,18 @@ public class PipeConnectionTests
     public async Task TestStopAfterDisposeDoesNothing()
     {
         using TestPipeServer testPipeServer = new();
-        PipeConnection connection = new(testPipeServer);
-        List<string> logMessages = [];
-        connection.OnLogMessage.AddObserver(e => logMessages.Add(e.Message));
+        TestPipeConnection connection = new(testPipeServer);
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
         await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
         await connection.DisposeAsync();
         testPipeServer.Stop();
-        logMessages.Clear();
+        LogRecorder logMessages = new(connection.OnLogMessage);
 
         // Disposal has already stopped the connection, so a stop after it neither throws nor raises the
         // "Closing" log message.
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
+        await logMessages.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
         Assert.Empty(logMessages);
         Assert.False(connection.IsActive);
     }
@@ -1106,7 +1065,6 @@ public class PipeConnectionTests
     [Fact]
     public async Task TestStopAfterAFailedReadHasNothingToClose()
     {
-        List<string> messages = [];
         TaskCompletionSource errorReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using TestPipeServer testPipeServer = new();
         await using TestPipeConnection connection = new(testPipeServer)
@@ -1118,11 +1076,11 @@ public class PipeConnectionTests
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
         await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
         await errorReported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-        connection.OnLogMessage.AddObserver(e => messages.Add(e.Message));
+        LogRecorder messages = new(connection.OnLogMessage);
 
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
-        Assert.Contains("Pipe connection is not active", messages);
+        await messages.WaitForAsync("Pipe connection is not active", TestContext.Current.CancellationToken);
         testPipeServer.Stop();
     }
 
@@ -1189,8 +1147,6 @@ public class PipeConnectionTests
     public async Task TestReceiveDataRaisesErrorEventOnIOException()
     {
         ConnectionErrorEventArgs? receivedErrorArgs = null;
-        object logLock = new();
-        List<LogMessageEventArgs> logs = [];
         TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using TestPipeServer testPipeServer = new();
 
@@ -1201,15 +1157,7 @@ public class PipeConnectionTests
 
         // The receive loop logs the failure before raising OnConnectionError, so the wait on the
         // error event below also orders the log message deterministically.
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            lock (logLock)
-            {
-                logs.Add(e);
-            }
-
-            return Task.CompletedTask;
-        });
+        LogRecorder logs = new(connection.OnLogMessage);
         connection.OnConnectionError.AddObserver(e =>
         {
             receivedErrorArgs = e;
@@ -1233,18 +1181,13 @@ public class PipeConnectionTests
 
         // A failure that ends the receive loop is an error, not information: a consumer filtering at
         // Warn or above must still see it, and it is the message carrying the pipe-level detail.
-        lock (logLock)
-        {
-            Assert.Contains(logs, log => log.Message.StartsWith("Unexpected error during receive of data", StringComparison.Ordinal) && log.Level == WebDriverBiDiLogLevel.Error);
-        }
+        await logs.WaitForAsync(log => log.Message.StartsWith("Unexpected error during receive of data", StringComparison.Ordinal) && log.Level == WebDriverBiDiLogLevel.Error, TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task TestReceiveDataRaisesErrorEventOnObjectDisposedException()
     {
         ConnectionErrorEventArgs? receivedErrorArgs = null;
-        object logLock = new();
-        List<LogMessageEventArgs> logs = [];
         TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using TestPipeServer testPipeServer = new();
 
@@ -1255,15 +1198,7 @@ public class PipeConnectionTests
 
         // As in the IOException test above, the log message precedes the error event, so waiting on
         // the event is enough to order it.
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            lock (logLock)
-            {
-                logs.Add(e);
-            }
-
-            return Task.CompletedTask;
-        });
+        LogRecorder logs = new(connection.OnLogMessage);
         connection.OnConnectionError.AddObserver(e =>
         {
             receivedErrorArgs = e;
@@ -1285,10 +1220,7 @@ public class PipeConnectionTests
         Assert.NotNull(receivedErrorArgs);
         Assert.IsType<ObjectDisposedException>(receivedErrorArgs.Exception);
 
-        lock (logLock)
-        {
-            Assert.Contains(logs, log => log.Message.StartsWith("Unexpected error during receive of data", StringComparison.Ordinal) && log.Level == WebDriverBiDiLogLevel.Error);
-        }
+        await logs.WaitForAsync(log => log.Message.StartsWith("Unexpected error during receive of data", StringComparison.Ordinal) && log.Level == WebDriverBiDiLogLevel.Error, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -1651,8 +1583,6 @@ public class PipeConnectionTests
             _ => new InvalidOperationException("Simulated read failure"),
         };
 
-        object logLock = new();
-        List<LogMessageEventArgs> logs = [];
         List<ConnectionErrorEventArgs> errors = [];
         TaskCompletionSource readEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1668,21 +1598,10 @@ public class PipeConnectionTests
             await releaseRead.Task;
             throw failure;
         };
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            lock (logLock)
-            {
-                logs.Add(e);
-            }
-
-            return Task.CompletedTask;
-        });
+        LogRecorder logs = new(connection.OnLogMessage);
         connection.OnConnectionError.AddObserver(e =>
         {
-            lock (logLock)
-            {
-                errors.Add(e);
-            }
+            errors.Add(e);
 
             return Task.CompletedTask;
         });
@@ -1702,14 +1621,12 @@ public class PipeConnectionTests
         await stopTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         testPipeServer.Stop();
 
-        lock (logLock)
-        {
-            Assert.True(errors.Count == 0, $"A read abandoned by the stop must not be reported as a connection error, but {errors.Count} were raised: {string.Join(", ", errors.Select(error => error.Exception.Message))}");
-            Assert.Contains(logs, log => log.Level == WebDriverBiDiLogLevel.Debug
-                && log.Message.Contains("after the connection was stopped", StringComparison.Ordinal)
-                && log.Message.Contains(failure.Message, StringComparison.Ordinal));
-            Assert.DoesNotContain(logs, log => log.Level == WebDriverBiDiLogLevel.Error);
-        }
+        Assert.True(errors.Count == 0, $"A read abandoned by the stop must not be reported as a connection error, but {errors.Count} were raised: {string.Join(", ", errors.Select(error => error.Exception.Message))}");
+        await logs.WaitForAsync(log => log.Level == WebDriverBiDiLogLevel.Debug
+            && log.Message.Contains("after the connection was stopped", StringComparison.Ordinal)
+            && log.Message.Contains(failure.Message, StringComparison.Ordinal), TestContext.Current.CancellationToken);
+        await logs.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(logs, log => log.Level == WebDriverBiDiLogLevel.Error);
     }
 
     [Fact]
@@ -1719,8 +1636,6 @@ public class PipeConnectionTests
         // running. Disposal has no shutdown to perform in that state, but it must still cancel the
         // session and wait for the loop: DisposeAsyncCore disposes the pipes, and a loop still reading
         // from them would fail against disposed handles.
-        object logLock = new();
-        List<LogMessageEventArgs> logs = [];
         TaskCompletionSource readEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using TestPipeServer testPipeServer = new();
@@ -1737,15 +1652,7 @@ public class PipeConnectionTests
             await releaseRead.Task;
             return 0;
         };
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            lock (logLock)
-            {
-                logs.Add(e);
-            }
-
-            return Task.CompletedTask;
-        });
+        LogRecorder logs = new(connection.OnLogMessage);
 
         try
         {
@@ -1760,10 +1667,8 @@ public class PipeConnectionTests
             await connection.DisposeAsync();
 
             Assert.True(connection.ReceiveTask is { IsCompleted: true }, "Disposal must cancel and wait for the receive loop when the connection is no longer open.");
-            lock (logLock)
-            {
-                Assert.DoesNotContain(logs, log => log.Message.Contains("Timed out waiting", StringComparison.Ordinal));
-            }
+            await logs.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
+            Assert.DoesNotContain(logs, log => log.Message.Contains("Timed out waiting", StringComparison.Ordinal));
         }
         finally
         {

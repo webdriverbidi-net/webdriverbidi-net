@@ -112,6 +112,7 @@ public class WebDriverBiDiConventionTests
     private static readonly HashSet<string> NonProtocolEnums =
     [
         "WebDriverBiDi.EventObserverPriority",
+        "WebDriverBiDi.Internal.EventDeliveryKind",
 
         // The extension properties of these types keep the protocol's strings in additional data, not the enum.
         "WebDriverBiDi.Chromium.Network.CookiePriority",

@@ -48,10 +48,20 @@ public class TestReceiveLoopWebSocketConnection : WebSocketConnection
 
     public bool ReceiveLoopCompleted => this.DataReceiveTask?.IsCompleted ?? false;
 
+    public Task ReceiveLoopTask => this.DataReceiveTask ?? Task.CompletedTask;
+
     /// <summary>
     /// Gets a human-readable description of the receive task's status, for deadlock diagnostics.
     /// </summary>
     public string DataReceiveTaskStatusDescription => this.DataReceiveTask?.Status.ToString() ?? "not started";
+
+    /// <summary>
+    /// Logs a message through the connection's own <c>LogAsync</c>.
+    /// </summary>
+    /// <param name="message">The message to log.</param>
+    /// <param name="level">The level at which to log it.</param>
+    /// <returns>The task object representing the asynchronous operation.</returns>
+    public Task RaiseLogMessageEventAsync(string message, WebDriverBiDiLogLevel level) => this.LogAsync(message, level);
 
     /// <summary>
     /// Ends the receive loop as if the remote end had closed the connection. The loop raises
@@ -85,12 +95,22 @@ public class TestReceiveLoopWebSocketConnection : WebSocketConnection
     /// </summary>
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
-    protected override Task StopConnectionAsync(CancellationToken cancellationToken)
+    protected override async Task StopConnectionAsync(CancellationToken cancellationToken)
     {
-        Interlocked.Increment(ref this.stopCallCount);
+        bool isFirstStop = Interlocked.Increment(ref this.stopCallCount) == 1;
+        if (isFirstStop && this.StopStarted is not null)
+        {
+            await this.StopStarted().ConfigureAwait(false);
+        }
+
         Interlocked.Exchange(ref this.isActiveFlag, 0);
-        return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// Gets or sets a delegate awaited by the first stop before it does anything, while a transport that is
+    /// disconnecting holds its connection lock.
+    /// </summary>
+    public Func<Task>? StopStarted { get; set; }
 
     /// <summary>
     /// Gets or sets a delegate that stands in for writing a message to the socket, receiving the cancellation token

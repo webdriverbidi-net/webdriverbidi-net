@@ -1429,6 +1429,19 @@ internal static class AnalyzerSymbolHelpers
     }
 
     /// <summary>
+    /// Determines whether a method of <c>ObservableEvent&lt;T&gt;</c> is called on a diagnostic event, which is a log message
+    /// or a report that an event handler failed. The library calls the handlers of those in the background, so no command
+    /// ever waits for them.
+    /// </summary>
+    /// <param name="method">A method that <see cref="IsObservableEventMethod"/> accepts.</param>
+    /// <returns><see langword="true"/> if the event is a diagnostic event; otherwise <see langword="false"/>.</returns>
+    internal static bool IsDiagnosticEventMethod(IMethodSymbol method)
+    {
+        ITypeSymbol eventArgsType = method.ContainingType.TypeArguments[0];
+        return IsLibraryTypeNamed(eventArgsType, "LogMessageEventArgs") || IsLibraryTypeNamed(eventArgsType, "EventHandlerErrorOccurredEventArgs");
+    }
+
+    /// <summary>
     /// Determines whether an invocation could be a call to one of the named methods, judged from
     /// syntax alone. Used as a pre-filter ahead of the semantic model, whose <c>GetSymbolInfo</c> is
     /// far more expensive than a name comparison and would otherwise be run for every invocation in

@@ -28,7 +28,20 @@ public sealed class TestReportingConnection : Connection
         }
     }
 
-    public override ConnectionKind ConnectionKind => ConnectionKind.WebSocket;
+    public override ConnectionKind ConnectionKind
+    {
+        get
+        {
+            this.ConnectionKindRead?.Invoke();
+            return ConnectionKind.WebSocket;
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets a delegate called whenever <see cref="ConnectionKind"/> is read, which the base class does to
+    /// compose a log message. It lets a test act between two steps that have nothing else between them.
+    /// </summary>
+    public Action? ConnectionKindRead { get; set; }
 
     /// <summary>
     /// Gets a value indicating whether the connection's channel is open, which is what the connection reports as
@@ -75,6 +88,14 @@ public sealed class TestReportingConnection : Connection
     public Task? FirstStopBarrier { get; set; }
 
     protected override bool IsConnectionOpen => this.IsOpen;
+
+    /// <summary>
+    /// Logs a message through the connection's own <c>LogAsync</c>.
+    /// </summary>
+    /// <param name="message">The message to log.</param>
+    /// <param name="level">The level at which to log it.</param>
+    /// <returns>The task object representing the asynchronous operation.</returns>
+    public Task RaiseLogMessageEventAsync(string message, WebDriverBiDiLogLevel level) => this.LogAsync(message, level);
 
     /// <summary>
     /// Ends the current session's receive loop by reporting that the remote end closed the connection.

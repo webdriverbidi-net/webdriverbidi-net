@@ -2193,6 +2193,39 @@ public class BiDiDriver023AnalyzerTests
     }
 
     /// <summary>
+    /// Tests that a command is not reported in a handler of a log message or of a report that an event handler failed,
+    /// as the library calls those handlers in the background.
+    /// </summary>
+    /// <param name="registration">The registration.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Theory]
+    [InlineData("driver.OnLogMessage.AddObserver(async e => { await driver.Session.StatusAsync(); })")]
+    [InlineData("driver.OnEventHandlerErrorOccurred.AddObserver(async e => { await driver.Session.StatusAsync(); })")]
+    [InlineData("transport.OnLogMessage.AddObserver(e => driver.Session.StatusAsync(), ObservableEventHandlerOptions.RunHandlerAsynchronously)")]
+    [InlineData("connection.OnLogMessage.AddObserver(async e => { await driver.Session.StatusAsync(); })")]
+    [InlineData("driver.OnLogMessage.AddDataCollector(e => driver.Session.StatusAsync() != null)")]
+    public async Task DiagnosticEventHandler_WithModuleCommand_NoDiagnostic(string registration)
+    {
+        string testCode = $$"""
+            using WebDriverBiDi;
+            using WebDriverBiDi.Protocol;
+
+            namespace TestApp
+            {
+                public class TestClass
+                {
+                    public void TestMethod(BiDiDriver driver, Transport transport, Connection connection)
+                    {
+                        var observer = {{registration}};
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer>(testCode);
+    }
+
+    /// <summary>
     /// Tests that an invocation that names no method, such as a call of a delegate a cast yields, is passed over.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>

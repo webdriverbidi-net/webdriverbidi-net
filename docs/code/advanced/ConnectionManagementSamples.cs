@@ -460,7 +460,7 @@ public static class ConnectionManagementSamples
 
     /// <summary>
     /// Transport.ConnectionLockTimeout bounds the wait for exclusive access to the connection, so an
-    /// operation issued from an observer the transport dispatched fails instead of waiting forever.
+    /// operation issued from a method of a custom connection fails instead of waiting forever.
     /// </summary>
     public static async Task TransportConnectionLockTimeout(string url)
     {
@@ -474,22 +474,6 @@ public static class ConnectionManagementSamples
         // fail faster; a value below the longest hold a session can legitimately take will fail
         // operations that would otherwise have succeeded.
         driver.TransportConfiguration.ConnectionLockTimeout = TimeSpan.FromSeconds(30);
-
-        // An observer that drives the driver must run asynchronously. A synchronous one is invoked
-        // while the operation that produced the message still holds the connection, so a command it
-        // sends waits for access its own caller holds. Such a command fails with
-        // WebDriverBiDiTimeoutException once ConnectionLockTimeout elapses, and the operation it
-        // interrupted then completes normally.
-        driver.OnLogMessage.AddObserver(
-            async (e) =>
-            {
-                await Task.Yield(); // Leave the dispatching thread before issuing a command
-                if (e.Level >= WebDriverBiDiLogLevel.Warn)
-                {
-                    await driver.Session.StatusAsync();
-                }
-            },
-            ObservableEventHandlerOptions.RunHandlerAsynchronously);
 
         await driver.StartAsync(url);
         await driver.StopAsync();

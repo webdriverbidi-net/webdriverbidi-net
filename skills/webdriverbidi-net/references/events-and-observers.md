@@ -20,6 +20,8 @@ Messages are read and dispatched on a single task. By default a handler runs syn
 
 Synchronous handlers are right for quick, non-blocking work, such as recording into a collection.
 
+The driver's `OnLogMessage` and `OnEventHandlerErrorOccurred` are the exception: they are delivered in the background, one at a time and in order. Their handlers can send commands and await the results without the option, and BIDI023 does not flag them. A message can arrive after the operation that logged it has finished; `StopAsync` waits for delivery, up to `ShutdownTimeout`.
+
 ## Waiting for Handlers
 
 A command completes when the browser answers it, not when the handlers of the events it caused finish. To wait:
@@ -29,7 +31,7 @@ A command completes when the browser answers it, not when the handlers of the ev
 
 ## Handler Exceptions
 
-An exception thrown by a handler is, by default, ignored and reported through the driver's diagnostic events. Set `driver.TransportConfiguration.EventHandlerExceptionBehavior` to `Terminate` (the next command throws it) or `Collect` (`StopAsync` throws them all). In production, catch exceptions inside handlers.
+An exception thrown by a handler is, by default, ignored: it is raised on `driver.OnEventHandlerErrorOccurred` and logged on `driver.OnLogMessage` at `Warn`. Set `driver.TransportConfiguration.EventHandlerExceptionBehavior` to `Terminate` (the next command throws it) or `Collect` (`StopAsync` throws them all). In production, catch exceptions inside handlers.
 
 ## Cleanup
 

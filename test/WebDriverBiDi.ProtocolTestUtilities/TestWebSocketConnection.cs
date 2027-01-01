@@ -47,6 +47,38 @@ public class TestWebSocketConnection : WebSocketConnection
 
     public bool ThrowOnStop { get; set; }
 
+    /// <summary>
+    /// Gets or sets a delegate awaited by the first stop before it does anything, while a transport that is
+    /// disconnecting holds its connection lock.
+    /// </summary>
+    public Func<Task>? StopStarted { get; set; }
+
+    /// <summary>
+    /// Gets or sets a delegate awaited by the first stop before it returns to the base class, which then cancels the
+    /// connection.
+    /// </summary>
+    public Func<Task>? StopReturning { get; set; }
+
+    /// <summary>
+    /// Gets or sets a delegate called whenever <see cref="ConnectionKind"/> is read, which the base class does to
+    /// compose a log message. It lets a test act between two steps that have nothing else between them.
+    /// </summary>
+    public Action? ConnectionKindRead { get; set; }
+
+    public override ConnectionKind ConnectionKind
+    {
+        get
+        {
+            this.ConnectionKindRead?.Invoke();
+            return base.ConnectionKind;
+        }
+    }
+
+    /// <summary>
+    /// Gets the task the current session's receive loop runs on, or <see langword="null"/> before the first start.
+    /// </summary>
+    public Task? ReceiveLoopTask => this.DataReceiveTask;
+
     public int StopCallCount => this.stopCallCount;
 
     public string? DataSent { get; set; }
@@ -218,19 +250,25 @@ public class TestWebSocketConnection : WebSocketConnection
 
     protected override async Task StopConnectionAsync(CancellationToken cancellationToken)
     {
-        Interlocked.Increment(ref this.stopCallCount);
+        bool isFirstStop = Interlocked.Increment(ref this.stopCallCount) == 1;
+        if (isFirstStop && this.StopStarted is not null)
+        {
+            await this.StopStarted().ConfigureAwait(false);
+        }
 
-        if (this.BypassStop)
+        if (!this.BypassStop)
         {
-            return;
-        }
-        else if (this.ThrowOnStop)
-        {
-            throw new WebDriverBiDiException("Simulated stop failure");
-        }
-        else
-        {
+            if (this.ThrowOnStop)
+            {
+                throw new WebDriverBiDiException("Simulated stop failure");
+            }
+
             await base.StopConnectionAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (isFirstStop && this.StopReturning is not null)
+        {
+            await this.StopReturning().ConfigureAwait(false);
         }
     }
 

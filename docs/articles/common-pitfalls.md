@@ -220,7 +220,7 @@ By default, transport-level errors (invalid protocol messages, event handler exc
 
 **Why Default is Ignore:**
 
-The library defaults to `TransportErrorBehavior.Ignore` to prevent event handler exceptions from disrupting automation. However, this can mask bugs during development.
+The library defaults to `TransportErrorBehavior.Ignore` to prevent event handler exceptions from disrupting automation. However, this can mask bugs during development. Each ignored error is logged on the driver's `OnLogMessage` event at `Warn`, so observe that event even if you keep the default.
 
 **The Solution - For Development: Use Terminate or Collect:**
 

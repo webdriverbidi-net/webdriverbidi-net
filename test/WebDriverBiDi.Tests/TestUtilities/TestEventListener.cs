@@ -48,6 +48,12 @@ public class TestEventListener : EventListener
         }
     }
 
+    /// <summary>
+    /// Gets or sets a delegate called with each event, on the thread that wrote it and before the operation that did so
+    /// goes on. It must not throw.
+    /// </summary>
+    public Action<EventWrittenEventArgs>? EventCaptured { get; set; }
+
     protected override void OnEventSourceCreated(EventSource eventSource)
     {
         if (eventSource.Name == "WebDriverBiDi")
@@ -71,6 +77,8 @@ public class TestEventListener : EventListener
                 // Wake any waiter in GetEventsForEventName so it can re-check instead of busy-spinning.
                 Monitor.PulseAll(this.eventListObject);
             }
+
+            this.EventCaptured?.Invoke(eventData);
         }
     }
 

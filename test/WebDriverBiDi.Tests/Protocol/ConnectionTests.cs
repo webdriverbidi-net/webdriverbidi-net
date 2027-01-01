@@ -320,18 +320,17 @@ public class ConnectionTests
         // refuse to run the stop sequence again.
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
         TestReportingConnection connection = new();
-        List<string> logMessages = [];
-        connection.OnLogMessage.AddObserver(e => logMessages.Add(e.Message));
         await connection.StartAsync(ConnectionString, testCancellationToken);
         await connection.DisposeAsync();
         int stopCallsByDisposal = connection.StopConnectionCallCount;
-        logMessages.Clear();
+        LogRecorder logMessages = new(connection.OnLogMessage);
 
         await connection.StopAsync(testCancellationToken);
 
         // The transport-specific stop ran once, for the disposal, and not again for the stop.
         Assert.Equal(1, stopCallsByDisposal);
         Assert.Equal(1, connection.StopConnectionCallCount);
+        await logMessages.FlushAsync(connection.RaiseLogMessageEventAsync, testCancellationToken);
         Assert.Empty(logMessages);
         Assert.False(connection.IsActive);
     }
@@ -390,20 +389,14 @@ public class ConnectionTests
         TaskCompletionSource releaseStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestTimeProvider timeProvider = new();
         TestReportingConnection connection = new(timeProvider) { StartBarrier = releaseStart.Task };
-        List<string> warnings = [];
-        connection.OnLogMessage.AddObserver(e =>
-        {
-            if (e.Level == WebDriverBiDiLogLevel.Warn)
-            {
-                warnings.Add(e.Message);
-            }
-        });
+        LogRecorder warnings = new(connection.OnLogMessage, e => e.Level == WebDriverBiDiLogLevel.Warn);
         Task startTask = connection.StartAsync(ConnectionString, testCancellationToken);
 
         Task disposeTask = connection.DisposeAsync().AsTask();
         await timeProvider.AdvanceUntilCompletedAsync(disposeTask, connection.ShutdownTimeout + TimeSpan.FromMilliseconds(1), testCancellationToken);
         await disposeTask;
-        Assert.Contains("stop connecting during disposal", Assert.Single(warnings));
+        await warnings.FlushAsync(connection.RaiseLogMessageEventAsync, testCancellationToken);
+        Assert.Contains("stop connecting during disposal", Assert.Single(warnings.Messages));
         Assert.Equal(0, connection.DisposeCoreCallCount);
 
         releaseStart.SetResult();
@@ -437,13 +430,13 @@ public class ConnectionTests
         // A connection disposed without ever being started was never stopped by the disposal either, so the
         // guard, not the disposal's own stop, is what keeps this from throwing.
         TestReportingConnection connection = new();
-        List<string> logMessages = [];
-        connection.OnLogMessage.AddObserver(e => logMessages.Add(e.Message));
+        LogRecorder logMessages = new(connection.OnLogMessage);
         await connection.DisposeAsync();
 
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(0, connection.StopConnectionCallCount);
+        await logMessages.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
         Assert.Empty(logMessages);
     }
 
@@ -454,8 +447,7 @@ public class ConnectionTests
         {
             LogLevel = WebDriverBiDiLogLevel.Trace,
         };
-        List<string> logMessages = [];
-        connection.OnLogMessage.AddObserver(e => logMessages.Add(e.Message));
+        LogRecorder logMessages = new(connection.OnLogMessage);
         ConnectionDataReceivedEventArgs? delivered = null;
         connection.OnDataReceived.AddObserver(e => delivered = e);
 
@@ -467,7 +459,8 @@ public class ConnectionTests
         Assert.Same(owner, delivered.BufferOwner);
         Assert.Equal(owner.Length, delivered.DataLength);
         Assert.False(owner.IsDisposed);
-        Assert.Equal(["RECV <<< Hello"], logMessages);
+        await logMessages.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
+        Assert.Equal(["RECV <<< Hello"], logMessages.Messages);
     }
 
     [Fact]
@@ -477,13 +470,13 @@ public class ConnectionTests
         {
             LogLevel = WebDriverBiDiLogLevel.Trace,
         };
-        List<string> logMessages = [];
-        connection.OnLogMessage.AddObserver(e => logMessages.Add(e.Message));
+        LogRecorder logMessages = new(connection.OnLogMessage);
 
         TrackingMemoryOwner owner = new(Encoding.UTF8.GetBytes("Hello"));
         await connection.DeliverMessageAsync(owner, owner.Length);
 
         Assert.True(owner.IsDisposed);
+        await logMessages.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
         Assert.Empty(logMessages);
     }
 
@@ -507,19 +500,26 @@ public class ConnectionTests
     }
 
     [Fact]
-    public async Task TestDeliveringAMessageReturnsTheMemoryWhenTheObserverLeavesWhileTheMessageIsLogged()
+    public async Task TestDeliveringAMessageReturnsTheMemoryWhenTheObserverLeavesMeanwhile()
     {
-        await using TestReportingConnection connection = new()
-        {
-            LogLevel = WebDriverBiDiLogLevel.Trace,
-        };
+        await using TestReportingConnection connection = new();
         int deliveredCount = 0;
         EventObserver<ConnectionDataReceivedEventArgs> dataObserver = connection.OnDataReceived.AddObserver(e => Interlocked.Increment(ref deliveredCount));
-        connection.OnLogMessage.AddObserver(e => dataObserver.Unobserve());
 
+        // The memory is read once to check the length, before the connection looks for an observer, and again after it.
+        int readCount = 0;
         TrackingMemoryOwner owner = new(Encoding.UTF8.GetBytes("Hello"));
+        owner.MemoryRead = () =>
+        {
+            readCount++;
+            if (readCount == 2)
+            {
+                dataObserver.Unobserve();
+            }
+        };
         await connection.DeliverMessageAsync(owner, owner.Length);
 
+        Assert.Equal(2, readCount);
         Assert.Equal(0, deliveredCount);
         Assert.True(owner.IsDisposed);
     }

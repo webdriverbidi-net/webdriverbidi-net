@@ -102,6 +102,7 @@ public class SingleSessionTests
     public async Task TestRegistrationIsRefusedFromTheStartOfTheConnectOnwards(SessionEnd end, bool isConnectionAdopted)
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        using TestEventListener listener = new();
         TestReportingConnection connection = new();
         await using RegisteringTransport transport = new(connection);
         if (isConnectionAdopted)
@@ -111,19 +112,20 @@ public class SingleSessionTests
 
         RegisterEachKind(transport, "before", isAllowed: true);
 
-        // Logged after the transport has published that it is connecting, and before the connection is opened.
-        bool isConnectingChecked = false;
-        transport.OnLogMessage.AddObserver(e =>
+        // Written after the transport has published that it is connecting, and before the connection is opened.
+        TransportState? stateWhileConnecting = null;
+        Exception? connectingCheckFailure = null;
+        listener.EventCaptured = e =>
         {
-            if (e.Message == "Transport connecting")
+            if (e.EventName == "ConnectionOpening")
             {
-                Assert.Equal(TransportState.Connecting, transport.State);
-                RegisterEachKind(transport, "connecting", isAllowed: false);
-                isConnectingChecked = true;
+                stateWhileConnecting = transport.State;
+                connectingCheckFailure = Record.Exception(() => RegisterEachKind(transport, "connecting", isAllowed: false));
             }
-        });
+        };
         await transport.ConnectAsync(ConnectionString, cancellationToken);
-        Assert.True(isConnectingChecked);
+        Assert.Equal(TransportState.Connecting, stateWhileConnecting);
+        Assert.Null(connectingCheckFailure);
         RegisterEachKind(transport, "connected", isAllowed: false);
 
         await EndSessionAsync(transport, connection, end);
@@ -287,19 +289,22 @@ public class SingleSessionTests
         // The stop is held before it looks at the connection, while the start it was meant for fails and is retried.
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         TaskCompletionSource failStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource stopEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using TestReportingConnection connection = new() { StartBarrier = failStart.Task };
-        connection.OnLogMessage.AddObserver(async e =>
-        {
-            if (e.Message.StartsWith("Closing", StringComparison.Ordinal))
-            {
-                await releaseStop.Task;
-            }
-        });
 
         Task failedStartTask = connection.StartAsync(ConnectionString, cancellationToken);
-        Task stopTask = connection.StopAsync(cancellationToken);
-        Assert.False(stopTask.IsCompleted);
+
+        // The stop reads the kind of the connection for its first log message. Only that read is held.
+        connection.ConnectionKindRead = () =>
+        {
+            if (stopEntered.TrySetResult())
+            {
+                releaseStop.Task.GetAwaiter().GetResult();
+            }
+        };
+        Task stopTask = Task.Run(() => connection.StopAsync(cancellationToken), cancellationToken);
+        await stopEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         failStart.SetException(new InvalidOperationException("Simulated start failure"));
         await Assert.ThrowsAsync<InvalidOperationException>(() => failedStartTask);
         connection.StartBarrier = null;
@@ -354,14 +359,13 @@ public class SingleSessionTests
         {
             // Canceled once the connection is closing, so the session has begun to end.
             using CancellationTokenSource stopTokenSource = new();
-            using EventObserver<LogMessageEventArgs> observer = connection.OnLogMessage.AddObserver(e =>
-            {
-                if (e.Message.StartsWith("Closing", StringComparison.Ordinal))
-                {
-                    stopTokenSource.Cancel();
-                }
-            });
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await transport.DisconnectAsync(stopTokenSource.Token));
+            TaskCompletionSource releaseStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            connection.FirstStopBarrier = releaseStop.Task;
+            Task disconnectTask = transport.DisconnectAsync(stopTokenSource.Token);
+            Assert.Equal(1, connection.StopConnectionCallCount);
+            stopTokenSource.Cancel();
+            releaseStop.SetResult();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => disconnectTask);
             return;
         }
 

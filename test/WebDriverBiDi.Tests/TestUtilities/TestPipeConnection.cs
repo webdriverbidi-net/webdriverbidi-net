@@ -89,6 +89,14 @@ public class TestPipeConnection : PipeConnection
     /// </summary>
     public Task? ReceiveTask => this.DataReceiveTask;
 
+    /// <summary>
+    /// Logs a message through the connection's own <c>LogAsync</c>.
+    /// </summary>
+    /// <param name="message">The message to log.</param>
+    /// <param name="level">The level at which to log it.</param>
+    /// <returns>The task object representing the asynchronous operation.</returns>
+    public Task RaiseLogMessageEventAsync(string message, WebDriverBiDiLogLevel level) => this.LogAsync(message, level);
+
     public async Task RaiseRemoteDisconnectedEventAsync()
     {
         await this.NotifyRemoteDisconnectedObserversAsync();

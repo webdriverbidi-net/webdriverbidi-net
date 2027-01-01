@@ -366,14 +366,7 @@ public class SessionEndingTests
             EventHandlerExceptionBehavior = TransportErrorBehavior.Collect,
         };
         BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
-        List<string> warnings = [];
-        driver.OnLogMessage.AddObserver(e =>
-        {
-            if (e.Level == WebDriverBiDiLogLevel.Warn)
-            {
-                warnings.Add(e.Message);
-            }
-        });
+        LogRecorder warnings = new(driver.OnLogMessage, e => e.Level == WebDriverBiDiLogLevel.Warn);
         await driver.StartAsync(Url, cancellationToken);
         transport.CaptureEventHandlerError(new InvalidOperationException("simulated handler failure"));
         Task sendTask = Task.CompletedTask;
@@ -394,7 +387,8 @@ public class SessionEndingTests
         releaseLock.TrySetResult();
         await Record.ExceptionAsync(async () => await sendTask).AsTask().WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
-        Assert.Single(warnings, warning => warning.Contains("simulated handler failure", StringComparison.Ordinal));
+        await warnings.FlushAsync(connection.RaiseLogMessageEventAsync, cancellationToken);
+        Assert.Single(warnings.Messages, warning => warning.Contains("simulated handler failure", StringComparison.Ordinal));
 
         // Left in place only for a stop that may hold the lock.
         Exception? laterStopException = await Record.ExceptionAsync(async () => await transport.DisconnectAsync(cancellationToken));
@@ -449,11 +443,9 @@ public class SessionEndingTests
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         TaskCompletionSource handlerEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using TestEventListener listener = new();
         StallingStopConnection connection = new();
-        await using TestTransport transport = new(connection, new TestTimeProvider())
-        {
-            LogLevel = WebDriverBiDiLogLevel.Info,
-        };
+        await using TestTransport transport = new(connection, new TestTimeProvider());
         transport.RegisterEventMessage<TestEventArgs>("protocol.event");
         transport.OnEventReceived.AddObserver(async _ =>
         {
@@ -466,17 +458,17 @@ public class SessionEndingTests
             Command answered = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
             Command unanswered = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
 
-            // Logged once the stop has given up its waits, and before it cancels the commands still pending.
+            // Written once the stop has given up its waits, and before it cancels the commands still pending.
             bool? isUnansweredCanceledFirst = null;
-            transport.OnLogMessage.AddObserver(async e =>
+            listener.EventCaptured = e =>
             {
-                if (e.Message == "Transport disconnected")
+                if (e.EventName == "MessageStatistics")
                 {
                     isUnansweredCanceledFirst = unanswered.IsCanceled;
                     releaseHandler.TrySetResult();
-                    await answered.WaitForCompletionAsync(TestTimeouts.SafetyBound, cancellationToken);
+                    Task.WhenAny(answered.WaitForCompletionAsync(TestTimeouts.SafetyBound, cancellationToken)).GetAwaiter().GetResult();
                 }
-            });
+            };
             await connection.RaiseDataReceivedEventAsync(EventJson);
             await handlerEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
             await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{answered.CommandId}}, "result": { "value": "answer" } }""");
@@ -500,29 +492,19 @@ public class SessionEndingTests
     }
 
     [Fact]
-    public async Task TestStopWithoutShutdownTimeoutCancelsPendingCommandsBeforeItLogs()
+    public async Task TestStopWithoutShutdownTimeoutCancelsPendingCommands()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         await using TestTransport transport = new(new TestWebSocketConnection(), new TestTimeProvider())
         {
-            LogLevel = WebDriverBiDiLogLevel.Info,
             ShutdownTimeout = TimeSpan.Zero,
         };
         await transport.ConnectAsync(Url, cancellationToken);
         Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
 
-        // An observer may wait for a handler that is itself waiting for the command.
-        bool? isCanceledFirst = null;
-        transport.OnLogMessage.AddObserver(e =>
-        {
-            if (e.Message == "Transport disconnected")
-            {
-                isCanceledFirst = command.IsCanceled;
-            }
-        });
         await transport.DisconnectAsync(cancellationToken);
 
-        Assert.True(isCanceledFirst);
+        Assert.True(command.IsCanceled);
     }
 
     private sealed class ParseObservingTransport(WebSocketConnection connection, TimeProvider timeProvider) : TestTransport(connection, timeProvider)
