@@ -1979,6 +1979,39 @@ public class EventObserverTests
     }
 
     [Fact]
+    public async Task TestWaitCanceledBeforeItReadsLeavesTheCapturedTasks()
+    {
+        TestWebDriverBiDiEventSource testEventSource = new();
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(_ => { });
+        observer.StartCapturingTasks();
+        await testEventSource.RaiseTestEventAsync("first");
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, new CancellationToken(true)));
+
+        _ = Assert.Single(observer.GetCapturedTasks());
+        observer.StopCapturingTasks();
+    }
+
+    [Fact]
+    public async Task TestFulfilledWaitLeavesTheCaptureOpenForAnotherWait()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TestWebDriverBiDiEventSource testEventSource = new();
+        EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(_ => { });
+        observer.StartCapturingTasks();
+        Task<Task[]> firstWait = observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, cancellationToken);
+        Task<Task[]> secondWait = observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, cancellationToken);
+
+        await testEventSource.RaiseTestEventAsync("first");
+        _ = Assert.Single(await firstWait);
+        Assert.True(observer.IsCapturing);
+
+        await testEventSource.RaiseTestEventAsync("second");
+        _ = Assert.Single(await secondWait);
+        Assert.False(observer.IsCapturing);
+    }
+
+    [Fact]
     public async Task TestWaitForCapturedTasksAsyncAutoClosesChannelAfterCountReached()
     {
         // After WaitForAsync(N) collects N tasks, subsequent handler invocations should not
