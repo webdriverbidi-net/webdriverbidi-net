@@ -155,11 +155,22 @@ internal static class TextElements
         _ => false,
     };
 
-    // A joiner, a non-joiner, a halfwidth katakana sound mark, an emoji modifier, a tag character, or a mark that takes
-    // no space of its own.
+    // A joiner, a non-joiner, a halfwidth katakana sound mark, an emoji modifier, a tag character, a mark that takes no
+    // space of its own, or a spacing mark that Unicode counts with those.
     private static bool IsExtender(int codePoint) => codePoint is ZeroWidthJoiner or ZeroWidthNonJoiner or 0xFF9E or 0xFF9F
         or (>= 0x1F3FB and <= 0x1F3FF) or (>= 0xE0020 and <= 0xE007F)
-        || GetCategory(codePoint) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark;
+        || GetCategory(codePoint) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark
+        || IsExtendingSpacingMark(codePoint);
+
+    // The spacing marks that have Unicode's Grapheme_Extend property, such as the Bengali vowel sign aa.
+    private static bool IsExtendingSpacingMark(int codePoint) =>
+        codePoint is 0x09BE or 0x09D7 or 0x0B3E or 0x0B57 or 0x0BBE or 0x0BD7 or 0x0CC0 or 0x0CC2 or 0x0CC7 or 0x0CC8
+            or 0x0CCA or 0x0CCB or 0x0CD5 or 0x0CD6 or 0x0D3E or 0x0D57 or 0x0DCF or 0x0DDF or 0x1715 or 0x1734
+            or 0x1B35 or 0x1B3B or 0x1B3D or 0x1B43 or 0x1B44 or 0x1BAA or 0x1BF2 or 0x1BF3 or 0x302E or 0x302F
+            or 0xA953 or 0xA9C0 or 0x111C0 or 0x11235 or 0x1133E or 0x1134D or 0x11357 or 0x113B8 or 0x113C2
+            or 0x113C5 or (>= 0x113C7 and <= 0x113C9) or 0x113CF or 0x114B0 or 0x114BD or 0x115AF or 0x116B6
+            or 0x11930 or 0x1193D or 0x11F41 or 0x16FF0 or 0x16FF1 or 0x1D165 or 0x1D166
+            or (>= 0x1D16D and <= 0x1D172);
 
     // The Thai and Lao vowel sign am are letters by category. The marks left out, mostly Burmese and Shan vowels and
     // tones, are characters of their own.
