@@ -15,8 +15,9 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 /// <summary>
 /// Walks an executable body (a method, a constructor, or a top-level program) tracking, for each
-/// local driver variable, whether a <c>StartAsync</c> call is in effect at each textual position, and
-/// hands every invocation made through a tracked driver to a callback together with that state.
+/// local driver variable, whether <c>StartAsync</c> has been called at each textual position, and
+/// hands every invocation made through a tracked driver to a callback together with that state. A driver
+/// serves one session, so it still counts as started once it has been stopped.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -24,7 +25,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 /// and BIDI003 (a registration on a started driver) and BIDI024 (a second start). All four report at
 /// Error severity, so all four need the same conservative merge: after a branch, a driver counts as
 /// started only when <em>every</em> path through the branch leaves it started. Treating "started on
-/// some path" as started would report correct conditional start/stop code.
+/// some path" as started would report correct conditional start code.
 /// </para>
 /// <para>
 /// A driver variable is tracked from any declaration whose initializer has the driver type: a local
@@ -92,7 +93,7 @@ internal sealed class DriverStartStateWalker
     /// <param name="method">The method the invocation binds to.</param>
     /// <param name="driverVariableName">The name of the driver variable the invocation is made through.</param>
     /// <param name="isStarted">
-    /// <see langword="true"/> if a <c>StartAsync</c> call on the driver is in effect on every path that
+    /// <see langword="true"/> if <c>StartAsync</c> has been called on the driver on every path that
     /// reaches the invocation; otherwise <see langword="false"/>. For a <c>StartAsync</c> invocation
     /// this is the state before the call takes effect.
     /// </param>
@@ -684,9 +685,9 @@ internal sealed class DriverStartStateWalker
 
             Dictionary<string, bool> thenStatus = new(elseStatus);
 
-            // A condition that tests IsStarted settles the driver's state on each side of it. Without this, the recovery
-            // the driver documents -- after a remote disconnect IsStarted is false and StartAsync proceeds -- would be reported
-            // as a duplicate start.
+            // A condition that tests IsStarted settles the driver's state on each side of it. IsStarted is false for a
+            // driver whose start failed, which can be tried again, as well as for one whose session has ended, so a
+            // driver does not count as started there.
             SeedGuardedPath(current.Condition, true, thenStatus);
             SeedGuardedPath(current.Condition, false, elseStatus);
 
@@ -903,8 +904,7 @@ internal sealed class DriverStartStateWalker
 
     private static bool MayLeaveNotStarted(SyntaxNode block, string driverName)
     {
-        return AnalyzerSymbolHelpers.ContainsCallOnVariable(block, driverName, "StopAsync")
-            || AnalyzerSymbolHelpers.ContainsCallOnVariable(block, driverName, "DisposeAsync")
+        return AnalyzerSymbolHelpers.ContainsCallOnVariable(block, driverName, "DisposeAsync")
             || AnalyzerSymbolHelpers.ContainsRebinding(block, driverName);
     }
 
@@ -918,13 +918,12 @@ internal sealed class DriverStartStateWalker
         // block has run, so inside one a driver counts as started only when every partial
         // execution of the try leaves it started: it was started at entry and nothing in the try
         // could have made it otherwise. Reading the state after the full try walk instead would
-        // miss a try that stops and restarts the driver, whose end state says nothing about the
+        // miss a try that replaces the driver and starts the new one, whose end state says nothing about the
         // moment a catch is entered. Judging catch and finally code
         // against this conjunction keeps an Error-severity diagnostic to statically certain
         // cases: a registration or a StartAsync retry in a catch after a failed StartAsync in
-        // the try is not reported (the library rolls the driver back to not-started when a
-        // start fails), while the same call in a catch on a driver that was already started
-        // before the try (with nothing in the try stopping it) still is.
+        // the try is not reported (a driver whose start failed can be started again), while the same call in a
+        // catch on a driver that was already started before the try (with nothing in the try replacing it) still is.
         //
         // A variable the try block rebound to something the walk cannot see is no longer tracked
         // after that walk, so its state inside a catch or a finally is unknown. It is left out of
@@ -967,8 +966,7 @@ internal sealed class DriverStartStateWalker
         // allows for all of them: the try block or a catch clause completing, or an exception from any point in
         // the try. Only normal completion reaches the code after the statement, though, so the block is walked a
         // second time, from the completion state and without reporting, to find what it leaves there: a StartAsync
-        // in a finally certainly leaves the driver started for the code that follows, and a StopAsync there
-        // certainly leaves it stopped.
+        // in a finally certainly leaves the driver started for the code that follows.
         if (tryStatement.Finally is not null)
         {
             Dictionary<string, bool> finallyEntryStatus = new(driverStartedStatus);
@@ -1025,15 +1023,14 @@ internal sealed class DriverStartStateWalker
             this.handler(invocation, method, driverVariableName, started, isDirectDriverCall);
         }
 
-        // StartAsync puts the driver in the started state; StopAsync returns it to the not-started
-        // state, in which the runtime permits registration and a new start again. A disposed driver permits neither,
-        // but not because it is started; that is BIDI029's to report.
+        // StartAsync puts the driver in the started state, and StopAsync leaves it there, because a stopped driver
+        // permits neither a registration nor a new start. A disposed driver permits neither as well, but that is
+        // BIDI029's to report.
         //
         // Only a call on the driver itself moves this state. A method of the same name on something
         // the driver exposes is a different lifecycle: a custom module with a command named StartAsync
         // (driver.Tracing.StartAsync()) would otherwise mark the driver started, making its real
-        // StartAsync a reported duplicate, and a module's StopAsync would re-open registration while
-        // the driver is running. The test is on the receiver rather than on the method's containing
+        // StartAsync a reported duplicate. The test is on the receiver rather than on the method's containing
         // type, because a custom driver type implementing the library's interfaces declares StartAsync
         // itself, and that call must still count.
         if (!isDirectDriverCall)
@@ -1045,7 +1042,7 @@ internal sealed class DriverStartStateWalker
         {
             driverStartedStatus[driverVariableName] = true;
         }
-        else if (method.Name is "StopAsync" or "DisposeAsync")
+        else if (method.Name == "DisposeAsync")
         {
             driverStartedStatus[driverVariableName] = false;
         }

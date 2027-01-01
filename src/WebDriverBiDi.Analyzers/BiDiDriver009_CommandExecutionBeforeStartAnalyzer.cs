@@ -30,9 +30,9 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
 
     private static readonly LocalizableString Title = "Command executed on a driver that is not started";
 
-    private static readonly LocalizableString MessageFormat = "Method '{0}' cannot be called on a BiDiDriver that is not started. Call StartAsync() first, or again after StopAsync(), to establish the connection.";
+    private static readonly LocalizableString MessageFormat = "Method '{0}' cannot be called on a BiDiDriver that is not started. Call StartAsync() first. A driver serves one session, so after StopAsync() create a new driver.";
 
-    private static readonly LocalizableString Description = "Every command requires an active connection, which StartAsync() establishes and StopAsync() ends. A command executed before StartAsync(), or after StopAsync() without a new StartAsync(), fails.";
+    private static readonly LocalizableString Description = "Every command requires an active connection, which StartAsync() establishes and StopAsync() ends. A command executed before StartAsync() or after StopAsync() fails.";
 
     private static readonly Func<SyntaxNode, bool> ReportEverything = node => true;
 
@@ -780,8 +780,8 @@ public class BiDiDriver009_CommandExecutionBeforeStartAnalyzer : DiagnosticAnaly
             return;
         }
 
-        // If this is StopAsync, the driver is no longer started: commands issued after it,
-        // without another StartAsync, fail at runtime with a connection exception.
+        // If this is StopAsync, the driver is no longer started: commands issued after it fail at runtime with a
+        // connection exception.
         if (methodName == "StopAsync" && AnalyzerSymbolHelpers.IsCommandExecutorType(methodSymbol.ContainingType))
         {
             driverStartedStatus[driverVariableName] = false;

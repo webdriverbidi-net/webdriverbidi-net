@@ -923,12 +923,12 @@ public class BiDiDriver001AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that RegisterModule() called after StopAsync() does not report a diagnostic,
-    /// because the driver is no longer started, and that it is reported again after a restart.
+    /// Tests that RegisterModule() called after StopAsync() reports a diagnostic, because a driver serves one
+    /// session, so a stopped driver rejects a registration as a started one does.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterModule_AfterStopAsync_NoDiagnostic_ButAfterRestart_ReportsDiagnostic()
+    public async Task RegisterModule_AfterStopAsync_ReportsDiagnostic()
     {
         string test = """
             using System;
@@ -944,8 +944,6 @@ public class BiDiDriver001AnalyzerTests
                         BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
                         await driver.StartAsync("ws://localhost:9222");
                         await driver.StopAsync();
-                        driver.RegisterModule(new CustomModule(driver));
-                        await driver.StartAsync("ws://localhost:9222");
                         {|#0:driver.RegisterModule(new CustomModule(driver))|};
                     }
                 }
@@ -1817,7 +1815,7 @@ public class BiDiDriver001AnalyzerTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task RegisterModule_AfterTryThatStopsInCatch_NoDiagnostic()
+    public async Task RegisterModule_AfterTryThatReplacesTheDriverInCatch_NoDiagnostic()
     {
         string testCode = """
             using System;
@@ -1838,7 +1836,7 @@ public class BiDiDriver001AnalyzerTests
                         }
                         catch (WebDriverBiDiException)
                         {
-                            await driver.StopAsync();
+                            driver = new BiDiDriver();
                         }
 
                         driver.RegisterModule(new CustomModule(driver));
@@ -1944,66 +1942,6 @@ public class BiDiDriver001AnalyzerTests
             .WithArguments("new CustomModule(driver)");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer>(testCode, expected0);
-    }
-
-    /// <summary>
-    /// The counterpart of the BIDI024 case: a method named StopAsync on something the driver exposes
-    /// must not return the driver to the not-started state, which would silently stop this rule
-    /// reporting a registration that the runtime does reject.
-    /// </summary>
-    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
-    [Fact]
-    public async Task StopAsyncOnObjectReachedThroughDriver_DoesNotReopenRegistration()
-    {
-        string testCode = """
-            using System.Threading.Tasks;
-            using WebDriverBiDi;
-
-            namespace TestNamespace
-            {
-                public class TracingModule
-                {
-                    public Task StopAsync() => Task.CompletedTask;
-                }
-
-                public class CustomDriver : BiDiDriver
-                {
-                    public TracingModule Tracing { get; } = new TracingModule();
-                }
-
-                public class CustomModule : Module
-                {
-                    public CustomModule(IBiDiModuleHost driver) : base(driver) { }
-
-                    public override string ModuleName => "custom";
-                }
-
-                public class TestClass
-                {
-                    public async Task TestMethod()
-                    {
-                        CustomDriver driver = new CustomDriver();
-                        await driver.StartAsync("ws://localhost:9222");
-                        await driver.Tracing.StopAsync();
-                        {|#0:driver.RegisterModule(new CustomModule(driver))|};
-                    }
-                }
-            }
-            """;
-
-        DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver001_ModuleRegistrationAfterStartAnalyzer.DiagnosticId,
-            Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
-            .WithLocation(0)
-            .WithArguments("new CustomModule(driver)");
-
-        RealAssemblyAnalyzerTest<BiDiDriver001_ModuleRegistrationAfterStartAnalyzer> testState = new()
-        {
-            TestCode = testCode,
-        };
-        testState.ExpectedDiagnostics.Add(expected);
-
-        await testState.RunAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>
@@ -2334,7 +2272,7 @@ public class BiDiDriver001AnalyzerTests
     public async Task RegisterModule_WhereStartedStateIsSettledOrUnknown_NoDiagnostic()
     {
         // A loop left once IsStarted is false, a wrapped IsStarted test, a StopAsync handed on as a method group, and
-        // a catch that may follow a wrapped StopAsync all leave the driver not started, or its state unknown.
+        // a catch that may follow a wrapped DisposeAsync all leave the driver not started, or its state unknown.
         string test = """
             using System;
             using System.Threading;
@@ -2373,8 +2311,7 @@ public class BiDiDriver001AnalyzerTests
                         await caught.StartAsync(url);
                         try
                         {
-                            await caught!.StopAsync();
-                            await caught.StartAsync(url);
+                            await caught!.DisposeAsync();
                         }
                         catch
                         {
@@ -2501,7 +2438,7 @@ public class BiDiDriver001AnalyzerTests
                         await driver.StartAsync(url);
                         while (more)
                         {
-                            await driver.StopAsync();
+                            driver = new BiDiDriver();
                             if (stop)
                             {
                                 break;
@@ -2519,7 +2456,7 @@ public class BiDiDriver001AnalyzerTests
                         await driver.StartAsync(url);
                         foreach (int item in items)
                         {
-                            await driver.StopAsync();
+                            driver = new BiDiDriver();
                             if (item > 0)
                             {
                                 break;
@@ -2537,7 +2474,7 @@ public class BiDiDriver001AnalyzerTests
                         await driver.StartAsync(url);
                         for (int i = 0; i < count; i++)
                         {
-                            await driver.StopAsync();
+                            driver = new BiDiDriver();
                             if (i > 0)
                             {
                                 continue;
@@ -2696,10 +2633,10 @@ public class BiDiDriver001AnalyzerTests
     }
 
     [Fact]
-    public async Task RegisterModule_UnderBranchInLoopThatStopsTheDriver_ReportsNothing()
+    public async Task RegisterModule_UnderBranchInLoopThatReplacesTheDriver_ReportsNothing()
     {
         // A registration under a branch in a loop body may first run on a later iteration, which an earlier one entered
-        // with the driver stopped.
+        // with a new driver.
         string testCode = """
             using System.Threading.Tasks;
             using WebDriverBiDi;
@@ -2720,7 +2657,7 @@ public class BiDiDriver001AnalyzerTests
                                 await driver.StartAsync(url);
                             }
 
-                            await driver.StopAsync();
+                            driver = new BiDiDriver();
                         }
                     }
 
@@ -2737,7 +2674,7 @@ public class BiDiDriver001AnalyzerTests
                                 await driver.StartAsync(url);
                             }
 
-                            await driver.StopAsync();
+                            driver = new BiDiDriver();
                         }
                         while (++i < count);
                     }
@@ -2761,7 +2698,7 @@ public class BiDiDriver001AnalyzerTests
 
                             if (flag)
                             {
-                                await driver.StopAsync();
+                                driver = new BiDiDriver();
                             }
                         }
                     }

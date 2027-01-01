@@ -11,9 +11,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 /// <summary>
-/// Analyzer that detects a second <c>StartAsync</c> call on a <c>BiDiDriver</c> with no intervening
-/// <c>StopAsync</c>. The transport is already connected at that point, so the call throws a
-/// <c>WebDriverBiDiConnectionException</c> at runtime.
+/// Analyzer that detects a second <c>StartAsync</c> call on a <c>BiDiDriver</c>, whether or not it has been stopped in
+/// between. A driver serves one session, so the call throws a <c>WebDriverBiDiConnectionException</c> at runtime.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public class BiDiDriver024_DuplicateStartAsyncAnalyzer : DiagnosticAnalyzer
@@ -25,11 +24,11 @@ public class BiDiDriver024_DuplicateStartAsyncAnalyzer : DiagnosticAnalyzer
 
     private const string Category = "Usage";
 
-    private static readonly LocalizableString Title = "StartAsync called on an already-started BiDiDriver";
+    private static readonly LocalizableString Title = "StartAsync called again on the same BiDiDriver";
 
-    private static readonly LocalizableString MessageFormat = "StartAsync() has already been called on this BiDiDriver without a subsequent StopAsync(). Calling StartAsync() again throws because the transport is already connected. Call StopAsync() before starting again.";
+    private static readonly LocalizableString MessageFormat = "StartAsync() has already been called on this BiDiDriver. A driver serves one session, so calling StartAsync() again throws, even after StopAsync(). Create a new driver to connect again.";
 
-    private static readonly LocalizableString Description = "A BiDiDriver may only be started once at a time. Calling StartAsync() while the driver is already started throws a WebDriverBiDiConnectionException because the underlying transport is already connected to a remote end. To reconnect, call StopAsync() first and then StartAsync() again.";
+    private static readonly LocalizableString Description = "A BiDiDriver serves one session. Calling StartAsync() once the driver has connected throws a WebDriverBiDiConnectionException, whether the session is in progress or has ended. To connect again, create a new driver. A StartAsync() that failed can be tried again.";
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,

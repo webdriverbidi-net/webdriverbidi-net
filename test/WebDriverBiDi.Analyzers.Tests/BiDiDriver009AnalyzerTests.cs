@@ -3719,7 +3719,7 @@ public class BiDiDriver009AnalyzerTests
     }
 
     [Fact]
-    public async Task Command_AfterStopAsync_MessageCoversRestart()
+    public async Task Command_AfterStopAsync_MessageSaysToCreateANewDriver()
     {
         // The message must hold for a driver that was started and then stopped, not only for one never started.
         string testCode = """
@@ -3745,7 +3745,7 @@ public class BiDiDriver009AnalyzerTests
             BiDiDriver009_CommandExecutionBeforeStartAnalyzer.DiagnosticId,
             DiagnosticSeverity.Error)
             .WithLocation(0)
-            .WithMessage("Method 'StatusAsync' cannot be called on a BiDiDriver that is not started. Call StartAsync() first, or again after StopAsync(), to establish the connection.");
+            .WithMessage("Method 'StatusAsync' cannot be called on a BiDiDriver that is not started. Call StartAsync() first. A driver serves one session, so after StopAsync() create a new driver.");
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer>(testCode, expected);
     }

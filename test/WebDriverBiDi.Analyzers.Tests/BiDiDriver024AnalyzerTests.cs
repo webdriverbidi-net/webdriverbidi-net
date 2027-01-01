@@ -10,8 +10,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Testing;
 
 /// <summary>
-/// Tests for the BiDiDriver024 analyzer, which flags a second StartAsync call on a driver with no
-/// intervening StopAsync.
+/// Tests for the BiDiDriver024 analyzer, which flags a second StartAsync call on a driver, stopped
+/// in between or not.
 /// </summary>
 public class BiDiDriver024AnalyzerTests
 {
@@ -76,7 +76,7 @@ public class BiDiDriver024AnalyzerTests
     }
 
     [Fact]
-    public async Task StartStopStart_NoDiagnostic()
+    public async Task StartStopStart_ReportsError()
     {
         string testCode = """
             using WebDriverBiDi;
@@ -91,13 +91,17 @@ public class BiDiDriver024AnalyzerTests
                         BiDiDriver driver = new();
                         await driver.StartAsync("ws://localhost:9222");
                         await driver.StopAsync();
-                        await driver.StartAsync("ws://localhost:9222");
+                        await {|#0:driver.StartAsync("ws://localhost:9222")|};
                     }
                 }
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver024_DuplicateStartAsyncAnalyzer>(
+            testCode,
+            new DiagnosticResult(BiDiDriver024_DuplicateStartAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
+                .WithLocation(0)
+                .WithMessage("StartAsync() has already been called on this BiDiDriver. A driver serves one session, so calling StartAsync() again throws, even after StopAsync(). Create a new driver to connect again."));
     }
 
     [Fact]
@@ -1290,10 +1294,10 @@ public class BiDiDriver024AnalyzerTests
     }
 
     [Fact]
-    public async Task StartAsyncAfterTryWhoseFinallyStops_NoDiagnostic()
+    public async Task StartAsyncAfterTryWhoseFinallyReplacesTheDriver_NoDiagnostic()
     {
-        // The finally runs however the try ends, so its StopAsync leaves the driver stopped for the
-        // start that follows.
+        // The finally runs however the try ends, so the start that follows is on the new
+        // driver.
         string testCode = """
             using System;
             using WebDriverBiDi;
@@ -1313,7 +1317,7 @@ public class BiDiDriver024AnalyzerTests
                         }
                         finally
                         {
-                            await driver.StopAsync();
+                            driver = new BiDiDriver();
                         }
 
                         await driver.StartAsync("ws://localhost:9223");
@@ -1542,12 +1546,12 @@ public class BiDiDriver024AnalyzerTests
     }
 
     /// <summary>
-    /// Tests that a start in a catch is not reported when the try stopped and restarted the driver: the
-    /// catch may be entered after the stop, or after a start that failed and rolled back.
+    /// Tests that a start in a catch is not reported when the try replaced the driver and started the
+    /// new one: the catch may be entered before that start, or after it failed.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task StartInCatch_AfterTryThatStopsThenStarts_ReportsNothing()
+    public async Task StartInCatch_AfterTryThatReplacesThenStarts_ReportsNothing()
     {
         string testCode = """
             using System.Threading.Tasks;
@@ -1563,7 +1567,7 @@ public class BiDiDriver024AnalyzerTests
                         await driver.StartAsync("ws://localhost:9222");
                         try
                         {
-                            await driver.StopAsync();
+                            driver = new BiDiDriver();
                             await driver.StartAsync("ws://localhost:9223");
                         }
                         catch (WebDriverBiDiException)
@@ -2292,9 +2296,9 @@ public class BiDiDriver024AnalyzerTests
     }
 
     [Fact]
-    public async Task StartAsync_InCatch_ReportedOnlyWhenTryCannotStopDriver()
+    public async Task StartAsync_InCatch_ReportedOnlyWhenTryCannotDisposeDriver()
     {
-        // A wrapped StopAsync on the driver may run before the catch; one on another driver reached through a member
+        // A wrapped DisposeAsync on the driver may run before the catch; one on another driver reached through a member
         // chain leaves this one started.
         string testCode = """
             using System.Threading.Tasks;
@@ -2312,8 +2316,7 @@ public class BiDiDriver024AnalyzerTests
                         await forgiven.StartAsync(url);
                         try
                         {
-                            await forgiven!.StopAsync();
-                            await forgiven.StartAsync(url);
+                            await forgiven!.DisposeAsync();
                         }
                         catch
                         {
@@ -2324,8 +2327,7 @@ public class BiDiDriver024AnalyzerTests
                         await conditional.StartAsync(url);
                         try
                         {
-                            await (conditional?.StopAsync() ?? Task.CompletedTask);
-                            await conditional!.StartAsync(url);
+                            await (conditional?.DisposeAsync() ?? default);
                         }
                         catch
                         {
@@ -2336,7 +2338,7 @@ public class BiDiDriver024AnalyzerTests
                         await unaffected.StartAsync(url);
                         try
                         {
-                            await this.Other.StopAsync();
+                            await this.Other.DisposeAsync();
                         }
                         catch
                         {
@@ -2533,10 +2535,10 @@ public class BiDiDriver024AnalyzerTests
     }
 
     [Fact]
-    public async Task StartAsync_UnderBranchInLoopThatStopsTheDriver_ReportsNothing()
+    public async Task StartAsync_UnderBranchInLoopThatReplacesTheDriver_ReportsNothing()
     {
         // A start under a branch in a loop body may first run on a later iteration, which an earlier one entered with the
-        // driver stopped.
+        // new driver.
         string testCode = """
             using System.Threading.Tasks;
             using WebDriverBiDi;
@@ -2556,7 +2558,7 @@ public class BiDiDriver024AnalyzerTests
                                 await driver.StartAsync(url);
                             }
 
-                            await driver.StopAsync();
+                            driver = new BiDiDriver();
                         }
                     }
                 }

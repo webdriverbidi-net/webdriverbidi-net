@@ -24,7 +24,7 @@ public class StateTrackingPathTests
 
     private static readonly TrackedState StopDriver = new($"{CreateDriver} await driver.StartAsync(text);", "driver.StopAsync()", "await driver.StartAsync(text)", "driver.Session.StatusAsync()");
 
-    private static readonly TrackedState StartDriver = new(CreateDriver, "driver.StartAsync(text)", "await driver.StopAsync()", "driver.StartAsync(text)");
+    private static readonly TrackedState StartDriver = new(CreateDriver, "driver.StartAsync(text)", null, "driver.StartAsync(text)");
 
     private static readonly TrackedState DisposeDriver = new(CreateDriver, "driver.DisposeAsync()", null, "driver.StartAsync(text)");
 
@@ -262,10 +262,9 @@ public class StateTrackingPathTests
     /// </summary>
     public static TheoryData<string> StartsEvaluatedBeforeTheChange =>
     [
-        "await driver.StopAsync(new CancellationToken(driver.StartAsync(text).IsCompleted)); await driver.StartAsync(text);",
         "driver = new BiDiDriver(TimeSpan.FromSeconds(driver.StartAsync(text).Id)); await driver.StartAsync(text);",
         "await driver.StartAsync((driver = new BiDiDriver()).ToString()); await driver.StartAsync(text);",
-        "await driver.StartAsync(text); switch (kind) { case 0 when driver.StopAsync().IsCompleted: await driver.StartAsync(text); break; } await driver.StartAsync(text);",
+        "await driver.StartAsync(text); switch (kind) { case 0 when (driver = new BiDiDriver()) is not null: await driver.StartAsync(text); break; } await driver.StartAsync(text);",
     ];
 
     /// <summary>
