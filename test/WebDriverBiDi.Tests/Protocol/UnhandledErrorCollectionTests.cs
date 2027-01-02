@@ -1,5 +1,8 @@
 namespace WebDriverBiDi.Protocol;
 
+using WebDriverBiDi.TestUtilities;
+using Xunit.Sdk;
+
 public class UnhandledErrorCollectionTests()
 {
     [Fact]
@@ -227,5 +230,68 @@ public class UnhandledErrorCollectionTests()
         WebDriverBiDiException? terminatedException = terminateExceptions[0] as WebDriverBiDiException;
         Assert.NotNull(terminatedException);
         Assert.Equal("terminal error", terminatedException.Message);
+    }
+
+    [Fact]
+    public async Task TestCollectedExceptionsAreSurfacedOnlyOnceAcrossRepeatedDisconnectCalls()
+    {
+        // Companion to TestCollectedExceptionsAreSurfacedOnDisconnectAfterRemoteDisconnect:
+        // once collected exceptions have been thrown from one DisconnectAsync call, a
+        // second call (e.g., a caller invoking StopAsync twice) must not re-throw the
+        // same stale exceptions.
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection)
+        {
+            DeserializeThrowCount = 1,
+            ProtocolErrorBehavior = TransportErrorBehavior.Collect,
+        };
+
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        await connection.RaiseDataReceivedEventAsync("{}");
+        bool faultCaptured = await transport.WaitForCollectedEventHandlerExceptionAsync(
+            TestTimeouts.SafetyBound,
+            TransportErrorBehavior.Collect);
+        if (!faultCaptured)
+        {
+            throw new XunitException("the transport should collect the failure before the safety timeout");
+        }
+
+        await connection.RaiseRemoteDisconnectedEventAsync();
+
+        await Assert.ThrowsAsync<AggregateException>(
+            async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
+
+        // The second call finds the transport already disconnected, and must not throw again.
+        await transport.DisconnectAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task TestEveryErrorThatTerminatesIsReported()
+    {
+        int capturedCount = 0;
+        TaskCompletionSource bothCaptured = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection)
+        {
+            UnknownMessageBehavior = TransportErrorBehavior.Terminate,
+            AfterUnhandledErrorCaptured = () =>
+            {
+                if (Interlocked.Increment(ref capturedCount) == 2)
+                {
+                    bothCaptured.TrySetResult();
+                }
+            },
+        };
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+
+        await connection.RaiseDataReceivedEventAsync("""{"someProperty":"first"}""");
+        await connection.RaiseDataReceivedEventAsync("""{"someProperty":"second"}""");
+        await bothCaptured.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        AggregateException exception = await Assert.ThrowsAsync<AggregateException>(async () => await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken));
+        Assert.Collection(
+            exception.InnerExceptions,
+            inner => Assert.Contains("first", inner.Message),
+            inner => Assert.Contains("second", inner.Message));
     }
 }

@@ -2,7 +2,7 @@ namespace WebDriverBiDi.BrowsingContext;
 
 using System.Text.Json;
 
-public class BrowsingContextInfoTests
+public partial class BrowsingContextInfoTests
 {
     private readonly JsonSerializerOptions options = new()
     {

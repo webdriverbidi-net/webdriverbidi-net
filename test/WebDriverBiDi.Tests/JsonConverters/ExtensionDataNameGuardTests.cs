@@ -11,6 +11,7 @@ using WebDriverBiDi.Protocol;
 using WebDriverBiDi.Script;
 using WebDriverBiDi.Session;
 using WebDriverBiDi.Storage;
+using WebDriverBiDi.TestUtilities;
 
 /// <summary>
 /// Tests of the guard the transport adds to every type info resolver it serializes through, which rejects an

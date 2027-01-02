@@ -1,7 +1,7 @@
 namespace WebDriverBiDi;
 
-using TestUtilities;
 using WebDriverBiDi.Protocol;
+using WebDriverBiDi.TestUtilities;
 
 [Collection("EventSourceTests")]
 public class ModuleTests
@@ -534,6 +534,87 @@ public class ModuleTests
         Assert.Equal("handler blew up", errorInfo.Exception.Message);
     }
 
+    [Fact]
+    public async Task TestEventExposesPayloadAndEnvelopeExtensionDataSeparately()
+    {
+        TestWebSocketConnection connection = new();
+        Transport transport = new(connection);
+        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(500), transport);
+        TestProtocolModule module = new(driver);
+
+        TaskCompletionSource<TestEventArgs> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        module.OnEventInvoked.AddObserver(e => received.TrySetResult(e));
+
+        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+        await connection.RaiseDataReceivedEventAsync("""{"type":"event","method":"protocol.event","goog:channel":"channel value","params":{"paramName":"paramValue","goog:extra":"payload value"}}""");
+        TestEventArgs eventArgs = await received.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        Assert.Equal("paramValue", eventArgs.ParamName);
+        Assert.Single(eventArgs.AdditionalData);
+        Assert.Equal("payload value", eventArgs.AdditionalData["goog:extra"]);
+        Assert.Single(eventArgs.AdditionalEventProperties);
+        Assert.Equal("channel value", eventArgs.AdditionalEventProperties["goog:channel"]);
+    }
+
+    [Fact]
+    public async Task TestModuleRaisesEventsMatchingPrefixThroughOneObservableEvent()
+    {
+        TestWebSocketConnection connection = new();
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
+        PrefixModule module = new(driver);
+        TaskCompletionSource<TestEventArgs> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        module.OnAnyEvent.AddObserver(e => received.TrySetResult(e));
+        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+
+        await connection.RaiseDataReceivedEventAsync(CreateEvent("vendor:module.Domain.event", "value"));
+        TestEventArgs eventArgs = await received.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        Assert.Equal("value", eventArgs.ParamName);
+    }
+
+    [Fact]
+    public async Task TestFailureOfHandlerOfEventMatchingPrefixIsReported()
+    {
+        TestWebSocketConnection connection = new();
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
+        PrefixModule module = new(driver);
+        TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.OnEventHandlerErrorOccurred.AddObserver(e => reported.TrySetResult(e.ErrorInfo));
+        InvalidOperationException failure = new("handler failure");
+        module.OnAnyEvent.AddObserver(e => Task.FromException(failure), ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+
+        await connection.RaiseDataReceivedEventAsync(CreateEvent("vendor:module.Domain.event", "value"));
+
+        EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.Same(failure, errorInfo.Exception);
+    }
+
+    private static string CreateEvent(string eventName, string paramValue)
+    {
+        return $$$"""{"type":"event","method":"{{{eventName}}}","params":{"paramName":"{{{paramValue}}}"}}""";
+    }
+
+    private sealed class NonReporterDriver : IBiDiModuleHost
+    {
+        private readonly List<string> registeredEvents = [];
+
+        public Task<T> ExecuteCommandAsync<T>(CommandParameters<T> commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default)
+            where T : CommandResult => throw new NotImplementedException();
+
+        public Task<T> ExecuteCommandAsync<T>(CommandParameters commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default)
+            where T : CommandResult => throw new NotImplementedException();
+
+        public void RegisterEvent<T>(string eventName, Func<EventInfo<T>, Task> eventInvoker)
+        {
+            this.registeredEvents.Add(eventName);
+        }
+
+        public void RegisterEventPrefix<T>(string eventNamePrefix, Func<EventInfo<T>, Task> eventInvoker) => throw new NotImplementedException();
+
+        public void RegisterTypeInfoResolver(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver resolver) => throw new NotImplementedException();
+    }
+
     /// <summary>
     /// A consumer-defined module host that reports late observer failures, standing in for the
     /// custom driver an advanced consumer writes. It keeps the invoker each module registers so that a
@@ -571,45 +652,18 @@ public class ModuleTests
         }
     }
 
-    private sealed class NonReporterDriver : IBiDiModuleHost
+    private sealed class PrefixModule : Module
     {
-        private readonly List<string> registeredEvents = [];
+        private readonly ObservableEventSource<TestEventArgs> anyEventSource = new("vendor:module");
 
-        public Task<T> ExecuteCommandAsync<T>(CommandParameters<T> commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default)
-            where T : CommandResult => throw new NotImplementedException();
-
-        public Task<T> ExecuteCommandAsync<T>(CommandParameters commandParameters, TimeSpan? commandTimeout = null, CancellationToken cancellationToken = default)
-            where T : CommandResult => throw new NotImplementedException();
-
-        public void RegisterEvent<T>(string eventName, Func<EventInfo<T>, Task> eventInvoker)
+        public PrefixModule(IBiDiModuleHost driver)
+            : base(driver)
         {
-            this.registeredEvents.Add(eventName);
+            this.RegisterObservableEventPrefix("vendor:module.", this.anyEventSource);
         }
 
-        public void RegisterEventPrefix<T>(string eventNamePrefix, Func<EventInfo<T>, Task> eventInvoker) => throw new NotImplementedException();
+        public ObservableEvent<TestEventArgs> OnAnyEvent => this.anyEventSource.Event;
 
-        public void RegisterTypeInfoResolver(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver resolver) => throw new NotImplementedException();
-    }
-
-    [Fact]
-    public async Task TestEventExposesPayloadAndEnvelopeExtensionDataSeparately()
-    {
-        TestWebSocketConnection connection = new();
-        Transport transport = new(connection);
-        await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(500), transport);
-        TestProtocolModule module = new(driver);
-
-        TaskCompletionSource<TestEventArgs> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        module.OnEventInvoked.AddObserver(e => received.TrySetResult(e));
-
-        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
-        await connection.RaiseDataReceivedEventAsync("""{"type":"event","method":"protocol.event","goog:channel":"channel value","params":{"paramName":"paramValue","goog:extra":"payload value"}}""");
-        TestEventArgs eventArgs = await received.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-
-        Assert.Equal("paramValue", eventArgs.ParamName);
-        Assert.Single(eventArgs.AdditionalData);
-        Assert.Equal("payload value", eventArgs.AdditionalData["goog:extra"]);
-        Assert.Single(eventArgs.AdditionalEventProperties);
-        Assert.Equal("channel value", eventArgs.AdditionalEventProperties["goog:channel"]);
+        public override string ModuleName => "vendor:module";
     }
 }

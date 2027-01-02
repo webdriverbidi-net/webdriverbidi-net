@@ -1,9 +1,12 @@
 namespace WebDriverBiDi;
 
-using TestUtilities;
+using WebDriverBiDi.Protocol;
+using WebDriverBiDi.TestUtilities;
 
-public class ObservableEventTests
+public partial class ObservableEventTests
 {
+    private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+
     [Fact]
     public async Task TestCanAddHandler()
     {
@@ -469,5 +472,154 @@ public class ObservableEventTests
         Assert.True(handlerCompleted);
         Assert.Equal(notifyingThreadId, handlerThreadId);
         await notifyTask;
+    }
+
+    [Fact]
+    [Trait("Rule", "E-1")]
+    [Trait("Rule", "E-2")]
+    public async Task TestObserversAreAddedAndRemovedWithoutWaitingForAHandler()
+    {
+        Gate handler = new();
+        List<string> calls = [];
+        TestWebDriverBiDiEventSource source = new();
+        EventObserver<TestObservableEventArgs>? addedByHandler = null;
+        EventObserver<TestObservableEventArgs> held = source.TestObservableEvent.AddObserver(async e =>
+        {
+            addedByHandler ??= source.TestObservableEvent.AddObserver(added => calls.Add($"added by handler: {added.EventValue}"));
+            await handler.PassAsync();
+        });
+        Task raiseTask = source.RaiseTestEventAsync("first");
+        await handler.Reached;
+
+        // None of these can return if it waits for the handler, which is held until they have.
+        EventObserver<TestObservableEventArgs> added = source.TestObservableEvent.AddObserver(e => calls.Add($"added: {e.EventValue}"));
+        EventDataCollector<TestObservableEventArgs> collector = source.TestObservableEvent.AddDataCollector();
+        held.Dispose();
+        EventDataCollector<TestObservableEventArgs> removedCollector = source.TestObservableEvent.AddDataCollector();
+        removedCollector.Dispose();
+        handler.Open();
+        await WithinBoundAsync(raiseTask);
+        Assert.Empty(calls);
+        Assert.Empty(collector.GetCollectedEventData());
+
+        await source.RaiseTestEventAsync("second");
+        Assert.Equal(["added by handler: second", "added: second"], calls);
+        added.Unobserve();
+        await source.RaiseTestEventAsync("third");
+        Assert.Equal(["added by handler: second", "added: second", "added by handler: third"], calls);
+        Assert.Equal(2, collector.GetCollectedEventData().Count);
+    }
+
+    [Fact]
+    [Trait("Rule", "E-7")]
+    public async Task TestAWaitedForHandlerHoldsUpTheNextUntilItsTaskCompletes()
+    {
+        Gate handler = new();
+        bool isNextCalled = false;
+        TestWebDriverBiDiEventSource source = new();
+        source.TestObservableEvent.AddObserver(_ => handler.PassAsync());
+        source.TestObservableEvent.AddObserver(_ => isNextCalled = true);
+
+        Task raiseTask = source.RaiseTestEventAsync("value");
+        await handler.Reached;
+        Assert.False(isNextCalled);
+        Assert.False(raiseTask.IsCompleted);
+        handler.Open();
+        await WithinBoundAsync(raiseTask);
+
+        Assert.True(isNextCalled);
+    }
+
+    [Fact]
+    [Trait("Rule", "E-8")]
+    [Trait("Rule", "E-9")]
+    public async Task TestCallsOfADetachedHandlerBeginInOrderOnTheRaisingThreadAndFinishInAnyOrder()
+    {
+        Dictionary<string, TaskCompletionSource> releases = new() { ["first"] = new(), ["second"] = new() };
+        List<string> begun = [];
+        List<int> threads = [];
+        TestWebDriverBiDiEventSource source = new();
+        EventObserver<TestObservableEventArgs> observer = source.TestObservableEvent.AddObserver(
+            async e =>
+            {
+                begun.Add(e.EventValue);
+                threads.Add(Environment.CurrentManagedThreadId);
+                await releases[e.EventValue].Task;
+            },
+            ObservableEventHandlerOptions.RunHandlerAsynchronously);
+        observer.StartCapturingTasks();
+
+        int firstThread = Environment.CurrentManagedThreadId;
+        await source.RaiseTestEventAsync("first");
+        int secondThread = Environment.CurrentManagedThreadId;
+        await source.RaiseTestEventAsync("second");
+        Assert.Equal(["first", "second"], begun);
+        Assert.Equal([firstThread, secondThread], threads);
+
+        Task[] tasks = observer.GetCapturedTasks();
+        releases["second"].SetResult();
+        await WithinBoundAsync(tasks[1]);
+        Assert.False(tasks[0].IsCompleted);
+        releases["first"].SetResult();
+        await WithinBoundAsync(tasks[0]);
+    }
+
+    [Fact]
+    [Trait("Rule", "E-2")]
+    public async Task TestObserverSetMutatedDuringDispatchDoesNotDisturbThatDispatch()
+    {
+        TestWebDriverBiDiEventSource testEventSource = new();
+        ObservableEvent<TestObservableEventArgs> observable = testEventSource.TestObservableEvent;
+
+        int steadyInvocations = 0;
+        EventObserver<TestObservableEventArgs> steady1 = observable.AddObserver(_ => Interlocked.Increment(ref steadyInvocations));
+        EventObserver<TestObservableEventArgs> mutator = observable.AddObserver(_ =>
+        {
+            EventObserver<TestObservableEventArgs> transient = observable.AddObserver(_ => Interlocked.Increment(ref steadyInvocations));
+            transient.Unobserve();
+        });
+        EventObserver<TestObservableEventArgs> steady2 = observable.AddObserver(_ => Interlocked.Increment(ref steadyInvocations));
+
+        await testEventSource.RaiseTestEventAsync("mutate");
+
+        Assert.Equal(2, steadyInvocations);
+        Assert.Equal(3, observable.CurrentObserverCount);
+
+        await testEventSource.RaiseTestEventAsync("after");
+
+        Assert.Equal(4, steadyInvocations);
+        Assert.Equal(3, observable.CurrentObserverCount);
+
+        steady1.Unobserve();
+        mutator.Unobserve();
+        steady2.Unobserve();
+        Assert.Equal(0, observable.CurrentObserverCount);
+    }
+
+    [Fact]
+    [Trait("Rule", "E-47")]
+    public async Task TestAFailureThatCannotBeReportedDoesNotStopDelivery()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TestWebSocketConnection connection = new();
+        await using Transport transport = new(connection);
+        transport.OnLogMessage.AddObserver(_ => throw new UnreadableException());
+        LogRecorder logs = new(transport.OnLogMessage);
+        await transport.ConnectAsync(Url, cancellationToken);
+
+        await connection.RaiseLogMessageEventAsync("first", WebDriverBiDiLogLevel.Warn);
+        await connection.RaiseLogMessageEventAsync("second", WebDriverBiDiLogLevel.Warn);
+
+        await logs.WaitForAsync("second", cancellationToken);
+        Assert.Contains("first", logs.Messages);
+    }
+
+    private static Task WithinBoundAsync(Task task) => task.WaitAsync(TestTimeouts.SafetyBound, TestToken);
+
+    private static Task<T> WithinBoundAsync<T>(Task<T> task) => task.WaitAsync(TestTimeouts.SafetyBound, TestToken);
+
+    private sealed class UnreadableException : Exception
+    {
+        public override string Message => throw new InvalidOperationException("Simulated failure");
     }
 }
