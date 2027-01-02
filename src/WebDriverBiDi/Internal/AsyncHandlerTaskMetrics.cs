@@ -5,6 +5,8 @@
 
 namespace WebDriverBiDi.Internal;
 
+using System.Diagnostics.Tracing;
+
 /// <summary>
 /// Maintains a process-global count of in-flight asynchronous event handler tasks and
 /// publishes changes to <see cref="WebDriverBiDiEventSource.AsyncHandlerTaskCount(int)"/>.
@@ -12,12 +14,13 @@ namespace WebDriverBiDi.Internal;
 /// <remarks>
 /// A static non-generic counter is used rather than a field on <see cref="EventObserver{T}"/>,
 /// because a static field on a generic type has one instance per generic instantiation and
-/// would not yield a process-wide total. The count is published under the lock that guards it, so
-/// that the last value published is always the current one.
+/// would not yield a process-wide total. While something listens for the count, each change is made and
+/// published under one lock, so that the values are published in the order the count takes them. Otherwise no
+/// lock is taken, because every asynchronously run handler in the process would contend for it.
 /// </remarks>
 internal static class AsyncHandlerTaskMetrics
 {
-    private static readonly object CountLock = new();
+    private static readonly object PublishLock = new();
     private static int inFlightCount;
 
     /// <summary>
@@ -26,11 +29,7 @@ internal static class AsyncHandlerTaskMetrics
     /// </summary>
     public static void IncrementInFlight()
     {
-        lock (CountLock)
-        {
-            inFlightCount++;
-            WebDriverBiDiEventSource.RaiseEvent.AsyncHandlerTaskCount(inFlightCount);
-        }
+        ChangeInFlightCount(1);
     }
 
     /// <summary>
@@ -39,10 +38,20 @@ internal static class AsyncHandlerTaskMetrics
     /// </summary>
     public static void DecrementInFlight()
     {
-        lock (CountLock)
+        ChangeInFlightCount(-1);
+    }
+
+    private static void ChangeInFlightCount(int change)
+    {
+        if (!WebDriverBiDiEventSource.RaiseEvent.IsEnabled(EventLevel.Verbose, EventKeywords.None))
         {
-            inFlightCount--;
-            WebDriverBiDiEventSource.RaiseEvent.AsyncHandlerTaskCount(inFlightCount);
+            Interlocked.Add(ref inFlightCount, change);
+            return;
+        }
+
+        lock (PublishLock)
+        {
+            WebDriverBiDiEventSource.RaiseEvent.AsyncHandlerTaskCount(Interlocked.Add(ref inFlightCount, change));
         }
     }
 }

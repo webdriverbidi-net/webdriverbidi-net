@@ -289,6 +289,19 @@ public class WebDriverBiDiEventSourceTests
         Assert.Equal("NullReferenceException", evt.Payload[3]);
     }
 
+    [Theory]
+    [InlineData(EventLevel.Verbose, 1)]
+    [InlineData(EventLevel.Informational, 0)]
+    public void TestAsyncHandlerTaskCountEventIsEmittedOnlyAtVerboseLevel(EventLevel listenedLevel, int expectedEventCount)
+    {
+        using TestEventListener listener = new(listenedLevel);
+        WebDriverBiDiEventSource.RaiseEvent.AsyncHandlerTaskCount(5);
+
+        IReadOnlyList<EventWrittenEventArgs> events = listener.Events;
+        Assert.Equal(expectedEventCount, events.Count);
+        Assert.All(events, evt => Assert.Equal(5, Assert.Single(evt.Payload!)));
+    }
+
     [Fact]
     public void TestPendingCommandCountEventEmitted()
     {
