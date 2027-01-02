@@ -61,14 +61,6 @@ public class DownloadCompleteEventArgsTests
     }
 
     [Fact]
-    public void TestNewInstanceHasCompleteStatus()
-    {
-        DownloadCompleteEventArgs eventArgs = new();
-        Assert.Equal(DownloadEndStatus.Complete, eventArgs.Status);
-        Assert.Null(eventArgs.FilePath);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingFilePathThrows()
     {
         // The protocol requires filepath on every completed download; only its value may be null.
@@ -102,6 +94,14 @@ public class DownloadCompleteEventArgsTests
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DownloadEndEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestNewInstanceHasCompleteStatus()
+    {
+        DownloadCompleteEventArgs eventArgs = new();
+        Assert.Equal(DownloadEndStatus.Complete, eventArgs.Status);
+        Assert.Null(eventArgs.FilePath);
     }
 
     [Fact]

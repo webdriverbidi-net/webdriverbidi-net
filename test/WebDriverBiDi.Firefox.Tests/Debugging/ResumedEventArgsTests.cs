@@ -25,23 +25,20 @@ public class ResumedEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "context": "myContext"
-                      }
-                      """;
-        ResumedEventArgs? eventArgs = JsonSerializer.Deserialize<ResumedEventArgs>(json, this.options);
-        Assert.NotNull(eventArgs);
-        ResumedEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingContextThrows()
     {
         string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ResumedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullContextThrows()
+    {
+        string json = """
+                      {
+                        "context": null
+                      }
+                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ResumedEventArgs>(json, this.options));
     }
 
@@ -57,13 +54,16 @@ public class ResumedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullContextThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "context": null
+                        "context": "myContext"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ResumedEventArgs>(json, this.options));
+        ResumedEventArgs? eventArgs = JsonSerializer.Deserialize<ResumedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        ResumedEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

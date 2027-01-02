@@ -25,23 +25,20 @@ public class ResolveRealmCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "executionContextId": 7
-                      }
-                      """;
-        ResolveRealmCommandResult? result = JsonSerializer.Deserialize<ResolveRealmCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        ResolveRealmCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingExecutionContextIdThrows()
     {
         string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ResolveRealmCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullExecutionContextIdThrows()
+    {
+        string json = """
+                      {
+                        "executionContextId": null
+                      }
+                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ResolveRealmCommandResult>(json, this.options));
     }
 
@@ -57,13 +54,16 @@ public class ResolveRealmCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullExecutionContextIdThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "executionContextId": null
+                        "executionContextId": 7
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ResolveRealmCommandResult>(json, this.options));
+        ResolveRealmCommandResult? result = JsonSerializer.Deserialize<ResolveRealmCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        ResolveRealmCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

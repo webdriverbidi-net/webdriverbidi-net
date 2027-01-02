@@ -30,22 +30,22 @@ public class AddPreloadScriptCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidScriptDataTypeThrows()
+    public void TestDeserializingWithNullScriptThrows()
     {
         string json = """
                       {
-                        "script": {}
+                        "script": null
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<AddPreloadScriptCommandResult>(json, this.options));
     }
 
     [Fact]
-    public void TestDeserializingWithNullScriptThrows()
+    public void TestDeserializingWithInvalidScriptDataTypeThrows()
     {
         string json = """
                       {
-                        "script": null
+                        "script": {}
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<AddPreloadScriptCommandResult>(json, this.options));

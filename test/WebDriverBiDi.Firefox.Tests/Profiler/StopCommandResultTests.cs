@@ -25,17 +25,16 @@ public class StopCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
+    public void TestDeserializingWithNullPath()
     {
         string json = """
                       {
-                        "path": "/downloads/profile.json"
+                        "path": null
                       }
                       """;
         StopCommandResult? result = JsonSerializer.Deserialize<StopCommandResult>(json, this.options);
         Assert.NotNull(result);
-        StopCommandResult copy = result with { };
-        Assert.Equal(result, copy);
+        Assert.Null(result.ProfilePath);
     }
 
     [Fact]
@@ -57,15 +56,16 @@ public class StopCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullPath()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "path": null
+                        "path": "/downloads/profile.json"
                       }
                       """;
         StopCommandResult? result = JsonSerializer.Deserialize<StopCommandResult>(json, this.options);
         Assert.NotNull(result);
-        Assert.Null(result.ProfilePath);
+        StopCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

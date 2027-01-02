@@ -18,20 +18,6 @@ public class RealmDestroyedEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "realm": "myRealmId"
-                      }
-                      """;
-        RealmDestroyedEventArgs? eventArgs = JsonSerializer.Deserialize<RealmDestroyedEventArgs>(json);
-        Assert.NotNull(eventArgs);
-        RealmDestroyedEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
     public void TestDeserializeWithMissingRealmValueThrows()
     {
         string json = "{}";
@@ -47,5 +33,19 @@ public class RealmDestroyedEventArgsTests
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<RealmDestroyedEventArgs>(json));
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                      {
+                        "realm": "myRealmId"
+                      }
+                      """;
+        RealmDestroyedEventArgs? eventArgs = JsonSerializer.Deserialize<RealmDestroyedEventArgs>(json);
+        Assert.NotNull(eventArgs);
+        RealmDestroyedEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

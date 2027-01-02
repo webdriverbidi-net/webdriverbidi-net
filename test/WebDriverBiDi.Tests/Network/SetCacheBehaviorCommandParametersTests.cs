@@ -43,22 +43,6 @@ public class SetCacheBehaviorCommandParametersTests
     }
 
     [Fact]
-    public void TestCanSetCacheBehaviorViaProperty()
-    {
-        SetCacheBehaviorCommandParameters properties = new(CacheBehavior.Default);
-        properties.CacheBehavior = CacheBehavior.Bypass;
-        string json = JsonSerializer.Serialize(properties);
-        JObject serialized = JObject.Parse(json);
-
-        Assert.Single(serialized);
-        Assert.True(serialized.ContainsKey("cacheBehavior"));
-        JToken? cacheBehavior = serialized["cacheBehavior"];
-        Assert.NotNull(cacheBehavior);
-        Assert.Equal(JTokenType.String, cacheBehavior.Type);
-        Assert.Equal("bypass", cacheBehavior.Value<string>());
-    }
-
-    [Fact]
     public void TestCanSerializeWithContexts()
     {
         SetCacheBehaviorCommandParameters properties = new(CacheBehavior.Default)
@@ -84,5 +68,21 @@ public class SetCacheBehaviorCommandParametersTests
         Assert.Single(contextsObject);
         Assert.Equal(JTokenType.String, contextsObject[0].Type);
         Assert.Equal("myContext", contextsObject[0].Value<string>());
+    }
+
+    [Fact]
+    public void TestCanSetCacheBehaviorViaProperty()
+    {
+        SetCacheBehaviorCommandParameters properties = new(CacheBehavior.Default);
+        properties.CacheBehavior = CacheBehavior.Bypass;
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+
+        Assert.Single(serialized);
+        Assert.True(serialized.ContainsKey("cacheBehavior"));
+        JToken? cacheBehavior = serialized["cacheBehavior"];
+        Assert.NotNull(cacheBehavior);
+        Assert.Equal(JTokenType.String, cacheBehavior.Type);
+        Assert.Equal("bypass", cacheBehavior.Value<string>());
     }
 }

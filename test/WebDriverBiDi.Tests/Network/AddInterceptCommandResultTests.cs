@@ -23,23 +23,20 @@ public class AddInterceptCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "intercept": "myInterceptId"
-                      }
-                      """;
-        AddInterceptCommandResult? result = JsonSerializer.Deserialize<AddInterceptCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        AddInterceptCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingInterceptThrows()
     {
         string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<AddInterceptCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullInterceptThrows()
+    {
+        string json = """
+                      {
+                        "intercept": null
+                      }
+                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<AddInterceptCommandResult>(json, this.options));
     }
 
@@ -55,13 +52,16 @@ public class AddInterceptCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullInterceptThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "intercept": null
+                        "intercept": "myInterceptId"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<AddInterceptCommandResult>(json, this.options));
+        AddInterceptCommandResult? result = JsonSerializer.Deserialize<AddInterceptCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        AddInterceptCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

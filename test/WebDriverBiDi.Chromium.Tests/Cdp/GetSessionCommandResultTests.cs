@@ -25,23 +25,22 @@ public class GetSessionCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "session": "mySession"
-                      }
-                      """;
-        GetSessionCommandResult? result = JsonSerializer.Deserialize<GetSessionCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        GetSessionCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingSession()
     {
         string json = "{}";
+        GetSessionCommandResult? result = JsonSerializer.Deserialize<GetSessionCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        Assert.Null(result.SessionId);
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullSession()
+    {
+        string json = """
+                      {
+                        "session": null
+                      }
+                      """;
         GetSessionCommandResult? result = JsonSerializer.Deserialize<GetSessionCommandResult>(json, this.options);
         Assert.NotNull(result);
         Assert.Null(result.SessionId);
@@ -59,15 +58,16 @@ public class GetSessionCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullSession()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "session": null
+                        "session": "mySession"
                       }
                       """;
         GetSessionCommandResult? result = JsonSerializer.Deserialize<GetSessionCommandResult>(json, this.options);
         Assert.NotNull(result);
-        Assert.Null(result.SessionId);
+        GetSessionCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

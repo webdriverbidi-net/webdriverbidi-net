@@ -45,9 +45,20 @@ public class SetCookieCommandResultTests
     }
 
     [Fact]
-    public void TestCanDeserializingWithMissingPartition()
+    public void TestDeserializingWithMissingPartitionThrows()
     {
         string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SetCookieCommandResult>(json));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidPartitionDataTypeThrows()
+    {
+        string json = """
+                      {
+                        "partitionKey": "invalidPartitionType"
+                      }
+                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SetCookieCommandResult>(json));
     }
 
@@ -67,16 +78,5 @@ public class SetCookieCommandResultTests
         Assert.NotNull(result);
         SetCookieCommandResult copy = result with { };
         Assert.Equal(result, copy);
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidPartitionDataTypeThrows()
-    {
-        string json = """
-                      {
-                        "partitionKey": "invalidPartitionType"
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SetCookieCommandResult>(json));
     }
 }

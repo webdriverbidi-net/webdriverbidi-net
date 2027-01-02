@@ -28,24 +28,6 @@ public class DeleteCookiesCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "partitionKey": {
-                          "userContext": "myUserContext",
-                          "sourceOrigin": "mySourceOrigin",
-                          "extraPropertyName": "extraPropertyValue"
-                        }
-                      }
-                      """;
-        DeleteCookiesCommandResult? result = JsonSerializer.Deserialize<DeleteCookiesCommandResult>(json);
-        Assert.NotNull(result);
-        DeleteCookiesCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestCanDeserializeWithMissingData()
     {
         string json = """
@@ -63,7 +45,7 @@ public class DeleteCookiesCommandResultTests
     }
 
     [Fact]
-    public void TestCanDeserializingWithMissingPartition()
+    public void TestDeserializingWithMissingPartitionThrows()
     {
         string json = "{}";
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DeleteCookiesCommandResult>(json));
@@ -78,5 +60,23 @@ public class DeleteCookiesCommandResultTests
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DeleteCookiesCommandResult>(json));
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                      {
+                        "partitionKey": {
+                          "userContext": "myUserContext",
+                          "sourceOrigin": "mySourceOrigin",
+                          "extraPropertyName": "extraPropertyValue"
+                        }
+                      }
+                      """;
+        DeleteCookiesCommandResult? result = JsonSerializer.Deserialize<DeleteCookiesCommandResult>(json);
+        Assert.NotNull(result);
+        DeleteCookiesCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

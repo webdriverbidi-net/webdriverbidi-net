@@ -166,25 +166,65 @@ public class BaseNetworkEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
+    public void TestCanDeserializeWithUserContext()
     {
-        DateTime now = DateTime.UtcNow;
-        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
-        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
+        string eventJson = $$"""
+                           {
+                             "context": "myContextId",
+                             "userContext": "myUserContextId",
+                             "navigation": "myNavigationId",
+                             "isBlocked": false,
+                             "redirectCount": 0,
+                             "timestamp": 1,
+                             "request": {{this.requestDataJson}}
+                           }
+                           """;
+        BaseNetworkEventArgs? eventArgs = JsonSerializer.Deserialize<BaseNetworkEventArgs>(eventJson, this.options);
+        Assert.NotNull(eventArgs);
+        Assert.Equal("myUserContextId", eventArgs.UserContextId);
+    }
+
+    [Theory]
+    [InlineData(253402300800000UL)]
+    [InlineData(ulong.MaxValue)]
+    public void TestTimestampBeyondDateTimeRangeIsClampedToMaxValue(ulong timestamp)
+    {
+        // The protocol's js-uint permits values far beyond what DateTime can represent; a
+        // conforming remote end must not cause the event to fail to deserialize.
         string eventJson = $$"""
                            {
                              "context": "myContextId",
                              "navigation": "myNavigationId",
                              "isBlocked": false,
                              "redirectCount": 0,
-                             "timestamp": {{milliseconds}},
+                             "timestamp": {{timestamp}},
                              "request": {{this.requestDataJson}}
                            }
                            """;
         BaseNetworkEventArgs? eventArgs = JsonSerializer.Deserialize<BaseNetworkEventArgs>(eventJson, this.options);
         Assert.NotNull(eventArgs);
-        BaseNetworkEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
+        Assert.Equal(timestamp, eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.MaxValue, eventArgs.Timestamp);
+        Assert.Equal(DateTimeKind.Utc, eventArgs.Timestamp.Kind);
+    }
+
+    [Fact]
+    public void TestTimestampAtLastRepresentableMillisecondIsConverted()
+    {
+        string eventJson = $$"""
+                           {
+                             "context": "myContextId",
+                             "navigation": "myNavigationId",
+                             "isBlocked": false,
+                             "redirectCount": 0,
+                             "timestamp": 253402300799999,
+                             "request": {{this.requestDataJson}}
+                           }
+                           """;
+        BaseNetworkEventArgs? eventArgs = JsonSerializer.Deserialize<BaseNetworkEventArgs>(eventJson, this.options);
+        Assert.NotNull(eventArgs);
+        Assert.Equal(253402300799999UL, eventArgs.EpochTimestamp);
+        Assert.Equal(new DateTime(9999, 12, 31, 23, 59, 59, 999, DateTimeKind.Utc), eventArgs.Timestamp);
     }
 
     [Fact]
@@ -280,25 +320,6 @@ public class BaseNetworkEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidIsBlockedTypeThrows()
-    {
-        DateTime now = DateTime.UtcNow;
-        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
-        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
-        string eventJson = $$"""
-                           {
-                             "context": "myContextId",
-                             "navigation": "myNavigationId",
-                             "isBlocked": {},
-                             "redirectCount": 0,
-                             "timestamp": {{milliseconds}},
-                             "request": {{this.requestDataJson}}
-                           }
-                           """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<BaseNetworkEventArgs>(eventJson, this.options));
-    }
-
-    [Fact]
     public void TestDeserializingWithNullIsBlockedThrows()
     {
         DateTime now = DateTime.UtcNow;
@@ -309,6 +330,25 @@ public class BaseNetworkEventArgsTests
                              "context": "myContextId",
                              "navigation": "myNavigationId",
                              "isBlocked": null,
+                             "redirectCount": 0,
+                             "timestamp": {{milliseconds}},
+                             "request": {{this.requestDataJson}}
+                           }
+                           """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<BaseNetworkEventArgs>(eventJson, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidIsBlockedTypeThrows()
+    {
+        DateTime now = DateTime.UtcNow;
+        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
+        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
+        string eventJson = $$"""
+                           {
+                             "context": "myContextId",
+                             "navigation": "myNavigationId",
+                             "isBlocked": {},
                              "redirectCount": 0,
                              "timestamp": {{milliseconds}},
                              "request": {{this.requestDataJson}}
@@ -336,25 +376,6 @@ public class BaseNetworkEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidRedirectCountTypeThrows()
-    {
-        DateTime now = DateTime.UtcNow;
-        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
-        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
-        string eventJson = $$"""
-                           {
-                             "context": "myContextId",
-                             "navigation": "myNavigationId",
-                             "isBlocked": false,
-                             "redirectCount": {},
-                             "timestamp": {{milliseconds}},
-                             "request": {{this.requestDataJson}}
-                           }
-                           """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<BaseNetworkEventArgs>(eventJson, this.options));
-    }
-
-    [Fact]
     public void TestDeserializingWithNullRedirectCountThrows()
     {
         DateTime now = DateTime.UtcNow;
@@ -366,6 +387,25 @@ public class BaseNetworkEventArgsTests
                              "navigation": "myNavigationId",
                              "isBlocked": false,
                              "redirectCount": null,
+                             "timestamp": {{milliseconds}},
+                             "request": {{this.requestDataJson}}
+                           }
+                           """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<BaseNetworkEventArgs>(eventJson, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidRedirectCountTypeThrows()
+    {
+        DateTime now = DateTime.UtcNow;
+        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
+        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
+        string eventJson = $$"""
+                           {
+                             "context": "myContextId",
+                             "navigation": "myNavigationId",
+                             "isBlocked": false,
+                             "redirectCount": {},
                              "timestamp": {{milliseconds}},
                              "request": {{this.requestDataJson}}
                            }
@@ -392,25 +432,6 @@ public class BaseNetworkEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidTimestampTypeThrows()
-    {
-        DateTime now = DateTime.UtcNow;
-        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
-        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
-        string eventJson = $$"""
-                           {
-                             "context": "myContextId",
-                             "navigation": "myNavigationId",
-                             "isBlocked": false,
-                             "redirectCount": 0,
-                             "timestamp": {},
-                             "request": {{this.requestDataJson}}
-                           }
-                           """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<BaseNetworkEventArgs>(eventJson, this.options));
-    }
-
-    [Fact]
     public void TestDeserializingWithNullTimestampThrows()
     {
         DateTime now = DateTime.UtcNow;
@@ -423,6 +444,25 @@ public class BaseNetworkEventArgsTests
                              "isBlocked": false,
                              "redirectCount": 0,
                              "timestamp": null,
+                             "request": {{this.requestDataJson}}
+                           }
+                           """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<BaseNetworkEventArgs>(eventJson, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidTimestampTypeThrows()
+    {
+        DateTime now = DateTime.UtcNow;
+        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
+        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
+        string eventJson = $$"""
+                           {
+                             "context": "myContextId",
+                             "navigation": "myNavigationId",
+                             "isBlocked": false,
+                             "redirectCount": 0,
+                             "timestamp": {},
                              "request": {{this.requestDataJson}}
                            }
                            """;
@@ -448,25 +488,6 @@ public class BaseNetworkEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidRequestDataTypeThrows()
-    {
-        DateTime now = DateTime.UtcNow;
-        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
-        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
-        string eventJson = $$"""
-                           {
-                             "context": "myContextId",
-                             "navigation": "myNavigationId",
-                             "isBlocked": false,
-                             "redirectCount": 0,
-                             "timestamp": {{milliseconds}},
-                             "request": "requestData"
-                           }
-                           """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<BaseNetworkEventArgs>(eventJson, this.options));
-    }
-
-    [Fact]
     public void TestDeserializingWithNullRequestThrows()
     {
         DateTime now = DateTime.UtcNow;
@@ -486,64 +507,43 @@ public class BaseNetworkEventArgsTests
     }
 
     [Fact]
-    public void TestCanDeserializeWithUserContext()
+    public void TestDeserializingWithInvalidRequestDataTypeThrows()
     {
-        string eventJson = $$"""
-                           {
-                             "context": "myContextId",
-                             "userContext": "myUserContextId",
-                             "navigation": "myNavigationId",
-                             "isBlocked": false,
-                             "redirectCount": 0,
-                             "timestamp": 1,
-                             "request": {{this.requestDataJson}}
-                           }
-                           """;
-        BaseNetworkEventArgs? eventArgs = JsonSerializer.Deserialize<BaseNetworkEventArgs>(eventJson, this.options);
-        Assert.NotNull(eventArgs);
-        Assert.Equal("myUserContextId", eventArgs.UserContextId);
-    }
-
-    [Theory]
-    [InlineData(253402300800000UL)]
-    [InlineData(ulong.MaxValue)]
-    public void TestTimestampBeyondDateTimeRangeIsClampedToMaxValue(ulong timestamp)
-    {
-        // The protocol's js-uint permits values far beyond what DateTime can represent; a
-        // conforming remote end must not cause the event to fail to deserialize.
+        DateTime now = DateTime.UtcNow;
+        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
+        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
         string eventJson = $$"""
                            {
                              "context": "myContextId",
                              "navigation": "myNavigationId",
                              "isBlocked": false,
                              "redirectCount": 0,
-                             "timestamp": {{timestamp}},
-                             "request": {{this.requestDataJson}}
+                             "timestamp": {{milliseconds}},
+                             "request": "requestData"
                            }
                            """;
-        BaseNetworkEventArgs? eventArgs = JsonSerializer.Deserialize<BaseNetworkEventArgs>(eventJson, this.options);
-        Assert.NotNull(eventArgs);
-        Assert.Equal(timestamp, eventArgs.EpochTimestamp);
-        Assert.Equal(DateTime.MaxValue, eventArgs.Timestamp);
-        Assert.Equal(DateTimeKind.Utc, eventArgs.Timestamp.Kind);
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<BaseNetworkEventArgs>(eventJson, this.options));
     }
 
     [Fact]
-    public void TestTimestampAtLastRepresentableMillisecondIsConverted()
+    public void TestCopySemantics()
     {
+        DateTime now = DateTime.UtcNow;
+        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
+        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
         string eventJson = $$"""
                            {
                              "context": "myContextId",
                              "navigation": "myNavigationId",
                              "isBlocked": false,
                              "redirectCount": 0,
-                             "timestamp": 253402300799999,
+                             "timestamp": {{milliseconds}},
                              "request": {{this.requestDataJson}}
                            }
                            """;
         BaseNetworkEventArgs? eventArgs = JsonSerializer.Deserialize<BaseNetworkEventArgs>(eventJson, this.options);
         Assert.NotNull(eventArgs);
-        Assert.Equal(253402300799999UL, eventArgs.EpochTimestamp);
-        Assert.Equal(new DateTime(9999, 12, 31, 23, 59, 59, 999, DateTimeKind.Utc), eventArgs.Timestamp);
+        BaseNetworkEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

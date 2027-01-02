@@ -14,14 +14,6 @@ public class EventReceivedEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        EventReceivedEventArgs eventArgs = new(new EventMessage<TestEventArgs>());
-        EventReceivedEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
     public void TestPayloadAndEnvelopeExtensionDataAreExposedSeparately()
     {
         System.Text.Json.JsonSerializerOptions options = new() { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
@@ -38,5 +30,13 @@ public class EventReceivedEventArgsTests
         EventReceivedEventArgs withoutPayload = new(message);
         Assert.Empty(withoutPayload.AdditionalData);
         Assert.Equal("channel", withoutPayload.AdditionalEventProperties["goog:channel"]);
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        EventReceivedEventArgs eventArgs = new(new EventMessage<TestEventArgs>());
+        EventReceivedEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

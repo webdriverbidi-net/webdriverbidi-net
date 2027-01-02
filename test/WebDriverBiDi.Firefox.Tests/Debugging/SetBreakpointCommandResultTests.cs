@@ -25,23 +25,20 @@ public class SetBreakpointCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "breakpoint": "myBreakpoint"
-                      }
-                      """;
-        SetBreakpointCommandResult? result = JsonSerializer.Deserialize<SetBreakpointCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        SetBreakpointCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingBreakpointThrows()
     {
         string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SetBreakpointCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullBreakpointThrows()
+    {
+        string json = """
+                      {
+                        "breakpoint": null
+                      }
+                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SetBreakpointCommandResult>(json, this.options));
     }
 
@@ -57,13 +54,16 @@ public class SetBreakpointCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullBreakpointThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "breakpoint": null
+                        "breakpoint": "myBreakpoint"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SetBreakpointCommandResult>(json, this.options));
+        SetBreakpointCommandResult? result = JsonSerializer.Deserialize<SetBreakpointCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        SetBreakpointCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

@@ -25,34 +25,9 @@ public class ListExtensionsCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "extensions": [{ "id": "myId", "name": "My Extension", "version": "1.0", "manifestVersion": 3, "isActive": true, "isSystem": false, "hidden": true, "temporarilyInstalled": true }]
-                      }
-                      """;
-        ListExtensionsCommandResult? result = JsonSerializer.Deserialize<ListExtensionsCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        ListExtensionsCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingExtensionsThrows()
     {
         string json = "{}";
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ListExtensionsCommandResult>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidExtensionsTypeThrows()
-    {
-        string json = """
-                      {
-                        "extensions": "invalid"
-                      }
-                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ListExtensionsCommandResult>(json, this.options));
     }
 
@@ -76,5 +51,30 @@ public class ListExtensionsCommandResultTests
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ListExtensionsCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidExtensionsTypeThrows()
+    {
+        string json = """
+                      {
+                        "extensions": "invalid"
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ListExtensionsCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                      {
+                        "extensions": [{ "id": "myId", "name": "My Extension", "version": "1.0", "manifestVersion": 3, "isActive": true, "isSystem": false, "hidden": true, "temporarilyInstalled": true }]
+                      }
+                      """;
+        ListExtensionsCommandResult? result = JsonSerializer.Deserialize<ListExtensionsCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        ListExtensionsCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

@@ -42,26 +42,23 @@ public class NavigationResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "url": "http://example.com",
-                        "navigation": "myNavigationId"
-                      }
-                      """;
-        NavigateCommandResult? result = JsonSerializer.Deserialize<NavigateCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        NavigateCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingNavigationThrows()
     {
         string json = """
                       {
                         "url": "http://example.com"
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NavigateCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidNavigationIdTypeThrows()
+    {
+        string json = """
+                      {
+                        "url": "http://example.co",
+                        "navigation": {}
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NavigateCommandResult>(json, this.options));
@@ -79,18 +76,6 @@ public class NavigationResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidUrlTypeThrows()
-    {
-        string json = """
-                      {
-                        "url": {},
-                        "navigation": "myNavigationId"
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NavigateCommandResult>(json, this.options));
-    }
-
-    [Fact]
     public void TestDeserializingWithNullUrlThrows()
     {
         string json = """
@@ -103,14 +88,29 @@ public class NavigationResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidNavigationIdTypeThrows()
+    public void TestDeserializingWithInvalidUrlTypeThrows()
     {
         string json = """
                       {
-                        "url": "http://example.co",
-                        "navigation": {}
+                        "url": {},
+                        "navigation": "myNavigationId"
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NavigateCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                      {
+                        "url": "http://example.com",
+                        "navigation": "myNavigationId"
+                      }
+                      """;
+        NavigateCommandResult? result = JsonSerializer.Deserialize<NavigateCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        NavigateCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

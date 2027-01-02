@@ -18,20 +18,6 @@ public class GetRealmsCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "realms": []
-                      }
-                      """;
-        GetRealmsCommandResult? result = JsonSerializer.Deserialize<GetRealmsCommandResult>(json);
-        Assert.NotNull(result);
-        GetRealmsCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestCanDeserializeGetRealmsCommandResultWithWindowRealmInfo()
     {
         string json = """
@@ -86,5 +72,19 @@ public class GetRealmsCommandResultTests
     {
         string json = "{}";
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetRealmsCommandResult>(json));
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                      {
+                        "realms": []
+                      }
+                      """;
+        GetRealmsCommandResult? result = JsonSerializer.Deserialize<GetRealmsCommandResult>(json);
+        Assert.NotNull(result);
+        GetRealmsCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

@@ -27,26 +27,20 @@ public class GetDataCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "bytes": {
-                          "type": "string",
-                          "value": "myNetworkData"
-                        }
-                      }
-                      """;
-        GetDataCommandResult? result = JsonSerializer.Deserialize<GetDataCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        GetDataCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingDataThrows()
     {
         string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetDataCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullDataThrows()
+    {
+        string json = """
+                      {
+                        "bytes": null
+                      }
+                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetDataCommandResult>(json, this.options));
     }
 
@@ -62,13 +56,19 @@ public class GetDataCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullDataThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "bytes": null
+                        "bytes": {
+                          "type": "string",
+                          "value": "myNetworkData"
+                        }
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetDataCommandResult>(json, this.options));
+        GetDataCommandResult? result = JsonSerializer.Deserialize<GetDataCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        GetDataCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

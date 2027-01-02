@@ -202,6 +202,27 @@ public class ContextCreatedEventArgsTests
     }
 
     [Fact]
+    public async Task TestDeserializingWithInvalidHasPlannedNavigationTypeFails()
+    {
+        string json = """
+                      {
+                        "type": "event",
+                        "method": "browsingContext.contextCreated",
+                        "params": {
+                          "context": "myContextId",
+                          "clientWindow": "myClientWindowId",
+                          "url": "http://example.com",
+                          "originalOpener": "openerContext",
+                          "userContext": "myUserContextId",
+                          "hasPlannedNavigation": "false",
+                          "children": []
+                        }
+                      }
+                      """;
+        await this.AssertEventParsingFails(json);
+    }
+
+    [Fact]
     public async Task TestCopySemantics()
     {
         string json = """
@@ -239,27 +260,6 @@ public class ContextCreatedEventArgsTests
                           "url": "http://example.com",
                           "originalOpener": "openerContext",
                           "userContext": "myUserContextId",
-                          "children": []
-                        }
-                      }
-                      """;
-        await this.AssertEventParsingFails(json);
-    }
-
-    [Fact]
-    public async Task TestDeserializingWithInvalidHasPlannedNavigationTypeFails()
-    {
-        string json = """
-                      {
-                        "type": "event",
-                        "method": "browsingContext.contextCreated",
-                        "params": {
-                          "context": "myContextId",
-                          "clientWindow": "myClientWindowId",
-                          "url": "http://example.com",
-                          "originalOpener": "openerContext",
-                          "userContext": "myUserContextId",
-                          "hasPlannedNavigation": "false",
                           "children": []
                         }
                       }

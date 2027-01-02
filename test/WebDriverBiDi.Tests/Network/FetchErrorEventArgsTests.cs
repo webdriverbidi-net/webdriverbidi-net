@@ -141,29 +141,6 @@ public class FetchErrorEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        DateTime now = DateTime.UtcNow;
-        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
-        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
-        string eventJson = $$"""
-                           {
-                             "context": "myContextId",
-                             "navigation": "myNavigationId",
-                             "isBlocked": false,
-                             "redirectCount": 0,
-                             "timestamp": {{milliseconds}},
-                             "request": {{this.requestDataJson}},
-                             "errorText": "My error"
-                           }
-                           """;
-        FetchErrorEventArgs? eventArgs = JsonSerializer.Deserialize<FetchErrorEventArgs>(eventJson, this.options);
-        Assert.NotNull(eventArgs);
-        FetchErrorEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingErrorTextThrows()
     {
         DateTime now = DateTime.UtcNow;
@@ -180,6 +157,26 @@ public class FetchErrorEventArgsTests
                            }
                            """;
         Assert.Contains("missing required properties including: 'errorText'.", Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<FetchErrorEventArgs>(eventJson, this.options)).Message);
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullErrorTextThrows()
+    {
+        DateTime now = DateTime.UtcNow;
+        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
+        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
+        string eventJson = $$"""
+                           {
+                             "context": "myContextId",
+                             "navigation": "myNavigationId",
+                             "isBlocked": false,
+                             "redirectCount": 0,
+                             "timestamp": {{milliseconds}},
+                             "request": {{this.requestDataJson}},
+                             "errorText": null
+                           }
+                           """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<FetchErrorEventArgs>(eventJson, this.options));
     }
 
     [Fact]
@@ -203,7 +200,7 @@ public class FetchErrorEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullErrorTextThrows()
+    public void TestCopySemantics()
     {
         DateTime now = DateTime.UtcNow;
         DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
@@ -216,9 +213,12 @@ public class FetchErrorEventArgsTests
                              "redirectCount": 0,
                              "timestamp": {{milliseconds}},
                              "request": {{this.requestDataJson}},
-                             "errorText": null
+                             "errorText": "My error"
                            }
                            """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<FetchErrorEventArgs>(eventJson, this.options));
+        FetchErrorEventArgs? eventArgs = JsonSerializer.Deserialize<FetchErrorEventArgs>(eventJson, this.options);
+        Assert.NotNull(eventArgs);
+        FetchErrorEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

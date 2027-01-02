@@ -90,6 +90,25 @@ public class ResponseStartedEventArgsTests
     }
 
     [Fact]
+    public void TestDeserializeWithMissingResponseThrows()
+    {
+        DateTime now = DateTime.UtcNow;
+        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
+        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
+        string eventJson = $$"""
+                           {
+                             "context": "myContextId",
+                             "navigation": "myNavigationId",
+                             "isBlocked": false,
+                             "redirectCount": 0,
+                             "timestamp": {{milliseconds}},
+                             "request": {{this.requestDataJson}}
+                           }
+                           """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ResponseStartedEventArgs>(eventJson));
+    }
+
+    [Fact]
     public void TestCopySemantics()
     {
         DateTime now = DateTime.UtcNow;
@@ -132,24 +151,5 @@ public class ResponseStartedEventArgsTests
         Assert.NotNull(eventArgs);
         ResponseStartedEventArgs copy = eventArgs with { };
         Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
-    public void TestDeserializeWithMissingResponseThrows()
-    {
-        DateTime now = DateTime.UtcNow;
-        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
-        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
-        string eventJson = $$"""
-                           {
-                             "context": "myContextId",
-                             "navigation": "myNavigationId",
-                             "isBlocked": false,
-                             "redirectCount": 0,
-                             "timestamp": {{milliseconds}},
-                             "request": {{this.requestDataJson}}
-                           }
-                           """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ResponseStartedEventArgs>(eventJson));
     }
 }

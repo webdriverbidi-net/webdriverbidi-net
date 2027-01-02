@@ -23,24 +23,21 @@ public class SubscribeCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "subscription": "mySubscription"
-                      }
-                      """;
-        SubscribeCommandResult? result = JsonSerializer.Deserialize<SubscribeCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        SubscribeCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializationWithMissingSubscriptionThrows()
     {
         string json = """
                       {
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SubscribeCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializationWithNullSubscriptionThrows()
+    {
+        string json = """
+                      {
+                        "subscription": null
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SubscribeCommandResult>(json, this.options));
@@ -58,13 +55,16 @@ public class SubscribeCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializationWithNullSubscriptionThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "subscription": null
+                        "subscription": "mySubscription"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SubscribeCommandResult>(json, this.options));
+        SubscribeCommandResult? result = JsonSerializer.Deserialize<SubscribeCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        SubscribeCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

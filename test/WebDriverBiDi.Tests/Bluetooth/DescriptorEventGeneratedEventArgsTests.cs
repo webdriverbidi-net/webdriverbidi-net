@@ -116,45 +116,10 @@ public class DescriptorEventGeneratedEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "context": "myContextId",
-                        "address": "myAddress",
-                        "serviceUuid": "myServiceUuid",
-                        "characteristicUuid": "myCharacteristicUuid",
-                        "descriptorUuid": "myDescriptorUuid",
-                        "type": "read"
-                      }
-                      """;
-        DescriptorEventGeneratedEventArgs? eventArgs = JsonSerializer.Deserialize<DescriptorEventGeneratedEventArgs>(json, this.options);
-        Assert.NotNull(eventArgs);
-        DescriptorEventGeneratedEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingContextThrows()
     {
         string json = """
                       {
-                        "address": "myAddress",
-                        "serviceUuid": "myServiceUuid",
-                        "characteristicUuid": "myCharacteristicUuid",
-                        "descriptorUuid": "myDescriptorUuid",
-                        "type": "read"
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DescriptorEventGeneratedEventArgs>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidContextTypeThrows()
-    {
-        string json = """
-                      {
-                        "context": {},
                         "address": "myAddress",
                         "serviceUuid": "myServiceUuid",
                         "characteristicUuid": "myCharacteristicUuid",
@@ -182,11 +147,12 @@ public class DescriptorEventGeneratedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithMissingAddressThrows()
+    public void TestDeserializingWithInvalidContextTypeThrows()
     {
         string json = """
                       {
-                        "context": "myContextId",
+                        "context": {},
+                        "address": "myAddress",
                         "serviceUuid": "myServiceUuid",
                         "characteristicUuid": "myCharacteristicUuid",
                         "descriptorUuid": "myDescriptorUuid",
@@ -197,12 +163,11 @@ public class DescriptorEventGeneratedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidAddressTypeThrows()
+    public void TestDeserializingWithMissingAddressThrows()
     {
         string json = """
                       {
                         "context": "myContextId",
-                        "address": {},
                         "serviceUuid": "myServiceUuid",
                         "characteristicUuid": "myCharacteristicUuid",
                         "descriptorUuid": "myDescriptorUuid",
@@ -229,12 +194,13 @@ public class DescriptorEventGeneratedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithMissingServiceUuidThrows()
+    public void TestDeserializingWithInvalidAddressTypeThrows()
     {
         string json = """
                       {
                         "context": "myContextId",
-                        "address": "myAddress",
+                        "address": {},
+                        "serviceUuid": "myServiceUuid",
                         "characteristicUuid": "myCharacteristicUuid",
                         "descriptorUuid": "myDescriptorUuid",
                         "type": "read"
@@ -244,13 +210,12 @@ public class DescriptorEventGeneratedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidServiceUuidTypeThrows()
+    public void TestDeserializingWithMissingServiceUuidThrows()
     {
         string json = """
                       {
                         "context": "myContextId",
                         "address": "myAddress",
-                        "serviceUuid": {},
                         "characteristicUuid": "myCharacteristicUuid",
                         "descriptorUuid": "myDescriptorUuid",
                         "type": "read"
@@ -276,6 +241,22 @@ public class DescriptorEventGeneratedEventArgsTests
     }
 
     [Fact]
+    public void TestDeserializingWithInvalidServiceUuidTypeThrows()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "address": "myAddress",
+                        "serviceUuid": {},
+                        "characteristicUuid": "myCharacteristicUuid",
+                        "descriptorUuid": "myDescriptorUuid",
+                        "type": "read"
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DescriptorEventGeneratedEventArgs>(json, this.options));
+    }
+
+    [Fact]
     public void TestDeserializingWithMissingCharacteristicUuidThrows()
     {
         string json = """
@@ -291,22 +272,6 @@ public class DescriptorEventGeneratedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidCharacteristicUuidTypeThrows()
-    {
-        string json = """
-                      {
-                        "context": "myContextId",
-                        "address": "myAddress",
-                        "serviceUuid": "myServiceUuid",
-                        "characteristicUuid": {},
-                        "descriptorUuid": "myDescriptorUuid",
-                        "type": "read"
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DescriptorEventGeneratedEventArgs>(json, this.options));
-    }
-
-    [Fact]
     public void TestDeserializingWithNullCharacteristicUuidThrows()
     {
         string json = """
@@ -315,6 +280,22 @@ public class DescriptorEventGeneratedEventArgsTests
                         "address": "myAddress",
                         "serviceUuid": "myServiceUuid",
                         "characteristicUuid": null,
+                        "descriptorUuid": "myDescriptorUuid",
+                        "type": "read"
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DescriptorEventGeneratedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidCharacteristicUuidTypeThrows()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "address": "myAddress",
+                        "serviceUuid": "myServiceUuid",
+                        "characteristicUuid": {},
                         "descriptorUuid": "myDescriptorUuid",
                         "type": "read"
                       }
@@ -338,22 +319,6 @@ public class DescriptorEventGeneratedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidDescriptorUuidTypeThrows()
-    {
-        string json = """
-                      {
-                        "context": "myContextId",
-                        "address": "myAddress",
-                        "serviceUuid": "myServiceUuid",
-                        "characteristicUuid": "myCharacteristicUuid",
-                        "descriptorUuid": {},
-                        "type": "read"
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DescriptorEventGeneratedEventArgs>(json, this.options));
-    }
-
-    [Fact]
     public void TestDeserializingWithNullDescriptorUuidThrows()
     {
         string json = """
@@ -370,6 +335,22 @@ public class DescriptorEventGeneratedEventArgsTests
     }
 
     [Fact]
+    public void TestDeserializingWithInvalidDescriptorUuidTypeThrows()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "address": "myAddress",
+                        "serviceUuid": "myServiceUuid",
+                        "characteristicUuid": "myCharacteristicUuid",
+                        "descriptorUuid": {},
+                        "type": "read"
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DescriptorEventGeneratedEventArgs>(json, this.options));
+    }
+
+    [Fact]
     public void TestDeserializingWithMissingTypeThrows()
     {
         string json = """
@@ -379,22 +360,6 @@ public class DescriptorEventGeneratedEventArgsTests
                         "serviceUuid": "myServiceUuid",
                         "characteristicUuid": "myCharacteristicUuid",
                         "descriptorUuid": "myDescriptorUuid"
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DescriptorEventGeneratedEventArgs>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidTypeDataTypeThrows()
-    {
-        string json = """
-                      {
-                        "context": "myContextId",
-                        "address": "myAddress",
-                        "serviceUuid": "myServiceUuid",
-                        "characteristicUuid": "myCharacteristicUuid",
-                        "descriptorUuid": "myDescriptorUuid",
-                        "type": {}
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DescriptorEventGeneratedEventArgs>(json, this.options));
@@ -433,7 +398,23 @@ public class DescriptorEventGeneratedEventArgsTests
     }
 
     [Fact]
-    public void TestCanDeserializeWithInvalidDataType()
+    public void TestDeserializingWithInvalidTypeDataTypeThrows()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "address": "myAddress",
+                        "serviceUuid": "myServiceUuid",
+                        "characteristicUuid": "myCharacteristicUuid",
+                        "descriptorUuid": "myDescriptorUuid",
+                        "type": {}
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DescriptorEventGeneratedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidDataTypeThrows()
     {
         string json = """
                       {
@@ -450,7 +431,7 @@ public class DescriptorEventGeneratedEventArgsTests
     }
 
     [Fact]
-    public void TestCanDeserializeWithInvalidDataElementsType()
+    public void TestDeserializingWithInvalidDataElementsTypeThrows()
     {
         string json = """
                       {
@@ -464,5 +445,24 @@ public class DescriptorEventGeneratedEventArgsTests
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DescriptorEventGeneratedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "address": "myAddress",
+                        "serviceUuid": "myServiceUuid",
+                        "characteristicUuid": "myCharacteristicUuid",
+                        "descriptorUuid": "myDescriptorUuid",
+                        "type": "read"
+                      }
+                      """;
+        DescriptorEventGeneratedEventArgs? eventArgs = JsonSerializer.Deserialize<DescriptorEventGeneratedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        DescriptorEventGeneratedEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

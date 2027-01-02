@@ -77,22 +77,6 @@ public class PrefetchStatusUpdatedEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "context": "myContextId",
-                        "url": "https://example.com/index.html",
-                        "status": "pending"
-                      }
-                      """;
-        PrefetchStatusUpdatedEventArgs? eventArgs = JsonSerializer.Deserialize<PrefetchStatusUpdatedEventArgs>(json);
-        Assert.NotNull(eventArgs);
-        PrefetchStatusUpdatedEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingContextThrows()
     {
         string json = """
@@ -155,6 +139,19 @@ public class PrefetchStatusUpdatedEventArgsTests
     }
 
     [Fact]
+    public void TestDeserializingWithInvalidStatusValueThrows()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "url": "https://example.com/index.html",
+                        "status": "invalid"
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<PrefetchStatusUpdatedEventArgs>(json));
+    }
+
+    [Fact]
     public void TestDeserializingWithInvalidStatusTypeThrows()
     {
         string json = """
@@ -168,15 +165,18 @@ public class PrefetchStatusUpdatedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidStatusValueThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
                         "context": "myContextId",
                         "url": "https://example.com/index.html",
-                        "status": "invalid"
+                        "status": "pending"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<PrefetchStatusUpdatedEventArgs>(json));
+        PrefetchStatusUpdatedEventArgs? eventArgs = JsonSerializer.Deserialize<PrefetchStatusUpdatedEventArgs>(json);
+        Assert.NotNull(eventArgs);
+        PrefetchStatusUpdatedEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

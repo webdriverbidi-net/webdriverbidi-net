@@ -70,6 +70,46 @@ public class GetTreeCommandResultTests
     }
 
     [Fact]
+    public void TestDeserializingWithMissingContextsThrows()
+    {
+        string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetTreeCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullContextsThrows()
+    {
+        string json = """
+                      {
+                        "contexts": null
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetTreeCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidContextsTypeThrows()
+    {
+        string json = """
+                      {
+                        "contexts": "invalid"
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetTreeCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidContextValueTypeThrows()
+    {
+        string json = """
+                      {
+                        "contexts": [ "invalid" ]
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetTreeCommandResult>(json, this.options));
+    }
+
+    [Fact]
     public void TestCopySemantics()
     {
         string json = """
@@ -90,45 +130,5 @@ public class GetTreeCommandResultTests
         Assert.NotNull(result);
         GetTreeCommandResult copy = result with { };
         Assert.Equal(result, copy);
-    }
-
-    [Fact]
-    public void TestDeserializingWithMissingContextsThrows()
-    {
-        string json = "{}";
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetTreeCommandResult>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidContextsTypeThrows()
-    {
-        string json = """
-                      {
-                        "contexts": "invalid"
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetTreeCommandResult>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithNullContextsThrows()
-    {
-        string json = """
-                      {
-                        "contexts": null
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetTreeCommandResult>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidContextValueTypeThrows()
-    {
-        string json = """
-                      {
-                        "contexts": [ "invalid" ]
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetTreeCommandResult>(json, this.options));
     }
 }

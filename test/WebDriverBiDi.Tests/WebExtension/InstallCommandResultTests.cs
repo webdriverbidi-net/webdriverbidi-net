@@ -23,23 +23,20 @@ public class InstallCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "extension": "myExtensionId"
-                      }
-                      """;
-        InstallCommandResult? result = JsonSerializer.Deserialize<InstallCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        InstallCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingExtensionThrows()
     {
         string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<InstallCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullExtensionThrows()
+    {
+        string json = """
+                      {
+                        "extension": null
+                      }
+                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<InstallCommandResult>(json, this.options));
     }
 
@@ -55,13 +52,16 @@ public class InstallCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullExtensionThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "extension": null
+                        "extension": "myExtensionId"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<InstallCommandResult>(json, this.options));
+        InstallCommandResult? result = JsonSerializer.Deserialize<InstallCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        InstallCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

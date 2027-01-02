@@ -48,13 +48,6 @@ public class UnsubscribeCommandParametersTests
     }
 
     [Fact]
-    public void TestSendsEmptyEventListForRemoteEndToReject()
-    {
-        UnsubscribeByAttributesCommandParameters properties = new([]);
-        Assert.Equal("""{"events":[]}""", JsonSerializer.Serialize(properties));
-    }
-
-    [Fact]
     public void TestCanSerializeByIdsParameters()
     {
         UnsubscribeByIdsCommandParameters properties = new("mySubscriptionId");
@@ -85,6 +78,13 @@ public class UnsubscribeCommandParametersTests
         Assert.Equal(2, subscriptionsToken.Count());
         Assert.Equal("mySubscriptionId", subscriptionsToken[0]!.Value<string>());
         Assert.Equal("myOtherSubscriptionId", subscriptionsToken[1]!.Value<string>());
+    }
+
+    [Fact]
+    public void TestSendsEmptyEventListForRemoteEndToReject()
+    {
+        UnsubscribeByAttributesCommandParameters properties = new([]);
+        Assert.Equal("""{"events":[]}""", JsonSerializer.Serialize(properties));
     }
 
     [Fact]

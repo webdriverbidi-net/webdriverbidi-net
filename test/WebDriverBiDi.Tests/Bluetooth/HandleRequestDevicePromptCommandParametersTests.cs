@@ -48,6 +48,33 @@ public class HandleRequestDevicePromptCommandParametersTests
     }
 
     [Fact]
+    public void TestCanSerializeCancelParameters()
+    {
+        HandleRequestDevicePromptCancelCommandParameters properties = new("myContext", "myPrompt");
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+        Assert.Equal(3, serialized.Count);
+
+        Assert.True(serialized.ContainsKey("context"));
+        JToken? context = serialized["context"];
+        Assert.NotNull(context);
+        Assert.Equal(JTokenType.String, context.Type);
+        Assert.Equal("myContext", context.Value<string>());
+
+        Assert.True(serialized.ContainsKey("prompt"));
+        JToken? prompt = serialized["prompt"];
+        Assert.NotNull(prompt);
+        Assert.Equal(JTokenType.String, prompt.Type);
+        Assert.Equal("myPrompt", prompt.Value<string>());
+
+        Assert.True(serialized.ContainsKey("accept"));
+        JToken? accept = serialized["accept"];
+        Assert.NotNull(accept);
+        Assert.Equal(JTokenType.Boolean, accept.Type);
+        Assert.False(accept.Value<bool>());
+    }
+
+    [Fact]
     public void TestCanModifyPropertiesInAcceptParameters()
     {
         HandleRequestDevicePromptAcceptCommandParameters properties = new("myContext", "myPrompt", "myDevice")
@@ -83,33 +110,6 @@ public class HandleRequestDevicePromptCommandParametersTests
         Assert.NotNull(device);
         Assert.Equal(JTokenType.String, device.Type);
         Assert.Equal("myOtherDevice", device.Value<string>());
-    }
-
-    [Fact]
-    public void TestCanSerializeCancelParameters()
-    {
-        HandleRequestDevicePromptCancelCommandParameters properties = new("myContext", "myPrompt");
-        string json = JsonSerializer.Serialize(properties);
-        JObject serialized = JObject.Parse(json);
-        Assert.Equal(3, serialized.Count);
-
-        Assert.True(serialized.ContainsKey("context"));
-        JToken? context = serialized["context"];
-        Assert.NotNull(context);
-        Assert.Equal(JTokenType.String, context.Type);
-        Assert.Equal("myContext", context.Value<string>());
-
-        Assert.True(serialized.ContainsKey("prompt"));
-        JToken? prompt = serialized["prompt"];
-        Assert.NotNull(prompt);
-        Assert.Equal(JTokenType.String, prompt.Type);
-        Assert.Equal("myPrompt", prompt.Value<string>());
-
-        Assert.True(serialized.ContainsKey("accept"));
-        JToken? accept = serialized["accept"];
-        Assert.NotNull(accept);
-        Assert.Equal(JTokenType.Boolean, accept.Type);
-        Assert.False(accept.Value<bool>());
     }
 
     [Fact]

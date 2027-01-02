@@ -37,11 +37,11 @@ public class SrartScrenncastCommandResultTests
     }
 
     [Fact]
-    public async Task TestDeserializingWithInvalidScreencastIdTypeThrows()
+    public async Task TestDeserializingWithNullScreencastIdThrows()
     {
         string json = """
                       {
-                        "screencast": {},
+                        "screencast": null,
                         "path": "path/to/screencast/file"
                       }
                       """;
@@ -49,11 +49,11 @@ public class SrartScrenncastCommandResultTests
     }
 
     [Fact]
-    public async Task TestDeserializingWithNullScreencastIdThrows()
+    public async Task TestDeserializingWithInvalidScreencastIdTypeThrows()
     {
         string json = """
                       {
-                        "screencast": null,
+                        "screencast": {},
                         "path": "path/to/screencast/file"
                       }
                       """;
@@ -72,24 +72,24 @@ public class SrartScrenncastCommandResultTests
     }
 
     [Fact]
-    public async Task TestDeserializingWithInvalidPathTypeThrows()
-    {
-        string json = """
-                      {
-                        "screencast": "myScreencastId",
-                        "path": {}
-                      }
-                      """;
-        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<StartScreencastCommandResult>(json, this.options));
-    }
-
-    [Fact]
     public async Task TestDeserializingWithNullPathThrows()
     {
         string json = """
                       {
                         "screencast": "myScreencastId",
                         "path": null
+                      }
+                      """;
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<StartScreencastCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public async Task TestDeserializingWithInvalidPathTypeThrows()
+    {
+        string json = """
+                      {
+                        "screencast": "myScreencastId",
+                        "path": {}
                       }
                       """;
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<StartScreencastCommandResult>(json, this.options));

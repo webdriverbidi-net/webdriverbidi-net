@@ -41,30 +41,6 @@ public class GetClientWindowsCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "clientWindows": [
-                          {
-                            "clientWindow": "myClientWindow",
-                            "active": true,
-                            "state": "normal",
-                            "x": 100,
-                            "y": 200,
-                            "width": 300,
-                            "height": 400
-                          }
-                        ]
-                      }
-                      """;
-        GetClientWindowsCommandResult? result = JsonSerializer.Deserialize<GetClientWindowsCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        GetClientWindowsCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestCanDeserializeWithEmptyList()
     {
         string json = """
@@ -88,6 +64,17 @@ public class GetClientWindowsCommandResultTests
     }
 
     [Fact]
+    public void TestDeserializingWithNullClientWindowsThrows()
+    {
+        string json = """
+                      {
+                        "clientWindows": null
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetClientWindowsCommandResult>(json, this.options));
+    }
+
+    [Fact]
     public void TestDeserializingWithInvalidClientWindowsTypeThrows()
     {
         string json = """
@@ -99,13 +86,26 @@ public class GetClientWindowsCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullClientWindowsThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "clientWindows": null
+                        "clientWindows": [
+                          {
+                            "clientWindow": "myClientWindow",
+                            "active": true,
+                            "state": "normal",
+                            "x": 100,
+                            "y": 200,
+                            "width": 300,
+                            "height": 400
+                          }
+                        ]
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetClientWindowsCommandResult>(json, this.options));
+        GetClientWindowsCommandResult? result = JsonSerializer.Deserialize<GetClientWindowsCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        GetClientWindowsCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

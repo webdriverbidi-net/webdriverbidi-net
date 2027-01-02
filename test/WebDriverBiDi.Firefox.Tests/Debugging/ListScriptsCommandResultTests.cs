@@ -25,34 +25,9 @@ public class ListScriptsCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "scripts": ["https://example.com/script.js"]
-                      }
-                      """;
-        ListScriptsCommandResult? result = JsonSerializer.Deserialize<ListScriptsCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        ListScriptsCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingScriptsThrows()
     {
         string json = "{}";
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ListScriptsCommandResult>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidScriptsTypeThrows()
-    {
-        string json = """
-                      {
-                        "scripts": "invalid"
-                      }
-                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ListScriptsCommandResult>(json, this.options));
     }
 
@@ -76,5 +51,30 @@ public class ListScriptsCommandResultTests
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ListScriptsCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidScriptsTypeThrows()
+    {
+        string json = """
+                      {
+                        "scripts": "invalid"
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<ListScriptsCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                      {
+                        "scripts": ["https://example.com/script.js"]
+                      }
+                      """;
+        ListScriptsCommandResult? result = JsonSerializer.Deserialize<ListScriptsCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        ListScriptsCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

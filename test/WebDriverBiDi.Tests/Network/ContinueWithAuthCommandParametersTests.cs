@@ -38,31 +38,6 @@ public class ContinueWithAuthCommandParametersTests
     }
 
     [Fact]
-    public void TestCanModifyPropertiesInNoCredentialsParameters()
-    {
-        ContinueWithAuthNoCredentialsCommandParameters properties = new("requestId", ContinueWithAuthNoCredentialsAction.Default)
-        {
-            RequestId = "otherRequestId",
-            Action = ContinueWithAuthNoCredentialsAction.Cancel,
-        };
-        string json = JsonSerializer.Serialize(properties);
-        JObject serialized = JObject.Parse(json);
-
-        Assert.Equal(2, serialized.Count);
-        Assert.True(serialized.ContainsKey("request"));
-        JToken? request = serialized["request"];
-        Assert.NotNull(request);
-        Assert.Equal(JTokenType.String, request.Type);
-        Assert.Equal("otherRequestId", request.Value<string>());
-
-        Assert.True(serialized.ContainsKey("action"));
-        JToken? action = serialized["action"];
-        Assert.NotNull(action);
-        Assert.Equal(JTokenType.String, action.Type);
-        Assert.Equal("cancel", action.Value<string>());
-    }
-
-    [Fact]
     public void TestCanSerializeCredentialsParameters()
     {
         ContinueWithAuthCredentialsCommandParameters properties = new("requestId", new AuthCredentials("myUserName", "myPassword"));
@@ -104,6 +79,31 @@ public class ContinueWithAuthCommandParametersTests
         Assert.NotNull(password);
         Assert.Equal(JTokenType.String, password.Type);
         Assert.Equal("myPassword", password.Value<string>());
+    }
+
+    [Fact]
+    public void TestCanModifyPropertiesInNoCredentialsParameters()
+    {
+        ContinueWithAuthNoCredentialsCommandParameters properties = new("requestId", ContinueWithAuthNoCredentialsAction.Default)
+        {
+            RequestId = "otherRequestId",
+            Action = ContinueWithAuthNoCredentialsAction.Cancel,
+        };
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+
+        Assert.Equal(2, serialized.Count);
+        Assert.True(serialized.ContainsKey("request"));
+        JToken? request = serialized["request"];
+        Assert.NotNull(request);
+        Assert.Equal(JTokenType.String, request.Type);
+        Assert.Equal("otherRequestId", request.Value<string>());
+
+        Assert.True(serialized.ContainsKey("action"));
+        JToken? action = serialized["action"];
+        Assert.NotNull(action);
+        Assert.Equal(JTokenType.String, action.Type);
+        Assert.Equal("cancel", action.Value<string>());
     }
 
     [Fact]
