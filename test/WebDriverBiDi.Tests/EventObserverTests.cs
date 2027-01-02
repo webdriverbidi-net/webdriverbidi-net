@@ -37,6 +37,33 @@ public class EventObserverTests
     }
 
     [Fact]
+    public async Task TestAsynchronousHandlerCountIncludesHandlersStartedWhileNothingListened()
+    {
+        TaskCompletionSource releaseHandlers = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ObservableEventSource<TestEventArgs> eventSource = new("test.event");
+        eventSource.Event.AddObserver(_ => releaseHandlers.Task, ObservableEventHandlerOptions.RunHandlerAsynchronously);
+
+        int countBefore;
+        using (InterruptingCountListener earlierListener = new(() => { }))
+        {
+            await eventSource.NotifyObserversAsync(new TestEventArgs());
+            countBefore = Assert.Single(earlierListener.Counts);
+        }
+
+        await eventSource.NotifyObserversAsync(new TestEventArgs());
+
+        using InterruptingCountListener listener = new(() => { });
+        await eventSource.NotifyObserversAsync(new TestEventArgs());
+        int countAfter = Assert.Single(listener.Counts);
+        releaseHandlers.TrySetResult();
+
+        // The counter is shared, so settle it before another test reads it.
+        Assert.True(SpinWait.SpinUntil(() => listener.Counts.Count == 4, TestTimeouts.SafetyBound));
+        Assert.Equal(countBefore + 2, countAfter);
+        Assert.Equal([countAfter, countAfter - 1, countAfter - 2, countAfter - 3], listener.Counts);
+    }
+
+    [Fact]
     public async Task TestStopCapturingTasksLeavesAWaitTheTasksThatSatisfyIt()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
