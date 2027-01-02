@@ -235,4 +235,64 @@ public partial class ConnectionTests
         Assert.True(connection.IsActive);
         await connection.DisposeAsync();
     }
+
+    [Fact]
+    [Trait("Rule", "C-13")]
+    public async Task TestASendWithoutDataTimeoutDoesNotWaitForTheOneAheadOfIt()
+    {
+        Gate send = new();
+        await using ScriptedConnection connection = new() { OnSend = (_, token) => send.PassAsync(token), DataTimeout = TimeSpan.Zero };
+        await connection.StartAsync(Url, TestToken);
+        Task firstSend = connection.SendDataAsync(Message, TestToken);
+        await send.Reached;
+
+        await Assert.ThrowsAsync<WebDriverBiDiTimeoutException>(() => WithinBoundAsync(connection.SendDataAsync(Message, TestToken)));
+
+        send.Open();
+        await WithinBoundAsync(firstSend);
+        Assert.Equal(["StartConnectionAsync", "SendConnectionDataAsync"], connection.Calls);
+        await connection.SendDataAsync(Message, TestToken);
+    }
+
+    [Fact]
+    [Trait("Rule", "C-14")]
+    public async Task TestACallerCanCancelASendThatWaitsItsTurn()
+    {
+        Gate send = new();
+        using CancellationTokenSource callerTokenSource = new();
+        await using ScriptedConnection connection = new() { OnSend = (_, token) => send.PassAsync(token) };
+        await connection.StartAsync(Url, TestToken);
+        Task sendInProgress = connection.SendDataAsync(Message, TestToken);
+        await send.Reached;
+        Task waitingSend = connection.SendDataAsync(Message, callerTokenSource.Token);
+
+        callerTokenSource.Cancel();
+
+        OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => WithinBoundAsync(waitingSend));
+        Assert.Equal(callerTokenSource.Token, exception.CancellationToken);
+        send.Open();
+        await WithinBoundAsync(sendInProgress);
+        Assert.Equal(["StartConnectionAsync", "SendConnectionDataAsync"], connection.Calls);
+    }
+
+    [Fact]
+    [Trait("Rule", "C-15")]
+    [Trait("Rule", "C-54")]
+    public async Task TestASendThatIgnoresItsTokenIsGivenUpWhenTheConnectionIsLost()
+    {
+        TestTimeProvider timeProvider = new();
+        Gate send = new();
+        ScriptedConnection connection = new(timeProvider) { OnSend = (_, _) => send.PassAsync() };
+        await connection.StartAsync(Url, TestToken);
+        Task sendTask = connection.SendDataAsync(Message, TestToken);
+        await send.Reached;
+
+        await EndSessionAsync(connection, SessionEnd.RemoteDisconnect);
+        await timeProvider.AdvanceUntilCompletedAsync(sendTask, connection.ShutdownTimeout, TestToken);
+
+        // The call itself has not returned.
+        await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(() => sendTask);
+        send.Open();
+        await WithinBoundAsync(connection.DisposeAsync().AsTask());
+    }
 }

@@ -73,4 +73,19 @@ public class ObservableEventSourceTests
         Assert.Equal(observer.Id, report.ObserverId);
         Assert.Equal("handler failure", Assert.IsType<InvalidOperationException>(report.Exception).Message);
     }
+
+    [Fact]
+    public async Task TestObserversMeasureTimeWithTheGivenProvider()
+    {
+        TestTimeProvider timeProvider = new();
+        ObservableEventSource<TestObservableEventArgs> eventSource = new("testModule.testEvent", timeProvider: timeProvider);
+        EventObserver<TestObservableEventArgs> observer = eventSource.Event.AddObserver(_ => { });
+        observer.StartCapturingTasks();
+        TimeSpan timeout = TimeSpan.FromHours(1);
+
+        Task<Task[]> waitTask = observer.WaitForCapturedTasksAsync(1, timeout, TestContext.Current.CancellationToken);
+        await timeProvider.AdvanceUntilCompletedAsync(waitTask, timeout, TestContext.Current.CancellationToken);
+
+        Assert.Empty(await waitTask);
+    }
 }

@@ -340,4 +340,72 @@ public partial class ConnectionTests
         Assert.Contains("has already been closed", exception.Message);
         Assert.Equal(1, connection.StartConnectionCallCount);
     }
+
+    [Fact]
+    [Trait("Rule", "C-1")]
+    public async Task TestAnActiveConnectionCannotBeStartedAgain()
+    {
+        await using ScriptedConnection connection = new();
+        await connection.StartAsync(Url, TestToken);
+
+        WebDriverBiDiConnectionException exception = await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(() => connection.StartAsync("ws://elsewhere", TestToken));
+
+        Assert.Contains($"is already connected to {Url}", exception.Message);
+        Assert.True(connection.IsActive);
+        Assert.Equal(["StartConnectionAsync"], connection.Calls);
+    }
+
+    [Fact]
+    [Trait("Rule", "C-9")]
+    public async Task TestAStartCanceledBeforehandCanBeTriedAgain()
+    {
+        await using ScriptedConnection connection = new();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connection.StartAsync(Url, new CancellationToken(true)));
+
+        Assert.Empty(connection.Calls);
+        await connection.StartAsync(Url, TestToken);
+        Assert.True(connection.IsActive);
+    }
+
+    [Fact]
+    [Trait("Rule", "C-8")]
+    public async Task TestAStartThatTimesOutNamesItsLastFailure()
+    {
+        // The last attempt is canceled when the time is up, and fails in its own way.
+        TestTimeProvider timeProvider = new();
+        Gate start = new();
+        InvalidOperationException failure = new("last failure");
+        await using ScriptedConnection connection = new(timeProvider)
+        {
+            OnStart = async token =>
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start.PassAsync(token));
+                throw failure;
+            },
+        };
+        Task startTask = connection.StartAsync(Url, TestToken);
+        await start.Reached;
+
+        timeProvider.Advance(connection.StartupTimeout);
+
+        WebDriverBiDiTimeoutException exception = await Assert.ThrowsAsync<WebDriverBiDiTimeoutException>(() => WithinBoundAsync(startTask));
+        Assert.Same(failure, exception.InnerException);
+        Assert.Contains("last failure", exception.Message);
+    }
+
+    [Fact]
+    [Trait("Rule", "C-9")]
+    public async Task TestATransportCanConnectAgainWhenItsConnectionFailedToOpen()
+    {
+        ScriptedConnection connection = new() { OnStart = _ => throw new InvalidOperationException("Simulated failure") };
+        await using Transport transport = new(connection);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => transport.ConnectAsync(Url, TestToken));
+
+        connection.OnStart = null;
+        await transport.ConnectAsync(Url, TestToken);
+
+        Assert.True(connection.IsActive);
+        Assert.Equal(TransportState.Connected, transport.State);
+    }
 }

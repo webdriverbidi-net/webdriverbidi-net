@@ -614,6 +614,26 @@ public partial class ObservableEventTests
         Assert.Contains("first", logs.Messages);
     }
 
+    [Fact]
+    [Trait("Rule", "E-2")]
+    public async Task TestAReportOfAFailureThatNobodyObservesIsNotKept()
+    {
+        ScriptedConnection connection = new();
+        await using Transport transport = new(connection);
+        LogRecorder logs = new(transport.OnLogMessage, entry => entry.Level == WebDriverBiDiLogLevel.Warn);
+        transport.OnUnknownMessageReceived.AddObserver(_ => throw new InvalidOperationException("handler failure"));
+        await transport.ConnectAsync(Url, TestToken);
+        await DeliverAsync(connection, UnknownJson);
+        await logs.WaitForAsync(entry => entry.Message.EndsWith("handler failure", StringComparison.Ordinal), TestToken);
+
+        int reportCount = 0;
+        transport.OnEventHandlerErrorOccurred.AddObserver(_ => Interlocked.Increment(ref reportCount));
+
+        // Reports and log messages are delivered in one order, so a report that had been kept would come first.
+        await logs.FlushAsync(connection.RaiseLogMessageEventAsync, TestToken);
+        Assert.Equal(0, reportCount);
+    }
+
     private static Task WithinBoundAsync(Task task) => task.WaitAsync(TestTimeouts.SafetyBound, TestToken);
 
     private static Task<T> WithinBoundAsync<T>(Task<T> task) => task.WaitAsync(TestTimeouts.SafetyBound, TestToken);

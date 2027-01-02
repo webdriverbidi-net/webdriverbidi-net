@@ -128,7 +128,7 @@ ready for interaction, with its browser launcher and command-line tool, is devel
 
 | Project | Purpose |
 | --- | --- |
-| `test/WebDriverBiDi.Tests` | Unit tests for the main library |
+| `test/WebDriverBiDi.Tests` | Unit tests for the main library; its [README](test/WebDriverBiDi.Tests/README.md) says where a test goes |
 | `test/WebDriverBiDi.Analyzers.Tests` | Tests for the analyzers and code fix providers |
 | `test/WebDriverBiDi.Logging.Tests` | Tests for the logging library |
 | `test/WebDriverBiDi.Extensions.Tests` | Unit tests for the extensions library |

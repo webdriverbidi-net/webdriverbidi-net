@@ -1,6 +1,7 @@
 namespace WebDriverBiDi.Protocol;
 
 using System.Text;
+using WebDriverBiDi.BrowsingContext;
 using WebDriverBiDi.TestUtilities;
 
 /// <summary>
@@ -915,6 +916,23 @@ public partial class TransportTests
         handler.Open();
         await transport.DisconnectAsync(TestToken);
         Assert.Equal(messages, received);
+    }
+
+    [Fact]
+    public async Task TestAnEventWhosePayloadHoldsItsOwnAdditionalDataExposesIt()
+    {
+        ScriptedConnection connection = new();
+        await using Transport transport = new(connection);
+        transport.RegisterEventMessage<BrowsingContextInfo>("browsingContext.contextCreated");
+        TaskCompletionSource<EventReceivedEventArgs> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.OnEventReceived.AddObserver(e => received.TrySetResult(e));
+        await transport.ConnectAsync(Url, TestToken);
+
+        await DeliverAsync(connection, """{ "type": "event", "method": "browsingContext.contextCreated", "params": { "context": "myContext", "clientWindow": "myWindow", "url": "about:blank", "originalOpener": null, "userContext": "default", "children": null, "extra:name": "value" } }""");
+
+        EventReceivedEventArgs eventArgs = await WithinBoundAsync(received.Task);
+        Assert.Same(Assert.IsType<BrowsingContextInfo>(eventArgs.EventData).AdditionalData, eventArgs.AdditionalData);
+        Assert.Equal("value", Assert.Contains("extra:name", eventArgs.AdditionalData));
     }
 
     private class FilteringTransport : Transport

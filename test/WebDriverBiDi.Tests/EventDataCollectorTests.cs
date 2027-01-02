@@ -299,6 +299,24 @@ public class EventDataCollectorTests
         Assert.True(isHandlerCalled);
     }
 
+    [Fact]
+    [Trait("Rule", "E-38")]
+    public async Task TestTheFailureOfASubscriberIsReportedAsThatOfItsCollector()
+    {
+        ReportRecorder reports = new();
+        TestWebDriverBiDiEventSource source = new();
+        source.SetObserverErrorReporter(reports.ReportAsync);
+        source.TestObservableEvent.ToObservable().Subscribe(new DelegateObserver<TestObservableEventArgs>(
+            onNext: _ => throw new InvalidOperationException("next failure"),
+            onError: _ => throw new InvalidOperationException("terminal failure")));
+
+        await source.RaiseTestEventAsync("value");
+
+        EventObserverErrorInfo errorInfo = await WithinBoundAsync(reports.First);
+        Assert.Equal("terminal failure", errorInfo.Exception.Message);
+        Assert.StartsWith("EventDataCollector<TestObservableEventArgs>", errorInfo.ObserverDescription);
+    }
+
     private static Task WithinBoundAsync(Task task) => task.WaitAsync(TestTimeouts.SafetyBound, TestToken);
 
     private static Task<T> WithinBoundAsync<T>(Task<T> task) => task.WaitAsync(TestTimeouts.SafetyBound, TestToken);
