@@ -201,7 +201,12 @@ public class InputBuilder
     // A new source pauses through every tick already added, so that its first action lines up with the next tick.
     private void AddSource(SourceActions source)
     {
-        int tickCount = this.sources.Values.Select(CountActions).DefaultIfEmpty(0).Max();
+        int tickCount = 0;
+        foreach (SourceActions existingSource in this.sources.Values)
+        {
+            tickCount = Math.Max(tickCount, CountActions(existingSource));
+        }
+
         for (int tick = 0; tick < tickCount; tick++)
         {
             PrepareAppend(source, null)();

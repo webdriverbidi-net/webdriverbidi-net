@@ -55,9 +55,16 @@ public class AuthChallengeCredentials
             return this.Scheme is null && this.Realm is null;
         }
 
-        return challenges.Any(challenge =>
-            (this.Scheme is null || string.Equals(this.Scheme, challenge.Scheme, StringComparison.OrdinalIgnoreCase)) &&
-            (this.Realm is null || string.Equals(this.Realm, challenge.Realm, StringComparison.Ordinal)));
+        foreach (AuthChallenge challenge in challenges)
+        {
+            if ((this.Scheme is null || string.Equals(this.Scheme, challenge.Scheme, StringComparison.OrdinalIgnoreCase)) &&
+                (this.Realm is null || string.Equals(this.Realm, challenge.Realm, StringComparison.Ordinal)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

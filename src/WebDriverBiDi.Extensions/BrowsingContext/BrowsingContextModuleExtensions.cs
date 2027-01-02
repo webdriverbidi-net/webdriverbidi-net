@@ -153,7 +153,13 @@ public static class BrowsingContextModuleExtensions
             }
 
             LocateNodesCommandResult result = await module.LocateNodesAsync(parameters, timeoutOverride, cancellationToken).ConfigureAwait(false);
-            return [.. result.Nodes.Select(node => node.ToSharedReference())];
+            List<SharedReference> references = [];
+            foreach (NodeRemoteValue node in result.Nodes)
+            {
+                references.Add(node.ToSharedReference());
+            }
+
+            return references;
         }
     }
 }

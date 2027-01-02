@@ -23,7 +23,13 @@ internal static class CommandLine
     /// <returns>The joined arguments.</returns>
     public static string JoinArguments(IEnumerable<string> arguments)
     {
-        return string.Join(" ", arguments.Select(QuoteArgument));
+        List<string> quotedArguments = [];
+        foreach (string argument in arguments)
+        {
+            quotedArguments.Add(QuoteArgument(argument));
+        }
+
+        return string.Join(" ", quotedArguments);
     }
 
     /// <summary>

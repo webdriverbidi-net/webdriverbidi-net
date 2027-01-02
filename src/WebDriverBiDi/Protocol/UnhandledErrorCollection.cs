@@ -253,8 +253,13 @@ public class UnhandledErrorCollection
         lock (this.collectionLock)
         {
             List<Exception> exceptions = [];
-            foreach (UnhandledError error in this.unhandledErrors.Where(error => this.errorBehaviors[error.ErrorType] == TransportErrorBehavior.Terminate))
+            foreach (UnhandledError error in this.unhandledErrors)
             {
+                if (this.errorBehaviors[error.ErrorType] != TransportErrorBehavior.Terminate)
+                {
+                    continue;
+                }
+
                 if (isReportedErrorIncluded || !error.IsReported)
                 {
                     exceptions.Add(error.Exception);

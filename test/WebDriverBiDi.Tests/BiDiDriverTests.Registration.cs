@@ -772,6 +772,27 @@ public partial class BiDiDriverTests
         void Register() => RegisterWithDriver(driver, isPrefix);
     }
 
+    [Fact]
+    public async Task TestRejectedPrefixRegistrationKeepsOtherPrefixes()
+    {
+        TestWebSocketConnection connection = new();
+        RegisteringTransport transport = new(connection);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
+        TaskCompletionSource<string> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.RegisterEventPrefix<TestEventArgs>("first.", info =>
+        {
+            received.TrySetResult(info.EventData.ParamName);
+            return Task.CompletedTask;
+        });
+        transport.BeforeRegistration = () => throw new InvalidOperationException("rejected");
+        Assert.Throws<InvalidOperationException>(() => driver.RegisterEventPrefix<TestEventArgs>("second.", _ => Task.CompletedTask));
+        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+
+        await connection.RaiseDataReceivedEventAsync(CreateEvent("first.event", "value"));
+
+        Assert.Equal("value", await received.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

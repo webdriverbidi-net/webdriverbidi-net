@@ -56,7 +56,16 @@ internal sealed class EventNamePrefixMap<T>
     {
         lock (this.writeLock)
         {
-            Interlocked.Exchange(ref this.entries, [.. this.entries.Where(entry => entry.Key != eventNamePrefix)]);
+            List<KeyValuePair<string, T>> remainingEntries = [];
+            foreach (KeyValuePair<string, T> entry in this.entries)
+            {
+                if (entry.Key != eventNamePrefix)
+                {
+                    remainingEntries.Add(entry);
+                }
+            }
+
+            Interlocked.Exchange(ref this.entries, [.. remainingEntries]);
         }
     }
 

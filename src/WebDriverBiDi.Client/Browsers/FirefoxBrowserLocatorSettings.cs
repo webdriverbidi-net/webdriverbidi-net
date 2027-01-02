@@ -137,7 +137,7 @@ internal class FirefoxBrowserLocatorSettings : BrowserLocatorSettings, IBrowserD
         string listedName;
         if (this.channelValue == FirefoxChannel.Nightly)
         {
-            string suffix = NightlyBuildSuffixes.FirstOrDefault(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal))
+            string suffix = Array.Find(NightlyBuildSuffixes, suffix => fileName.EndsWith(suffix, StringComparison.Ordinal))
                 ?? throw new DownloadVerificationException($"Cannot find the checksums file for the Firefox Nightly build {downloadUrl}.");
             checksumsPath = path.Substring(0, path.Length - suffix.Length) + NightlyChecksumsExtension;
             listedName = fileName;
@@ -181,7 +181,7 @@ internal class FirefoxBrowserLocatorSettings : BrowserLocatorSettings, IBrowserD
 
         string platformIdentifier = this.GetDriverPlatformIdentifier();
         string assetName = $"geckodriver-{release.TagName}-{platformIdentifier}{(this.Platform.OperatingSystem == OperatingSystemFamily.Windows ? ".zip" : ".tar.gz")}";
-        GeckoDriverAsset matchingAsset = release.Assets.FirstOrDefault(asset => asset.Name.Equals(assetName, StringComparison.OrdinalIgnoreCase))
+        GeckoDriverAsset matchingAsset = release.Assets.Find(asset => asset.Name.Equals(assetName, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException($"Failed to find geckodriver asset {assetName} for platform {this.Platform}.");
 
         DriverDownloadInfo driverDownloadInfo = new()

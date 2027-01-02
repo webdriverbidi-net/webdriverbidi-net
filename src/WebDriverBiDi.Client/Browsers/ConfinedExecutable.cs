@@ -30,7 +30,7 @@ internal static class ConfinedExecutable
 
     private static bool IsConfinedPath(string? path)
     {
-        return path is not null && ConfinedPathMarkers.Any(marker => path.IndexOf(marker, StringComparison.Ordinal) >= 0);
+        return path is not null && Array.Exists(ConfinedPathMarkers, marker => path.IndexOf(marker, StringComparison.Ordinal) >= 0);
     }
 
     private static string? ResolveLinkTarget(string path)
@@ -60,7 +60,7 @@ internal static class ConfinedExecutable
             }
 
             string contents = File.ReadAllText(path);
-            return contents.StartsWith("#!", StringComparison.Ordinal) && WrapperScriptMarkers.Any(marker => contents.IndexOf(marker, StringComparison.Ordinal) >= 0);
+            return contents.StartsWith("#!", StringComparison.Ordinal) && Array.Exists(WrapperScriptMarkers, marker => contents.IndexOf(marker, StringComparison.Ordinal) >= 0);
         }
         catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
         {

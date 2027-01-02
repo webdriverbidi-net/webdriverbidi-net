@@ -115,7 +115,16 @@ internal sealed class DownloadManifest
         {
             // Only versions with a build for the platform can stand in for the one required.
             string platformKey = GetPlatformKey(settings.DownloadOptions.ResolvedPlatform);
-            version = CompatibleVersion.FindClosest(version, product.Versions.Where(listed => listed.Value.ContainsKey(platformKey)).Select(listed => listed.Key)) ?? version;
+            List<string> availableVersions = [];
+            foreach (KeyValuePair<string, Dictionary<string, ManifestBuild>> listed in product.Versions)
+            {
+                if (listed.Value.ContainsKey(platformKey))
+                {
+                    availableVersions.Add(listed.Key);
+                }
+            }
+
+            version = CompatibleVersion.FindClosest(version, availableVersions) ?? version;
         }
 
         ManifestBuild build = this.GetBuild(product, driverName, version, settings.DownloadOptions.ResolvedPlatform);
@@ -134,6 +143,19 @@ internal sealed class DownloadManifest
     }
 
     // Only numeric versions (e.g., Chrome's "131.0.6778.204") can be the release of a milestone.
+    private static bool IsHexadecimal(string value)
+    {
+        foreach (char character in value)
+        {
+            if (!Uri.IsHexDigit(character))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static Version? ParseNumericVersion(string version)
     {
         return System.Version.TryParse(version, out Version? parsed) ? parsed : null;
@@ -150,10 +172,19 @@ internal sealed class DownloadManifest
     {
         if (settings.Milestone is int milestone)
         {
-            return product.Versions.Keys
-                .Where(version => ParseNumericVersion(version)?.Major == milestone)
-                .OrderByDescending(ParseNumericVersion)
-                .FirstOrDefault()
+            string? highestVersion = null;
+            Version? highestParsedVersion = null;
+            foreach (string listedVersion in product.Versions.Keys)
+            {
+                Version? parsedVersion = ParseNumericVersion(listedVersion);
+                if (parsedVersion?.Major == milestone && (highestParsedVersion is null || parsedVersion > highestParsedVersion))
+                {
+                    highestVersion = listedVersion;
+                    highestParsedVersion = parsedVersion;
+                }
+            }
+
+            return highestVersion
                 ?? throw new DownloadManifestException($"The download manifest {this.url} lists no {settings.BrowserName} version of milestone {milestone}.");
         }
 
@@ -180,7 +211,7 @@ internal sealed class DownloadManifest
             throw new DownloadManifestException($"The download manifest {this.url} lists no {name} {version} build for {platformKey}.");
         }
 
-        if (string.IsNullOrEmpty(build.Url) || build.Sha256.Length != Sha256HexLength || !build.Sha256.All(Uri.IsHexDigit))
+        if (string.IsNullOrEmpty(build.Url) || build.Sha256.Length != Sha256HexLength || !IsHexadecimal(build.Sha256))
         {
             throw new DownloadManifestException($"The download manifest {this.url} lists the {name} {version} build for {platformKey} without a URL and a 64-digit hexadecimal sha256.");
         }

@@ -130,7 +130,7 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
     {
         // The handlers record requests concurrently while this runs, so the pending requests are read as one snapshot.
         KeyValuePair<string, NetworkRequest>[] capturedEntries = this.pendingRequests.ToArray();
-        Task[] completionTasks = [.. capturedEntries.Select(entry => entry.Value.WaitForCompletionAsync())];
+        Task[] completionTasks = Array.ConvertAll(capturedEntries, entry => entry.Value.WaitForCompletionAsync());
 
         // A completion task never faults, so one abandoned when the wait ends leaves no unobserved exception behind.
         using CancellationTokenSource delayCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -150,7 +150,8 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
             }
         }
 
-        return [.. capturedRequests.OrderBy(request => request.StartedDateTime).ThenBy(request => request.RedirectCount)];
+        capturedRequests.Sort(CompareByStart);
+        return capturedRequests;
     }
 
     /// <summary>
@@ -177,6 +178,12 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
     }
 
     private static string GetRequestKey(string requestId, ulong redirectCount) => $"{requestId}#{redirectCount}";
+
+    private static int CompareByStart(NetworkRequest first, NetworkRequest second)
+    {
+        int startComparison = first.StartedDateTime.CompareTo(second.StartedDateTime);
+        return startComparison != 0 ? startComparison : first.RedirectCount.CompareTo(second.RedirectCount);
+    }
 
     private static bool IsRedirect(ulong status) => status is 301 or 302 or 303 or 307 or 308;
 
@@ -262,7 +269,11 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
             removals.Add(network.RemoveDataCollectorAsync(new RemoveDataCollectorCommandParameters(ending.CollectorId), cancellationToken: cancellationToken));
         }
 
-        removals.AddRange(ending.RequestIntercepts.Select(intercept => network.RemoveInterceptAsync(new RemoveInterceptCommandParameters(intercept.InterceptId), cancellationToken: cancellationToken)));
+        foreach (RequestIntercept intercept in ending.RequestIntercepts)
+        {
+            removals.Add(network.RemoveInterceptAsync(new RemoveInterceptCommandParameters(intercept.InterceptId), cancellationToken: cancellationToken));
+        }
+
         if (ending.AuthInterceptId is not null)
         {
             removals.Add(network.RemoveInterceptAsync(new RemoveInterceptCommandParameters(ending.AuthInterceptId), cancellationToken: cancellationToken));
@@ -351,7 +362,7 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
         // credentials, the browser's default behavior for the challenge applies.
         string requestId = e.Request.RequestId;
         int attempt = this.authAttempts.AddOrUpdate(requestId, 1, (_, previous) => previous + 1);
-        AuthChallengeCredentials? credentials = current.Credentials.FirstOrDefault(candidate => candidate.Matches(e.Response.AuthChallenges));
+        AuthChallengeCredentials? credentials = Array.Find(current.Credentials, candidate => candidate.Matches(e.Response.AuthChallenges));
         ContinueWithAuthCommandParameters authParams;
         if (credentials is null)
         {
@@ -394,7 +405,12 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
 
         if (modification.AdditionalHeaders.Count > 0)
         {
-            continueParams.Headers = [.. originalRequest.Headers.Select(h => new Header(h.Name, h.Value))];
+            continueParams.Headers = [];
+            foreach (ReadOnlyHeader originalHeader in originalRequest.Headers)
+            {
+                continueParams.Headers.Add(new Header(originalHeader.Name, originalHeader.Value));
+            }
+
             foreach (KeyValuePair<string, string> additionalHeader in modification.AdditionalHeaders)
             {
                 continueParams.Headers.RemoveAll(h => string.Equals(h.Name, additionalHeader.Key, StringComparison.OrdinalIgnoreCase));
@@ -430,8 +446,18 @@ public sealed class NetworkTrafficMonitor : IAsyncDisposable
         public MonitoringSession(NetworkTrafficMonitorOptions options)
         {
             this.BrowsingContextIds = [.. options.BrowsingContextIds];
-            this.Modifications = [.. options.RequestModifications.Select(modification => modification.Clone())];
-            this.Credentials = [.. options.AuthCredentials.Select(credentials => credentials.Clone())];
+            this.Modifications = new NetworkRequestModification[options.RequestModifications.Count];
+            for (int i = 0; i < this.Modifications.Length; i++)
+            {
+                this.Modifications[i] = options.RequestModifications[i].Clone();
+            }
+
+            this.Credentials = new AuthChallengeCredentials[options.AuthCredentials.Count];
+            for (int i = 0; i < this.Credentials.Length; i++)
+            {
+                this.Credentials[i] = options.AuthCredentials[i].Clone();
+            }
+
             this.CaptureBodies = options.CaptureBodies;
             this.MaxBodySize = options.MaxBodySize;
             this.MaxRetainedRequests = options.MaxRetainedRequests;

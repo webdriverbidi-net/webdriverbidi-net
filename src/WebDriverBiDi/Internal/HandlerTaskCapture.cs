@@ -122,13 +122,7 @@ internal sealed class HandlerTaskCapture
     public async Task<Task[]> WaitForTasksAsync(uint count, TimeSpan timeout, CancellationToken cancellationToken)
     {
         CapturedTask[] capturedTasks = await this.WaitForTasksCoreAsync(count, timeout, cancellationToken).ConfigureAwait(false);
-        Task[] tasks = new Task[capturedTasks.Length];
-        for (int i = 0; i < capturedTasks.Length; i++)
-        {
-            tasks[i] = capturedTasks[i].Task;
-        }
-
-        return tasks;
+        return GetTasks(capturedTasks);
     }
 
     /// <summary>
@@ -150,11 +144,7 @@ internal sealed class HandlerTaskCapture
             return false;
         }
 
-        Task[] tasksToWait = new Task[capturedTasks.Length];
-        for (int i = 0; i < capturedTasks.Length; i++)
-        {
-            tasksToWait[i] = capturedTasks[i].Task;
-        }
+        Task[] tasksToWait = GetTasks(capturedTasks);
 
         // Whether the handlers have already finished is settled before the budget is consulted;
         // zero timeout behaves as it does elsewhere, reporting what is already true.
@@ -198,7 +188,14 @@ internal sealed class HandlerTaskCapture
             // receives the others, so they are given back to the observer-error pipeline. That handler's own task is
             // awaited, because the wrapper throws the first failure to happen, and a fault before a cancellation.
             int thrownTaskIndex = Array.FindIndex(tasksToWait, task => task.Status != TaskStatus.RanToCompletion);
-            this.ReportUnreturnedTasks(capturedTasks.Where((_, index) => index != thrownTaskIndex));
+            for (int i = 0; i < capturedTasks.Length; i++)
+            {
+                if (i != thrownTaskIndex)
+                {
+                    this.reportUnreturnedTask(capturedTasks[i]);
+                }
+            }
+
             ObserveFaultOf(whenAllTask);
             taskToAwait = tasksToWait[thrownTaskIndex];
         }
@@ -222,7 +219,7 @@ internal sealed class HandlerTaskCapture
             capturedTasks = this.session?.TakeUnclaimedTasks() ?? [];
         }
 
-        return [.. capturedTasks.Select(capturedTask => capturedTask.Task)];
+        return GetTasks(capturedTasks);
     }
 
     /// <summary>
@@ -253,6 +250,17 @@ internal sealed class HandlerTaskCapture
         // able to release the semaphore on its way out; a disposed SemaphoreSlim would throw
         // ObjectDisposedException from that release instead. SemaphoreSlim holds no unmanaged
         // resources unless its AvailableWaitHandle is used, which this class never does.
+    }
+
+    private static Task[] GetTasks(CapturedTask[] capturedTasks)
+    {
+        Task[] tasks = new Task[capturedTasks.Length];
+        for (int i = 0; i < capturedTasks.Length; i++)
+        {
+            tasks[i] = capturedTasks[i].Task;
+        }
+
+        return tasks;
     }
 
     private static void ObserveFaultOf(Task whenAllTask)

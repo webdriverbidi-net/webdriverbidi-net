@@ -34,12 +34,13 @@ public class DiskImageFileExtractor : FileExtractor
             await this.RunProcessAsync("hdiutil", $"attach \"{installerPath}\" -mountpoint \"{mountPoint}\" -nobrowse -quiet", cancellationToken: cancellationToken).ConfigureAwait(false);
 
             // Find the .app bundle in the mounted DMG
-            string? appBundle = Directory.GetDirectories(mountPoint, "*.app").FirstOrDefault();
-            if (appBundle is null)
+            string[] appBundles = Directory.GetDirectories(mountPoint, "*.app");
+            if (appBundles.Length == 0)
             {
                 throw new BrowserDownloadException($"No .app bundle found in DMG downloaded to {installerPath}.");
             }
 
+            string appBundle = appBundles[0];
             string destApp = Path.Combine(extractDirectory, Path.GetFileName(appBundle));
             if (Directory.Exists(destApp))
             {

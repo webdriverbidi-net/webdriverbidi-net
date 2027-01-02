@@ -218,11 +218,14 @@ public sealed class PendingCommandCollection
             throw new InvalidOperationException($"Cannot end commands while the collection can accept new ones; close it with {nameof(this.Close)} first");
         }
 
-        List<Command> commandsToEnd = [.. this.pendingCommands.Values.Where(command => !excludedCommandIds.Contains(command.CommandId))];
-        foreach (Command pendingCommand in commandsToEnd)
+        // Values is a snapshot, so commands can be removed during the loop.
+        foreach (Command pendingCommand in this.pendingCommands.Values)
         {
-            endCommand(pendingCommand);
-            this.RemoveAndTrack(pendingCommand, CommandCancellationReason.ConnectionClosed);
+            if (!excludedCommandIds.Contains(pendingCommand.CommandId))
+            {
+                endCommand(pendingCommand);
+                this.RemoveAndTrack(pendingCommand, CommandCancellationReason.ConnectionClosed);
+            }
         }
     }
 

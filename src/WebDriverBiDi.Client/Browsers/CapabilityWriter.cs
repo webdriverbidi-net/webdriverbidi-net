@@ -52,9 +52,12 @@ internal static class CapabilityWriter
     {
         // The transport rejects an extension entry that repeats a property name; serializing with the context alone does not.
         JsonTypeInfo typeInfo = WebDriverBiDiJsonSerializerContext.Default.GetTypeInfo(proxy.GetType())!;
-        if (proxy.AdditionalData.Keys.FirstOrDefault(key => typeInfo.Properties.Any(property => !property.IsExtensionData && property.Name == key)) is string repeated)
+        foreach (JsonPropertyInfo property in typeInfo.Properties)
         {
-            throw new BrowserLauncherConfigurationException($"The proxy capability's AdditionalData has an entry named {repeated}, which the proxy configuration already writes; set its property instead.");
+            if (!property.IsExtensionData && proxy.AdditionalData.ContainsKey(property.Name))
+            {
+                throw new BrowserLauncherConfigurationException($"The proxy capability's AdditionalData has an entry named {property.Name}, which the proxy configuration already writes; set its property instead.");
+            }
         }
 
         try
