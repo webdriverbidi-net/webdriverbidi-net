@@ -33,12 +33,17 @@ public static class ObservableEventExtensions
     /// </description></item>
     /// <item><description>
     /// <see cref="IObserver{T}.OnCompleted"/> is called after the subscription handle returned by
-    /// <see cref="IObservable{T}.Subscribe"/> is disposed, once all buffered items have been delivered.
+    /// <see cref="IObservable{T}.Subscribe"/> is disposed, or the session is over and the event can no longer
+    /// occur, once all buffered items have been delivered.
     /// </description></item>
     /// <item><description>
     /// <see cref="IObserver{T}.OnError"/> is called if <see cref="IObserver{T}.OnNext"/> throws;
     /// it is not called for exceptions thrown by other observers on the same
     /// <see cref="ObservableEvent{T}"/>.
+    /// </description></item>
+    /// <item><description>
+    /// An exception thrown by <see cref="IObserver{T}.OnError"/> or <see cref="IObserver{T}.OnCompleted"/> is
+    /// reported like the failure of an event handler.
     /// </description></item>
     /// </list>
     /// </para>
@@ -90,7 +95,7 @@ public static class ObservableEventExtensions
         /// Creates an <see cref="EventDataCollector{T}"/> that buffers every event raised on the
         /// source and drains it on a background task, calling <see cref="IObserver{T}.OnNext"/>
         /// for each item. <see cref="IObserver{T}.OnCompleted"/> is called after the returned
-        /// <see cref="IDisposable"/> is disposed and the drain loop exits.
+        /// <see cref="IDisposable"/> is disposed, or the event can no longer occur, and the drain loop exits.
         /// <see cref="IObserver{T}.OnError"/> is called if <see cref="IObserver{T}.OnNext"/> throws.
         /// </summary>
         /// <param name="observer">The observer to receive notifications.</param>
@@ -113,6 +118,18 @@ public static class ObservableEventExtensions
             }
 
             EventDataCollector<T> collector = this.source.AddDataCollector();
+            async Task CallTerminalMethodAsync(Action method)
+            {
+                try
+                {
+                    method();
+                }
+                catch (Exception ex)
+                {
+                    await collector.ReportSubscriberFailureAsync(ex).ConfigureAwait(false);
+                }
+            }
+
             Task deliveryTask = Task.Run(async () =>
             {
                 try
@@ -124,32 +141,15 @@ public static class ObservableEventExtensions
                 }
                 catch (Exception ex)
                 {
-                    try
-                    {
-                        observer.OnError(ex);
-                    }
-                    catch (Exception)
-                    {
-                        // OnError throwing an exception violates the contract
-                        // of IObserver<T>, so we will swallow all exceptions
-                        // here.
-                    }
-
-                    await collector.DisposeAsync().ConfigureAwait(false);
+                    // The subscription has ended by the time the observer is told.
+                    collector.Dispose();
+                    await CallTerminalMethodAsync(() => observer.OnError(ex)).ConfigureAwait(false);
                     return;
                 }
 
                 // OnCompleted is invoked outside the try above so that if it throws, OnError is
                 // not called after it; the Rx grammar requires OnCompleted to be terminal.
-                try
-                {
-                    observer.OnCompleted();
-                }
-                catch (Exception)
-                {
-                    // OnCompleted throwing an exception violates the contract
-                    // of IObserver<T>, so we will swallow all exceptions here.
-                }
+                await CallTerminalMethodAsync(observer.OnCompleted).ConfigureAwait(false);
             });
             return new ObservableEventSubscription<T>(collector, deliveryTask);
         }

@@ -125,6 +125,8 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// </summary>
     internal string Description { get; }
 
+    private bool IsHandlerRunAsynchronously => this.handlerOptions == ObservableEventHandlerOptions.RunHandlerAsynchronously;
+
     /// <summary>
     /// Stops observing the event.
     /// </summary>
@@ -159,15 +161,10 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// avoid unobserved task exceptions.
     /// </para>
     /// <para>
-    /// One kind of invocation does not produce a captured task: a failing handler registered with
-    /// <see cref="ObservableEventHandlerOptions.RunHandlerSynchronously"/>. Notification awaits such
-    /// a handler, so its exception is reported through the event's observer-error reporter, which
-    /// every event the library creates has, or propagates to the producer for an event without one,
-    /// instead of being captured, and a wait for a fixed number of tasks is never satisfied by it. A
-    /// handler registered with <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/> is
-    /// captured whether it later succeeds or fails, including one that returns a task that is already
-    /// faulted, and one that throws <em>synchronously</em>, before returning a task at all, which is
-    /// treated as having returned a faulted task.
+    /// Every invocation is captured, whether it succeeds or fails. A handler that throws before returning a task is
+    /// treated as having returned a faulted one. The task of a handler registered with
+    /// <see cref="ObservableEventHandlerOptions.RunHandlerSynchronously"/> is captured once it has completed, and that of one
+    /// registered with <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/> as soon as it exists.
     /// </para>
     /// </remarks>
     /// <example>
@@ -247,7 +244,8 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// If the array length is less than <paramref name="count"/>, the wait ended early, and only the
     /// tasks that arrived before then are returned. Either it timed out, in which case the capture
     /// session remains active and subsequent calls will continue collecting tasks, or
-    /// <see cref="StopCapturingTasks"/> ended the session while the method was waiting.
+    /// <see cref="StopCapturingTasks"/> ended the capture session while the method was waiting, or the driver's
+    /// session is over and the event can no longer occur, which ends the wait as a timeout does.
     /// </description></item>
     /// </list>
     /// </returns>
@@ -313,7 +311,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
     /// <remarks>
     /// <para>
-    /// A <see langword="false"/> return can arise from three distinct conditions:
+    /// A <see langword="false"/> return can arise from four distinct conditions:
     /// </para>
     /// <list type="bullet">
     /// <item><description>
@@ -335,10 +333,14 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <see cref="StopCapturingTasks"/> ended the capture session before <paramref name="count"/> events arrived.
     /// The tasks captured before then are treated as in the first case.
     /// </description></item>
+    /// <item><description>
+    /// The driver's session was over before <paramref name="count"/> events arrived, so that no more can. This ends the
+    /// wait for them as a timeout does.
+    /// </description></item>
     /// </list>
     /// <para>
-    /// When all <paramref name="count"/> handlers finish and any of them failed, this method throws the exception of
-    /// the first, in the order the events arrived, that faulted, or that was canceled if none faulted. The failure of
+    /// When all <paramref name="count"/> handlers finish and any of them failed or was canceled, this method throws the
+    /// exception of the first of those, in the order the events arrived. The failure of
     /// every other handler is reported through the observer-error pipeline. To receive every failure yourself, use
     /// <see cref="WaitForCapturedTasksAsync"/>, which returns the tasks.
     /// </para>
@@ -416,10 +418,10 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         Task taskToAwait = whenAllTask;
         if (whenAllTask.Status != TaskStatus.RanToCompletion)
         {
-            // The await below throws the failure of only one handler: the first that faulted or, if none did, the
-            // first canceled. The caller never receives the others, so they are given back to the observer-error pipeline.
-            // That handler's own task is awaited, because the wrapper throws the first failure to happen, which can be another's.
-            int thrownTaskIndex = Array.FindIndex(tasksToWait, task => task.Status == whenAllTask.Status);
+            // The await below throws the failure of only one handler, the first in the order of arrival. The caller never
+            // receives the others, so they are given back to the observer-error pipeline. That handler's own task is
+            // awaited, because the wrapper throws the first failure to happen, and a fault before a cancellation.
+            int thrownTaskIndex = Array.FindIndex(tasksToWait, task => task.Status != TaskStatus.RanToCompletion);
             this.ReportUnreturnedTasks(capturedTasks.Where((_, index) => index != thrownTaskIndex));
             ObserveFaultOf(whenAllTask);
             taskToAwait = tasksToWait[thrownTaskIndex];
@@ -435,18 +437,16 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// Synchronously gets all tasks currently available in the capture buffer and returns them.
     /// Does not wait for additional tasks to arrive. Ownership of the returned tasks transfers to the caller.
     /// </summary>
-    /// <returns>All handler tasks available in the capture buffer at the time of the call, or an empty array if no capture session is active.</returns>
+    /// <returns>
+    /// All handler tasks available in the capture buffer at the time of the call, or an empty array if no capture session is
+    /// active or another call is waiting for tasks.
+    /// </returns>
     /// <exception cref="ObjectDisposedException">Thrown when the observer has been disposed.</exception>
     /// <remarks>
     /// <para>
-    /// This method acquires an internal reader lock that is shared with
-    /// <see cref="WaitForCapturedTasksAsync(uint, TimeSpan, CancellationToken)"/> and
-    /// <see cref="WaitForCapturedTasksCompleteAsync(uint, TimeSpan, CancellationToken)"/>. If a concurrent
-    /// call to either of those methods holds the lock, this method will block the calling thread
-    /// until that call releases it. In async contexts — particularly those with a single-threaded
-    /// <see cref="SynchronizationContext"/>, such as WPF or legacy ASP.NET — prefer
-    /// <see cref="WaitForCapturedTasksAsync(uint, TimeSpan, CancellationToken)"/> to avoid blocking
-    /// the calling thread.
+    /// This method never waits. While a call of <see cref="WaitForCapturedTasksAsync"/> or
+    /// <see cref="WaitForCapturedTasksCompleteAsync"/> is waiting, the tasks that arrive belong to that call, so this method
+    /// returns none.
     /// </para>
     /// </remarks>
     /// <example>
@@ -460,33 +460,14 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// </example>
     public Task[] GetCapturedTasks()
     {
-        CaptureSession? session;
+        CapturedTask[] capturedTasks;
         lock (this.captureLock)
         {
             this.ThrowIfDisposed();
-            session = this.captureSession;
+            capturedTasks = this.captureSession?.TakeUnclaimedTasks() ?? [];
         }
 
-        if (session is null)
-        {
-            return [];
-        }
-
-        this.captureReadSemaphore.Wait();
-        try
-        {
-            List<Task> collected = [];
-            while (session.TryTakeTask(out CapturedTask capturedTask))
-            {
-                collected.Add(capturedTask.Task);
-            }
-
-            return [.. collected];
-        }
-        finally
-        {
-            this.captureReadSemaphore.Release();
-        }
+        return [.. capturedTasks.Select(capturedTask => capturedTask.Task)];
     }
 
     /// <summary>
@@ -523,114 +504,75 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
-    /// Notifies this observer that the observed event has occurred.
+    /// Notifies this observer that the observed event has occurred, and waits for a synchronously-run handler.
     /// </summary>
     /// <param name="notifyData">The object containing information about the event.</param>
     /// <param name="deliveryKind">The reason the event is being delivered, which is passed on if the handler fails.</param>
     /// <returns>A <see cref="Task"/> representing the result of the asynchronous operation.</returns>
     internal async Task NotifyAsync(T notifyData, EventDeliveryKind deliveryKind = EventDeliveryKind.Ordinary)
     {
-        bool isHandlerRunAsynchronously = this.handlerOptions == ObservableEventHandlerOptions.RunHandlerAsynchronously;
-
-        // Read once: a producer installs its reporter at most once, and never removes it.
-        Func<EventObserverErrorInfo, Task>? observerErrorReporter = this.observableEvent.ObserverErrorReporter;
-
         // An invocation belongs to the capture session active when it began, not to one started while it ran.
-        CaptureSession? invocationSession;
-        lock (this.captureLock)
+        CaptureSession? invocationSession = this.GetCaptureSession();
+        Task executingTask = this.InvokeHandler(notifyData);
+        CapturedTask invocation = new(executingTask, GetObserverErrorEventName(notifyData, this.observableEvent.EventName), deliveryKind);
+        if (this.IsHandlerRunAsynchronously)
         {
-            invocationSession = this.captureSession;
-        }
-
-        Task executingTask;
-        try
-        {
-            executingTask = this.handler(notifyData);
-            if (executingTask is null)
-            {
-                // A handler that returns null has no task to await, capture or count, and nothing
-                // downstream can cope with one: the capture buffer would hold a null for
-                // WaitForCapturedTasksAsync to trip over, and an asynchronously-run handler would
-                // increment the in-flight counter and then fail to attach the continuation that
-                // decrements it, raising AsyncHandlerTaskCount for the life of the process and
-                // throwing a NullReferenceException at the producer. Failing here instead routes it
-                // exactly as a handler that threw: reported to the observer-error reporter, with the
-                // observer named, and the producer left undisturbed.
-                throw new InvalidOperationException($"The handler for observer '{this.Description}' (ID: {this.Id}) returned a null Task. A handler must return the task representing its work, or Task.CompletedTask if it has none.");
-            }
-
-            if (!isHandlerRunAsynchronously)
-            {
-                // Notification waits for a synchronously-run handler, so its task has completed by the
-                // time it reaches the capture buffer, and one that failed never reaches it.
-                try
-                {
-                    await executingTask.ConfigureAwait(false);
-                }
-                catch (Exception) when (executingTask.Exception is { InnerExceptions.Count: > 1 })
-                {
-                    // Awaiting a task throws only the first of its exceptions.
-                    throw executingTask.Exception;
-                }
-            }
-        }
-        catch (Exception ex) when (isHandlerRunAsynchronously)
-        {
-            // An asynchronously-run handler that throws before returning its task is treated as
-            // having returned a faulted task, so that its failure takes the same route as any other
-            // failure of an asynchronously-run handler, described below, rather than being thrown
-            // back at the producer.
-            executingTask = Task.FromException(ex);
-        }
-        catch (Exception ex) when (observerErrorReporter is not null)
-        {
-            // A synchronously-run handler's failure is reported here, where this observer's
-            // identity is known, exactly as an asynchronously-run handler's failure is reported
-            // below. The producer raising the event is not interrupted, and every other observer is
-            // still notified. Without a reporter, the failure propagates to the producer instead.
-            await observerErrorReporter(new EventObserverErrorInfo()
-            {
-                ObservableEventName = GetObserverErrorEventName(notifyData, this.observableEvent.EventName),
-                ObserverId = this.Id,
-                ObserverDescription = this.Description,
-                Exception = ex,
-                IsAsynchronousHandler = false,
-                FaultOccurredAfterHandlerReturned = false,
-                DeliveryKind = deliveryKind,
-            }).ConfigureAwait(false);
+            this.TrackInvocation(invocationSession, invocation);
             return;
         }
 
-        // The reported event name is resolved at capture time so that a fault surfaced
-        // later — whether by the fault continuation attached below or by the raced-task
-        // drain in WaitForCapturedTasksAsync — is attributed to the concrete protocol
-        // event that produced this invocation, regardless of which path reports it.
-        string reportedEventName = GetObserverErrorEventName(notifyData, this.observableEvent.EventName);
-        bool isCaptured = this.CaptureTask(invocationSession, new CapturedTask(executingTask, reportedEventName, deliveryKind));
-        if (isHandlerRunAsynchronously)
+        Exception? exception = null;
+        try
         {
-            // A failure of the task returned by an asynchronously-run handler is never thrown
-            // back at the producer raising the event: the producer does not await the handler,
-            // so the failure is routed to the observer-error reporter instead. Notably, this
-            // holds however quickly the task faults, including a handler that returns a task
-            // that is already faulted. Inspecting the task's state here to decide between the
-            // two routes would make the choice a matter of thread scheduling, because a handler
-            // queued to the thread pool by the Action<T> overload of AddObserver, or one that
-            // resumes from its first await on another thread, can fault before this line runs.
-            //
-            // Track this handler task so operators can observe backlog via
-            // WebDriverBiDiEventSource.AsyncHandlerTaskCount. The increment must
-            // precede attaching the decrement continuation: if the task completes
-            // between this line and ContinueWith, the continuation still runs (it
-            // schedules on already-completed tasks), so the counter remains balanced. The one way
-            // the pair could come apart -- a null task, which has no continuation to attach -- is
-            // rejected above, before the increment.
-            // The continuation also will observe the task if it is faulted, preventing
-            // an UnobservedTaskException, and forwarding the exception to the higher-
-            // level error reporting pipeline.
-            AsyncHandlerTaskMetrics.IncrementInFlight();
-            this.AttachCompletionContinuation(new CapturedTask(executingTask, reportedEventName, deliveryKind), !isCaptured, decrementInFlightCount: true);
+            await executingTask.ConfigureAwait(false);
         }
+        catch (Exception)
+        {
+            // Awaiting a task throws only the first of its exceptions.
+            exception = GetHandlerException(executingTask);
+        }
+
+        // Whoever receives a captured task owns its failure.
+        if (this.CaptureTask(invocationSession, invocation) || exception is null)
+        {
+            return;
+        }
+
+        // Without a reporter, the failure reaches the producer of the event.
+        Task reportingTask = this.observableEvent.ObserverErrorReporter is Func<EventObserverErrorInfo, Task> reporter
+            ? reporter(this.CreateErrorInfo(exception, invocation.ReportedEventName, deliveryKind, false))
+            : Task.FromException(exception);
+        await reportingTask.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Notifies this observer that the observed event has occurred, running its handler on the thread pool and waiting
+    /// only until it has started. The invocation is captured by then, whichever way the handler is run.
+    /// </summary>
+    /// <param name="notifyData">The object containing information about the event.</param>
+    /// <returns>A task that completes when the handler has been started.</returns>
+    internal async Task StartAsync(T notifyData)
+    {
+        TaskCompletionSource<int> startedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CaptureSession? invocationSession = this.GetCaptureSession();
+        Task executingTask = Task.Run(() =>
+        {
+            startedSource.SetResult(0);
+            return this.InvokeHandler(notifyData);
+        });
+        this.TrackInvocation(invocationSession, new CapturedTask(executingTask, this.observableEvent.EventName, EventDeliveryKind.Ordinary));
+        await startedSource.Task.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reports the failure of a subscriber to whom the data collected by this observer is passed.
+    /// </summary>
+    /// <param name="exception">The exception the subscriber threw.</param>
+    /// <returns>A task that represents the asynchronous operation. It never fails.</returns>
+    internal Task ReportSubscriberFailureAsync(Exception exception)
+    {
+        EventDeliveryKind deliveryKind = this.observableEvent.IsDiagnostic ? EventDeliveryKind.Diagnostic : EventDeliveryKind.Ordinary;
+        return this.ReportFailureAsync(this.CreateErrorInfo(exception, this.observableEvent.EventName, deliveryKind, true));
     }
 
     private static void ObserveFaultOf(Task whenAllTask)
@@ -710,6 +652,9 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         using CancellationTokenSource timeoutCancellationTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.timeProvider, timeout);
         using CancellationTokenSource linkedCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCancellationTokenSource.Token);
 
+        // Ends only the wait for more tasks, and not the wait for another call to finish reading.
+        using CancellationTokenSource arrivalTokenSource = CancellationTokenSource.CreateLinkedTokenSource(linkedCancellationTokenSource.Token, this.observableEvent.EndedToken);
+
         CaptureSession session;
         lock (this.captureLock)
         {
@@ -740,17 +685,29 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             {
                 while (collectedTasks.Count < count)
                 {
+                    // Read first, so that everything captured before the event ended is taken.
+                    bool hasEventEnded = this.observableEvent.EndedToken.IsCancellationRequested;
                     while (collectedTasks.Count < count && session.TryTakeTask(out CapturedTask capturedTask))
                     {
                         collectedTasks.Add(capturedTask);
                     }
 
-                    if (collectedTasks.Count == count)
+                    if (collectedTasks.Count == count || hasEventEnded)
                     {
                         break;
                     }
 
-                    bool hasData = await session.WaitForTaskAsync(linkedCancellationTokenSource.Token).ConfigureAwait(false);
+                    bool hasData;
+                    try
+                    {
+                        hasData = await session.WaitForTaskAsync(arrivalTokenSource.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!linkedCancellationTokenSource.IsCancellationRequested)
+                    {
+                        // The event has ended.
+                        continue;
+                    }
+
                     if (!hasData)
                     {
                         // Channel was completed externally (StopCapturingTasks called while we were
@@ -925,24 +882,71 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             return;
         }
 
-        // Read the error reporter from the event itself. Note carefully that a producer
-        // may install the reporter after this observer was added, so a reference to the
-        // reporter cannot be tracked at construction time.
-        Task? reportingTask = this.observableEvent.ObserverErrorReporter?.Invoke(new EventObserverErrorInfo()
+        bool isAsynchronous = this.IsHandlerRunAsynchronously;
+        _ = this.ReportFailureAsync(this.CreateErrorInfo(exception, state.ReportedEventName, state.DeliveryKind, isAsynchronous));
+    }
+
+    private CaptureSession? GetCaptureSession()
+    {
+        lock (this.captureLock)
         {
-            ObservableEventName = state.ReportedEventName,
+            return this.captureSession;
+        }
+    }
+
+    // Calls the handler. One that throws, or returns no task, is treated as having returned a faulted task.
+    private Task InvokeHandler(T notifyData)
+    {
+        try
+        {
+            return this.handler(notifyData) ?? throw new InvalidOperationException($"The handler for observer '{this.Description}' (ID: {this.Id}) returned a null Task. A handler must return the task representing its work, or Task.CompletedTask if it has none.");
+        }
+        catch (Exception ex)
+        {
+            return Task.FromException(ex);
+        }
+    }
+
+    // Captures an invocation that nobody waits for, or has its failure reported when it ends. The choice never depends on
+    // how soon it fails.
+    private void TrackInvocation(CaptureSession? session, CapturedTask invocation)
+    {
+        // The count is incremented before the continuation that decrements it is attached.
+        bool isCounted = this.IsHandlerRunAsynchronously;
+        if (isCounted)
+        {
+            AsyncHandlerTaskMetrics.IncrementInFlight();
+        }
+
+        bool isCaptured = this.CaptureTask(session, invocation);
+        this.AttachCompletionContinuation(invocation, !isCaptured, isCounted);
+    }
+
+    private EventObserverErrorInfo CreateErrorInfo(Exception exception, string eventName, EventDeliveryKind deliveryKind, bool isAsynchronous)
+    {
+        return new EventObserverErrorInfo()
+        {
+            ObservableEventName = eventName,
             ObserverId = this.Id,
             ObserverDescription = this.Description,
             Exception = exception,
-            IsAsynchronousHandler = true,
-            FaultOccurredAfterHandlerReturned = true,
-            DeliveryKind = state.DeliveryKind,
-        });
-        reportingTask?.ContinueWith(
-            static t => _ = t.Exception,
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
+            IsAsynchronousHandler = isAsynchronous,
+            FaultOccurredAfterHandlerReturned = isAsynchronous,
+            DeliveryKind = deliveryKind,
+        };
+    }
+
+    private async Task ReportFailureAsync(EventObserverErrorInfo errorInfo)
+    {
+        try
+        {
+            // Read from the event, as a producer may install the reporter after this observer was added.
+            await (this.observableEvent.ObserverErrorReporter?.Invoke(errorInfo) ?? Task.CompletedTask).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Nobody is left to tell that the reporter itself has failed.
+        }
     }
 
     /// <summary>
@@ -1003,8 +1007,8 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         }
 
         /// <summary>
-        /// Takes what is left in a closed session, unless a wait on it may still take it. The last such wait calls this
-        /// again as it ends.
+        /// Takes what is in the buffer, unless a wait on it may still take it. In a closed session, the last such wait calls
+        /// this again as it ends.
         /// </summary>
         /// <returns>The tasks no wait will take.</returns>
         public CapturedTask[] TakeUnclaimedTasks()

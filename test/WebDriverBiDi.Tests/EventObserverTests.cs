@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Time.Testing;
+using WebDriverBiDi.Protocol;
 using WebDriverBiDi.TestUtilities;
 
 [Collection("EventSourceTests")]
@@ -64,6 +65,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-24")]
     public async Task TestStopCapturingTasksLeavesAWaitTheTasksThatSatisfyIt()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -96,6 +98,7 @@ public class EventObserverTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Rule", "E-21")]
     public async Task TestInvocationIsNotCapturedByASessionStartedWhileItRuns(bool isEarlierSessionActive)
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -208,6 +211,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-23")]
     public async Task TestStartCapturingWithActiveCaptureThrows()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -255,6 +259,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-25")]
     public async Task TestWaitForCapturedTasksAsync()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -281,6 +286,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-25")]
     public async Task TestWaitForCapturedTasksAsyncCanTimeout()
     {
         TimeSpan timeout = TimeSpan.FromSeconds(1);
@@ -302,6 +308,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-28")]
     public async Task TestWaitForCapturedTasksAsyncCanBeCancelled()
     {
         CancellationTokenSource cancellationTokenSource = new();
@@ -344,6 +351,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-29")]
     public async Task TestGetCapturedTasksWithActiveCaptureAndNoTasksReturnsEmptyArray()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -452,6 +460,8 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-24")]
+    [Trait("Rule", "E-27")]
     public async Task TestFaultOfTaskTakenByCompleteWaitThatTimesOutIsReported()
     {
         // The capture phase took one failed handler task before it timed out. The caller receives only false, so the
@@ -485,6 +495,8 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-24")]
+    [Trait("Rule", "E-28")]
     public async Task TestFaultOfTaskTakenByWaitThatIsCancelledIsReported()
     {
         // A cancelled wait returns no tasks, so a failed handler task it had already taken from the buffer must be
@@ -516,6 +528,8 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-24")]
+    [Trait("Rule", "E-28")]
     public async Task TestFaultOfTaskTakenByWaitThatIsEndedByDisposalIsReported()
     {
         // Disposal ends a waiting wait with ObjectDisposedException and no tasks, so a failed handler task it had
@@ -543,6 +557,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-24")]
     public async Task TestFaultOfTaskLeftInBufferByStopCapturingTasksIsReported()
     {
         // Stopping the session discards what is still buffered; those tasks were never handed to a caller.
@@ -568,6 +583,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-24")]
     public async Task TestFaultOfTaskLeftInBufferByDisposalIsReported()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -623,6 +639,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-27")]
     public async Task TestFaultOfHandlerStillRunningWhenTimeExpiredDuringCaptureIsReported()
     {
         // The clock advances past the timeout between the two times the wait reads it, so no time is left for the
@@ -903,6 +920,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-27")]
     public async Task TestWaitForCapturedTasksCompleteAsyncExecutionTimeoutHonorsCustomTimeProvider()
     {
         // The completion phase's delay must be created against the observer's
@@ -1030,9 +1048,10 @@ public class EventObserverTests
 
     [Theory]
     [InlineData("success,fault,cancel,fault", 1, new[] { 2, 3 })]
-    [InlineData("cancel,fault", 1, new[] { 0 })]
+    [InlineData("cancel,fault", 0, new[] { 1 })]
     [InlineData("success,cancel,cancel", 1, new[] { 2 })]
     [InlineData("success,fault", 1, new int[0])]
+    [Trait("Rule", "E-27")]
     public async Task TestWaitForCapturedTasksCompleteAsyncReportsFailuresItDoesNotThrow(string outcomes, int thrownIndex, int[] reportedIndexes)
     {
         Exception?[] failures = [.. outcomes.Split(',').Select((outcome, index) => outcome switch
@@ -1088,8 +1107,9 @@ public class EventObserverTests
     [Theory]
     [InlineData("fault,fault", "fault 0", new[] { "fault 1" })]
     [InlineData("cancel,cancel", "cancel 0", new[] { "cancel 1" })]
-    [InlineData("cancel,fault,fault", "fault 1", new[] { "cancel 0", "fault 2" })]
+    [InlineData("cancel,fault,fault", "cancel 0", new[] { "fault 1", "fault 2" })]
     [InlineData("fault,cancel,success,fault", "fault 0", new[] { "cancel 1", "fault 3" })]
+    [Trait("Rule", "E-27")]
     public async Task TestWaitForCapturedTasksCompleteAsyncThrowsFirstFailureInArrivalOrderWhenHandlersFinishInReverse(string outcomes, string expectedThrown, string[] expectedReported)
     {
         // The handlers finish while the wait is in progress, the last to arrive first, so the first to fail is not the
@@ -1622,6 +1642,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-18")]
     public async Task TestCapturedAsynchronousHandlerFaultDoesNotCauseUnobservedTaskException()
     {
         // Capture hands a handler task's fault to the caller, but a caller that never reads it must not leave
@@ -1660,6 +1681,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-26")]
     public async Task TestConcurrentWaitForForCapturedTasksAsyncCallsGetUniqueBatches()
     {
         // Two concurrent callers each asking for 3 tasks should receive unique,
@@ -2020,6 +2042,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-25")]
     public async Task TestFulfilledWaitLeavesTheCaptureOpenForAnotherWait()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -2039,6 +2062,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-25")]
     public async Task TestWaitForCapturedTasksAsyncAutoClosesChannelAfterCountReached()
     {
         // After WaitForAsync(N) collects N tasks, subsequent handler invocations should not
@@ -2107,6 +2131,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-3")]
     public async Task TestDoubleDisposeDoesNotThrow()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -2182,6 +2207,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-18")]
     public async Task TestHandlerRunAsynchronouslyWithAsyncExceptionDoesNotCauseUnobservedTaskException()
     {
         // The scenario runs in a separate method so that nothing in this test roots the handler task, and the
@@ -2468,7 +2494,32 @@ public class EventObserverTests
         Assert.Empty(listener.GetEventsForEventName("AsyncHandlerTaskCount"));
     }
 
+    [Theory]
+    [InlineData(ObservableEventHandlerOptions.RunHandlerSynchronously, 0)]
+    [InlineData(ObservableEventHandlerOptions.RunHandlerAsynchronously, 1)]
+    public async Task TestOnlyADetachedHandlerOfAnEndEventIsCounted(ObservableEventHandlerOptions handlerOptions, int expectedIncrementCount)
+    {
+        using TestEventListener listener = new();
+        TaskCompletionSource handlerCalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Transport transport = new(new ScriptedConnection());
+        transport.OnDisconnected.AddObserver(
+            e =>
+            {
+                handlerCalled.SetResult();
+                return Task.CompletedTask;
+            },
+            handlerOptions);
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+
+        await transport.DisposeAsync();
+        await handlerCalled.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        // A handler is counted before it is called. The decrement that follows may not have been written yet.
+        Assert.Equal(expectedIncrementCount, listener.GetEventsForEventName("AsyncHandlerTaskCount").Take(1).Count());
+    }
+
     [Fact]
+    [Trait("Rule", "E-2")]
     public async Task TestObserverSetMutatedDuringDispatchDoesNotDisturbThatDispatch()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -2615,6 +2666,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-28")]
     public async Task TestDisposeWhileWaitingForCapturedTasksEndsWaitWithObjectDisposedException()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -2630,6 +2682,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-28")]
     public async Task TestDisposeAsyncWhileWaitingForCapturedTasksCompleteEndsWaitWithObjectDisposedException()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -2643,6 +2696,7 @@ public class EventObserverTests
     }
 
     [Fact]
+    [Trait("Rule", "E-28")]
     public async Task TestDisposeWhileCapturedHandlersAreRunningEndsWaitAndReportsTheirFaults()
     {
         TaskCompletionSource<EventObserverErrorInfo> reportedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);

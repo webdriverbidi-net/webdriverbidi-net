@@ -100,6 +100,11 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private readonly ObservableEventSource<TransportDisconnectedEventArgs> disconnectedEventSource;
     private readonly ObservableEventSource<ConnectionLostEventArgs> connectionLostEventSource;
 
+    // Canceled once no message, and no end of the session, can raise an event. Only code of this library is registered on
+    // their tokens. Never disposed, as they hold no timer or wait handle.
+    private readonly CancellationTokenSource messageEventsEndedTokenSource = new();
+    private readonly CancellationTokenSource endEventsEndedTokenSource = new();
+
     private readonly ConcurrentDictionary<string, EventMessageRegistration> eventMessageTypes = [];
     private readonly EventNamePrefixMap<EventMessageRegistration> eventMessagePrefixTypes = new();
     private readonly ConcurrentDictionary<Type, JsonTypeInfo> responseTypeInfoCache = [];
@@ -201,14 +206,21 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
         this.eventReceivedEventSource = this.CreateEventSource<EventReceivedEventArgs>(EventReceivedEventName);
         this.eventReceivedEventSource.Event.IsProcessingGivenUp = () => this.IsProcessingGivenUp;
+        this.eventReceivedEventSource.Event.EndWith(this.MessageEventsEndedToken);
         this.unexpectedErrorReceivedEventSource = this.CreateEventSource<ErrorReceivedEventArgs>(UnexpectedErrorReceivedEventName);
         this.unexpectedErrorReceivedEventSource.Event.IsProcessingGivenUp = () => this.IsProcessingGivenUp;
+        this.unexpectedErrorReceivedEventSource.Event.EndWith(this.MessageEventsEndedToken);
         this.unknownMessageReceivedEventSource = this.CreateEventSource<UnknownMessageReceivedEventArgs>(UnknownMessageReceivedEventName);
         this.unknownMessageReceivedEventSource.Event.IsProcessingGivenUp = () => this.IsProcessingGivenUp;
+        this.unknownMessageReceivedEventSource.Event.EndWith(this.MessageEventsEndedToken);
         this.eventHandlerErrorOccurredEventSource = this.CreateEventSource<EventHandlerErrorOccurredEventArgs>(EventHandlerErrorOccurredEventName);
+        this.eventHandlerErrorOccurredEventSource.Event.IsDiagnostic = true;
         this.logMessageEventSource = this.CreateEventSource<LogMessageEventArgs>(LogMessageEventName);
+        this.logMessageEventSource.Event.IsDiagnostic = true;
         this.disconnectedEventSource = this.CreateEventSource<TransportDisconnectedEventArgs>(DisconnectedEventName);
+        this.disconnectedEventSource.Event.EndWith(this.EndEventsEndedToken);
         this.connectionLostEventSource = this.CreateEventSource<ConnectionLostEventArgs>(ConnectionLostEventName);
+        this.connectionLostEventSource.Event.EndWith(this.EndEventsEndedToken);
 
         // Route failures of observers of the connection's own events through this transport's
         // unhandled-error pipeline, so that a fault in a user's asynchronously-run observer of
@@ -510,6 +522,16 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// Gets a value indicating whether the processing of messages was given up when the session ended.
     /// </summary>
     internal bool IsProcessingGivenUp => this.session.IsProcessingGivenUp;
+
+    /// <summary>
+    /// Gets a token that is canceled once the session is over, after which no message raises an event.
+    /// </summary>
+    internal CancellationToken MessageEventsEndedToken => this.messageEventsEndedTokenSource.Token;
+
+    /// <summary>
+    /// Gets a token that is canceled once the events that tell of the end of the session have been raised.
+    /// </summary>
+    internal CancellationToken EndEventsEndedToken => this.endEventsEndedTokenSource.Token;
 
     /// <summary>
     /// Gets the identifier of the connection, for the diagnostic events raised by this transport.
@@ -1732,13 +1754,10 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         long deliveryTimestamp = this.TimeProvider.GetTimestamp();
         bool isDelivered = await this.WaitForDiagnosticEventsAsync(deliveryTimestamp).ConfigureAwait(false);
         this.LogUnthrownErrors(this.PublishEnd());
-        if (reason is not null)
+        TimeSpan raiseTimeout = TimeoutUtilities.GetRemainingTimeout(this.ShutdownTimeout, this.TimeProvider.GetElapsedTime(deliveryTimestamp));
+        if (!await this.WaitForCompletionAsync(this.RaiseEndEventsAsync(reason, loss), raiseTimeout).ConfigureAwait(false) && raiseTimeout != TimeSpan.Zero)
         {
-            await this.disconnectedEventSource.Event.StartObserversAsync(new TransportDisconnectedEventArgs(reason.Value)).ConfigureAwait(false);
-            if (loss is not null)
-            {
-                await this.connectionLostEventSource.Event.StartObserversAsync(new ConnectionLostEventArgs(loss.Exception)).ConfigureAwait(false);
-            }
+            await this.LogAsync($"Timed out waiting for the filter of a data collector of {nameof(this.OnDisconnected)} or {nameof(this.OnConnectionLost)}; the handlers of the event will be called once it has returned", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
         }
 
         if (isDelivered)
@@ -1748,6 +1767,22 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         }
 
         this.endedSource.SetResult(0);
+    }
+
+    // Completes when every collector of the events has its data and every handler has been started. Only the filter of a
+    // collector can hold it up.
+    private async Task RaiseEndEventsAsync(TransportDisconnectReason? reason, ConnectionLoss? loss)
+    {
+        if (reason is not null)
+        {
+            await this.disconnectedEventSource.Event.StartObserversAsync(new TransportDisconnectedEventArgs(reason.Value)).ConfigureAwait(false);
+            if (loss is not null)
+            {
+                await this.connectionLostEventSource.Event.StartObserversAsync(new ConnectionLostEventArgs(loss.Exception)).ConfigureAwait(false);
+            }
+        }
+
+        this.endEventsEndedTokenSource.Cancel();
     }
 
     private async Task RunEndingStepAsync(Func<Task> step)
@@ -1881,6 +1916,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
             this.areErrorsReported = true;
             this.Phase = TransportPhase.Ended;
+            this.messageEventsEndedTokenSource.Cancel();
         }
 
         this.overSource.SetResult(0);

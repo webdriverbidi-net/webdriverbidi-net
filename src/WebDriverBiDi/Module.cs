@@ -106,6 +106,7 @@ public abstract class Module
         if (this.Driver is IMessageProcessingMonitor monitor)
         {
             eventSource.Event.IsProcessingGivenUp = () => monitor.IsProcessingGivenUp;
+            eventSource.Event.EndWith(monitor.MessageEventsEndedToken);
         }
     }
 }

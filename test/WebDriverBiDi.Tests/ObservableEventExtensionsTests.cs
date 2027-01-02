@@ -14,6 +14,7 @@ public class ObservableEventExtensionsTests
     }
 
     [Fact]
+    [Trait("Rule", "E-35")]
     public async Task TestSubscribeReceivesRaisedEvents()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -103,6 +104,7 @@ public class ObservableEventExtensionsTests
     }
 
     [Fact]
+    [Trait("Rule", "E-37")]
     public async Task TestOnErrorCalledWhenOnNextThrows()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -121,6 +123,7 @@ public class ObservableEventExtensionsTests
     }
 
     [Fact]
+    [Trait("Rule", "E-36")]
     public async Task TestOnCompletedNotCalledAfterOnError()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -140,6 +143,7 @@ public class ObservableEventExtensionsTests
     }
 
     [Fact]
+    [Trait("Rule", "E-37")]
     public async Task TestSubscriptionIsRemovedFromTheEventWhenOnNextThrows()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -156,6 +160,7 @@ public class ObservableEventExtensionsTests
     }
 
     [Fact]
+    [Trait("Rule", "E-36")]
     public async Task TestOnErrorNotCalledWhenOnCompletedThrows()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -183,6 +188,8 @@ public class ObservableEventExtensionsTests
     }
 
     [Fact]
+    [Trait("Rule", "E-18")]
+    [Trait("Rule", "E-39")]
     public async Task TestOnCompletedThrowingDoesNotLeaveAnUnobservedTaskException()
     {
         // The delivery loop runs on a discarded task, so an exception escaping it is never
@@ -232,6 +239,7 @@ public class ObservableEventExtensionsTests
     }
 
     [Fact]
+    [Trait("Rule", "E-35")]
     public async Task TestMultipleSubscribersEachReceiveAllEvents()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -297,6 +305,7 @@ public class ObservableEventExtensionsTests
     }
 
     [Fact]
+    [Trait("Rule", "E-39")]
     public async Task TestSubscriptionCompletionEndsAfterOnCompleted()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -319,6 +328,7 @@ public class ObservableEventExtensionsTests
     }
 
     [Fact]
+    [Trait("Rule", "E-39")]
     public async Task TestSubscriptionCompletionEndsAfterOnError()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -362,31 +372,5 @@ public class ObservableEventExtensionsTests
         ArgumentNullException exception = Assert.ThrowsAny<ArgumentNullException>(() => observable.Subscribe(null!));
         Assert.Equal("observer", exception.ParamName);
         Assert.Equal(0, testEventSource.TestObservableEvent.CurrentObserverCount);
-    }
-
-    /// <summary>
-    /// Minimal IObserver implementation driven by delegate callbacks for testing.
-    /// </summary>
-    private sealed class DelegateObserver<T> : IObserver<T>
-    {
-        private readonly Action<T>? onNext;
-        private readonly Action<Exception>? onError;
-        private readonly Action? onCompleted;
-
-        public DelegateObserver(
-            Action<T>? onNext = null,
-            Action<Exception>? onError = null,
-            Action? onCompleted = null)
-        {
-            this.onNext = onNext;
-            this.onError = onError;
-            this.onCompleted = onCompleted;
-        }
-
-        public void OnNext(T value) => this.onNext?.Invoke(value);
-
-        public void OnError(Exception error) => this.onError?.Invoke(error);
-
-        public void OnCompleted() => this.onCompleted?.Invoke();
     }
 }

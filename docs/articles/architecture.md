@@ -466,9 +466,9 @@ Controls how exceptions thrown by your event handlers are handled:
 [!code-csharp[EventHandlerExceptionBehavior](../code/architecture/ArchitectureSamples.cs#EventHandlerExceptionBehavior)]
 
 **When to Use Each Mode:**
-- **Ignore** (default): Event handler exceptions are raised on `OnEventHandlerErrorOccurred` and logged on `OnLogMessage` at `Warn`, but don't interrupt message processing. The same applies to exceptions from asynchronously run handlers when those tasks are not captured via a capture session. Use for non-critical handlers.
-- **Collect**: Exceptions are stored and thrown when `StopAsync()` is called (not by `DisposeAsync()`, which logs and discards them—call `StopAsync()` first). Exceptions from asynchronously run handlers are collected the same way when those tasks are not captured via a capture session. Use when debugging event handler issues.
-- **Terminate**: Driver terminates when next command is sent after exception. Exceptions from asynchronously run handlers also surface on the next command when those tasks are not captured via a capture session. Use when event handler failure indicates unrecoverable state.
+- **Ignore** (default): Event handler exceptions are raised on `OnEventHandlerErrorOccurred` and logged on `OnLogMessage` at `Warn`, but don't interrupt message processing. The same applies to exceptions from asynchronously run handlers. An exception in a task that your code receives through a capture session is yours to handle instead, in every mode. Use for non-critical handlers.
+- **Collect**: Exceptions are stored and thrown when `StopAsync()` is called (not by `DisposeAsync()`, which logs and discards them—call `StopAsync()` first). Exceptions from asynchronously run handlers are collected the same way. Use when debugging event handler issues.
+- **Terminate**: Driver terminates when next command is sent after exception. Exceptions from asynchronously run handlers also surface on the next command. Use when event handler failure indicates unrecoverable state.
 
 If you explicitly capture async handler tasks with `WaitForCapturedTasksAsync()` or `WaitForCapturedTasksCompleteAsync()`, those task exceptions are instead owned by the caller and are not surfaced a second time through transport termination or collection.
 

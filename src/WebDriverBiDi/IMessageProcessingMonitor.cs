@@ -6,7 +6,7 @@
 namespace WebDriverBiDi;
 
 /// <summary>
-/// Implemented by the host of a <see cref="Module"/> that can say whether the processing of messages was given up.
+/// Implemented by the host of a <see cref="Module"/> that knows when the events raised by messages end.
 /// </summary>
 internal interface IMessageProcessingMonitor
 {
@@ -14,4 +14,9 @@ internal interface IMessageProcessingMonitor
     /// Gets a value indicating whether the processing of messages was given up when the session ended.
     /// </summary>
     bool IsProcessingGivenUp { get; }
+
+    /// <summary>
+    /// Gets a token that is canceled once the session is over, after which no message raises an event.
+    /// </summary>
+    CancellationToken MessageEventsEndedToken { get; }
 }

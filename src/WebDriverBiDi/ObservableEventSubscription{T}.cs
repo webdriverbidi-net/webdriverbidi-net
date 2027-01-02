@@ -36,13 +36,13 @@ public sealed class ObservableEventSubscription<T> : IDisposable
 
     /// <summary>
     /// Gets a task that completes once delivery to the observer has ended: after
-    /// <see cref="IObserver{T}.OnCompleted"/> has returned following <see cref="Dispose"/>, or after
+    /// <see cref="IObserver{T}.OnCompleted"/> has returned following <see cref="Dispose"/> or the end of the session, or after
     /// <see cref="IObserver{T}.OnError"/> has returned when <see cref="IObserver{T}.OnNext"/> threw.
     /// </summary>
     /// <remarks>
-    /// The task completes successfully in both cases; an exception thrown by
-    /// <see cref="IObserver{T}.OnCompleted"/> or <see cref="IObserver{T}.OnError"/> is discarded, because
-    /// the Rx grammar makes both calls terminal. Await it after disposing the subscription to be certain
+    /// The task completes successfully in every case; an exception thrown by
+    /// <see cref="IObserver{T}.OnCompleted"/> or <see cref="IObserver{T}.OnError"/> is reported like the failure
+    /// of an event handler. Await it after disposing the subscription to be certain
     /// the observer will receive no further calls, for example before tearing down state the observer uses.
     /// </remarks>
     public Task CompletionTask { get; }

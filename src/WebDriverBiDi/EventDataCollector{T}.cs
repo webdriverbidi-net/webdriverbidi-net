@@ -18,7 +18,13 @@ using System.Threading.Channels;
 /// at a convenient point in your code. Use <see cref="GetCollectedEventData"/> to drain all events
 /// that have accumulated since the last call; the internal buffer is cleared on each drain so
 /// subsequent calls return only new events. Use <see cref="Events"/> to stream events one at a
-/// time via <see langword="await foreach"/>; the sequence ends when the collector is disposed.
+/// time via <see langword="await foreach"/>; the sequence ends when the collector is disposed, or
+/// when the session is over and the event can no longer occur.
+/// </para>
+/// <para>
+/// What was collected before the session ended can be read after it, until the collector is disposed.
+/// <see cref="BiDiDriver.OnLogMessage"/> and <see cref="BiDiDriver.OnEventHandlerErrorOccurred"/> can
+/// occur after the session, so for them the sequence ends only when the collector is disposed.
 /// </para>
 /// <para>
 /// The collector counts as one observer against the event's
@@ -50,6 +56,7 @@ public sealed class EventDataCollector<T> : IDisposable, IAsyncDisposable
     private readonly Channel<T> channel;
     private readonly EventObserver<T> observer;
     private readonly Func<T, bool>? filter;
+    private readonly CancellationTokenRegistration endedRegistration;
     private int isDisposedFlag;
 
     /// <summary>
@@ -70,11 +77,15 @@ public sealed class EventDataCollector<T> : IDisposable, IAsyncDisposable
             AllowSynchronousContinuations = false,
         });
         this.observer = observableEvent.AddDataCollectingEventObserver(this.CollectDataAsync, description);
+
+        // What has been collected by then can still be read.
+        this.endedRegistration = observableEvent.EndedToken.Register(() => this.channel.Writer.TryComplete());
     }
 
     /// <summary>
     /// Gets an <see cref="IAsyncEnumerable{T}"/> that yields each collected event as it arrives.
-    /// The sequence ends when the collector is disposed.
+    /// The sequence gives out what is stored and then ends when the collector is disposed, or when the session is over
+    /// and the event can no longer occur.
     /// </summary>
     public IAsyncEnumerable<T> Events => this.channel.Reader.ReadAllAsync();
 
@@ -121,6 +132,7 @@ public sealed class EventDataCollector<T> : IDisposable, IAsyncDisposable
     {
         if (this.MarkDisposed())
         {
+            this.endedRegistration.Dispose();
             this.observer.Dispose();
             this.channel.Writer.TryComplete();
         }
@@ -132,16 +144,18 @@ public sealed class EventDataCollector<T> : IDisposable, IAsyncDisposable
     /// Asynchronously removes this data collector from its observable event and releases all resources.
     /// </summary>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous dispose operation.</returns>
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        if (this.MarkDisposed())
-        {
-            await this.observer.DisposeAsync().ConfigureAwait(false);
-            this.channel.Writer.TryComplete();
-        }
-
-        GC.SuppressFinalize(this);
+        this.Dispose();
+        return default;
     }
+
+    /// <summary>
+    /// Reports the failure of a subscriber to whom this collector's data is passed, as a failure of this collector.
+    /// </summary>
+    /// <param name="exception">The exception the subscriber threw.</param>
+    /// <returns>A task that represents the asynchronous operation. It never fails.</returns>
+    internal Task ReportSubscriberFailureAsync(Exception exception) => this.observer.ReportSubscriberFailureAsync(exception);
 
     private bool MarkDisposed()
     {

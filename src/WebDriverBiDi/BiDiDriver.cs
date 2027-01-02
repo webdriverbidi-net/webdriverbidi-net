@@ -217,16 +217,23 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
 
         this.eventReceivedEventSource = this.CreateEventSource<EventReceivedEventArgs>(EventReceivedEventName);
         this.eventReceivedEventSource.Event.IsProcessingGivenUp = () => this.transport.IsProcessingGivenUp;
+        this.eventReceivedEventSource.Event.EndWith(this.transport.MessageEventsEndedToken);
         this.errorReceivedEventSource = this.CreateEventSource<ErrorReceivedEventArgs>(UnexpectedErrorReceivedEventName);
         this.errorReceivedEventSource.Event.IsProcessingGivenUp = () => this.transport.IsProcessingGivenUp;
+        this.errorReceivedEventSource.Event.EndWith(this.transport.MessageEventsEndedToken);
         this.unknownMessageReceivedEventSource = this.CreateEventSource<UnknownMessageReceivedEventArgs>(UnknownMessageReceivedEventName);
         this.unknownMessageReceivedEventSource.Event.IsProcessingGivenUp = () => this.transport.IsProcessingGivenUp;
+        this.unknownMessageReceivedEventSource.Event.EndWith(this.transport.MessageEventsEndedToken);
         this.eventHandlerErrorOccurredEventSource = this.CreateEventSource<EventHandlerErrorOccurredEventArgs>(EventHandlerErrorOccurredEventName);
+        this.eventHandlerErrorOccurredEventSource.Event.IsDiagnostic = true;
         this.logMessageEventSource = this.CreateEventSource<LogMessageEventArgs>(LogMessageEventName);
+        this.logMessageEventSource.Event.IsDiagnostic = true;
         this.transport.OnEventHandlerErrorOccurred.ForwardTo(this.OnEventHandlerErrorOccurred);
         this.transport.OnLogMessage.ForwardTo(this.OnLogMessage);
         this.transportDisconnectedEventSource = this.CreateEventSource<TransportDisconnectedEventArgs>(TransportDisconnectedEventName);
+        this.transportDisconnectedEventSource.Event.EndWith(this.transport.EndEventsEndedToken);
         this.connectionLostEventSource = this.CreateEventSource<ConnectionLostEventArgs>(ConnectionLostEventName);
+        this.connectionLostEventSource.Event.EndWith(this.transport.EndEventsEndedToken);
         this.transport.OnDisconnected.ForwardTo(this.OnTransportDisconnected);
         this.transport.OnConnectionLost.ForwardTo(this.OnConnectionLost);
 
@@ -498,6 +505,11 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// Gets a value indicating whether the processing of messages was given up when the session ended.
     /// </summary>
     bool IMessageProcessingMonitor.IsProcessingGivenUp => this.transport.IsProcessingGivenUp;
+
+    /// <summary>
+    /// Gets a token that is canceled once the session is over, after which no message raises an event.
+    /// </summary>
+    CancellationToken IMessageProcessingMonitor.MessageEventsEndedToken => this.transport.MessageEventsEndedToken;
 
     /// <summary>
     /// Gets a value indicating whether this driver is disposed.
@@ -1174,6 +1186,8 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         }
 
         public bool IsProcessingGivenUp => this.driver.transport.IsProcessingGivenUp;
+
+        public CancellationToken MessageEventsEndedToken => this.driver.transport.MessageEventsEndedToken;
 
         public Func<EventObserverErrorInfo, Task> EventObserverErrorReporter => ((IEventObserverErrorReporter)this.driver).EventObserverErrorReporter;
 

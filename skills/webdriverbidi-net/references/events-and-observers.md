@@ -26,8 +26,9 @@ The driver's `OnLogMessage` and `OnEventHandlerErrorOccurred` are the exception:
 
 A command completes when the browser answers it, not when the handlers of the events it caused finish. To wait:
 
-- `observer.StartCapturingTasks()` before the action, then `await observer.WaitForCapturedTasksCompleteAsync(count, timeout)`, which returns whether `count` events arrived and their handlers finished in time. If handlers failed, it throws the first failure and reports the others through `EventHandlerExceptionBehavior`. `StopCapturingTasks()` after. One capture session per observer at a time.
+- `observer.StartCapturingTasks()` before the action, then `await observer.WaitForCapturedTasksCompleteAsync(count, timeout)`, which returns whether `count` events arrived and their handlers finished in time. If handlers failed, whether they run synchronously or asynchronously, it throws the first failure and reports the others through `EventHandlerExceptionBehavior`. `StopCapturingTasks()` after. One capture session per observer at a time.
 - `WaitForCapturedTasksAsync(count, timeout)` returns the handler tasks themselves, whose exceptions are observed there.
+- When the session is over, these waits end as if their time were up, `await foreach` over a collector's `Events` ends, and a `ToObservable()` subscription calls `OnCompleted`. Waits for `OnLogMessage` and `OnEventHandlerErrorOccurred` do not.
 
 ## Handler Exceptions
 

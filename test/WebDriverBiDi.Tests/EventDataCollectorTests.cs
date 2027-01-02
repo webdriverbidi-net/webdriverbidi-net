@@ -16,6 +16,7 @@ public class EventDataCollectorTests
     }
 
     [Fact]
+    [Trait("Rule", "E-30")]
     public async Task TestCanFilterCapturedEventData()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -28,6 +29,7 @@ public class EventDataCollectorTests
     }
 
     [Fact]
+    [Trait("Rule", "E-31")]
     public async Task TestCanOnlyCaptureNewEventData()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -50,6 +52,7 @@ public class EventDataCollectorTests
     }
 
     [Fact]
+    [Trait("Rule", "E-32")]
     public async Task TestCanReturnZeroEvents()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -76,6 +79,7 @@ public class EventDataCollectorTests
     }
 
     [Fact]
+    [Trait("Rule", "E-3")]
     public async Task TestDisposeAfterDisposeAsyncDoesNotThrow()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -85,6 +89,7 @@ public class EventDataCollectorTests
     }
 
     [Fact]
+    [Trait("Rule", "E-3")]
     public async Task TestDoubleDisposeAsyncDoesNotThrow()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -137,6 +142,8 @@ public class EventDataCollectorTests
     }
 
     [Fact]
+    [Trait("Rule", "E-30")]
+    [Trait("Rule", "E-33")]
     public async Task TestEventsYieldsBufferedItemsInOrder()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -179,6 +186,7 @@ public class EventDataCollectorTests
     }
 
     [Fact]
+    [Trait("Rule", "E-33")]
     public async Task TestEventsTerminatesAndDrainsBufferWhenCollectorDisposed()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -216,6 +224,7 @@ public class EventDataCollectorTests
     }
 
     [Fact]
+    [Trait("Rule", "E-31")]
     public async Task TestEventsAndGetCollectedEventDataShareBuffer()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
@@ -241,6 +250,8 @@ public class EventDataCollectorTests
     }
 
     [Fact]
+    [Trait("Rule", "E-6")]
+    [Trait("Rule", "E-34")]
     public async Task TestCollectorAddedAfterAHandlerCollectsBeforeThatHandlerRuns()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
