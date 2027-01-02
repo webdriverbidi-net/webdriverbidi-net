@@ -148,8 +148,8 @@ public class BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer : DiagnosticA
     /// <returns><see langword="true"/> if the library declares the operation.</returns>
     /// <remarks>
     /// The declaring type decides, so that a user's own asynchronous method on a type derived from
-    /// <c>Connection</c> is not judged, while an override of one of the library's own is: an overridden
-    /// <c>SendDataAsync</c> is still the send whose failure would go unobserved.
+    /// <c>Transport</c> is not judged, while an override of one of the library's own is: an overridden
+    /// <c>DisconnectAsync</c> is still the disconnect whose failure would go unobserved.
     /// </remarks>
     private static bool IsLibraryAsyncOperation(IMethodSymbol method)
     {

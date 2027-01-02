@@ -283,67 +283,24 @@ public class SingleSessionTests
     }
 
     [Fact]
-    [Trait("Rule", "C-9")]
-    public async Task TestStopOfAFailedStartLeavesARetryAlone()
+    [Trait("Rule", "C-11")]
+    public async Task TestStopDuringAStartThatFailsClosesTheConnectionForGood()
     {
-        // The stop is held before it looks at the connection, while the start it was meant for fails and is retried.
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        TaskCompletionSource failStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource stopEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource releaseStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using TestReportingConnection connection = new() { StartBarrier = failStart.Task };
+        TaskCompletionSource endStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestReportingConnection connection = new() { StartBarrier = endStart.Task };
 
-        Task failedStartTask = connection.StartAsync(ConnectionString, cancellationToken);
-
-        // The stop reads the kind of the connection for its first log message. Only that read is held.
-        connection.ConnectionKindRead = () =>
-        {
-            if (stopEntered.TrySetResult())
-            {
-                releaseStop.Task.GetAwaiter().GetResult();
-            }
-        };
-        Task stopTask = Task.Run(() => connection.StopAsync(cancellationToken), cancellationToken);
-        await stopEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
-        failStart.SetException(new InvalidOperationException("Simulated start failure"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => failedStartTask);
-        connection.StartBarrier = null;
-        await connection.StartAsync(ConnectionString, cancellationToken);
-
-        releaseStop.SetResult();
-        await stopTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
-        Assert.Equal(0, connection.StopConnectionCallCount);
-        Assert.True(connection.IsActive);
-        Assert.Equal(ConnectionString, connection.ConnectionString);
-    }
-
-    [Fact]
-    [Trait("Rule", "C-9")]
-    public async Task TestStopOfAFailedStartDoesNotWaitForTheReceiveLoopOfARetry()
-    {
-        // The stop is held inside the implementation's own stop, while the start it was meant for fails and is retried.
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        TaskCompletionSource failStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource releaseStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using TestReportingConnection connection = new()
-        {
-            StartBarrier = failStart.Task,
-            FirstStopBarrier = releaseStop.Task,
-            ShutdownTimeout = Timeout.InfiniteTimeSpan,
-        };
-
-        Task failedStartTask = connection.StartAsync(ConnectionString, cancellationToken);
+        Task startTask = connection.StartAsync(ConnectionString, cancellationToken);
         Task stopTask = connection.StopAsync(cancellationToken);
-        Assert.Equal(1, connection.StopConnectionCallCount);
-        failStart.SetException(new InvalidOperationException("Simulated start failure"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => failedStartTask);
-        connection.StartBarrier = null;
-        await connection.StartAsync(ConnectionString, cancellationToken);
+        endStart.SetException(new InvalidOperationException("Simulated start failure"));
 
-        releaseStop.SetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => startTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
         await stopTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
-        Assert.True(connection.IsActive);
-        Assert.Equal(ConnectionString, connection.ConnectionString);
+        Assert.False(connection.IsOpen);
+        connection.StartBarrier = null;
+        WebDriverBiDiConnectionException exception = await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(() => connection.StartAsync(ConnectionString, cancellationToken));
+        Assert.Contains("has already been closed", exception.Message);
+        Assert.Equal(1, connection.StartConnectionCallCount);
     }
 
     private static async Task EndSessionAsync(Transport transport, TestReportingConnection connection, SessionEnd end)
@@ -362,7 +319,7 @@ public class SingleSessionTests
             TaskCompletionSource releaseStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
             connection.FirstStopBarrier = releaseStop.Task;
             Task disconnectTask = transport.DisconnectAsync(stopTokenSource.Token);
-            Assert.Equal(1, connection.StopConnectionCallCount);
+            await connection.StopEntered.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
             stopTokenSource.Cancel();
             releaseStop.SetResult();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => disconnectTask);
@@ -372,7 +329,7 @@ public class SingleSessionTests
         if (end == SessionEnd.FailedStop)
         {
             connection.FirstStopBarrier = Task.FromException(new InvalidOperationException("Simulated stop failure"));
-            await Assert.ThrowsAsync<InvalidOperationException>(async () => await transport.DisconnectAsync(cancellationToken));
+            await transport.DisconnectAsync(cancellationToken);
             return;
         }
 

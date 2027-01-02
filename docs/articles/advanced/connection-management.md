@@ -90,23 +90,23 @@ Connections have three timeout properties (default: 10 seconds each):
 
 [!code-csharp[Timeout Settings](../../code/advanced/ConnectionManagementSamples.cs#TimeoutSettings)]
 
-**StartupTimeout**: Connection establishment timeout. WebSocket connections retry every 500ms until the timeout elapses, and each individual connect attempt is bounded by the time remaining in the budget, so a host that never completes the handshake cannot hold `StartAsync` open past the timeout. When the budget is exhausted, `StartAsync` throws `WebDriverBiDiTimeoutException`, whose `InnerException` is the `WebSocketException` the last failed attempt raised, if any attempt failed.
+**StartupTimeout**: Connection establishment timeout. One budget covers every connect attempt and the pauses between them. WebSocket connections retry every 500ms until it is spent, so a host that never completes the handshake cannot hold `StartAsync` open past the timeout. When the budget is exhausted, `StartAsync` throws `WebDriverBiDiTimeoutException`, whose `InnerException` is the `WebSocketException` the last failed attempt raised, if any attempt failed.
 
-**ShutdownTimeout**: Bounds shutting the connection down. It bounds the transport's own close (e.g., the WebSocket close handshake), and it separately bounds the wait for the connection's receive loop to finish. A receive-loop wait that is not satisfied does not throw — it raises a `Warn` message on `OnLogMessage` and proceeds, leaving the loop running in the background. Note that this is distinct from `Transport.ShutdownTimeout`, described below.
+**ShutdownTimeout**: Bounds each of the two parts of closing the connection, so that a stop takes at most twice this time. The first part closes by agreement with the remote end (e.g., the WebSocket close handshake), and lets a send in progress finish. The second cancels what is still running, and waits for the connection's receive loop to end. A wait that reaches its limit does not throw: it raises a `Warn` message on `OnLogMessage`, and the connection closes all the same. The same timeout bounds the wait for a start that was canceled, or that ran out of `StartupTimeout`, if the custom code that establishes the connection does not end promptly. Note that this is distinct from `Transport.ShutdownTimeout`, described below.
 
 **DataTimeout**: How long a send waits for exclusive access to the connection while another send is in progress. It does not bound the send or the receive itself, so it is not a guard against a hung connection; a send that waits longer than this fails to acquire access and throws a `WebDriverBiDiTimeoutException` instead of queueing behind the send ahead of it. A zero value keeps its non-blocking meaning: access is taken only if it is free right now.
 
 **Cancellation and sends:** A command's `CancellationToken` is honored while the send waits for exclusive access, and up to the moment the message begins to be written, but not after. Once writing has begun, the message is sent in full, and only stopping the connection interrupts it. Abandoning a message part-way would leave the connection unusable for every other command, not just the canceled one: a WebSocket is aborted when a send is canceled, and a pipe would be left out of step with its message framing. Canceling still returns control to the caller at once, while the message finishes sending in the background, and a response that arrives afterwards is discarded.
 
-The command timeout works the same way. It covers sending the command as well as waiting for its response, so a command issued to a remote end that has stopped reading ends at its timeout. The unfinished send still occupies the connection, though, so later commands time out too until the remote end reads again. `StopAsync` and disposal end that state: they stop the connection first, which interrupts the send within `Connection.ShutdownTimeout`, and a command interrupted this way, or still waiting to be sent, fails with `WebDriverBiDiConnectionException`. These rules apply to commands executed through `BiDiDriver`. `Transport.SendCommandAsync`, called directly, returns only once the message is written or the connection is stopped.
+The command timeout works the same way. It covers sending the command as well as waiting for its response, so a command issued to a remote end that has stopped reading ends at its timeout. The unfinished send still occupies the connection, though, so later commands time out too until the remote end reads again. `StopAsync` and disposal end that state: they stop the connection first, which gives the send one `Connection.ShutdownTimeout` to finish and then interrupts it, and a command interrupted this way, or still waiting to be sent, fails with `WebDriverBiDiConnectionException`. These rules apply to commands executed through `BiDiDriver`. `Transport.SendCommandAsync`, called directly, returns only once the message is written or the connection is stopped.
 
 Losing the connection interrupts a send in progress in the same way.
 
-A custom `Connection` must therefore allow `StopAsync` to run while a send is in progress. The base class cancels the token it passes to `SendConnectionDataAsync` when the connection is stopped or lost; an override that ignores that token cannot be interrupted.
+The base class cancels the token it passes to the `SendConnectionDataAsync` of a custom `Connection` when the connection is closed or lost. If the method ignores that token, the connection stops waiting for it after one more `ShutdownTimeout`, and the command fails all the same.
 
 ### Transport Shutdown Timeout
 
-`ShutdownTimeout`, reached through `BiDiDriver.TransportConfiguration` (or on a `Transport` directly), is a separate, transport-level timeout (default: 10 seconds) that controls how long `Transport.DisconnectAsync` waits for its in-memory message-processing task to drain before proceeding. If the processing task does not finish within this window, `DisconnectAsync` logs a warning and proceeds, and any pending commands are canceled. Giving up on the wait does not stop the reader: messages already delivered to the queue go on being processed in the background, and their handlers go on running. What the timeout bounds is how long shutdown waits for them, not whether they run — and a subsequent `StartAsync` waits for that processing to finish, bounded by this same timeout, before opening a new connection.
+`ShutdownTimeout`, reached through `BiDiDriver.TransportConfiguration` (or on a `Transport` directly), is a separate, transport-level timeout (default: 10 seconds) that controls how long `Transport.DisconnectAsync` waits for its in-memory message-processing task to drain before proceeding. If the processing task does not finish within this window, `DisconnectAsync` logs a warning and proceeds, and any pending commands are canceled. Giving up on the wait does not stop the reader: messages already delivered to the queue go on being processed in the background, and their handlers go on running. What the timeout bounds is how long shutdown waits for them, not whether they run.
 
 **Cancellation and shutdown:** The `CancellationToken` passed to `StartAsync` or `StopAsync` ends these waits early, those bounded by either `ShutdownTimeout`. A canceled `StartAsync` throws `OperationCanceledException` and leaves the driver stopped. A `StopAsync` canceled before it has begun to stop the driver leaves it started; canceled later, it still stops the driver, without waiting for the messages already received, and then throws. Errors collected during the session are kept, and a further `StopAsync` throws them.
 
@@ -137,9 +137,9 @@ With the bound in place, the re-entrant operation fails with `WebDriverBiDiTimeo
 
 No throwing observer of any event fails the operation that raised the event. Its exception is reported, identifying the observer, and routed through [`EventHandlerExceptionBehavior`](error-handling.md#transport-error-behavior-configuration), whether the observer was added to an event of the driver, the transport or the connection. That holds for a connection used on its own, without a transport, too: having no error pipeline to route the failure to, it records it as the `EventHandlerError` EventSource event (see [Observability](observability.md)).
 
-The default is deliberately longer than the longest legitimate hold, so that lowering it is a deliberate choice. A disconnect that exhausts every wait it is allowed holds the access for the connection's close handshake and its receive-loop wait (each bounded by `Connection.ShutdownTimeout`) and then for the message-queue drain (bounded by `Transport.ShutdownTimeout`), roughly 30 seconds at the default settings. Reduce it when you would rather find a re-entrant call quickly than wait a minute for it; set it to `Timeout.InfiniteTimeSpan` to restore an unbounded wait, and `TimeSpan.Zero` to never wait at all.
+The default is deliberately longer than the longest legitimate hold, so that lowering it is a deliberate choice. A disconnect that exhausts every wait it is allowed holds the access for both parts of closing the connection (each bounded by `Connection.ShutdownTimeout`) and then for the message-queue drain (bounded by `Transport.ShutdownTimeout`), roughly 30 seconds at the default settings. Reduce it when you would rather find a re-entrant call quickly than wait a minute for it; set it to `Timeout.InfiniteTimeSpan` to restore an unbounded wait, and `TimeSpan.Zero` to never wait at all.
 
-Handling a lost connection waits for the access as well, and it is the one waiter with no caller to report a failure to, because it runs on the connection's receive loop. A send in progress does not hold it up, because losing the connection interrupts the send. If that wait is abandoned all the same — for example, because a custom `Connection` ignores the token it is given to send with, for longer than the bound — the loss is not applied to the session: the transport stays connected, its in-flight commands end at their own command timeouts rather than failing at once, and a `Warn` message naming the cause is raised on `OnLogMessage`. Call `StopAsync()` to tear the session down. Applying the loss without the access is the alternative, and a worse one: each step of that teardown is thread-safe on its own, but performing them outside the access could interleave with the operation that holds it.
+Handling a lost connection waits for the access as well, and it is the one waiter with no caller to report a failure to, because it runs on the connection's receive loop. A send in progress does not hold it up, because losing the connection interrupts the send. If that wait is abandoned all the same — for example, because `ConnectionLockTimeout` is shorter than an operation that holds the access — the loss is not applied to the session: the transport stays connected, its in-flight commands end at their own command timeouts rather than failing at once, and a `Warn` message naming the cause is raised on `OnLogMessage`. Call `StopAsync()` to tear the session down. Applying the loss without the access is the alternative, and a worse one: each step of that teardown is thread-safe on its own, but performing them outside the access could interleave with the operation that holds it.
 
 ### Canceled Command Tracking
 
@@ -291,7 +291,7 @@ Hand the derived connection to a `Transport`, and the transport to the driver:
 
 [!code-csharp[Using a Configured WebSocket Connection](../../code/advanced/ConnectionManagementSamples.cs#UsingConfiguredWebSocketConnection)]
 
-The connection calls `CreateClientWebSocket` immediately before it connects, and again after each attempt that the remote end refuses or that runs out of `StartupTimeout` (see
+The connection calls `CreateClientWebSocket` immediately before each attempt to connect, including each retry (see
 [Automatic Retry](#automatic-retry)), because a socket whose connect did not succeed cannot be used again.
 Two rules follow from that:
 
@@ -415,7 +415,7 @@ Monitor connection health with diagnostics:
 
 You can create custom connection implementations for experimental transports.
 
-`StartAsync`, `StopAsync` and `DisposeAsync` are implemented by `Connection` itself and cannot be
+`StartAsync`, `StopAsync`, `SendDataAsync` and `DisposeAsync` are implemented by `Connection` itself and cannot be
 overridden: the sequence each performs is the same for every transport, and several of its steps are
 required in a particular order, so the base class owns all of it. A custom connection supplies only
 the transport-specific parts: the public abstract `ConnectionKind` property, which names the transport (the
@@ -425,11 +425,11 @@ overrides:
 | Member | What it supplies |
 | --- | --- |
 | `ResolveConnectionString` | Interprets the connection string, rejecting a value this transport could never connect to. Optional; the default accepts every value. |
-| `StartConnectionAsync` | Establishes the connection. Returns only once it is established, throws if it cannot be. Observe `ConnectionCancellationToken` as well as the token passed in: it is canceled if the connection is stopped or disposed while connecting. |
-| `StopConnectionAsync` | Whatever this transport must exchange with the remote end to close by agreement. Called on every stop, including when the connection is not active. |
+| `StartConnectionAsync` | Establishes the connection. Returns only once it is established, throws if it cannot be. The token passed in is canceled when the caller cancels, when `StartupTimeout` elapses, and when the connection is stopped or disposed while connecting, so it is the only one to observe. To have a timed-out start report the last failure, throw an `OperationCanceledException` with that failure as its inner exception. |
+| `StopConnectionAsync` | Whatever this transport must exchange with the remote end to close by agreement. Called once, when the connection closes, including when it is not active or was never started. Its token is canceled when `ShutdownTimeout` elapses. An exception from it is logged, and the connection closes all the same. |
 | `SendConnectionDataAsync` | Writes one message to the transport. Its cancellation token is canceled only when the connection stops or its receive loop reports its end; the caller's own token is honored only before the write begins, so an implementation never has to recover from a message abandoned part-way. |
 | `ReceiveDataAsync` | The receive loop, started for you once the connection is established. The connection is active only until the task it returns completes, as described below. |
-| `DisposeAsyncCore` | Releases the resources the custom connection owns. |
+| `DisposeAsyncCore` | Releases the resources the custom connection owns. Called once, as the last step of closing, whether the connection was stopped or disposed. No other method is running by then. |
 | `IsConnectionOpen` | Reports whether the transport-specific connection is open. `IsActive` combines it with the state of the receive loop, as described below. |
 
 A custom connection also inherits members it does not have to supply, but will generally use:
@@ -438,9 +438,9 @@ A custom connection also inherits members it does not have to supply, but will g
 | --- | --- |
 | `NotifyDataReceivedObserverAsync` | `protected`. Call from the receive loop to deliver a completed message, transferring ownership of its pooled memory. Does nothing when the accumulator is empty, so it is safe to call at every point a message may have completed. An overload takes an `IMemoryOwner<byte>` and a length instead, for a connection that already holds the complete message in pooled memory; it rejects a length outside that memory. Either way it is the only way to raise `OnDataReceived`. |
 | `LogAsync` | `protected`. Queues a message for `OnLogMessage` at the given level, or at `Info` when no level is given, discarding a message that `LogLevel` excludes. It returns a completed task without waiting for the observers, and is the only way to raise that event. |
-| `NotifyConnectionErrorObserversAsync` | `protected`. Call from the receive loop, as its last act, when a failure ends it. Logs the message at `Error` and raises `OnConnectionError`. An exception that escapes the receive loop outside a stop, including an `OperationCanceledException`, is reported through this method on the loop's behalf. |
-| `NotifyRemoteDisconnectedObserversAsync` | `protected`. Call from the receive loop, as its last act, when the remote end closes the connection. Raises `OnRemoteDisconnected`, and is the only way to raise that event. |
-| `ConnectionCancellationToken` | `protected`, read-only. The token cancelled when the connection stops. A new token is supplied for each attempt to start the connection, so read it when the receive loop or the send begins. It stays safe to use after disposal. |
+| `NotifyConnectionErrorObserversAsync` | `protected`. Call after the last message, when a failure ends the connection, usually as the last act of the receive loop. Logs the message at `Error` and raises `OnConnectionError`. A receive loop that ends outside a stop without reporting anything, by returning or by throwing, is reported through this method on its behalf. Only the first report of either kind is passed on, and none is once the connection is being closed. |
+| `NotifyRemoteDisconnectedObserversAsync` | `protected`. Call after the last message, when the remote end closes the connection, usually as the last act of the receive loop. Raises `OnRemoteDisconnected`, and is the only way to raise that event. |
+| `ConnectionCancellationToken` | `protected`, read-only. The token that ends the receive loop. It is canceled once the connection has been closed by agreement, or that has reached its time limit. It is the same token for the life of the connection, and stays safe to use after disposal. |
 | `DataReceiveTask` | `protected`, read-only. The task the receive loop runs on, for a shutdown that needs to observe it. |
 | `IsLogLevelEnabled` | `public`. Test before composing any log message that is not free to build; the `SEND` and `RECV` traffic messages decode the whole payload, so they are guarded by it. |
 | `TimeProvider` | `protected`, settable. The clock `StartupTimeout`, `ShutdownTimeout` and `DataTimeout` are measured on. Substitute one to drive them with virtual time in a test. |
@@ -450,15 +450,21 @@ A custom connection also inherits members it does not have to supply, but will g
 open and its receive loop is still running. Both notification methods mark the connection inactive before
 they notify anyone, a loop that has returned or thrown leaves it inactive whether or not it reported
 anything, and it stays inactive, even though the underlying channel may still be open. That ordering lets a
-`Transport` reacting to the loss see that the connection is over. `DisposeAsync` still stops a connection whose
-channel is open, whatever the state of its loop.
+`Transport` reacting to the loss see that the connection is over. A lost connection is still closed by `StopAsync`
+or `DisposeAsync`, which releases its resources.
+
+The connection limits how long it waits for each of these methods: see **ShutdownTimeout** under
+[Connection Timeout Settings](#connection-timeout-settings). A method that has not returned by then is given up. A
+warning that names it is raised on `OnLogMessage`, and `DisposeAsyncCore` is called only when it does end. The one case
+this cannot cover is a `SendConnectionDataAsync` that blocks its thread rather than returning a task, because it holds
+the thread of whoever is sending.
 
 This applies even to a transport that needs no loop because it delivers messages to you, such as through an event or
 a callback. Do not return `Task.CompletedTask` from `ReceiveDataAsync` in that case: the connection becomes inactive
 at once, and sending the first command fails with `WebDriverBiDiConnectionException`. Return a task that stays
 incomplete while the connection is in use, and complete it in two cases: when the remote end closes the connection,
 after calling `NotifyRemoteDisconnectedObserversAsync`, and when `ConnectionCancellationToken` is canceled. Without
-the second, `StopAsync` waits for the whole `ShutdownTimeout`.
+the second, `StopAsync` waits for a whole `ShutdownTimeout`, and then gives the loop up.
 
 The public `MessageBuffer` class is the pooled accumulator for a message that arrives in more than one
 read. `Append` adds a piece, `TakeOwnership` hands the completed block to the consumer and leaves the
@@ -543,6 +549,36 @@ but check for these:
   first, which waits for delivery. Stopping a `Connection` used on its own does not wait.
 - **Observers that used `RunHandlerAsynchronously` only to be able to send commands:** they no longer need it. Without it,
   they are called one at a time and in order.
+
+### Updating Custom Implementations for Closing a Connection
+
+Earlier versions released a connection's resources only when it was disposed, called `StopConnectionAsync` on every stop, and
+waited for a custom method for as long as it took. A connection now closes once. Every stop and every disposal joins that close,
+which limits its waits and ends by releasing the resources. If you maintain a custom `Connection`, or code that drives one:
+
+- **An override of `SendDataAsync`:** it no longer compiles. Override `SendConnectionDataAsync`, which the base class calls for one
+  message at a time.
+
+  <!-- inline-csharp: a before-and-after comparison whose first half shows an override that no longer compiles -->
+  ```csharp
+  // Before
+  public override Task SendDataAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
+
+  // After
+  protected override Task SendConnectionDataAsync(ReadOnlyMemory<byte> messageBuffer, CancellationToken cancellationToken = default)
+  ```
+
+- **`StartConnectionAsync`:** you can remove time limits of your own, and any use of `ConnectionCancellationToken`, because the
+  token passed in covers both. The base class limits the wait for the method, and runs it on the thread pool.
+- **`StopConnectionAsync`:** it is called once rather than on every stop, and after a start in progress has ended. An exception
+  from it is logged rather than thrown by `StopAsync`.
+- **`DisposeAsyncCore`:** it is called once, when the connection is stopped as well as when it is disposed. Nothing in it may be needed
+  by code that runs after a stop.
+- **The receive loop:** report its end once. A second report is ignored, as is one during a stop, and a message delivered after either
+  is discarded with a warning. A loop that returns without reporting anything is now reported as a connection error.
+- **Code that stops a connection:** a canceled `StopAsync` throws `OperationCanceledException`, and the connection closes in the background.
+  A connection that was stopped while it was starting, or before, cannot be started again.
+- **Code that stops or disposes the connection of a `Transport`:** the transport's session now ends, as when the connection is lost.
 
 **Use cases for custom connections:**
 - Research into new transport protocols

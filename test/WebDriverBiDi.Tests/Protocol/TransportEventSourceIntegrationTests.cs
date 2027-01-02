@@ -334,7 +334,8 @@ public class TransportEventSourceIntegrationTests
         await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         cancellationTokenSource.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await sendTask);
+        // The write is never given the caller's token, so a write that is canceled has failed.
+        await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await sendTask);
 
         List<EventWrittenEventArgs> events = listener.GetEventsForEventName("CommandSending", "CommandSendFailed", "PendingCommandCount", "CommandCompleted", "CommandError");
         EventWrittenEventArgs failedEvent = events.First(e => e.EventName == "CommandSendFailed");
@@ -344,7 +345,7 @@ public class TransportEventSourceIntegrationTests
         Assert.NotNull(failedPayload);
         Assert.Equal("1", failedPayload[2]);
         Assert.Equal("session.status", failedPayload[3]);
-        Assert.Equal(typeof(TaskCanceledException).FullName, failedPayload[4]);
+        Assert.Equal(typeof(WebDriverBiDiConnectionException).FullName, failedPayload[4]);
         Assert.NotEmpty((string)failedPayload[5]!);
         Assert.IsType<long>(failedPayload[6]);
 
@@ -682,20 +683,19 @@ public class TransportEventSourceIntegrationTests
         TestWebSocketConnection connection = new();
         await using Transport transport = new(connection);
 
-        await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
-        await transport.DisconnectAsync(TestContext.Current.CancellationToken);
+        await connection.StartAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
         listener.ClearEvents();
 
-        // Connection error after disconnect: fast-path guard returns early (no lock acquisition).
+        // The transport has not connected, so it has no session to end: fast-path guard returns early (no lock acquisition).
         // ConnectionError event must still be emitted for observability.
-        await connection.RaiseConnectionErrorEventAsync(new InvalidOperationException("Connection lost during shutdown"));
+        await connection.RaiseConnectionErrorEventAsync(new InvalidOperationException("Connection lost before the transport connected"));
 
         List<EventWrittenEventArgs> events = listener.GetEventsForEventName(TestTimeouts.SafetyBound, "ConnectionError");
         Assert.Single(events);
 
         ReadOnlyCollection<object?>? errorPayload = events[0].Payload;
         Assert.NotNull(errorPayload);
-        Assert.Contains("Connection lost during shutdown", (string)errorPayload[2]!);
+        Assert.Contains("Connection lost before the transport connected", (string)errorPayload[2]!);
 
     }
 
@@ -876,8 +876,7 @@ public class TransportEventSourceIntegrationTests
     [Fact]
     public async Task TestDisconnectWhoseStopFailsClosesOutTheSessionEvents()
     {
-        // The session is over however the connection's stop went, so its closing events are raised even when the
-        // stop throws.
+        // The session is over however the connection's stop went, so its closing events are raised even when that fails.
         using TestEventListener listener = new();
         TestWebSocketConnection connection = new();
         await using Transport transport = new(connection);
@@ -887,7 +886,7 @@ public class TransportEventSourceIntegrationTests
         // Set after connecting: the double reports itself open while its stop is not bypassed.
         connection.ThrowOnStop = true;
         connection.BypassStop = false;
-        await Assert.ThrowsAnyAsync<WebDriverBiDiException>(() => transport.DisconnectAsync(TestContext.Current.CancellationToken));
+        await transport.DisconnectAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(listener.GetEventsForEventName("ConnectionClosing"));
         Assert.Single(listener.GetEventsForEventName("ConnectionClosed"));

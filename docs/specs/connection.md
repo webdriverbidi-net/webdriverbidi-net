@@ -89,7 +89,7 @@ A stop has two parts, each with its own limit of one `ShutdownTimeout`:
 |---|---|---|---|
 | C-25 | Every stop runs both parts, even if the first fails, and then releases resources. A failure of the first part is logged. | G1, G3 | Test |
 | C-26 | A stop takes at most two `ShutdownTimeout` periods, whatever the remote end or a custom connection does. | G1 | Test |
-| C-27 | A call still running at the end of its period is given up: the connection stops waiting, and logs a warning that names the call. | G1 | Test |
+| C-27 | A call of the first part still running at the end of that part is canceled, and has the second part to end. A call still running at the end of the second part is given up: the connection stops waiting, and logs a warning that names the call. | G1 | Test |
 | C-28 | Several stops, or a stop and a disposal, join each other. Each returns when the connection is closed. | G1 | Test |
 | C-29 | `StopAsync` and `DisposeAsync` do the same, except that only the first can be canceled, with the effect that [T-21](transport.md#ending-the-session) describes. Resources that a given-up call may still use are released when that call ends. | G2 | Test |
 | C-30 | A session that ends without a stop or a disposal is reported exactly once: by `OnRemoteDisconnected` if the remote end closed it, otherwise by `OnConnectionError` with the cause. If the receive loop ends without reporting anything, the library reports it. | G3 | Test |

@@ -13,6 +13,7 @@ public class ConnectionTests
     private const string ConnectionString = "custom://remote";
 
     [Fact]
+    [Trait("Rule", "C-2")]
     public async Task TestConnectionErrorMakesOpenConnectionInactiveBeforeObserversAreNotified()
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
@@ -39,6 +40,7 @@ public class ConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-2")]
     public async Task TestRemoteDisconnectMakesOpenConnectionInactiveBeforeObserversAreNotified()
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
@@ -105,6 +107,8 @@ public class ConnectionTests
     }
 
     [Theory]
+    [Trait("Rule", "C-30")]
+    [Trait("Rule", "C-53")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task TestReceiveLoopFaultIsReportedAsConnectionErrorOnTheLoopsBehalf(bool isCancellation)
@@ -138,6 +142,7 @@ public class ConnectionTests
     }
 
     [Theory]
+    [Trait("Rule", "C-31")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task TestReceiveLoopFaultDuringStopIsNotReportedAsConnectionError(bool isCancellation)
@@ -169,6 +174,7 @@ public class ConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-30")]
     public async Task TestReceiveLoopFaultAfterReportingItsEndIsNotReportedAgain()
     {
         // A loop that reports a connection error and then throws has already been heard; its owner is told once.
@@ -202,6 +208,8 @@ public class ConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-2")]
+    [Trait("Rule", "C-30")]
     public async Task TestReceiveLoopThatEndsWithoutReportingMakesOpenConnectionInactive()
     {
         // The receive loop is the only reader; once it has returned, nothing can answer a send, whether or not
@@ -336,6 +344,7 @@ public class ConnectionTests
     }
 
     [Theory]
+    [Trait("Rule", "C-28")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task TestStopInProgressCompletesWhenConnectionIsDisposed(bool isOpenDuringStop)
@@ -349,18 +358,20 @@ public class ConnectionTests
         };
         await connection.StartAsync(ConnectionString, testCancellationToken);
         Task stopTask = connection.StopAsync(testCancellationToken);
+        Task disposeTask = connection.DisposeAsync().AsTask();
         Assert.False(stopTask.IsCompleted);
+        Assert.False(disposeTask.IsCompleted);
 
-        await connection.DisposeAsync().AsTask().WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
-        Assert.True(connection.ReceiveLoopTask!.IsCompleted);
-
-        // The stop resumes over a disposed connection, and must still finish its sequence.
+        // The disposal joins the stop, and both return once the connection is closed.
         releaseStop.SetResult();
-        await stopTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        await Task.WhenAll(stopTask, disposeTask).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        Assert.True(connection.ReceiveLoopTask!.IsCompleted);
+        Assert.Equal(1, connection.StopConnectionCallCount);
         Assert.Equal(1, connection.DisposeCoreCallCount);
     }
 
     [Fact]
+    [Trait("Rule", "C-11")]
     public async Task TestDisposeDuringStartClosesWhatTheStartOpened()
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
@@ -383,6 +394,8 @@ public class ConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-29")]
+    [Trait("Rule", "C-64")]
     public async Task TestStartThatOutlivesDisposalReleasesResources()
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
@@ -395,26 +408,31 @@ public class ConnectionTests
         Task disposeTask = connection.DisposeAsync().AsTask();
         await timeProvider.AdvanceUntilCompletedAsync(disposeTask, connection.ShutdownTimeout + TimeSpan.FromMilliseconds(1), testCancellationToken);
         await disposeTask;
+        await timeProvider.AdvanceUntilCompletedAsync(startTask, connection.ShutdownTimeout + TimeSpan.FromMilliseconds(1), testCancellationToken);
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await startTask);
         await warnings.FlushAsync(connection.RaiseLogMessageEventAsync, testCancellationToken);
-        Assert.Contains("stop connecting during disposal", Assert.Single(warnings.Messages));
+        Assert.Single(warnings.Messages, message => message.Contains("StartConnectionAsync was given up"));
         Assert.Equal(0, connection.DisposeCoreCallCount);
 
         releaseStart.SetResult();
-        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await startTask);
+        await connection.ResourcesReleased.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         Assert.False(connection.IsOpen);
         Assert.Equal(1, connection.DisposeCoreCallCount);
     }
 
     [Fact]
+    [Trait("Rule", "C-11")]
     public async Task TestStopDuringStartClosesWhatTheStartOpened()
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
         TaskCompletionSource releaseStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using TestReportingConnection connection = new() { StartBarrier = releaseStart.Task };
         Task startTask = connection.StartAsync(ConnectionString, testCancellationToken);
-        await connection.StopAsync(testCancellationToken);
+        Task stopTask = connection.StopAsync(testCancellationToken);
+        Assert.False(stopTask.IsCompleted);
 
         releaseStart.SetResult();
+        await stopTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await startTask);
         Assert.False(connection.IsOpen);
         Assert.Null(connection.ReceiveLoopTask);
@@ -425,22 +443,24 @@ public class ConnectionTests
     }
 
     [Fact]
-    public async Task TestStopOfNeverStartedDisposedConnectionDoesNothing()
+    public async Task TestStopOfADisposedConnectionDoesNothing()
     {
-        // A connection disposed without ever being started was never stopped by the disposal either, so the
-        // guard, not the disposal's own stop, is what keeps this from throwing.
+        // The disposal closed the connection, and a connection closes once.
         TestReportingConnection connection = new();
         LogRecorder logMessages = new(connection.OnLogMessage);
         await connection.DisposeAsync();
+        await logMessages.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
+        int messageCount = logMessages.Messages.Count;
 
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(0, connection.StopConnectionCallCount);
+        Assert.Equal(1, connection.StopConnectionCallCount);
         await logMessages.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
-        Assert.Empty(logMessages);
+        Assert.Equal(messageCount, logMessages.Messages.Count);
     }
 
     [Fact]
+    [Trait("Rule", "C-23")]
     public async Task TestDeliveringPooledMemoryPassesOwnershipToTheObserverAndLogsTheMessage()
     {
         await using TestReportingConnection connection = new()
@@ -464,6 +484,7 @@ public class ConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-23")]
     public async Task TestDeliveringPooledMemoryWithNoObserverReturnsTheMemoryWithoutLogging()
     {
         await using TestReportingConnection connection = new()
@@ -500,6 +521,7 @@ public class ConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-23")]
     public async Task TestDeliveringAMessageReturnsTheMemoryWhenTheObserverLeavesMeanwhile()
     {
         await using TestReportingConnection connection = new();
@@ -543,6 +565,7 @@ public class ConnectionTests
     }
 
     [Theory]
+    [Trait("Rule", "C-23")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task TestDeliveringPooledMemoryWithLengthOutsideTheMemoryThrowsAndReturnsTheMemory(bool isLengthPastTheEnd)

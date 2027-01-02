@@ -154,13 +154,13 @@ public class LookalikeCallTests
     }
 
     /// <summary>
-    /// Tests that a consumer's own override of a connection's method, which need not check for disposal, is not reported.
+    /// Tests that a consumer's own override of a transport's method, which need not check for disposal, is not reported.
     /// </summary>
     /// <param name="statements">The statements under test, with what is reported marked, if anything is.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Theory]
     [InlineData("WebSocketConnection connection = new(); await connection.DisposeAsync(); await {|#0:connection.SendDataAsync(default)|};")]
-    [InlineData("OwnConnection connection = new(); await connection.DisposeAsync(); await connection.SendDataAsync(default);")]
+    [InlineData("OwnTransport transport = new(new WebSocketConnection()); await transport.DisposeAsync(); await transport.ConnectAsync(default);")]
     public async Task UseAfterDisposal(string statements)
     {
         await VerifyAsync<BiDiDriver040_TransportOrConnectionUseAfterDisposalAnalyzer>(statements, Expect(BiDiDriver040_TransportOrConnectionUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithArguments("SendDataAsync", "connection", "Connection"));
@@ -254,9 +254,9 @@ public class LookalikeCallTests
                 public ValueTask DisposeAsync() => default;
             }
 
-            public class OwnConnection : WebSocketConnection
+            public class OwnTransport(Connection connection) : Transport(connection)
             {
-                public override Task SendDataAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default) => Task.CompletedTask;
+                public override Task ConnectAsync(string connectionString, CancellationToken cancellationToken = default) => Task.CompletedTask;
             }
 
             public static class ModuleExtensions

@@ -85,6 +85,11 @@ public class TestPipeConnection : PipeConnection
     public CancellationToken SessionToken => this.ConnectionCancellationToken;
 
     /// <summary>
+    /// Gets a value indicating whether the pipe connection itself reports its channel open.
+    /// </summary>
+    public bool IsChannelOpen => base.IsConnectionOpen;
+
+    /// <summary>
     /// Gets the background receive loop's task, so that a test can assert whether the loop has ended.
     /// </summary>
     public Task? ReceiveTask => this.DataReceiveTask;

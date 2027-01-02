@@ -166,7 +166,7 @@ public class BiDiDriver010AnalyzerTests
     [Fact]
     public async Task FireAndForgetOverriddenLibraryOperation_ReportsError()
     {
-        // The override is still the library's send, so discarding it discards the same failure.
+        // The override is still the library's disconnect, so discarding it discards the same failure.
         string testCode = """
             using System;
             using System.Threading;
@@ -175,11 +175,16 @@ public class BiDiDriver010AnalyzerTests
 
             namespace TestNamespace
             {
-                public class LoggingConnection : WebSocketConnection
+                public class LoggingTransport : Transport
                 {
-                    public override Task SendDataAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
+                    public LoggingTransport(Connection connection)
+                        : base(connection)
                     {
-                        return base.SendDataAsync(data, cancellationToken);
+                    }
+
+                    public override Task DisconnectAsync(CancellationToken cancellationToken = default)
+                    {
+                        return base.DisconnectAsync(cancellationToken);
                     }
 
                     public Task RecordAsync() => Task.CompletedTask;
@@ -187,18 +192,18 @@ public class BiDiDriver010AnalyzerTests
 
                 public class TestClass
                 {
-                    public void TestMethod(LoggingConnection connection)
+                    public void TestMethod(LoggingTransport transport)
                     {
-                        {|#0:connection.SendDataAsync(new byte[0])|};
+                        {|#0:transport.DisconnectAsync()|};
 
-                        // Not reported: the type derives from Connection, but this method is the caller's own.
-                        connection.RecordAsync();
+                        // Not reported: the type derives from Transport, but this method is the caller's own.
+                        transport.RecordAsync();
                     }
                 }
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer>(testCode, Expect("SendDataAsync", 0));
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver010_FireAndForgetAsyncModuleCommandAnalyzer>(testCode, Expect("DisconnectAsync", 0));
     }
 
     [Fact]
@@ -2445,7 +2450,7 @@ public class BiDiDriver010AnalyzerTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task OverrideInAConsumersConnection_ReportsDiagnostic()
+    public async Task OverrideInAConsumersTransport_ReportsDiagnostic()
     {
         string testCode = """
             using System;
@@ -2459,15 +2464,20 @@ public class BiDiDriver010AnalyzerTests
 
             public class TestClass
             {
-                public void Run(CustomConnection connection)
+                public void Run(CustomTransport transport)
                 {
-                    {|#0:connection.SendDataAsync(new byte[1])|};
+                    {|#0:transport.DisconnectAsync()|};
                 }
             }
 
-            public abstract class CustomConnection : Connection
+            public class CustomTransport : Transport
             {
-                public override Task SendDataAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default) => base.SendDataAsync(data, cancellationToken);
+                public CustomTransport(Connection connection)
+                    : base(connection)
+                {
+                }
+
+                public override Task DisconnectAsync(CancellationToken cancellationToken = default) => base.DisconnectAsync(cancellationToken);
             }
             """;
 

@@ -126,6 +126,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private readonly EventObserver<ConnectionDataReceivedEventArgs> connectionDataReceivedObserver;
     private readonly EventObserver<ConnectionErrorEventArgs> connectionErrorObserver;
     private readonly EventObserver<ConnectionDisconnectedEventArgs> connectionRemoteDisconnectObserver;
+    private readonly EventObserver<ConnectionDisconnectedEventArgs> connectionStoppingObserver;
 
     // Canceled when disposal begins. Separate from disconnectRequestedTokenSource so that what ended an attempt is never in doubt,
     // and never disposed for the same reasons.
@@ -246,6 +247,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         this.connectionDataReceivedObserver = connection.OnDataReceived.AddObserver(this.OnConnectionDataReceivedAsync);
         this.connectionErrorObserver = connection.OnConnectionError.AddObserver(this.OnConnectionErrorAsync);
         this.connectionRemoteDisconnectObserver = connection.OnRemoteDisconnected.AddObserver(this.OnConnectionRemotelyDisconnectedAsync);
+        this.connectionStoppingObserver = connection.OnStopping.AddObserver(this.OnConnectionStoppingAsync);
         connection.OnLogMessage.ForwardTo(this.OnLogMessage);
     }
 
@@ -727,13 +729,14 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // Names the caller's token rather than the linked one, which the caller has never seen.
             throw new OperationCanceledException(ex.Message, ex, cancellationToken);
         }
+        catch (OperationCanceledException) when (this.disposalStartedTokenSource.IsCancellationRequested)
+        {
+            // Before the disconnect, as a driver being disposed can request one once this attempt has let go of the lock.
+            throw new ObjectDisposedException(this.GetType().FullName, "The transport was disposed while it was connecting; the connect attempt did not complete.");
+        }
         catch (OperationCanceledException ex) when (disconnectRequestedToken.IsCancellationRequested)
         {
             throw new OperationCanceledException("The transport was disconnected while it was connecting; the connect attempt did not complete.", ex);
-        }
-        catch (OperationCanceledException) when (this.disposalStartedTokenSource.IsCancellationRequested)
-        {
-            throw new ObjectDisposedException(this.GetType().FullName, "The transport was disposed while it was connecting; the connect attempt did not complete.");
         }
     }
 
@@ -1100,7 +1103,9 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // The request is never withdrawn, as nothing may be sent from here on.
         if (this.RequestDisconnect())
         {
-            await this.InterruptSendAsync(CancellationToken.None).ConfigureAwait(false);
+            // The disposal ends the session itself, so its own stop of the connection is not a loss.
+            this.disconnectOwnedSignal.TrySetResult(1);
+            await this.Connection.StopForTransportAsync(CancellationToken.None).ConfigureAwait(false);
         }
 
         // An operation that holds the connection lock -- a connect attempt, a disconnect, or the
@@ -1405,6 +1410,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         this.connectionDataReceivedObserver.Dispose();
         this.connectionErrorObserver.Dispose();
         this.connectionRemoteDisconnectObserver.Dispose();
+        this.connectionStoppingObserver.Dispose();
 
         // A transport disposed without ever connecting still holds its original queue, which nothing
         // ever reads, so draining here is what returns the pooled buffers of anything an adopted
@@ -1946,15 +1952,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         await this.PendingCommands.CloseAsync().ConfigureAwait(false);
         try
         {
-            try
-            {
-                await this.Connection.StopAsync(cancellationToken).ConfigureAwait(false);
-            }
-            finally
-            {
-                // The messages already received are processed even if the connection could not be stopped cleanly.
-                await this.FinishMessageProcessingAsync(cancellationToken).ConfigureAwait(false);
-            }
+            await this.Connection.StopForTransportAsync(cancellationToken).ConfigureAwait(false);
+            await this.FinishMessageProcessingAsync(cancellationToken).ConfigureAwait(false);
 
             // The collected errors are left in place, so a later disconnect can still throw them.
             cancellationToken.ThrowIfCancellationRequested();
@@ -1966,9 +1965,8 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         }
         finally
         {
-            // Closing the queue and clearing the pending commands must happen even when the
-            // Connection.StopAsync method throws (which could happen for a custom Connection
-            // implementation). If the try block completed, closing the
+            // Closing the queue and clearing the pending commands must happen even when this is
+            // canceled. If the try block completed, closing the
             // queue is a no-op, and clearing cancels only a command whose reply is still being
             // processed after the wait for it was abandoned.
             this.session.CloseMessageQueue();
@@ -2084,20 +2082,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         }
     }
 
-    // Stops the connection without the connection lock, which the send holds.
-    private async Task InterruptSendAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await this.Connection.StopAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            // The teardown stops the connection again once it has the lock, and reports that outcome.
-            await this.LogAsync($"Unexpected exception stopping the connection to interrupt a send: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
-        }
-    }
-
     /// <summary>
     /// Performs the connect attempt that <see cref="ConnectAsync"/> describes.
     /// </summary>
@@ -2200,33 +2184,17 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
             if (isDisposed)
             {
-                // As below, the reader is never started, so the queue is drained to return the pooled
-                // buffers of anything already received.
-                _ = this.session.DrainMessageQueue();
                 throw new ObjectDisposedException(this.GetType().FullName, "The transport was disposed while it was connecting; the connect attempt did not complete.");
             }
 
             if (connectionLost is not null)
             {
-                // The reader is never started for this attempt, so anything the remote end managed to
-                // push into the queue would otherwise be abandoned holding its pooled buffer. The
-                // exception below already tells the caller no session was established.
-                _ = this.session.DrainMessageQueue();
                 throw new WebDriverBiDiConnectionException("The connection was lost while the session was being established; the remote end closed it, or the connection reported an error, before the transport finished connecting.", connectionLost);
             }
 
             if (isDisconnectRequested)
             {
-                try
-                {
-                    await this.Connection.StopAsync(CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    await this.LogAsync($"Unexpected exception stopping a connection whose transport was disconnected while connecting: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
-                }
-
-                _ = this.session.DrainMessageQueue();
+                await this.Connection.StopAsync(CancellationToken.None).ConfigureAwait(false);
                 throw new OperationCanceledException(disconnectRequestedToken);
             }
 
@@ -2261,6 +2229,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             // The attempt raised ConnectionOpening as it published Connecting, so its failure is raised too,
             // rather than leaving an opening with no outcome.
             WebDriverBiDiEventSource.RaiseEvent.ConnectionError(this.ConnectionId, this.CurrentSessionId, ex.Message);
+
+            // The reader is never started for this attempt, so draining returns the pooled buffers of anything already received.
+            _ = this.session.DrainMessageQueue();
+            if (this.Connection.HasEnded)
+            {
+                // An interrupted start can leave its connection closed for good, and this transport has no other.
+                Interlocked.Exchange(ref this.hasSessionBegunFlag, 1);
+            }
+
             throw;
         }
         finally
@@ -2295,7 +2272,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             {
                 // A connection may report its own stop as a loss.
                 this.disconnectOwnedSignal.TrySetResult(1);
-                await this.InterruptSendAsync(cancellationToken).ConfigureAwait(false);
+                await this.Connection.StopForTransportAsync(cancellationToken).ConfigureAwait(false);
             }
 
             // Once the connection is stopped, the session must be torn down even if the caller has since canceled.
@@ -2312,6 +2289,14 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     {
         string logMessage = "Remote end closed connection; pending commands failed";
         await this.HandleConnectionDisconnectionAsync(static () => new WebDriverBiDiConnectionException("Remote end closed the connection"), logMessage, WebDriverBiDiLogLevel.Warn, "Remote end closed the connection").ConfigureAwait(false);
+    }
+
+    // A stop by this transport has ended the session, or claimed its end, before it stops the connection, so only a stop
+    // by someone else has an effect here.
+    private async Task OnConnectionStoppingAsync(ConnectionDisconnectedEventArgs e)
+    {
+        const string Reason = "The connection was stopped by something other than its transport";
+        await this.HandleConnectionDisconnectionAsync(static () => new WebDriverBiDiConnectionException(Reason), $"{Reason}; pending commands failed", WebDriverBiDiLogLevel.Warn, Reason).ConfigureAwait(false);
     }
 
     private async Task OnConnectionErrorAsync(ConnectionErrorEventArgs e)

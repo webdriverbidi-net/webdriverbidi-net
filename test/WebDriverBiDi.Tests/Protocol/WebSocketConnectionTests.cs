@@ -66,6 +66,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-8")]
+    [Trait("Rule", "C-56")]
     public async Task TestConnectionStartupTimeoutBoundsHangingConnectAttempt()
     {
         // ClientWebSocket has no connect timeout of its own. A remote end that accepts the TCP
@@ -99,24 +101,38 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-8")]
     public async Task TestConnectionStartupTimeoutReportsEarlierFailureWhenLastAttemptHangs()
     {
         // The last attempt never failed, so the failure reported is the earlier refusal.
         int attemptCount = 0;
+        TaskCompletionSource secondAttemptStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         WebSocketException refusal = new("Simulated refusal");
         TestTimeProvider timeProvider = new();
         TestWebSocketConnection connection = new(timeProvider)
         {
             BypassStart = false,
             StartupTimeout = TimeSpan.FromSeconds(2),
-            ConnectWebSocketOverride = (uri, token) => Interlocked.Increment(ref attemptCount) == 1
-                ? Task.FromException(refusal)
-                : Task.Delay(Timeout.InfiniteTimeSpan, token),
+            ConnectWebSocketOverride = (uri, token) =>
+            {
+                if (Interlocked.Increment(ref attemptCount) == 1)
+                {
+                    return Task.FromException(refusal);
+                }
+
+                secondAttemptStarted.TrySetResult();
+                return Task.Delay(Timeout.InfiniteTimeSpan, token);
+            },
         };
 
         Task startTask = connection.StartAsync("ws://127.0.0.1:1", TestContext.Current.CancellationToken);
-        // Each advance elapses the pause after the refusal, then the rest of the budget the second attempt is armed with.
-        await timeProvider.AdvanceUntilCompletedAsync(startTask, TimeSpan.FromMilliseconds(1500), TestContext.Current.CancellationToken);
+
+        // The first timer is the startup budget and the second is the pause after the refusal. The second attempt then hangs
+        // for the rest of the budget.
+        await timeProvider.WaitForTimerCreatedAsync(1).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        timeProvider.Advance(TimeSpan.FromMilliseconds(500));
+        await secondAttemptStarted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        timeProvider.Advance(TimeSpan.FromMilliseconds(1500));
         WebDriverBiDiTimeoutException exception = await Assert.ThrowsAnyAsync<WebDriverBiDiTimeoutException>(async () => await startTask);
 
         Assert.Equal(2, attemptCount);
@@ -175,6 +191,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-8")]
     public async Task TestConnectionSkipsRetryPauseWhenFailedAttemptConsumesStartupBudget()
     {
         // The pause between connection attempts is charged against StartupTimeout rather than
@@ -203,21 +220,19 @@ public class WebSocketConnectionTests : IAsyncDisposable
         };
 
         WebDriverBiDiTimeoutException exception = await Assert.ThrowsAnyAsync<WebDriverBiDiTimeoutException>(
-            async () => await connection.StartAsync("ws://127.0.0.1:1", TestContext.Current.CancellationToken));
+            async () => await connection.StartAsync("ws://127.0.0.1:1", TestContext.Current.CancellationToken).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
 
         Assert.Contains($"{0.1} seconds", exception.Message);
         Assert.Contains("the last attempt failed: Simulated connection failure after the startup budget elapsed", exception.Message);
         Assert.IsType<WebSocketException>(exception.InnerException);
         Assert.Equal(1, attemptCount);
 
-        // Assert the decision, not its duration: no pause was attempted at all. The attempt's deadline is
-        // the only timer the connection armed; a pause would have armed a second. Measuring elapsed time
-        // instead would only ever be evidence about the machine the test ran on.
-        Assert.Equal(1, timeProvider.TimerCount);
+        // The clock has not moved since the attempt ended, so the start cannot have waited for a pause to elapse.
         Assert.False(connection.IsActive);
     }
 
     [Fact]
+    [Trait("Rule", "C-56")]
     public async Task TestConnectionWithZeroStartupTimeoutTimesOutBeforeAttemptingToConnect()
     {
         // A zero startup budget leaves no time for even a first attempt.
@@ -295,6 +310,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-16")]
     public async Task TestConnectionCanSendData()
     {
         await using Server server = this.CreateServer();
@@ -313,6 +329,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-17")]
     public async Task TestConnectionCanReceiveData()
     {
         await using Server server = this.CreateServer();
@@ -331,6 +348,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-17")]
     public async Task TestConnectionReceivesDataOnBufferBoundary()
     {
         await using Server server = this.CreateServer();
@@ -351,6 +369,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-17")]
     public async Task TestConnectionReceivesDataOnVeryLongMessage()
     {
         await using Server server = this.CreateServer();
@@ -507,6 +526,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-7")]
+    [Trait("Rule", "C-34")]
     public async Task TestStartAsyncReportsAnUnusableConnectionStringAsAnArgumentExceptionNamingTheCallersParameter()
     {
         // A connection string this connection could never open is a different kind of failure from a
@@ -632,16 +653,15 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await connection.StopAsync(TestContext.Current.CancellationToken);
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
-        // First call: socket Open -> close handshake -> "Client state is Closed"
-        // Second call: socket Closed -> early-exit -> "Client state is Closed"
-        // Also: "Ending processing loop in state Closed" from receive loop
-        await connectionLog.WaitForCountAsync("WebSocket connection closed", 2, TestContext.Current.CancellationToken);
-        Assert.Equal(2, connectionLog.Messages.Count(item => item == "Closing WebSocket connection"));
-        Assert.Equal(2, connectionLog.Messages.Count(item => item == "Client state is Closed"));
+        // The connection closes once: the second call finds it closed, and logs nothing.
+        await connectionLog.WaitForAsync("WebSocket connection closed", TestContext.Current.CancellationToken);
+        Assert.Single(connectionLog.Messages, item => item == "Closing WebSocket connection");
+        Assert.Single(connectionLog.Messages, item => item == "Client state is Closed");
         await connectionLog.WaitForAsync("Ending processing loop in state Closed", TestContext.Current.CancellationToken);
     }
 
     [Fact]
+    [Trait("Rule", "C-33")]
     public async Task TestConnectionHandlesUnexpectedRemoteEndStop()
     {
         await using Server server = this.CreateServer();
@@ -788,6 +808,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-38")]
+    [Trait("Rule", "C-59")]
     public async Task TestConnectionStopWhileReceiveBlocked()
     {
         await using Server server = this.CreateServer();
@@ -803,7 +825,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
             $"Opening WebSocket connection to ws://127.0.0.1:{server.Port}",
             "WebSocket connection opened",
             "Closing WebSocket connection",
-            "Client state is CloseSent",
+            "Timed out waiting for the WebSocket connection to close by agreement with the remote end",
             "Ending processing loop in state Aborted",
             "WebSocket connection closed"
         ];
@@ -844,7 +866,12 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await stopTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         await connectionLog.WaitForAsync("WebSocket connection closed", TestContext.Current.CancellationToken);
-        Assert.Equal(expectedLogEntries, connectionLog.Messages);
+
+        // The canceled handshake and the canceled receive loop end on their own, so the state that the handshake logs, and when,
+        // depends on which ends first.
+        List<string> messages = [.. connectionLog.Messages];
+        Assert.Single(messages, message => message is "Client state is CloseSent" or "Client state is Aborted");
+        Assert.Equal(expectedLogEntries, messages.Where(message => !message.StartsWith("Client state is ", StringComparison.Ordinal)));
     }
 
     /// <summary>
@@ -862,12 +889,18 @@ public class WebSocketConnectionTests : IAsyncDisposable
         TaskCompletionSource closeFrameSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource deliveryEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseDelivery = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource closeByAgreementEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestTimeProvider timeProvider = new();
         await using TestWebSocketConnection connection = new(timeProvider)
         {
             BypassStart = false,
             BypassStop = false,
             CloseFrameSentSignal = closeFrameSent,
+            StopReturning = () =>
+            {
+                closeByAgreementEnded.TrySetResult();
+                return Task.CompletedTask;
+            },
         };
         connection.OnDataReceived.AddObserver(async e =>
         {
@@ -886,11 +919,15 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await closeFrameSent.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         if (isStopCanceled)
         {
+            // Canceling ends only the wait of this caller. The connection goes on closing.
             stopTokenSource.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stopTask);
+            stopTask = connection.StopAsync(testCancellationToken);
         }
 
         await timeProvider.AdvanceUntilCompletedAsync(stopTask, connection.ShutdownTimeout + TimeSpan.FromMilliseconds(1), testCancellationToken);
         await stopTask;
+        await closeByAgreementEnded.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
 
         // The message is still being delivered, so the stop itself has closed the socket.
         WebSocketState stoppedState = connection.CreatedClientWebSockets[0].State;
@@ -924,6 +961,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Theory]
+    [Trait("Rule", "C-31")]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -997,6 +1035,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-10")]
+    [Trait("Rule", "C-11")]
     public async Task TestStopClosesTheSocketOfAConnectThatCompletesDuringIt()
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
@@ -1004,19 +1044,10 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await server.StartAsync();
         TaskCompletionSource connectStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseConnect = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource stopEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource releaseStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using TestWebSocketConnection connection = new()
         {
             BypassStart = false,
             BypassStop = false,
-            StartBarrierReached = connectStarted,
-            StartBarrier = releaseConnect,
-            StopReturning = () =>
-            {
-                stopEntered.TrySetResult();
-                return releaseStop.Task;
-            },
 
             // Ends when the stop cancels it, without a read of the socket whose cancellation would close it.
             ReceiveHandler = async (buffer, cancellationToken, callCount) =>
@@ -1025,14 +1056,20 @@ public class WebSocketConnectionTests : IAsyncDisposable
                 return new(0, WebSocketMessageType.Text, true);
             },
         };
+
+        // Connects although the stop has canceled the attempt.
+        connection.ConnectWebSocketOverride = async (uri, token) =>
+        {
+            connectStarted.TrySetResult();
+            await releaseConnect.Task;
+            await connection.CreatedClientWebSockets[0].ConnectAsync(uri, testCancellationToken);
+        };
         string url = $"ws://127.0.0.1:{server.Port}";
         Task startTask = connection.StartAsync(url, testCancellationToken);
         await connectStarted.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         Task stopTask = connection.StopAsync(testCancellationToken);
-        await stopEntered.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         releaseConnect.TrySetResult();
-        await startTask;
-        releaseStop.TrySetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => startTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken));
         await stopTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
 
         Assert.Equal(WebSocketState.Aborted, connection.CreatedClientWebSockets[0].State);
@@ -1040,6 +1077,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-60")]
     public async Task TestConnectionStopBoundsWaitForUnresponsiveReceiveLoop()
     {
         // Regression guard for the receive-loop wait in StopAsync being bounded by ShutdownTimeout.
@@ -1087,7 +1125,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
             await stopTask;
 
 
-            await connectionLog.WaitForAsync("Timed out waiting for WebSocket connection receive loop to complete during shutdown", TestContext.Current.CancellationToken);
+            await connectionLog.WaitForAsync("Timed out waiting for WebSocket connection receive loop to complete during shutdown; ReceiveDataAsync was given up", TestContext.Current.CancellationToken);
 
             // The double skips the close handshake, but the connection has been stopped all the same.
             Assert.False(connection.IsActive);
@@ -1101,6 +1139,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-37")]
     public async Task TestConnectionInitiateWebSocketClose()
     {
         await using Server server = this.CreateServer();
@@ -1136,6 +1175,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-37")]
     public async Task TestConnectionHandlesDisconnectInitiatedByRemoteEnd()
     {
         await using Server server = this.CreateServer();
@@ -1197,6 +1237,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-38")]
     public async Task TestConnectionHandlesHungRemoteEnd()
     {
         await using Server server = this.CreateServer();
@@ -1225,6 +1266,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-31")]
     public async Task TestRemoteEndDroppingConnectionDuringLocalCloseIsNotReportedAsError()
     {
         await using Server server = this.CreateServer();
@@ -1248,6 +1290,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-30")]
+    [Trait("Rule", "C-33")]
     public async Task TestConnectionRaisesErrorEventOnWebSocketException()
     {
         await using Server server = this.CreateServer();
@@ -1270,6 +1314,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-38")]
     public async Task TestStopCompletesWhenRemoteEndIgnoresTheCloseRequest()
     {
         await using Server server = this.CreateServer();
@@ -1300,49 +1345,26 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task TestConnectionCanBeStartedAfterStoppingWithoutStarting()
+    [Trait("Rule", "C-1")]
+    public async Task TestConnectionCannotBeStartedAfterStoppingWithoutStarting()
     {
-        // StopAsync cancels the connection's CancellationTokenSource unconditionally, even when
-        // the connection was never started. If StartAsync did not reset that source, this
-        // connection would begin its first session with cancellation already requested and the
-        // connect attempt would fail immediately with a TaskCanceledException.
-        await using Server server = this.CreateServer();
-        await server.StartAsync();
-
-        await using WebSocketConnection connection = new()
-        {
-            ShutdownTimeout = TimeSpan.FromSeconds(1),
-        };
-        connection.OnDataReceived.AddObserver(this.OnConnectionDataReceivedAsync);
-
+        // A stop closes the connection for good, whether or not it was ever started.
+        await using WebSocketConnection connection = new();
         await connection.StopAsync(TestContext.Current.CancellationToken);
 
-        await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
-        string registeredConnectionId = this.WaitForServerToRegisterConnection();
-        ServerEventObserver<ServerDataReceivedEventArgs> observer = server.OnDataReceived.AddObserver(this.OnSocketDataReceived);
-
-        await connection.SendDataAsync("Hello after premature stop"u8.ToArray(), TestContext.Current.CancellationToken);
-        string serverReceivedData = this.WaitForServerToReceiveData();
-        observer.Unobserve();
-        Assert.Equal("Hello after premature stop", serverReceivedData);
-
-        await server.SendWebSocketDataAsync(registeredConnectionId, "Acknowledged after premature stop");
-        byte[] receivedData = this.WaitForConnectionToReceiveData();
-        await connection.StopAsync(TestContext.Current.CancellationToken);
-        Assert.Equal("Acknowledged after premature stop"u8.ToArray(), receivedData);
+        WebDriverBiDiConnectionException exception = await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(() => connection.StartAsync("ws://127.0.0.1:1", TestContext.Current.CancellationToken));
+        Assert.Contains("has already been closed; a connection serves one session", exception.Message);
     }
 
     [Fact]
     public async Task TestConnectionCanBeStartedAfterFailedConnectionAttempt()
     {
-        // Starting replaces the connection's ClientWebSocket, but not its CancellationTokenSource,
-        // and the caller's cleanup StopAsync after the failed attempt cancels that source. Unless
-        // StartAsync resets the source on every start, the retry below would fail immediately with
-        // a TaskCanceledException and the connection could never be used again.
+        // A start that fails leaves the connection New, and able to be started.
         //
         // The failed attempt runs on a virtual clock. Time is advanced only once the connection has armed
         // its pause before retrying, which it does only after the refused connect has failed, so the attempt
         // always takes the retry path instead of racing its own deadline, and no real time is spent waiting.
+        int attemptCount = 0;
         TestTimeProvider timeProvider = new();
         TestWebSocketConnection connection = new(timeProvider)
         {
@@ -1351,22 +1373,23 @@ public class WebSocketConnectionTests : IAsyncDisposable
             BypassStart = false,
             BypassStop = false,
             BypassDataSend = false,
-            ConnectWebSocketOverride = (uri, token) => Task.FromException(new WebSocketException("Simulated refusal")),
+            ConnectWebSocketOverride = (uri, token) =>
+            {
+                Interlocked.Increment(ref attemptCount);
+                return Task.FromException(new WebSocketException("Simulated refusal"));
+            },
         };
         connection.OnDataReceived.AddObserver(this.OnConnectionDataReceivedAsync);
 
         Task failedStart = connection.StartAsync("ws://127.0.0.1:1", TestContext.Current.CancellationToken);
 
-        // The first timer is the attempt's deadline and the second is the pause before the next attempt.
+        // The first timer is the startup budget and the second is the pause before the next attempt.
         await timeProvider.WaitForTimerCreatedAsync(1).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.False(failedStart.IsCompleted);
         timeProvider.Advance(connection.StartupTimeout);
 
         _ = await Assert.ThrowsAnyAsync<WebDriverBiDiTimeoutException>(async () => await failedStart);
-        Assert.Equal(2, timeProvider.TimerCount);
-
-        // The caller cleans up after the failed attempt before retrying, this time with a real connect.
-        await connection.StopAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(1, attemptCount);
         connection.ConnectWebSocketOverride = null;
 
         await using Server server = this.CreateServer();
@@ -1478,24 +1501,24 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-35")]
+    [Trait("Rule", "C-36")]
     public async Task TestCreateClientWebSocketReplacesTheSocketAfterEachRefusedAttempt()
     {
         // A socket whose connect was refused cannot be used again, so each attempt within the startup
-        // budget connects on a socket from CreateClientWebSocket, and every refusal replaces the socket
-        // it used. The connection owns each socket it is given: a replaced socket is disposed at once,
+        // budget connects on a new socket from CreateClientWebSocket. The connection owns each socket it is
+        // given: a socket is disposed when the next attempt replaces it,
         // and the socket it holds last is disposed with the connection. (A ClientWebSocket disposed
         // before it ever connected reports Closed; one that has not been disposed reports None.)
         //
         // The pause before each retry runs on the virtual clock and is charged against the startup budget,
         // so the budget has to outlast the pauses for three attempts to fit. Each attempt is refused at once
         // and takes no virtual time, and the test elapses each pause once the connection has armed it. The
-        // attempts' deadlines and the pauses alternate, so the pauses are the second, fourth and sixth
-        // timers. Attempts begin at 0, 500 and 1000 ms; the third attempt's pause is clamped to the 100 ms
-        // left, after which no budget remains for a fourth.
+        // first timer is the startup budget, and the pauses follow it. Attempts begin at 0, 500 and 1000 ms;
+        // the budget ends 100 ms into the third pause.
         TimeSpan startupTimeout = TimeSpan.FromMilliseconds(1100);
 
-        // The connection's interval between attempts. Advancing by it elapses every pause, including one
-        // clamped to a shorter remaining budget.
+        // The connection's interval between attempts.
         TimeSpan retryInterval = TimeSpan.FromMilliseconds(500);
         int attemptCount = 0;
         TestTimeProvider timeProvider = new();
@@ -1511,7 +1534,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
         };
 
         Task startTask = connection.StartAsync("ws://127.0.0.1:1", TestContext.Current.CancellationToken);
-        for (int timersBeforePause = 1; timersBeforePause <= 5; timersBeforePause += 2)
+        for (int timersBeforePause = 1; timersBeforePause <= 3; timersBeforePause++)
         {
             await timeProvider.WaitForTimerCreatedAsync(timersBeforePause).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
             timeProvider.Advance(retryInterval);
@@ -1520,35 +1543,42 @@ public class WebSocketConnectionTests : IAsyncDisposable
         await Assert.ThrowsAnyAsync<WebDriverBiDiTimeoutException>(async () => await startTask);
 
         Assert.Equal(3, attemptCount);
-        Assert.Equal(6, timeProvider.TimerCount);
         List<ClientWebSocket> sockets = connection.CreatedClientWebSockets;
-        Assert.Equal(4, sockets.Count);
-        Assert.All(sockets.Take(3), socket => Assert.Equal(WebSocketState.Closed, socket.State));
-        Assert.Equal(WebSocketState.None, sockets[3].State);
+        Assert.Equal(3, sockets.Count);
+        Assert.All(sockets.Take(2), socket => Assert.Equal(WebSocketState.Closed, socket.State));
+        Assert.Equal(WebSocketState.None, sockets[2].State);
 
         await connection.DisposeAsync();
-        Assert.Equal(WebSocketState.Closed, sockets[3].State);
+        Assert.Equal(WebSocketState.Closed, sockets[2].State);
     }
 
     [Fact]
     public async Task TestCreateClientWebSocketReplacesTheSocketAbandonedByAStartupTimeout()
     {
         // A connect still in progress when the startup budget runs out is canceled, and a canceled
-        // connect leaves its socket unusable. The connection disposes that socket and replaces it through
-        // CreateClientWebSocket, so the connection is left holding a usable socket for a later start.
+        // connect leaves its socket unusable. A later start disposes that socket and replaces it through
+        // CreateClientWebSocket.
         TimeSpan startupTimeout = TimeSpan.FromMilliseconds(200);
+        TaskCompletionSource connectStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestTimeProvider timeProvider = new();
         await using TestWebSocketConnection connection = new(timeProvider)
         {
             BypassStart = false,
             StartupTimeout = startupTimeout,
-            ConnectWebSocketOverride = (uri, token) => Task.Delay(Timeout.InfiniteTimeSpan, token),
+            ConnectWebSocketOverride = (uri, token) =>
+            {
+                connectStarted.TrySetResult();
+                return Task.Delay(Timeout.InfiniteTimeSpan, token);
+            },
         };
 
         Task startTask = connection.StartAsync("ws://127.0.0.1:1", TestContext.Current.CancellationToken);
+        await connectStarted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         await timeProvider.AdvanceUntilCompletedAsync(startTask, startupTimeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
         await Assert.ThrowsAnyAsync<WebDriverBiDiTimeoutException>(async () => await startTask);
 
+        connection.ConnectWebSocketOverride = (uri, token) => Task.FromException(new IOException("Simulated failure"));
+        await Assert.ThrowsAsync<IOException>(() => connection.StartAsync("ws://127.0.0.1:1", TestContext.Current.CancellationToken));
         List<ClientWebSocket> sockets = connection.CreatedClientWebSockets;
         Assert.Equal(2, sockets.Count);
         Assert.Equal(WebSocketState.Closed, sockets[0].State);
@@ -1571,6 +1601,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-34")]
     public async Task TestStartAsyncThrowsForInvalidUrl()
     {
         await using WebSocketConnection connection = new();
@@ -1578,6 +1609,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-34")]
     public async Task TestStartAsyncThrowsForNonWebSocketUrl()
     {
         await using WebSocketConnection connection = new();
@@ -1721,9 +1753,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
             await receiveHandlerEntered.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
             await connection.StopAsync(TestContext.Current.CancellationToken).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-
-
-            await connectionLog.WaitForAsync("Timed out waiting for WebSocket connection receive loop to complete during shutdown", TestContext.Current.CancellationToken);
+            await connectionLog.WaitForAsync("Timed out waiting for WebSocket connection receive loop to complete during shutdown; ReceiveDataAsync was given up", TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -1734,6 +1764,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-12")]
     public async Task TestDataSendOperationsAreSynchronized()
     {
         await using Server server = this.CreateServer();
@@ -1866,7 +1897,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
         connection.ThrowOnStop = true;
         connection.BypassStop = false;
         await connection.DisposeAsync();
-        await logs.WaitForAsync(log => log.Message.Contains("Unexpected exception during disposal")
+        await logs.WaitForAsync(log => log.Message.Contains("Unexpected exception closing the WebSocket connection")
                    && log.Message.Contains("Simulated stop failure")
                    && log.Level == WebDriverBiDiLogLevel.Warn
                    && log.ComponentName == Connection.LoggerComponentName, TestContext.Current.CancellationToken);
@@ -1892,6 +1923,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-17")]
     public async Task TestConnectionAssemblesFragmentedMessage()
     {
         await using Server server = this.CreateServer();
@@ -1940,6 +1972,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-17")]
     public async Task TestConnectionAssemblesFragmentedMessageLargerThanInitialBuffer()
     {
         // Three frames, each the size of the receive buffer, force the pooled accumulator to
@@ -1995,6 +2028,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-19")]
     public async Task TestConnectionDeliversNothingForPartialFragmentedMessageOnClose()
     {
         await using Server server = this.CreateServer();
@@ -2051,6 +2085,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-19")]
     public async Task TestConnectionDeliversNothingForPartialFragmentedMessageOnException()
     {
         await using Server server = this.CreateServer();
@@ -2088,6 +2123,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-20")]
     public async Task TestConnectionDeliversNothingForZeroLengthMessage()
     {
         // A frame carrying no bytes and marked as the end of a message frames a complete message with
@@ -2305,6 +2341,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Theory]
+    [Trait("Rule", "C-11")]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -2349,27 +2386,34 @@ public class WebSocketConnectionTests : IAsyncDisposable
         // The first attempt is refused, so the connection enters its retry pause. The pause runs on a
         // virtual clock that is never advanced, so it stays open, and the token is canceled once the
         // pause's timer exists: while a retry is provably in progress rather than after a timed delay.
+        int attemptCount = 0;
         using CancellationTokenSource cts = new();
         TestTimeProvider timeProvider = new();
         TestWebSocketConnection connection = new(timeProvider)
         {
             BypassStart = false,
             StartupTimeout = TimeSpan.FromSeconds(5),
-            ConnectWebSocketOverride = (uri, token) => Task.FromException(new WebSocketException("Simulated refused connection")),
+            ConnectWebSocketOverride = (uri, token) =>
+            {
+                Interlocked.Increment(ref attemptCount);
+                return Task.FromException(new WebSocketException("Simulated refused connection"));
+            },
         };
 
         Task startTask = connection.StartAsync("ws://127.0.0.1:1", cts.Token);
 
-        // The first timer is the attempt's deadline and the second is the pause.
+        // The first timer is the startup budget and the second is the pause.
         await timeProvider.WaitForTimerCreatedAsync(1).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.False(startTask.IsCompleted);
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await startTask);
-        Assert.Equal(2, timeProvider.TimerCount);
+        Assert.Equal(1, attemptCount);
     }
 
     [Fact]
+    [Trait("Rule", "C-30")]
+    [Trait("Rule", "C-33")]
     public async Task TestConnectionRaisesOnRemoteDisconnectedWhenServerGracefullyCloses()
     {
         await using Server server = this.CreateServer();
@@ -2471,6 +2515,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-31")]
     public async Task TestConnectionDoesNotRaiseOnRemoteDisconnectedWhenLocallyClosed()
     {
         // A local close is completed by the server answering the close handshake, which ends the receive
@@ -2501,6 +2546,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-31")]
+    [Trait("Rule", "C-37")]
     public async Task TestLocalCloseAnsweredWhileSocketIsCloseSentIsNeitherAcknowledgedNorReportedAsRemoteDisconnect()
     {
         // This end has already sent its Close frame, so the socket is CloseSent, when the loop receives the
@@ -2602,6 +2649,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-31")]
     public async Task TestReceiveCanceledDuringLocalCloseIsNotReportedAsConnectionError()
     {
         // The close handshake runs before the stop cancels the session, so a receive canceled while this end waits
@@ -2639,6 +2687,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-37")]
     public async Task TestLocalCloseAnsweredBeforeCloseFrameSendReturnsIsNotAcknowledged()
     {
         // The socket records that it has sent a Close frame only once the send has returned. If the thread
@@ -2795,6 +2844,39 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-25")]
+    public async Task TestStopClosesTheSocketWhenSendingTheCloseFrameIsCanceled()
+    {
+        // The Close frame can be stuck behind a send the remote end is not reading, until the time limit cancels it.
+        await using Server server = this.CreateServer();
+        await server.StartAsync();
+        TaskCompletionSource clientDisconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.OnClientDisconnected.AddObserver(_ => clientDisconnected.TrySetResult());
+        TestWebSocketConnection connection = new()
+        {
+            BypassStart = false,
+            BypassStop = false,
+            BypassDataSend = false,
+            CloseFrameFailure = new OperationCanceledException("Simulated cancellation"),
+            ReceiveHandler = async (buffer, cancellationToken, callCount) =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                return new(0, WebSocketMessageType.Text, true);
+            },
+        };
+        LogRecorder warnings = new(connection.OnLogMessage, e => e.Level == WebDriverBiDiLogLevel.Warn);
+        await connection.StartAsync($"ws://127.0.0.1:{server.Port}", TestContext.Current.CancellationToken);
+        this.WaitForServerToRegisterConnection();
+
+        await connection.StopAsync(TestContext.Current.CancellationToken);
+
+        await clientDisconnected.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        await warnings.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
+        Assert.Empty(warnings.Messages);
+    }
+
+    [Fact]
+    [Trait("Rule", "C-37")]
     public async Task TestStopWhileReceiveLoopIsAnsweringRemoteCloseSendsNoSecondCloseFrame()
     {
         // The closes of the two ends can cross: the receive loop has read the remote end's Close frame and is
@@ -2882,11 +2964,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
     [Fact]
     public async Task TestSendDataThrowsWhenCancellationTokenIsCanceled()
     {
-        await using TestWebSocketConnection connection = new()
-        {
-            BypassStart = false,
-            IsConnectionOpenOverride = () => true,
-        };
+        await using TestWebSocketConnection connection = new();
+        await connection.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         using CancellationTokenSource cts = new();
         cts.Cancel();
 
@@ -2900,10 +2979,9 @@ public class WebSocketConnectionTests : IAsyncDisposable
         TaskCompletionSource sendBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using TestWebSocketConnection connection = new(timeProvider)
         {
-            BypassStart = false,
-            IsConnectionOpenOverride = () => true,
             SendBarrier = sendBarrier,
         };
+        await connection.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
 
         // The first send holds the connection until the barrier is released, and the second arms its timeout just
         // before it waits for the first.
@@ -2945,6 +3023,7 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-14")]
     public async Task TestSendDataWithCallerTokenDoesNotCancelWriteInProgress()
     {
         // A caller's token is honored only until the write begins. Canceling a WebSocket send aborts the socket,
@@ -2986,6 +3065,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Rule", "C-15")]
+    [Trait("Rule", "C-29")]
     public async Task TestDisposeDuringSendLeavesTheSendAbleToFinish()
     {
         // Disposing the connection cancels a send in progress, but the send may still be unwinding when
@@ -2993,7 +3074,8 @@ public class WebSocketConnectionTests : IAsyncDisposable
         // rather than throwing ObjectDisposedException.
         TaskCompletionSource writeEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TestWebSocketConnection connection = new()
+        TestTimeProvider timeProvider = new();
+        TestWebSocketConnection connection = new(timeProvider)
         {
             SendWebSocketDataOverride = async data =>
             {
@@ -3008,21 +3090,28 @@ public class WebSocketConnectionTests : IAsyncDisposable
         Task sendTask = connection.SendDataAsync("test"u8.ToArray(), TestContext.Current.CancellationToken);
         await writeEntered.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
-        await connection.DisposeAsync();
+        Task disposeTask = connection.DisposeAsync().AsTask();
+        await timeProvider.AdvanceUntilCompletedAsync(disposeTask, connection.ShutdownTimeout, TestContext.Current.CancellationToken);
+        await disposeTask;
         Assert.True(connection.Disposed);
 
+        await timeProvider.AdvanceUntilCompletedAsync(sendTask, connection.ShutdownTimeout, TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(() => sendTask);
         releaseWrite.SetResult();
-        await sendTask;
+        await connection.ResourcesReleased.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
+    [Trait("Rule", "C-14")]
+    [Trait("Rule", "C-15")]
     public async Task TestSendDataWithCallerTokenIsCanceledWhenConnectionIsStopped()
     {
         // Stopping the connection is the one thing that interrupts a send in progress, even though its caller
         // supplied a token of its own, which is never canceled here.
         TaskCompletionSource writeEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using TestWebSocketConnection connection = new()
+        TestTimeProvider timeProvider = new();
+        await using TestWebSocketConnection connection = new(timeProvider)
         {
             SendWebSocketDataOverride = async data =>
             {
@@ -3041,14 +3130,17 @@ public class WebSocketConnectionTests : IAsyncDisposable
         try
         {
             Assert.False(writeToken.IsCancellationRequested);
-            await connection.StopAsync(TestContext.Current.CancellationToken);
-            Assert.True(writeToken.IsCancellationRequested, "Stopping the connection did not cancel the send in progress.");
+            Task stopTask = connection.StopAsync(TestContext.Current.CancellationToken);
+            await timeProvider.AdvanceUntilCompletedAsync(stopTask, connection.ShutdownTimeout, TestContext.Current.CancellationToken);
+            await stopTask;
             Assert.False(callerTokenSource.IsCancellationRequested);
+            await timeProvider.AdvanceUntilCompletedAsync(sendTask, connection.ShutdownTimeout, TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(() => sendTask);
+            Assert.True(writeToken.IsCancellationRequested, "Stopping the connection did not cancel the send in progress.");
         }
         finally
         {
             releaseWrite.TrySetResult();
-            await sendTask;
         }
     }
 

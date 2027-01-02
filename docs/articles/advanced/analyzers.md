@@ -226,7 +226,7 @@ or `Connection`'s `ConnectAsync`, `DisconnectAsync`, `StartAsync`, `StopAsync`,
 its receive loop running while the caller moves on; an observer's or a collector's `DisposeAsync`
 completes synchronously today, so discarding it loses nothing yet, but it is reported because its
 contract allows it to become asynchronous. A wait whose task is discarded returns nothing the caller can act on. What decides is the type that *declares* the operation: an override of one of them
-on your own `Connection` subclass is judged, while an asynchronous method that subclass adds of its
+on your own `Transport` subclass is judged, while an asynchronous method that subclass adds of its
 own is not.
 
 ### BIDI012

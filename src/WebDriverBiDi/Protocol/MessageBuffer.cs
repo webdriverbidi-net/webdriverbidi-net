@@ -29,6 +29,9 @@ using System.Buffers;
 /// </remarks>
 public sealed class MessageBuffer : IDisposable
 {
+    // The length of the longest byte array.
+    private const int MaxLength = 0x7FFFFFC7;
+
     private IMemoryOwner<byte>? owner;
     private int length;
 
@@ -54,6 +57,11 @@ public sealed class MessageBuffer : IDisposable
             return;
         }
 
+        if (fragment.Length > MaxLength - this.length)
+        {
+            throw new InvalidOperationException($"The message is too large to be held in memory; the largest supported size is {MaxLength} bytes.");
+        }
+
         int required = this.length + fragment.Length;
         if (this.owner is null)
         {
@@ -64,7 +72,7 @@ public sealed class MessageBuffer : IDisposable
             // Grow geometrically to amortize the number of copies, but with pooled
             // memory on both sides of the copy. The pool may hand back a block larger
             // than requested, which is fine: consumers always slice to the explicit length.
-            IMemoryOwner<byte> grown = MemoryPool<byte>.Shared.Rent(Math.Max(required, this.owner.Memory.Length * 2));
+            IMemoryOwner<byte> grown = MemoryPool<byte>.Shared.Rent(Math.Max(required, (int)Math.Min(this.owner.Memory.Length * 2L, MaxLength)));
             this.owner.Memory.Slice(0, this.length).CopyTo(grown.Memory);
             this.owner.Dispose();
             this.owner = grown;
