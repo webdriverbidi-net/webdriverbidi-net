@@ -23,23 +23,20 @@ public class CaptureScreenshotCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "data": "some screenshot data"
-                      }
-                      """;
-        CaptureScreenshotCommandResult? result = JsonSerializer.Deserialize<CaptureScreenshotCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        CaptureScreenshotCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingDataThrows()
     {
         string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CaptureScreenshotCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullDataThrows()
+    {
+        string json = """
+                      {
+                        "data": null
+                      }
+                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CaptureScreenshotCommandResult>(json, this.options));
     }
 
@@ -55,13 +52,16 @@ public class CaptureScreenshotCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullDataThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "data": null
+                        "data": "some screenshot data"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CaptureScreenshotCommandResult>(json, this.options));
+        CaptureScreenshotCommandResult? result = JsonSerializer.Deserialize<CaptureScreenshotCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        CaptureScreenshotCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

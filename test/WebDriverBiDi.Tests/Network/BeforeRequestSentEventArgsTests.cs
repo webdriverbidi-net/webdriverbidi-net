@@ -85,6 +85,26 @@ public class BeforeRequestSentEventArgsTests
     }
 
     [Fact]
+    public void TestDeserializingWithInvalidInitiatorTypeThrows()
+    {
+        DateTime now = DateTime.UtcNow;
+        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
+        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
+        string eventJson = $$"""
+                           {
+                            "context": "myContextId",
+                            "navigation": "myNavigationId",
+                            "isBlocked": false,
+                            "redirectCount": 0,
+                            "timestamp": {{milliseconds}},
+                            "request": {{this.requestDataJson}},
+                            "initiator": []
+                           }
+                           """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<BeforeRequestSentEventArgs>(eventJson));
+    }
+
+    [Fact]
     public void TestCopySemantics()
     {
         DateTime now = DateTime.UtcNow;
@@ -104,25 +124,5 @@ public class BeforeRequestSentEventArgsTests
         Assert.NotNull(eventArgs);
         BeforeRequestSentEventArgs copy = eventArgs with { };
         Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidInitiatorTypeThrows()
-    {
-        DateTime now = DateTime.UtcNow;
-        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
-        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
-        string eventJson = $$"""
-                           {
-                            "context": "myContextId",
-                            "navigation": "myNavigationId",
-                            "isBlocked": false,
-                            "redirectCount": 0,
-                            "timestamp": {{milliseconds}},
-                            "request": {{this.requestDataJson}},
-                            "initiator": []
-                           }
-                           """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<BeforeRequestSentEventArgs>(eventJson));
     }
 }

@@ -28,18 +28,30 @@ public class SendCommandCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
+    public void TestDeserializingWithMissingSession()
     {
         string json = """
                       {
-                        "result": { "product": "Chrome" },
-                        "session": "mySession"
+                        "result": { "product": "Chrome" }
                       }
                       """;
         SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
         Assert.NotNull(result);
-        SendCommandCommandResult copy = result with { };
-        Assert.Equal(result, copy);
+        Assert.Null(result.SessionId);
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullSession()
+    {
+        string json = """
+                      {
+                        "result": { "product": "Chrome" },
+                        "session": null
+                      }
+                      """;
+        SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        Assert.Null(result.SessionId);
     }
 
     [Fact]
@@ -47,18 +59,6 @@ public class SendCommandCommandResultTests
     {
         string json = """
                       {
-                        "session": "mySession"
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidResultTypeThrows()
-    {
-        string json = """
-                      {
-                        "result": "invalid",
                         "session": "mySession"
                       }
                       """;
@@ -78,16 +78,15 @@ public class SendCommandCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithMissingSession()
+    public void TestDeserializingWithInvalidResultTypeThrows()
     {
         string json = """
                       {
-                        "result": { "product": "Chrome" }
+                        "result": "invalid",
+                        "session": "mySession"
                       }
                       """;
-        SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        Assert.Null(result.SessionId);
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options));
     }
 
     [Fact]
@@ -103,38 +102,12 @@ public class SendCommandCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullSession()
-    {
-        string json = """
-                      {
-                        "result": { "product": "Chrome" },
-                        "session": null
-                      }
-                      """;
-        SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        Assert.Null(result.SessionId);
-    }
-
-    [Fact]
     public void TestResultJsonIsExactTextReceived()
     {
         string json = """{ "result": { "big": 18446744073709551616, "text": "\u00e9", "list": [1.0] } }""";
         SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
         Assert.NotNull(result);
         Assert.Equal("""{ "big": 18446744073709551616, "text": "\u00e9", "list": [1.0] }""", Encoding.UTF8.GetString(result.ResultJson.ToArray()));
-    }
-
-    [Fact]
-    public void TestCopyIsEqualWhenOnlyOneHasCreatedItsDictionary()
-    {
-        string json = """{ "result": { "name": "value" } }""";
-        SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        SendCommandCommandResult copy = result with { };
-        Assert.Equal("value", copy.Result["name"]);
-        Assert.Equal(result, copy);
-        Assert.Same(copy.Result, result.Result);
     }
 
     [Fact]
@@ -187,5 +160,32 @@ public class SendCommandCommandResultTests
         Assert.StartsWith("SendCommandCommandResult { IsError = False, ", printed, StringComparison.Ordinal);
         Assert.EndsWith($", ResultJson = System.ReadOnlyMemory<Byte>[{payload.Length}], SessionId = mySession }}", printed, StringComparison.Ordinal);
         Assert.DoesNotContain(" Result =", printed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                      {
+                        "result": { "product": "Chrome" },
+                        "session": "mySession"
+                      }
+                      """;
+        SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        SendCommandCommandResult copy = result with { };
+        Assert.Equal(result, copy);
+    }
+
+    [Fact]
+    public void TestCopyIsEqualWhenOnlyOneHasCreatedItsDictionary()
+    {
+        string json = """{ "result": { "name": "value" } }""";
+        SendCommandCommandResult? result = JsonSerializer.Deserialize<SendCommandCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        SendCommandCommandResult copy = result with { };
+        Assert.Equal("value", copy.Result["name"]);
+        Assert.Equal(result, copy);
+        Assert.Same(copy.Result, result.Result);
     }
 }

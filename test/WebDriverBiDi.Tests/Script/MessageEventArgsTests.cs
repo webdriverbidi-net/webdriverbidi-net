@@ -29,27 +29,6 @@ public class MessageEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "channel": "myChannel", 
-                        "data": {
-                          "type": "string",
-                          "value": "myChannelValue"
-                        },
-                        "source": {
-                          "realm": "myRealm" 
-                        }
-                      }
-                      """;
-        MessageEventArgs? eventArgs = JsonSerializer.Deserialize<MessageEventArgs>(json);
-        Assert.NotNull(eventArgs);
-        MessageEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
     public void TestDeserializeWithMissingChannelValueThrows()
     {
         string json = """
@@ -142,5 +121,26 @@ public class MessageEventArgsTests
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<MessageEventArgs>(json));
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                      {
+                        "channel": "myChannel", 
+                        "data": {
+                          "type": "string",
+                          "value": "myChannelValue"
+                        },
+                        "source": {
+                          "realm": "myRealm" 
+                        }
+                      }
+                      """;
+        MessageEventArgs? eventArgs = JsonSerializer.Deserialize<MessageEventArgs>(json);
+        Assert.NotNull(eventArgs);
+        MessageEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

@@ -38,23 +38,20 @@ public class CreateCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "context": "myContextId"
-                      }
-                      """;
-        CreateCommandResult? result = JsonSerializer.Deserialize<CreateCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        CreateCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingContextThrows()
     {
         string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CreateCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullContextThrows()
+    {
+        string json = """
+                      {
+                        "context": null
+                      }
+                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CreateCommandResult>(json, this.options));
     }
 
@@ -70,13 +67,16 @@ public class CreateCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullContextThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "context": null
+                        "context": "myContextId"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CreateCommandResult>(json, this.options));
+        CreateCommandResult? result = JsonSerializer.Deserialize<CreateCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        CreateCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

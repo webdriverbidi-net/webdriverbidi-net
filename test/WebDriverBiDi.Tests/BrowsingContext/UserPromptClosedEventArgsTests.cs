@@ -85,22 +85,6 @@ public class UserPromptClosedEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "context": "myContextId",
-                        "type": "confirm",
-                        "accepted": true
-                      }
-                      """;
-        UserPromptClosedEventArgs? eventArgs = JsonSerializer.Deserialize<UserPromptClosedEventArgs>(json, this.options);
-        Assert.NotNull(eventArgs);
-        UserPromptClosedEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
     public void TestDeserializeWithMissingContextValueThrows()
     {
         string json = """
@@ -113,11 +97,11 @@ public class UserPromptClosedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithInvalidContextValueThrows()
+    public void TestDeserializeWithNullContextValueThrows()
     {
         string json = """
                       {
-                        "context": {},
+                        "context": null,
                         "type": "confirm",
                         "accepted": true
                       }
@@ -126,11 +110,11 @@ public class UserPromptClosedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithNullContextValueThrows()
+    public void TestDeserializeWithInvalidContextValueThrows()
     {
         string json = """
                       {
-                        "context": null,
+                        "context": {},
                         "type": "confirm",
                         "accepted": true
                       }
@@ -151,19 +135,6 @@ public class UserPromptClosedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithInvalidAcceptedValueThrows()
-    {
-        string json = """
-                      {
-                        "context": "myContextId",
-                        "type": "confirm",
-                        "accepted": "some value"
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<UserPromptClosedEventArgs>(json, this.options));
-    }
-
-    [Fact]
     public void TestDeserializeWithNullAcceptedValueThrows()
     {
         string json = """
@@ -171,6 +142,19 @@ public class UserPromptClosedEventArgsTests
                         "context": "myContextId",
                         "type": "confirm",
                         "accepted": null
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<UserPromptClosedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializeWithInvalidAcceptedValueThrows()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "type": "confirm",
+                        "accepted": "some value"
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<UserPromptClosedEventArgs>(json, this.options));
@@ -200,5 +184,21 @@ public class UserPromptClosedEventArgsTests
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<UserPromptClosedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "type": "confirm",
+                        "accepted": true
+                      }
+                      """;
+        UserPromptClosedEventArgs? eventArgs = JsonSerializer.Deserialize<UserPromptClosedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        UserPromptClosedEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

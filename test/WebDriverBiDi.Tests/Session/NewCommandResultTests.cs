@@ -51,61 +51,10 @@ public class NewCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "sessionId": "mySession",
-                        "capabilities": {
-                          "browserName": "greatBrowser",
-                          "browserVersion": "101.5b",
-                          "platformName": "otherOS",
-                          "userAgent": "WebDriverBidi.NET/1.0",
-                          "acceptInsecureCerts": true,
-                          "proxy": {
-                            "proxyType": "manual",
-                            "httpProxy": "http.proxy"
-                          },
-                          "setWindowRect": true,
-                          "capName": "capValue"
-                        }
-                      }
-                      """;
-        NewCommandResult? result = JsonSerializer.Deserialize<NewCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        NewCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingSessionIdThrows()
     {
         string json = """
                       {
-                        "capabilities": {
-                          "browserName": "greatBrowser",
-                          "browserVersion": "101.5b",
-                          "platformName": "otherOS",
-                          "userAgent": "WebDriverBidi.NET/1.0",
-                          "acceptInsecureCerts": true,
-                          "proxy": {
-                            "proxyType": "manual",
-                            "httpProxy": "http.proxy"
-                          },
-                          "setWindowRect": true,
-                          "capName": "capValue"
-                        }
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NewCommandResult>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidSessionIdDataTypeThrows()
-    {
-        string json = """
-                      {
-                        "sessionId": {},
                         "capabilities": {
                           "browserName": "greatBrowser",
                           "browserVersion": "101.5b",
@@ -149,6 +98,30 @@ public class NewCommandResultTests
     }
 
     [Fact]
+    public void TestDeserializingWithInvalidSessionIdDataTypeThrows()
+    {
+        string json = """
+                      {
+                        "sessionId": {},
+                        "capabilities": {
+                          "browserName": "greatBrowser",
+                          "browserVersion": "101.5b",
+                          "platformName": "otherOS",
+                          "userAgent": "WebDriverBidi.NET/1.0",
+                          "acceptInsecureCerts": true,
+                          "proxy": {
+                            "proxyType": "manual",
+                            "httpProxy": "http.proxy"
+                          },
+                          "setWindowRect": true,
+                          "capName": "capValue"
+                        }
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NewCommandResult>(json, this.options));
+    }
+
+    [Fact]
     public void TestDeserializingWithMissingCapabilitiesThrows()
     {
         string json = """
@@ -169,5 +142,32 @@ public class NewCommandResultTests
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NewCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                      {
+                        "sessionId": "mySession",
+                        "capabilities": {
+                          "browserName": "greatBrowser",
+                          "browserVersion": "101.5b",
+                          "platformName": "otherOS",
+                          "userAgent": "WebDriverBidi.NET/1.0",
+                          "acceptInsecureCerts": true,
+                          "proxy": {
+                            "proxyType": "manual",
+                            "httpProxy": "http.proxy"
+                          },
+                          "setWindowRect": true,
+                          "capName": "capValue"
+                        }
+                      }
+                      """;
+        NewCommandResult? result = JsonSerializer.Deserialize<NewCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        NewCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

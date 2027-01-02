@@ -27,12 +27,12 @@ public class DownloadEndEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidContextTypeThrows()
+    public void TestDeserializingWithNullContextThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
-                        "context": {},
+                        "context": null,
                         "url": "http://example.com",
                         "timestamp": {{epochTimestamp}},
                         "navigation": "myNavigationId",
@@ -45,12 +45,12 @@ public class DownloadEndEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullContextThrows()
+    public void TestDeserializingWithInvalidContextTypeThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
-                        "context": null,
+                        "context": {},
                         "url": "http://example.com",
                         "timestamp": {{epochTimestamp}},
                         "navigation": "myNavigationId",
@@ -80,13 +80,13 @@ public class DownloadEndEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidUrlTypeThrows()
+    public void TestDeserializingWithNullUrlThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
                         "context": "myContextId",
-                        "url": {},
+                        "url": null,
                         "timestamp": {{epochTimestamp}},
                         "navigation": "myNavigationId",
                         "status": "complete",
@@ -98,13 +98,13 @@ public class DownloadEndEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullUrlThrows()
+    public void TestDeserializingWithInvalidUrlTypeThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
                         "context": "myContextId",
-                        "url": null,
+                        "url": {},
                         "timestamp": {{epochTimestamp}},
                         "navigation": "myNavigationId",
                         "status": "complete",
@@ -132,14 +132,14 @@ public class DownloadEndEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidTimestampDataTypeThrows()
+    public void TestDeserializingWithNullTimestampThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
                         "context": "myContextId",
                         "url": "http://example.com",
-                        "timestamp": "invalid timestamp",
+                        "timestamp": null,
                         "navigation": "myNavigationId",
                         "status": "complete",
                         "download": "myDownloadId",
@@ -150,14 +150,14 @@ public class DownloadEndEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullTimestampThrows()
+    public void TestDeserializingWithInvalidTimestampDataTypeThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
                         "context": "myContextId",
                         "url": "http://example.com",
-                        "timestamp": null,
+                        "timestamp": "invalid timestamp",
                         "navigation": "myNavigationId",
                         "status": "complete",
                         "download": "myDownloadId",
@@ -220,24 +220,6 @@ public class DownloadEndEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithInvalidDownloadIdTypeThrows()
-    {
-        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        string json = $$"""
-                      {
-                        "context": "myContextId",
-                        "url": "http://example.com",
-                        "timestamp": {{epochTimestamp}},
-                        "navigation": "myNavigationId",
-                        "download": {},
-                        "status": "complete",
-                        "filepath": "myFile.file"
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DownloadEndEventArgs>(json, this.options));
-    }
-
-    [Fact]
     public void TestDeserializeWithNullDownloadIdThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
@@ -248,6 +230,24 @@ public class DownloadEndEventArgsTests
                         "timestamp": {{epochTimestamp}},
                         "navigation": "myNavigationId",
                         "download": null,
+                        "status": "complete",
+                        "filepath": "myFile.file"
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DownloadEndEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializeWithInvalidDownloadIdTypeThrows()
+    {
+        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
+        string json = $$"""
+                      {
+                        "context": "myContextId",
+                        "url": "http://example.com",
+                        "timestamp": {{epochTimestamp}},
+                        "navigation": "myNavigationId",
+                        "download": {},
                         "status": "complete",
                         "filepath": "myFile.file"
                       }
@@ -273,23 +273,6 @@ public class DownloadEndEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithInvalidStatusValueThrows()
-    {
-        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        string json = $$"""
-                      {
-                        "context": "myContextId",
-                        "url": "http://example.com",
-                        "timestamp": {{epochTimestamp}},
-                        "navigation": "myNavigationId",
-                        "download": "myDownloadId",
-                        "status": "invalid"
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DownloadEndEventArgs>(json, this.options));
-    }
-
-    [Fact]
     public void TestDeserializeWithNullStatusValueThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
@@ -301,6 +284,23 @@ public class DownloadEndEventArgsTests
                         "navigation": "myNavigationId",
                         "download": "myDownloadId",
                         "status": null
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DownloadEndEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializeWithInvalidStatusValueThrows()
+    {
+        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
+        string json = $$"""
+                      {
+                        "context": "myContextId",
+                        "url": "http://example.com",
+                        "timestamp": {{epochTimestamp}},
+                        "navigation": "myNavigationId",
+                        "download": "myDownloadId",
+                        "status": "invalid"
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DownloadEndEventArgs>(json, this.options));

@@ -36,48 +36,11 @@ public class DownloadWillBeginEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        string json = $$"""
-                      {
-                        "context": "myContextId",
-                        "url": "http://example.com",
-                        "timestamp": {{epochTimestamp}},
-                        "navigation": "myNavigationId",
-                        "download": "myDownloadId",
-                        "suggestedFilename": "myFile.file"
-                      }
-                      """;
-        DownloadWillBeginEventArgs? eventArgs = JsonSerializer.Deserialize<DownloadWillBeginEventArgs>(json, this.options);
-        Assert.NotNull(eventArgs);
-        DownloadWillBeginEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
     public void TestDeserializeWithMissingContextThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
-                        "url": "http://example.com",
-                        "timestamp": {{epochTimestamp}},
-                        "navigation": "myNavigationId",
-                        "download": "myDownloadId",
-                        "suggestedFilename": "myFile.file"
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DownloadWillBeginEventArgs>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializeWithInvalidContextTypeThrows()
-    {
-        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        string json = $$"""
-                      {
-                        "context": {},
                         "url": "http://example.com",
                         "timestamp": {{epochTimestamp}},
                         "navigation": "myNavigationId",
@@ -106,12 +69,13 @@ public class DownloadWillBeginEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithMissingUrlThrows()
+    public void TestDeserializeWithInvalidContextTypeThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
-                        "context": "myContextId",
+                        "context": {},
+                        "url": "http://example.com",
                         "timestamp": {{epochTimestamp}},
                         "navigation": "myNavigationId",
                         "download": "myDownloadId",
@@ -122,13 +86,12 @@ public class DownloadWillBeginEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithInvalidUrlTypeThrows()
+    public void TestDeserializeWithMissingUrlThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
                         "context": "myContextId",
-                        "url": {},
                         "timestamp": {{epochTimestamp}},
                         "navigation": "myNavigationId",
                         "download": "myDownloadId",
@@ -156,13 +119,14 @@ public class DownloadWillBeginEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithMissingTimestampThrows()
+    public void TestDeserializeWithInvalidUrlTypeThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
                         "context": "myContextId",
-                        "url": "http://example.com",
+                        "url": {},
+                        "timestamp": {{epochTimestamp}},
                         "navigation": "myNavigationId",
                         "download": "myDownloadId",
                         "suggestedFilename": "myFile.file"
@@ -172,14 +136,13 @@ public class DownloadWillBeginEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithInvalidTimestampValueThrows()
+    public void TestDeserializeWithMissingTimestampThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
                         "context": "myContextId",
                         "url": "http://example.com",
-                        "timestamp": "invalid value",
                         "navigation": "myNavigationId",
                         "download": "myDownloadId",
                         "suggestedFilename": "myFile.file"
@@ -197,6 +160,23 @@ public class DownloadWillBeginEventArgsTests
                         "context": "myContextId",
                         "url": "http://example.com",
                         "timestamp": null,
+                        "navigation": "myNavigationId",
+                        "download": "myDownloadId",
+                        "suggestedFilename": "myFile.file"
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DownloadWillBeginEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializeWithInvalidTimestampValueThrows()
+    {
+        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
+        string json = $$"""
+                      {
+                        "context": "myContextId",
+                        "url": "http://example.com",
+                        "timestamp": "invalid value",
                         "navigation": "myNavigationId",
                         "download": "myDownloadId",
                         "suggestedFilename": "myFile.file"
@@ -255,23 +235,6 @@ public class DownloadWillBeginEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithInvalidSuggestedFileNameValueThrows()
-    {
-        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        string json = $$"""
-                      {
-                        "context": "myContextId",
-                        "url": "http://example.com",
-                        "timestamp": {{epochTimestamp}},
-                        "navigation": "myNavigationId",
-                        "download": "myDownloadId",
-                        "suggestedFilename": {}
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DownloadWillBeginEventArgs>(json, this.options));
-    }
-
-    [Fact]
     public void TestDeserializeWithNullSuggestedFileNameValueThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
@@ -289,6 +252,23 @@ public class DownloadWillBeginEventArgsTests
     }
 
     [Fact]
+    public void TestDeserializeWithInvalidSuggestedFileNameValueThrows()
+    {
+        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
+        string json = $$"""
+                      {
+                        "context": "myContextId",
+                        "url": "http://example.com",
+                        "timestamp": {{epochTimestamp}},
+                        "navigation": "myNavigationId",
+                        "download": "myDownloadId",
+                        "suggestedFilename": {}
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DownloadWillBeginEventArgs>(json, this.options));
+    }
+
+    [Fact]
     public void TestDeserializeWithMissingDownloadIdValueThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
@@ -298,6 +278,23 @@ public class DownloadWillBeginEventArgsTests
                         "url": "http://example.com",
                         "timestamp": {{epochTimestamp}},
                         "navigation": "myNavigationId",
+                        "suggestedFilename": "myFile.file"
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DownloadWillBeginEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializeWithNullDownloadIdThrows()
+    {
+        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
+        string json = $$"""
+                      {
+                        "context": "myContextId",
+                        "url": "http://example.com",
+                        "timestamp": {{epochTimestamp}},
+                        "navigation": "myNavigationId",
+                        "download": null,
                         "suggestedFilename": "myFile.file"
                       }
                       """;
@@ -322,7 +319,7 @@ public class DownloadWillBeginEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithNullDownloadIdThrows()
+    public void TestCopySemantics()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
@@ -331,10 +328,13 @@ public class DownloadWillBeginEventArgsTests
                         "url": "http://example.com",
                         "timestamp": {{epochTimestamp}},
                         "navigation": "myNavigationId",
-                        "download": null,
+                        "download": "myDownloadId",
                         "suggestedFilename": "myFile.file"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<DownloadWillBeginEventArgs>(json, this.options));
+        DownloadWillBeginEventArgs? eventArgs = JsonSerializer.Deserialize<DownloadWillBeginEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        DownloadWillBeginEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

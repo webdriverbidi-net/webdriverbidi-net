@@ -33,3 +33,15 @@ These check something that spans classes, so they have no library class of their
 | `UnpairedSurrogateTests` | That text which is not valid Unicode passes through the library unchanged |
 | `TransportEventSourceIntegrationTests` | The diagnostic events of `WebDriverBiDiEventSource`, as the whole stack raises them |
 | `EventReceiverTests`, `UnobservedTaskExceptionMonitorTests` | Helpers that the tests themselves rely on |
+
+## The order of serialization tests
+
+The tests of command parameters, command results and event arguments (`*CommandParametersTests`, `*CommandResultTests` and
+`*EventArgsTests`), here and in the tests of the Chromium and Firefox libraries, all have the same order:
+
+1. For command parameters, the name of the command.
+2. Successful serialization or deserialization.
+3. Failures, one property at a time: a missing value, `null`, an invalid value, and then a value of the wrong data type. Their
+   names end in `Throws`.
+4. Anything else.
+5. Copy semantics, for record types.

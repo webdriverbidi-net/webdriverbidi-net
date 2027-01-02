@@ -81,43 +81,6 @@ public class GetCookiesCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        DateTime now = DateTime.UtcNow.AddSeconds(10);
-        DateTime expireTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerSecond));
-        ulong seconds = Convert.ToUInt64(expireTime.Subtract(DateTime.UnixEpoch).TotalSeconds);
-        string json = $$"""
-                      {
-                        "cookies": [
-                          {
-                            "name": "cookieName",
-                            "value": {
-                              "type": "string",
-                              "value": "cookieValue"
-                            },
-                            "domain": "cookieDomain",
-                            "path": "cookiePath",
-                            "size": 123,
-                            "httpOnly": false,
-                            "secure": true,
-                            "sameSite": "lax",
-                            "expiry": {{seconds}}
-                          }
-                        ],
-                        "partitionKey": {
-                          "userContext": "myUserContext",
-                          "sourceOrigin": "mySourceOrigin",
-                          "extraPropertyName": "extraPropertyValue"
-                        }
-                      }
-                      """;
-        GetCookiesCommandResult? result = JsonSerializer.Deserialize<GetCookiesCommandResult>(json);
-        Assert.NotNull(result);
-        GetCookiesCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingCookiesThrows()
     {
         string json = """
@@ -159,5 +122,42 @@ public class GetCookiesCommandResultTests
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetCookiesCommandResult>(json));
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        DateTime now = DateTime.UtcNow.AddSeconds(10);
+        DateTime expireTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerSecond));
+        ulong seconds = Convert.ToUInt64(expireTime.Subtract(DateTime.UnixEpoch).TotalSeconds);
+        string json = $$"""
+                      {
+                        "cookies": [
+                          {
+                            "name": "cookieName",
+                            "value": {
+                              "type": "string",
+                              "value": "cookieValue"
+                            },
+                            "domain": "cookieDomain",
+                            "path": "cookiePath",
+                            "size": 123,
+                            "httpOnly": false,
+                            "secure": true,
+                            "sameSite": "lax",
+                            "expiry": {{seconds}}
+                          }
+                        ],
+                        "partitionKey": {
+                          "userContext": "myUserContext",
+                          "sourceOrigin": "mySourceOrigin",
+                          "extraPropertyName": "extraPropertyValue"
+                        }
+                      }
+                      """;
+        GetCookiesCommandResult? result = JsonSerializer.Deserialize<GetCookiesCommandResult>(json);
+        Assert.NotNull(result);
+        GetCookiesCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

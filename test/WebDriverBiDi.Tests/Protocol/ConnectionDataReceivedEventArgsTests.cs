@@ -17,17 +17,6 @@ public class ConnectionDataReceivedEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        byte[] data = new byte[] { 1 };
-        IMemoryOwner<byte> owner = MemoryPool<byte>.Shared.Rent(data.Length);
-        data.CopyTo(owner.Memory);
-        ConnectionDataReceivedEventArgs eventArgs = new(owner, data.Length);
-        ConnectionDataReceivedEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
     public void TestToStringAfterTheBufferIsDisposedDoesNotThrow()
     {
         // The consumer of the event disposes the pooled buffer once it has processed the message, after which
@@ -43,5 +32,16 @@ public class ConnectionDataReceivedEventArgsTests
         Assert.EndsWith(", DataLength = 5 }", printed);
         Assert.DoesNotContain("Data = ", printed.Replace("AdditionalData = ", string.Empty).Replace("DataLength = ", string.Empty));
         Assert.DoesNotContain("BufferOwner", printed);
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        byte[] data = new byte[] { 1 };
+        IMemoryOwner<byte> owner = MemoryPool<byte>.Shared.Rent(data.Length);
+        data.CopyTo(owner.Memory);
+        ConnectionDataReceivedEventArgs eventArgs = new(owner, data.Length);
+        ConnectionDataReceivedEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

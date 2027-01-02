@@ -30,19 +30,32 @@ public class CdpEventReceivedEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
+    public void TestDeserializingWithMissingSession()
+    {
+        string json = """
+                      {
+                        "event": "Network.requestWillBeSent",
+                        "params": { "requestId": "myRequest" }
+                      }
+                      """;
+        CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        Assert.Null(eventArgs.SessionId);
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullSession()
     {
         string json = """
                       {
                         "event": "Network.requestWillBeSent",
                         "params": { "requestId": "myRequest" },
-                        "session": "mySession"
+                        "session": null
                       }
                       """;
         CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
         Assert.NotNull(eventArgs);
-        CdpEventReceivedEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
+        Assert.Null(eventArgs.SessionId);
     }
 
     [Fact]
@@ -50,19 +63,6 @@ public class CdpEventReceivedEventArgsTests
     {
         string json = """
                       {
-                        "params": { "requestId": "myRequest" },
-                        "session": "mySession"
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidEventTypeThrows()
-    {
-        string json = """
-                      {
-                        "event": {},
                         "params": { "requestId": "myRequest" },
                         "session": "mySession"
                       }
@@ -84,11 +84,12 @@ public class CdpEventReceivedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithMissingParamsThrows()
+    public void TestDeserializingWithInvalidEventTypeThrows()
     {
         string json = """
                       {
-                        "event": "Network.requestWillBeSent",
+                        "event": {},
+                        "params": { "requestId": "myRequest" },
                         "session": "mySession"
                       }
                       """;
@@ -96,12 +97,11 @@ public class CdpEventReceivedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidParamsTypeThrows()
+    public void TestDeserializingWithMissingParamsThrows()
     {
         string json = """
                       {
                         "event": "Network.requestWillBeSent",
-                        "params": "invalid",
                         "session": "mySession"
                       }
                       """;
@@ -122,17 +122,16 @@ public class CdpEventReceivedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithMissingSession()
+    public void TestDeserializingWithInvalidParamsTypeThrows()
     {
         string json = """
                       {
                         "event": "Network.requestWillBeSent",
-                        "params": { "requestId": "myRequest" }
+                        "params": "invalid",
+                        "session": "mySession"
                       }
                       """;
-        CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
-        Assert.NotNull(eventArgs);
-        Assert.Null(eventArgs.SessionId);
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options));
     }
 
     [Fact]
@@ -149,39 +148,12 @@ public class CdpEventReceivedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullSession()
-    {
-        string json = """
-                      {
-                        "event": "Network.requestWillBeSent",
-                        "params": { "requestId": "myRequest" },
-                        "session": null
-                      }
-                      """;
-        CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
-        Assert.NotNull(eventArgs);
-        Assert.Null(eventArgs.SessionId);
-    }
-
-    [Fact]
     public void TestCdpParametersJsonIsExactTextReceived()
     {
         string json = """{ "event": "Domain.event", "params": { "big": 18446744073709551616, "text": "\u00e9", "list": [1.0] } }""";
         CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
         Assert.NotNull(eventArgs);
         Assert.Equal("""{ "big": 18446744073709551616, "text": "\u00e9", "list": [1.0] }""", Encoding.UTF8.GetString(eventArgs.CdpParametersJson.ToArray()));
-    }
-
-    [Fact]
-    public void TestCopyIsEqualWhenOnlyOneHasCreatedItsDictionary()
-    {
-        string json = """{ "event": "Domain.event", "params": { "name": "value" } }""";
-        CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
-        Assert.NotNull(eventArgs);
-        CdpEventReceivedEventArgs copy = eventArgs with { };
-        Assert.Equal("value", copy.CdpParameters["name"]);
-        Assert.Equal(eventArgs, copy);
-        Assert.Same(copy.CdpParameters, eventArgs.CdpParameters);
     }
 
     [Fact]
@@ -242,5 +214,33 @@ public class CdpEventReceivedEventArgsTests
         Assert.StartsWith("CdpEventReceivedEventArgs { AdditionalData = ", printed, StringComparison.Ordinal);
         Assert.EndsWith($", CdpEventName = Domain.event, CdpParametersJson = System.ReadOnlyMemory<Byte>[{payload.Length}], SessionId = mySession }}", printed, StringComparison.Ordinal);
         Assert.DoesNotContain("CdpParameters =", printed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                      {
+                        "event": "Network.requestWillBeSent",
+                        "params": { "requestId": "myRequest" },
+                        "session": "mySession"
+                      }
+                      """;
+        CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        CdpEventReceivedEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
+    }
+
+    [Fact]
+    public void TestCopyIsEqualWhenOnlyOneHasCreatedItsDictionary()
+    {
+        string json = """{ "event": "Domain.event", "params": { "name": "value" } }""";
+        CdpEventReceivedEventArgs? eventArgs = JsonSerializer.Deserialize<CdpEventReceivedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        CdpEventReceivedEventArgs copy = eventArgs with { };
+        Assert.Equal("value", copy.CdpParameters["name"]);
+        Assert.Equal(eventArgs, copy);
+        Assert.Same(copy.CdpParameters, eventArgs.CdpParameters);
     }
 }

@@ -88,38 +88,10 @@ public class FileDialogInfoTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                        {
-                          "context": "myContextId",
-                          "multiple": true
-                        }
-                        """;
-        FileDialogOpenedEventArgs? eventArgs = JsonSerializer.Deserialize<FileDialogOpenedEventArgs>(json, this.options);
-        Assert.NotNull(eventArgs);
-        Assert.IsType<FileDialogOpenedEventArgs>(eventArgs);
-        FileDialogOpenedEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingContextThrows()
     {
         string json = """
                       {
-                        "multiple": true
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<FileDialogOpenedEventArgs>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidContextTypeThrows()
-    {
-        string json = """
-                      {
-                        "context": {},
                         "multiple": true
                       }
                       """;
@@ -139,23 +111,23 @@ public class FileDialogInfoTests
     }
 
     [Fact]
-    public void TestDeserializingWithMissingMultipleThrows()
+    public void TestDeserializingWithInvalidContextTypeThrows()
     {
         string json = """
                       {
-                        "context": "myContextId"
+                        "context": {},
+                        "multiple": true
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<FileDialogOpenedEventArgs>(json, this.options));
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidMultipleTypeThrows()
+    public void TestDeserializingWithMissingMultipleThrows()
     {
         string json = """
                       {
-                        "context": "myContextId",
-                        "multiple": "true"
+                        "context": "myContextId"
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<FileDialogOpenedEventArgs>(json, this.options));
@@ -168,6 +140,18 @@ public class FileDialogInfoTests
                       {
                         "context": "myContextId",
                         "multiple": null
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<FileDialogOpenedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidMultipleTypeThrows()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "multiple": "true"
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<FileDialogOpenedEventArgs>(json, this.options));
@@ -217,5 +201,21 @@ public class FileDialogInfoTests
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<FileDialogOpenedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                        {
+                          "context": "myContextId",
+                          "multiple": true
+                        }
+                        """;
+        FileDialogOpenedEventArgs? eventArgs = JsonSerializer.Deserialize<FileDialogOpenedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        Assert.IsType<FileDialogOpenedEventArgs>(eventArgs);
+        FileDialogOpenedEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

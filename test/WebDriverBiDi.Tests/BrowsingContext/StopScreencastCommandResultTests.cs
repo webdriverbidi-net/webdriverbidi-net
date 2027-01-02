@@ -49,22 +49,22 @@ public class StopScreencastCommandResultTests
     }
 
     [Fact]
-    public async Task TestDeserializingWithInvalidPathTypeThrows()
+    public async Task TestDeserializingWithNullPathThrows()
     {
         string json = """
                       {
-                        "path": {}
+                        "path": null
                       }
                       """;
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<StopScreencastCommandResult>(json, this.options));
     }
 
     [Fact]
-    public async Task TestDeserializingWithNullPathThrows()
+    public async Task TestDeserializingWithInvalidPathTypeThrows()
     {
         string json = """
                       {
-                        "path": null
+                        "path": {}
                       }
                       """;
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<StopScreencastCommandResult>(json, this.options));

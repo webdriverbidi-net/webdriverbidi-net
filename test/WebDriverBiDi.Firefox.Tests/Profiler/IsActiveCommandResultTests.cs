@@ -25,23 +25,20 @@ public class IsActiveCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "active": true
-                      }
-                      """;
-        IsActiveCommandResult? result = JsonSerializer.Deserialize<IsActiveCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        IsActiveCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingActiveThrows()
     {
         string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<IsActiveCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullActiveThrows()
+    {
+        string json = """
+                      {
+                        "active": null
+                      }
+                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<IsActiveCommandResult>(json, this.options));
     }
 
@@ -57,13 +54,16 @@ public class IsActiveCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullActiveThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "active": null
+                        "active": true
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<IsActiveCommandResult>(json, this.options));
+        IsActiveCommandResult? result = JsonSerializer.Deserialize<IsActiveCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        IsActiveCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

@@ -53,39 +53,10 @@ public class RequestDevicePromptUpdatedEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "context": "myContextId",
-                        "prompt": "myPromptId",
-                        "devices": []
-                      }
-                      """;
-        RequestDevicePromptUpdatedEventArgs? eventArgs = JsonSerializer.Deserialize<RequestDevicePromptUpdatedEventArgs>(json, this.options);
-        Assert.NotNull(eventArgs);
-        RequestDevicePromptUpdatedEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingContextThrows()
     {
         string json = """
                       {
-                        "prompt": "myPromptId",
-                        "devices": []
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<RequestDevicePromptUpdatedEventArgs>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidContextTypeThrows()
-    {
-        string json = """
-                      {
-                        "context": {},
                         "prompt": "myPromptId",
                         "devices": []
                       }
@@ -107,11 +78,12 @@ public class RequestDevicePromptUpdatedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithMissingPromptThrows()
+    public void TestDeserializingWithInvalidContextTypeThrows()
     {
         string json = """
                       {
-                        "context": "myContextId",
+                        "context": {},
+                        "prompt": "myPromptId",
                         "devices": []
                       }
                       """;
@@ -119,12 +91,11 @@ public class RequestDevicePromptUpdatedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidPromptTypeThrows()
+    public void TestDeserializingWithMissingPromptThrows()
     {
         string json = """
                       {
                         "context": "myContextId",
-                        "prompt": {},
                         "devices": []
                       }
                       """;
@@ -145,12 +116,38 @@ public class RequestDevicePromptUpdatedEventArgsTests
     }
 
     [Fact]
+    public void TestDeserializingWithInvalidPromptTypeThrows()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "prompt": {},
+                        "devices": []
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<RequestDevicePromptUpdatedEventArgs>(json, this.options));
+    }
+
+    [Fact]
     public void TestDeserializingWithMissingDevicesThrows()
     {
         string json = """
                       {
                         "context": "myContextId",
                         "prompt": "myPromptId"
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<RequestDevicePromptUpdatedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullDevicesThrows()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "prompt": "myPromptId",
+                        "devices": null
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<RequestDevicePromptUpdatedEventArgs>(json, this.options));
@@ -170,15 +167,18 @@ public class RequestDevicePromptUpdatedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullDevicesThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
                         "context": "myContextId",
                         "prompt": "myPromptId",
-                        "devices": null
+                        "devices": []
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<RequestDevicePromptUpdatedEventArgs>(json, this.options));
+        RequestDevicePromptUpdatedEventArgs? eventArgs = JsonSerializer.Deserialize<RequestDevicePromptUpdatedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        RequestDevicePromptUpdatedEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

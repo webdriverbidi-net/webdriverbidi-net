@@ -86,6 +86,65 @@ public class AuthRequiredEventArgsTests
     }
 
     [Fact]
+    public void TestDeserializingWithMissingResponseThrows()
+    {
+        DateTime now = DateTime.UtcNow;
+        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
+        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
+        string eventJson = $$"""
+                           {
+                             "context": "myContextId",
+                             "navigation": "myNavigationId",
+                             "isBlocked": false,
+                             "redirectCount": 0,
+                             "timestamp": {{milliseconds}},
+                             "request": {{this.requestDataJson}}
+                           }
+                           """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<AuthRequiredEventArgs>(eventJson, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullResponseThrows()
+    {
+        DateTime now = DateTime.UtcNow;
+        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
+        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
+        string eventJson = $$"""
+                           {
+                             "context": "myContextId",
+                             "navigation": "myNavigationId",
+                             "isBlocked": false,
+                             "redirectCount": 0,
+                             "timestamp": {{milliseconds}},
+                             "request": {{this.requestDataJson}},
+                             "response": null
+                           }
+                           """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<AuthRequiredEventArgs>(eventJson, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidResponseTypeThrows()
+    {
+        DateTime now = DateTime.UtcNow;
+        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
+        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
+        string eventJson = $$"""
+                           {
+                             "context": "myContextId",
+                             "navigation": "myNavigationId",
+                             "isBlocked": false,
+                             "redirectCount": 0,
+                             "timestamp": {{milliseconds}},
+                             "request": {{this.requestDataJson}},
+                             "response": "invalid response type"
+                           }
+                           """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<AuthRequiredEventArgs>(eventJson, this.options));
+    }
+
+    [Fact]
     public void TestCopySemantics()
     {
         DateTime now = DateTime.UtcNow;
@@ -128,64 +187,5 @@ public class AuthRequiredEventArgsTests
         Assert.NotNull(eventArgs);
         AuthRequiredEventArgs copy = eventArgs with { };
         Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
-    public void TestDeserializingWithMissingResponseThrows()
-    {
-        DateTime now = DateTime.UtcNow;
-        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
-        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
-        string eventJson = $$"""
-                           {
-                             "context": "myContextId",
-                             "navigation": "myNavigationId",
-                             "isBlocked": false,
-                             "redirectCount": 0,
-                             "timestamp": {{milliseconds}},
-                             "request": {{this.requestDataJson}}
-                           }
-                           """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<AuthRequiredEventArgs>(eventJson, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidResponseTypeThrows()
-    {
-        DateTime now = DateTime.UtcNow;
-        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
-        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
-        string eventJson = $$"""
-                           {
-                             "context": "myContextId",
-                             "navigation": "myNavigationId",
-                             "isBlocked": false,
-                             "redirectCount": 0,
-                             "timestamp": {{milliseconds}},
-                             "request": {{this.requestDataJson}},
-                             "response": "invalid response type"
-                           }
-                           """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<AuthRequiredEventArgs>(eventJson, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithNullResponseThrows()
-    {
-        DateTime now = DateTime.UtcNow;
-        DateTime eventTime = new(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond));
-        ulong milliseconds = Convert.ToUInt64(eventTime.Subtract(DateTime.UnixEpoch).TotalMilliseconds);
-        string eventJson = $$"""
-                           {
-                             "context": "myContextId",
-                             "navigation": "myNavigationId",
-                             "isBlocked": false,
-                             "redirectCount": 0,
-                             "timestamp": {{milliseconds}},
-                             "request": {{this.requestDataJson}},
-                             "response": null
-                           }
-                           """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<AuthRequiredEventArgs>(eventJson, this.options));
     }
 }

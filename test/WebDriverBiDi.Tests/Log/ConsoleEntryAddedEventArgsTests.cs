@@ -109,27 +109,6 @@ public class ConsoleEntryAddedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidMethodThrows()
-    {
-        DateTime timestamp = DateTime.Now;
-        long epochTimestamp = Convert.ToInt64((timestamp - DateTime.UnixEpoch).TotalMilliseconds);
-        string json = $$"""
-                      {
-                        "type": "console",
-                        "level": "debug",
-                        "source": {
-                          "realm": "realmId"
-                        },
-                        "text": "my log message",
-                        "timestamp": {{epochTimestamp}},
-                        "method": {},
-                        "args": []
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
-    }
-
-    [Fact]
     public void TestDeserializingWithNullMethodThrows()
     {
         DateTime timestamp = DateTime.Now;
@@ -144,6 +123,27 @@ public class ConsoleEntryAddedEventArgsTests
                         "text": "my log message",
                         "timestamp": {{epochTimestamp}},
                         "method": null,
+                        "args": []
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidMethodThrows()
+    {
+        DateTime timestamp = DateTime.Now;
+        long epochTimestamp = Convert.ToInt64((timestamp - DateTime.UnixEpoch).TotalMilliseconds);
+        string json = $$"""
+                      {
+                        "type": "console",
+                        "level": "debug",
+                        "source": {
+                          "realm": "realmId"
+                        },
+                        "text": "my log message",
+                        "timestamp": {{epochTimestamp}},
+                        "method": {},
                         "args": []
                       }
                       """;
@@ -171,27 +171,6 @@ public class ConsoleEntryAddedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidArgsThrows()
-    {
-        DateTime timestamp = DateTime.Now;
-        long epochTimestamp = Convert.ToInt64((timestamp - DateTime.UnixEpoch).TotalMilliseconds);
-        string json = $$"""
-                      {
-                        "type": "console",
-                        "level": "debug",
-                        "source": {
-                          "realm": "realmId"
-                        },
-                        "text": "my log message",
-                        "timestamp": {{epochTimestamp}},
-                        "method": "myMethod",
-                        "args": "invalidArgs"
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
-    }
-
-    [Fact]
     public void TestDeserializingWithNullArgsThrows()
     {
         DateTime timestamp = DateTime.Now;
@@ -207,6 +186,27 @@ public class ConsoleEntryAddedEventArgsTests
                         "timestamp": {{epochTimestamp}},
                         "method": "myMethod",
                         "args": null
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidArgsThrows()
+    {
+        DateTime timestamp = DateTime.Now;
+        long epochTimestamp = Convert.ToInt64((timestamp - DateTime.UnixEpoch).TotalMilliseconds);
+        string json = $$"""
+                      {
+                        "type": "console",
+                        "level": "debug",
+                        "source": {
+                          "realm": "realmId"
+                        },
+                        "text": "my log message",
+                        "timestamp": {{epochTimestamp}},
+                        "method": "myMethod",
+                        "args": "invalidArgs"
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));

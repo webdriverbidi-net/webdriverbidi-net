@@ -33,6 +33,35 @@ public class GetUserContextsCommandResultTests
     }
 
     [Fact]
+    public void TestDeserializingWithMissingUserContextsThrows()
+    {
+        string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetUserContextsCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullUserContextsThrows()
+    {
+        string json = """
+                      {
+                        "userContexts": null
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetUserContextsCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidUserContextsTypeThrows()
+    {
+        string json = """
+                      {
+                        "userContexts": {}
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetUserContextsCommandResult>(json, this.options));
+    }
+
+    [Fact]
     public void TestCopySemantics()
     {
         string json = """
@@ -51,34 +80,5 @@ public class GetUserContextsCommandResultTests
         Assert.NotNull(result);
         GetUserContextsCommandResult copy = result with { };
         Assert.Equal(result, copy);
-    }
-
-    [Fact]
-    public void TestDeserializingWithMissingUserContextsThrows()
-    {
-        string json = "{}";
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetUserContextsCommandResult>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidUserContextsTypeThrows()
-    {
-        string json = """
-                      {
-                        "userContexts": {}
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetUserContextsCommandResult>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithNullUserContextsThrows()
-    {
-        string json = """
-                      {
-                        "userContexts": null
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetUserContextsCommandResult>(json, this.options));
     }
 }

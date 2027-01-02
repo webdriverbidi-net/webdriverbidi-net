@@ -47,6 +47,46 @@ public class LocateNodesCommandResultTests
     }
 
     [Fact]
+    public void TestDeserializingWithMissingNodesValueThrows()
+    {
+        string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LocateNodesCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullNodesThrows()
+    {
+        string json = """
+                      {
+                        "nodes": null
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LocateNodesCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidNodesTypeThrows()
+    {
+        string json = """
+                      {
+                        "nodes": {}
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LocateNodesCommandResult>(json, this.options));
+    }
+
+    [Theory]
+    [InlineData("""{}""")]
+    [InlineData("""{ "sharedId": "mySharedId" }""")]
+    [InlineData("""{ "type": "string", "value": "myValue" }""")]
+    [InlineData("""{ "type": "window", "sharedId": "mySharedId" }""")]
+    public void TestDeserializingWithElementThatIsNotNodeThrows(string element)
+    {
+        string json = $$"""{ "nodes": [ {{element}} ] }""";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LocateNodesCommandResult>(json, this.options));
+    }
+
+    [Fact]
     public void TestCopySemantics()
     {
         string json = """
@@ -68,45 +108,5 @@ public class LocateNodesCommandResultTests
         Assert.NotNull(result);
         LocateNodesCommandResult copy = result with { };
         Assert.Equal(result, copy);
-    }
-
-    [Fact]
-    public void TestDeserializingWithMissingNodesValueThrows()
-    {
-        string json = "{}";
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LocateNodesCommandResult>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidNodesTypeThrows()
-    {
-        string json = """
-                      {
-                        "nodes": {}
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LocateNodesCommandResult>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithNullNodesThrows()
-    {
-        string json = """
-                      {
-                        "nodes": null
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LocateNodesCommandResult>(json, this.options));
-    }
-
-    [Theory]
-    [InlineData("""{}""")]
-    [InlineData("""{ "sharedId": "mySharedId" }""")]
-    [InlineData("""{ "type": "string", "value": "myValue" }""")]
-    [InlineData("""{ "type": "window", "sharedId": "mySharedId" }""")]
-    public void TestDeserializingWithElementThatIsNotNodeThrows(string element)
-    {
-        string json = $$"""{ "nodes": [ {{element}} ] }""";
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<LocateNodesCommandResult>(json, this.options));
     }
 }

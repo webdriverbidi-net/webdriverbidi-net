@@ -32,49 +32,6 @@ public class AddInterceptCommandParametersTests
     }
 
     [Fact]
-    public void TestCanConstructWithMultiplePhases()
-    {
-        AddInterceptCommandParameters properties = new(InterceptPhase.BeforeRequestSent, InterceptPhase.ResponseStarted);
-        string json = JsonSerializer.Serialize(properties);
-        JObject serialized = JObject.Parse(json);
-
-        Assert.Single(serialized);
-        Assert.True(serialized.ContainsKey("phases"));
-        JToken? phasesToken = serialized["phases"];
-        Assert.NotNull(phasesToken);
-        Assert.Equal(JTokenType.Array, phasesToken.Type);
-        JArray? interceptArray = phasesToken as JArray;
-        Assert.NotNull(interceptArray);
-        Assert.Equal(2, interceptArray.Count);
-        Assert.Equal(JTokenType.String, interceptArray[0].Type);
-        Assert.Equal("beforeRequestSent", interceptArray[0].Value<string>());
-        Assert.Equal(JTokenType.String, interceptArray[1].Type);
-        Assert.Equal("responseStarted", interceptArray[1].Value<string>());
-    }
-
-    [Fact]
-    public void TestDuplicatePhaseArgumentOnlySerializesOnce()
-    {
-        AddInterceptCommandParameters properties = new(InterceptPhase.BeforeRequestSent, InterceptPhase.BeforeRequestSent);
-        properties.Phases.Add(InterceptPhase.AuthRequired);
-        string json = JsonSerializer.Serialize(properties);
-        JObject serialized = JObject.Parse(json);
-
-        Assert.Single(serialized);
-        Assert.True(serialized.ContainsKey("phases"));
-        JToken? phasesToken = serialized["phases"];
-        Assert.NotNull(phasesToken);
-        Assert.Equal(JTokenType.Array, phasesToken.Type);
-        JArray? phases = phasesToken as JArray;
-        Assert.NotNull(phases);
-        Assert.Equal(2, phases.Count);
-        Assert.Equal(JTokenType.String, phases[0].Type);
-        Assert.Equal("beforeRequestSent", phases[0].Value<string>());
-        Assert.Equal(JTokenType.String, phases[1].Type);
-        Assert.Equal("authRequired", phases[1].Value<string>());
-    }
-
-    [Fact]
     public void TestCanSerializeParametersWithAllProperties()
     {
         AddInterceptCommandParameters properties = new(InterceptPhase.BeforeRequestSent)
@@ -126,6 +83,49 @@ public class AddInterceptCommandParametersTests
         Assert.NotNull(pattern);
         Assert.Equal(JTokenType.String, pattern.Type);
         Assert.Equal("https://example.com/*", pattern.Value<string>());
+    }
+
+    [Fact]
+    public void TestDuplicatePhaseArgumentOnlySerializesOnce()
+    {
+        AddInterceptCommandParameters properties = new(InterceptPhase.BeforeRequestSent, InterceptPhase.BeforeRequestSent);
+        properties.Phases.Add(InterceptPhase.AuthRequired);
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+
+        Assert.Single(serialized);
+        Assert.True(serialized.ContainsKey("phases"));
+        JToken? phasesToken = serialized["phases"];
+        Assert.NotNull(phasesToken);
+        Assert.Equal(JTokenType.Array, phasesToken.Type);
+        JArray? phases = phasesToken as JArray;
+        Assert.NotNull(phases);
+        Assert.Equal(2, phases.Count);
+        Assert.Equal(JTokenType.String, phases[0].Type);
+        Assert.Equal("beforeRequestSent", phases[0].Value<string>());
+        Assert.Equal(JTokenType.String, phases[1].Type);
+        Assert.Equal("authRequired", phases[1].Value<string>());
+    }
+
+    [Fact]
+    public void TestCanConstructWithMultiplePhases()
+    {
+        AddInterceptCommandParameters properties = new(InterceptPhase.BeforeRequestSent, InterceptPhase.ResponseStarted);
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+
+        Assert.Single(serialized);
+        Assert.True(serialized.ContainsKey("phases"));
+        JToken? phasesToken = serialized["phases"];
+        Assert.NotNull(phasesToken);
+        Assert.Equal(JTokenType.Array, phasesToken.Type);
+        JArray? interceptArray = phasesToken as JArray;
+        Assert.NotNull(interceptArray);
+        Assert.Equal(2, interceptArray.Count);
+        Assert.Equal(JTokenType.String, interceptArray[0].Type);
+        Assert.Equal("beforeRequestSent", interceptArray[0].Value<string>());
+        Assert.Equal(JTokenType.String, interceptArray[1].Type);
+        Assert.Equal("responseStarted", interceptArray[1].Value<string>());
     }
 
     [Fact]

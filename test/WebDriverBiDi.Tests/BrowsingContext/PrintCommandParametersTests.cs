@@ -118,25 +118,6 @@ public class PrintCommandParametersTests
     }
 
     [Fact]
-    public void TestSettingMarginsToOutOfRangeValuesIsAccepted()
-    {
-        // The library does not validate spec ranges client-side; an out-of-range value is accepted
-        // and sent as-is for a conforming remote end to reject.
-        PrintMarginParameters properties = new()
-        {
-            Top = -1,
-            Bottom = -1,
-            Left = -1,
-            Right = -1,
-        };
-
-        Assert.Equal(-1, properties.Top);
-        Assert.Equal(-1, properties.Bottom);
-        Assert.Equal(-1, properties.Left);
-        Assert.Equal(-1, properties.Right);
-    }
-
-    [Fact]
     public void TestCanSerializeParametersWithNullPageSizeValues()
     {
         PrintCommandParameters properties = new("myContextId")
@@ -165,21 +146,6 @@ public class PrintCommandParametersTests
         JObject? margins = pageToken.Value<JObject>();
         Assert.NotNull(margins);
         Assert.Empty(margins);
-    }
-
-    [Fact]
-    public void TestSettingPageSizeToOutOfRangeValuesIsAccepted()
-    {
-        // The library does not validate spec ranges client-side; an out-of-range value is accepted
-        // and sent as-is for a conforming remote end to reject.
-        PrintPageParameters properties = new()
-        {
-            Width = -1,
-            Height = -1,
-        };
-
-        Assert.Equal(-1, properties.Width);
-        Assert.Equal(-1, properties.Height);
     }
 
     [Fact]
@@ -407,19 +373,6 @@ public class PrintCommandParametersTests
     }
 
     [Fact]
-    public void TestSettingScaleToOutOfRangeValueIsAccepted()
-    {
-        // The library does not validate spec ranges client-side; an out-of-range value is accepted
-        // and sent as-is for a conforming remote end to reject.
-        PrintCommandParameters properties = new("myContextId")
-        {
-            Scale = 5.0,
-        };
-
-        Assert.Equal(5.0, properties.Scale);
-    }
-
-    [Fact]
     public void TestCanSerializeParametersWithShrinkToFit()
     {
         PrintCommandParameters properties = new("myContextId")
@@ -513,5 +466,52 @@ public class PrintCommandParametersTests
         Assert.NotNull(context);
         Assert.Equal(JTokenType.String, context.Type);
         Assert.Equal("myContextId", context.Value<string>());
+    }
+
+    [Fact]
+    public void TestSettingMarginsToOutOfRangeValuesIsAccepted()
+    {
+        // The library does not validate spec ranges client-side; an out-of-range value is accepted
+        // and sent as-is for a conforming remote end to reject.
+        PrintMarginParameters properties = new()
+        {
+            Top = -1,
+            Bottom = -1,
+            Left = -1,
+            Right = -1,
+        };
+
+        Assert.Equal(-1, properties.Top);
+        Assert.Equal(-1, properties.Bottom);
+        Assert.Equal(-1, properties.Left);
+        Assert.Equal(-1, properties.Right);
+    }
+
+    [Fact]
+    public void TestSettingPageSizeToOutOfRangeValuesIsAccepted()
+    {
+        // The library does not validate spec ranges client-side; an out-of-range value is accepted
+        // and sent as-is for a conforming remote end to reject.
+        PrintPageParameters properties = new()
+        {
+            Width = -1,
+            Height = -1,
+        };
+
+        Assert.Equal(-1, properties.Width);
+        Assert.Equal(-1, properties.Height);
+    }
+
+    [Fact]
+    public void TestSettingScaleToOutOfRangeValueIsAccepted()
+    {
+        // The library does not validate spec ranges client-side; an out-of-range value is accepted
+        // and sent as-is for a conforming remote end to reject.
+        PrintCommandParameters properties = new("myContextId")
+        {
+            Scale = 5.0,
+        };
+
+        Assert.Equal(5.0, properties.Scale);
     }
 }

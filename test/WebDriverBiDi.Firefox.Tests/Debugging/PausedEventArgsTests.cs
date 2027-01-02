@@ -33,43 +33,10 @@ public class PausedEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "context": "myContext",
-                        "url": "https://example.com/script.js",
-                        "line": 10,
-                        "column": 4,
-                        "callFrames": [{ "callFrameId": "myFrame", "functionName": "work", "location": { "url": "https://example.com/script.js", "line": 10, "column": 4 }, "scopeChain": [] }]
-                      }
-                      """;
-        PausedEventArgs? eventArgs = JsonSerializer.Deserialize<PausedEventArgs>(json, this.options);
-        Assert.NotNull(eventArgs);
-        PausedEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingContextThrows()
     {
         string json = """
                       {
-                        "url": "https://example.com/script.js",
-                        "line": 10,
-                        "column": 4,
-                        "callFrames": [{ "callFrameId": "myFrame", "functionName": "work", "location": { "url": "https://example.com/script.js", "line": 10, "column": 4 }, "scopeChain": [] }]
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<PausedEventArgs>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidContextTypeThrows()
-    {
-        string json = """
-                      {
-                        "context": {},
                         "url": "https://example.com/script.js",
                         "line": 10,
                         "column": 4,
@@ -95,11 +62,12 @@ public class PausedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithMissingUrlThrows()
+    public void TestDeserializingWithInvalidContextTypeThrows()
     {
         string json = """
                       {
-                        "context": "myContext",
+                        "context": {},
+                        "url": "https://example.com/script.js",
                         "line": 10,
                         "column": 4,
                         "callFrames": [{ "callFrameId": "myFrame", "functionName": "work", "location": { "url": "https://example.com/script.js", "line": 10, "column": 4 }, "scopeChain": [] }]
@@ -109,12 +77,11 @@ public class PausedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidUrlTypeThrows()
+    public void TestDeserializingWithMissingUrlThrows()
     {
         string json = """
                       {
                         "context": "myContext",
-                        "url": {},
                         "line": 10,
                         "column": 4,
                         "callFrames": [{ "callFrameId": "myFrame", "functionName": "work", "location": { "url": "https://example.com/script.js", "line": 10, "column": 4 }, "scopeChain": [] }]
@@ -139,12 +106,13 @@ public class PausedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithMissingLineThrows()
+    public void TestDeserializingWithInvalidUrlTypeThrows()
     {
         string json = """
                       {
                         "context": "myContext",
-                        "url": "https://example.com/script.js",
+                        "url": {},
+                        "line": 10,
                         "column": 4,
                         "callFrames": [{ "callFrameId": "myFrame", "functionName": "work", "location": { "url": "https://example.com/script.js", "line": 10, "column": 4 }, "scopeChain": [] }]
                       }
@@ -153,13 +121,12 @@ public class PausedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidLineTypeThrows()
+    public void TestDeserializingWithMissingLineThrows()
     {
         string json = """
                       {
                         "context": "myContext",
                         "url": "https://example.com/script.js",
-                        "line": "invalid",
                         "column": 4,
                         "callFrames": [{ "callFrameId": "myFrame", "functionName": "work", "location": { "url": "https://example.com/script.js", "line": 10, "column": 4 }, "scopeChain": [] }]
                       }
@@ -183,13 +150,14 @@ public class PausedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithMissingColumnThrows()
+    public void TestDeserializingWithInvalidLineTypeThrows()
     {
         string json = """
                       {
                         "context": "myContext",
                         "url": "https://example.com/script.js",
-                        "line": 10,
+                        "line": "invalid",
+                        "column": 4,
                         "callFrames": [{ "callFrameId": "myFrame", "functionName": "work", "location": { "url": "https://example.com/script.js", "line": 10, "column": 4 }, "scopeChain": [] }]
                       }
                       """;
@@ -197,14 +165,13 @@ public class PausedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidColumnTypeThrows()
+    public void TestDeserializingWithMissingColumnThrows()
     {
         string json = """
                       {
                         "context": "myContext",
                         "url": "https://example.com/script.js",
                         "line": 10,
-                        "column": "invalid",
                         "callFrames": [{ "callFrameId": "myFrame", "functionName": "work", "location": { "url": "https://example.com/script.js", "line": 10, "column": 4 }, "scopeChain": [] }]
                       }
                       """;
@@ -227,6 +194,21 @@ public class PausedEventArgsTests
     }
 
     [Fact]
+    public void TestDeserializingWithInvalidColumnTypeThrows()
+    {
+        string json = """
+                      {
+                        "context": "myContext",
+                        "url": "https://example.com/script.js",
+                        "line": 10,
+                        "column": "invalid",
+                        "callFrames": [{ "callFrameId": "myFrame", "functionName": "work", "location": { "url": "https://example.com/script.js", "line": 10, "column": 4 }, "scopeChain": [] }]
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<PausedEventArgs>(json, this.options));
+    }
+
+    [Fact]
     public void TestDeserializingWithMissingCallFramesThrows()
     {
         string json = """
@@ -235,21 +217,6 @@ public class PausedEventArgsTests
                         "url": "https://example.com/script.js",
                         "line": 10,
                         "column": 4
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<PausedEventArgs>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidCallFramesTypeThrows()
-    {
-        string json = """
-                      {
-                        "context": "myContext",
-                        "url": "https://example.com/script.js",
-                        "line": 10,
-                        "column": 4,
-                        "callFrames": "invalid"
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<PausedEventArgs>(json, this.options));
@@ -283,5 +250,38 @@ public class PausedEventArgsTests
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<PausedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidCallFramesTypeThrows()
+    {
+        string json = """
+                      {
+                        "context": "myContext",
+                        "url": "https://example.com/script.js",
+                        "line": 10,
+                        "column": 4,
+                        "callFrames": "invalid"
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<PausedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                      {
+                        "context": "myContext",
+                        "url": "https://example.com/script.js",
+                        "line": 10,
+                        "column": 4,
+                        "callFrames": [{ "callFrameId": "myFrame", "functionName": "work", "location": { "url": "https://example.com/script.js", "line": 10, "column": 4 }, "scopeChain": [] }]
+                      }
+                      """;
+        PausedEventArgs? eventArgs = JsonSerializer.Deserialize<PausedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        PausedEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

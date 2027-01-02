@@ -25,23 +25,20 @@ public class GetAccessibilityTreeCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "root": { "accessibilityId": "2", "children": [] }
-                      }
-                      """;
-        GetAccessibilityTreeCommandResult? result = JsonSerializer.Deserialize<GetAccessibilityTreeCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        GetAccessibilityTreeCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingRootThrows()
     {
         string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetAccessibilityTreeCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullRootThrows()
+    {
+        string json = """
+                      {
+                        "root": null
+                      }
+                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetAccessibilityTreeCommandResult>(json, this.options));
     }
 
@@ -57,13 +54,16 @@ public class GetAccessibilityTreeCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullRootThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "root": null
+                        "root": { "accessibilityId": "2", "children": [] }
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<GetAccessibilityTreeCommandResult>(json, this.options));
+        GetAccessibilityTreeCommandResult? result = JsonSerializer.Deserialize<GetAccessibilityTreeCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        GetAccessibilityTreeCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

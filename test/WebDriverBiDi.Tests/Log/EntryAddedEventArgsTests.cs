@@ -126,39 +126,13 @@ public class EntryAddedEventArgsTests
     }
 
     [Fact]
-    public async Task TestCopySemantics()
-    {
-        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        string json = $$"""
-                      {
-                        "type": "event",
-                        "method": "log.entryAdded",
-                        "params": {
-                          "type": "generic",
-                          "level": "debug",
-                          "source": {
-                            "realm": "realmId"
-                          },
-                          "text": null,
-                          "timestamp": {{epochTimestamp}}
-                        }
-                      }
-                      """;
-        EntryAddedEventArgs? eventArgs = await this.GenerateEventArgs(json);
-        Assert.NotNull(eventArgs);
-        EntryAddedEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
-    public void TestDeserializingWithInvalidLevelValueThrows()
+    public void TestDeserializingWithMissingLevelThrows()
     {
         DateTime timestamp = DateTime.Now;
         long epochTimestamp = Convert.ToInt64((timestamp - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
                         "type": "generic",
-                        "level": "invalid",
                         "source": {
                           "realm": "realmId"
                         },
@@ -189,13 +163,14 @@ public class EntryAddedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithMissingLevelThrows()
+    public void TestDeserializingWithInvalidLevelValueThrows()
     {
         DateTime timestamp = DateTime.Now;
         long epochTimestamp = Convert.ToInt64((timestamp - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
                         "type": "generic",
+                        "level": "invalid",
                         "source": {
                           "realm": "realmId"
                         },
@@ -298,23 +273,6 @@ public class EntryAddedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidSourceTypeThrows()
-    {
-        DateTime timestamp = DateTime.Now;
-        long epochTimestamp = Convert.ToInt64((timestamp - DateTime.UnixEpoch).TotalMilliseconds);
-        string json = $$"""
-                      {
-                        "type": "generic",
-                        "level": "debug",
-                        "source": "realmId",
-                        "text": "my log message",
-                        "timestamp": {{epochTimestamp}}
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
-    }
-
-    [Fact]
     public void TestDeserializingWithNullSourceThrows()
     {
         DateTime timestamp = DateTime.Now;
@@ -324,6 +282,23 @@ public class EntryAddedEventArgsTests
                         "type": "generic",
                         "level": "debug",
                         "source": null,
+                        "text": "my log message",
+                        "timestamp": {{epochTimestamp}}
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidSourceTypeThrows()
+    {
+        DateTime timestamp = DateTime.Now;
+        long epochTimestamp = Convert.ToInt64((timestamp - DateTime.UnixEpoch).TotalMilliseconds);
+        string json = $$"""
+                      {
+                        "type": "generic",
+                        "level": "debug",
+                        "source": "realmId",
                         "text": "my log message",
                         "timestamp": {{epochTimestamp}}
                       }
@@ -387,23 +362,6 @@ public class EntryAddedEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializingWithInvalidTimestampTypeThrows()
-    {
-        string json = $$"""
-                      {
-                        "type": "generic",
-                        "level": "debug",
-                        "source": {
-                          "realm": "realmId"
-                        },
-                        "text": "my log message",
-                        "timestamp": {}
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
-    }
-
-    [Fact]
     public void TestDeserializingWithNullTimestampThrows()
     {
         string json = $$"""
@@ -415,6 +373,23 @@ public class EntryAddedEventArgsTests
                         },
                         "text": "my log message",
                         "timestamp": null
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithInvalidTimestampTypeThrows()
+    {
+        string json = $$"""
+                      {
+                        "type": "generic",
+                        "level": "debug",
+                        "source": {
+                          "realm": "realmId"
+                        },
+                        "text": "my log message",
+                        "timestamp": {}
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<EntryAddedEventArgs>(json, this.options));
@@ -457,6 +432,31 @@ public class EntryAddedEventArgsTests
         bool result = eventArgs.TryAs(out ConsoleEntryAddedEventArgs? consoleEventArgs);
         Assert.False(result);
         Assert.Null(consoleEventArgs);
+    }
+
+    [Fact]
+    public async Task TestCopySemantics()
+    {
+        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
+        string json = $$"""
+                      {
+                        "type": "event",
+                        "method": "log.entryAdded",
+                        "params": {
+                          "type": "generic",
+                          "level": "debug",
+                          "source": {
+                            "realm": "realmId"
+                          },
+                          "text": null,
+                          "timestamp": {{epochTimestamp}}
+                        }
+                      }
+                      """;
+        EntryAddedEventArgs? eventArgs = await this.GenerateEventArgs(json);
+        Assert.NotNull(eventArgs);
+        EntryAddedEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 
     private static EntryAddedEventArgs DeserializeJavaScriptEventArgs(JsonSerializerOptions options)

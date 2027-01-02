@@ -13,13 +13,6 @@ public class SubscribeCommandParametersTests
     }
 
     [Fact]
-    public void TestSendsEmptyEventListForRemoteEndToReject()
-    {
-        SubscribeCommandParameters properties = new(Array.Empty<string>());
-        Assert.Equal("""{"events":[]}""", JsonSerializer.Serialize(properties));
-    }
-
-    [Fact]
     public void TestCanSerializeParametersWithASingleEvent()
     {
         SubscribeCommandParameters properties = new("some.event");
@@ -100,17 +93,10 @@ public class SubscribeCommandParametersTests
     }
 
     [Fact]
-    public void TestCanConstructWithAdditionalEventNames()
+    public void TestSendsEmptyEventListForRemoteEndToReject()
     {
-        SubscribeCommandParameters properties = new("some.event", "some.otherEvent", "third.event");
-        Assert.Equal("""{"events":["some.event","some.otherEvent","third.event"]}""", JsonSerializer.Serialize(properties));
-    }
-
-    [Fact]
-    public void TestCanConstructFromAnyEnumerable()
-    {
-        SubscribeCommandParameters properties = new(new[] { "event", "otherEvent" }.Select(name => $"some.{name}"));
-        Assert.Equal("""{"events":["some.event","some.otherEvent"]}""", JsonSerializer.Serialize(properties));
+        SubscribeCommandParameters properties = new(Array.Empty<string>());
+        Assert.Equal("""{"events":[]}""", JsonSerializer.Serialize(properties));
     }
 
     [Fact]
@@ -122,5 +108,19 @@ public class SubscribeCommandParametersTests
             UserContextIds = { "myUserContext" },
         };
         Assert.Equal("""{"events":["some.event"],"contexts":["myContext"],"userContexts":["myUserContext"]}""", JsonSerializer.Serialize(properties));
+    }
+
+    [Fact]
+    public void TestCanConstructWithAdditionalEventNames()
+    {
+        SubscribeCommandParameters properties = new("some.event", "some.otherEvent", "third.event");
+        Assert.Equal("""{"events":["some.event","some.otherEvent","third.event"]}""", JsonSerializer.Serialize(properties));
+    }
+
+    [Fact]
+    public void TestCanConstructFromAnyEnumerable()
+    {
+        SubscribeCommandParameters properties = new(new[] { "event", "otherEvent" }.Select(name => $"some.{name}"));
+        Assert.Equal("""{"events":["some.event","some.otherEvent"]}""", JsonSerializer.Serialize(properties));
     }
 }

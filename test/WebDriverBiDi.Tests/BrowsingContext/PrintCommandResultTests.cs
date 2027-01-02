@@ -23,23 +23,20 @@ public class PrintCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "data": "some print data"
-                      }
-                      """;
-        PrintCommandResult? result = JsonSerializer.Deserialize<PrintCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        PrintCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingDataThrows()
     {
         string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<PrintCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullDataThrows()
+    {
+        string json = """
+                      {
+                        "data": null
+                      }
+                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<PrintCommandResult>(json, this.options));
     }
 
@@ -55,13 +52,16 @@ public class PrintCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullDataThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "data": null
+                        "data": "some print data"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<PrintCommandResult>(json, this.options));
+        PrintCommandResult? result = JsonSerializer.Deserialize<PrintCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        PrintCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

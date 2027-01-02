@@ -23,23 +23,20 @@ public class CreateUserContextCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "userContext": "myUserContext"
-                      }
-                      """;
-        CreateUserContextCommandResult? result = JsonSerializer.Deserialize<CreateUserContextCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        CreateUserContextCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingUserContextThrows()
     {
         string json = "{}";
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CreateUserContextCommandResult>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializingWithNullUserContextThrows()
+    {
+        string json = """
+                      {
+                        "userContext": null
+                      }
+                      """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CreateUserContextCommandResult>(json, this.options));
     }
 
@@ -55,13 +52,16 @@ public class CreateUserContextCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullUserContext()
+    public void TestCopySemantics()
     {
         string json = """
                       {
-                        "userContext": null
+                        "userContext": "myUserContext"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<CreateUserContextCommandResult>(json, this.options));
+        CreateUserContextCommandResult? result = JsonSerializer.Deserialize<CreateUserContextCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        CreateUserContextCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

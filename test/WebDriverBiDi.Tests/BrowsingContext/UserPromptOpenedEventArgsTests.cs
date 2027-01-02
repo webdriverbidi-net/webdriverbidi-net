@@ -201,23 +201,6 @@ public class UserPromptOpenedEventArgsTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "context": "myContextId",
-                        "type": "alert",
-                        "handler": "accept",
-                        "message": "some prompt message"
-                      }
-                      """;
-        UserPromptOpenedEventArgs? eventArgs = JsonSerializer.Deserialize<UserPromptOpenedEventArgs>(json, this.options);
-        Assert.NotNull(eventArgs);
-        UserPromptOpenedEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
-    }
-
-    [Fact]
     public void TestDeserializeWithMissingContextValueThrows()
     {
         string json = """
@@ -323,5 +306,22 @@ public class UserPromptOpenedEventArgsTests
                       }
                       """;
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<UserPromptOpenedEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestCopySemantics()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "type": "alert",
+                        "handler": "accept",
+                        "message": "some prompt message"
+                      }
+                      """;
+        UserPromptOpenedEventArgs? eventArgs = JsonSerializer.Deserialize<UserPromptOpenedEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        UserPromptOpenedEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }

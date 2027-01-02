@@ -30,39 +30,6 @@ public class SetExtraHeadersCommandParametersTests
     }
 
     [Fact]
-    public void TestCanSetHeadersUsingProperty()
-    {
-        SetExtraHeadersCommandParameters properties = new()
-        {
-            Headers = { new Header("X-Extra-Header", "headerValue") },
-        };
-        string json = JsonSerializer.Serialize(properties);
-        JObject serialized = JObject.Parse(json);
-
-        Assert.Single(serialized);
-        Assert.True(serialized.ContainsKey("headers"));
-        JToken? headersToken = serialized["headers"];
-        Assert.NotNull(headersToken);
-        Assert.Equal(JTokenType.Array, headersToken.Type);
-        JArray? headersArray = headersToken as JArray;
-        Assert.NotNull(headersArray);
-        JToken headerObjectToken = Assert.Single(headersArray);
-
-        Assert.Equal(JTokenType.Object, headerObjectToken.Type);
-        JObject? headerObject = headerObjectToken as JObject;
-        Assert.NotNull(headerObject);
-        Assert.True(headerObject.ContainsKey("name"));
-        Assert.Equal(JTokenType.String, headerObject["name"]!.Type);
-        Assert.Equal("X-Extra-Header", headerObject["name"]!.Value<string>());
-        Assert.True(headerObject.ContainsKey("value"));
-        Assert.Equal(JTokenType.Object, headerObject["value"]!.Type);
-        JObject? headerValueObject = headerObject["value"] as JObject;
-        Assert.NotNull(headerValueObject);
-        Assert.True(headerValueObject.ContainsKey("value"));
-        Assert.Equal("headerValue", headerValueObject["value"]!.Value<string>());
-    }
-
-    [Fact]
     public void TestCanSerializeWithContexts()
     {
         SetExtraHeadersCommandParameters properties = new()
@@ -146,6 +113,39 @@ public class SetExtraHeadersCommandParametersTests
         Assert.Single(contextsObject);
         Assert.Equal(JTokenType.String, contextsObject[0].Type);
         Assert.Equal("myUserContext", contextsObject[0].Value<string>());
+    }
+
+    [Fact]
+    public void TestCanSetHeadersUsingProperty()
+    {
+        SetExtraHeadersCommandParameters properties = new()
+        {
+            Headers = { new Header("X-Extra-Header", "headerValue") },
+        };
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+
+        Assert.Single(serialized);
+        Assert.True(serialized.ContainsKey("headers"));
+        JToken? headersToken = serialized["headers"];
+        Assert.NotNull(headersToken);
+        Assert.Equal(JTokenType.Array, headersToken.Type);
+        JArray? headersArray = headersToken as JArray;
+        Assert.NotNull(headersArray);
+        JToken headerObjectToken = Assert.Single(headersArray);
+
+        Assert.Equal(JTokenType.Object, headerObjectToken.Type);
+        JObject? headerObject = headerObjectToken as JObject;
+        Assert.NotNull(headerObject);
+        Assert.True(headerObject.ContainsKey("name"));
+        Assert.Equal(JTokenType.String, headerObject["name"]!.Type);
+        Assert.Equal("X-Extra-Header", headerObject["name"]!.Value<string>());
+        Assert.True(headerObject.ContainsKey("value"));
+        Assert.Equal(JTokenType.Object, headerObject["value"]!.Type);
+        JObject? headerValueObject = headerObject["value"] as JObject;
+        Assert.NotNull(headerValueObject);
+        Assert.True(headerValueObject.ContainsKey("value"));
+        Assert.Equal("headerValue", headerValueObject["value"]!.Value<string>());
     }
 
     [Fact]

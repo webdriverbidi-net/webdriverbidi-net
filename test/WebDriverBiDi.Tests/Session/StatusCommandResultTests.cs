@@ -26,21 +26,6 @@ public class StatusCommandResultTests
     }
 
     [Fact]
-    public void TestCopySemantics()
-    {
-        string json = """
-                      {
-                        "ready": true,
-                        "message": "myMessage"
-                      }
-                      """;
-        StatusCommandResult? result = JsonSerializer.Deserialize<StatusCommandResult>(json, this.options);
-        Assert.NotNull(result);
-        StatusCommandResult copy = result with { };
-        Assert.Equal(result, copy);
-    }
-
-    [Fact]
     public void TestDeserializingWithMissingReadyThrows()
     {
         string json = """
@@ -75,6 +60,18 @@ public class StatusCommandResultTests
     }
 
     [Fact]
+    public void TestDeserializingWithNullMessageThrows()
+    {
+        string json = """
+                      {
+                        "ready": true,
+                        "message": null
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<StatusCommandResult>(json, this.options));
+    }
+
+    [Fact]
     public void TestDeserializingWithInvalidMessageTypeThrows()
     {
         string json = """
@@ -87,14 +84,17 @@ public class StatusCommandResultTests
     }
 
     [Fact]
-    public void TestDeserializingWithNullMessageThrows()
+    public void TestCopySemantics()
     {
         string json = """
                       {
                         "ready": true,
-                        "message": null
+                        "message": "myMessage"
                       }
                       """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<StatusCommandResult>(json, this.options));
+        StatusCommandResult? result = JsonSerializer.Deserialize<StatusCommandResult>(json, this.options);
+        Assert.NotNull(result);
+        StatusCommandResult copy = result with { };
+        Assert.Equal(result, copy);
     }
 }

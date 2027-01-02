@@ -73,22 +73,43 @@ public class NavigationEventArgsTests
         Assert.Equal("myUserContextId", eventArgs.UserContextId);
     }
 
-    [Fact]
-    public void TestCopySemantics()
+    [Theory]
+    [InlineData(253402300800000UL)]
+    [InlineData(ulong.MaxValue)]
+    public void TestTimestampBeyondDateTimeRangeIsClampedToMaxValue(ulong timestamp)
     {
-        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
+        // The protocol's js-uint permits values far beyond what DateTime can represent; a
+        // conforming remote end must not cause the event to fail to deserialize.
         string json = $$"""
                       {
                         "context": "myContextId",
                         "url": "http://example.com",
-                        "timestamp": {{epochTimestamp}},
+                        "timestamp": {{timestamp}},
                         "navigation": null
                       }
                       """;
         NavigationEventArgs? eventArgs = JsonSerializer.Deserialize<NavigationEventArgs>(json, this.options);
         Assert.NotNull(eventArgs);
-        NavigationEventArgs copy = eventArgs with { };
-        Assert.Equal(eventArgs, copy);
+        Assert.Equal(timestamp, eventArgs.EpochTimestamp);
+        Assert.Equal(DateTime.MaxValue, eventArgs.Timestamp);
+        Assert.Equal(DateTimeKind.Utc, eventArgs.Timestamp.Kind);
+    }
+
+    [Fact]
+    public void TestTimestampAtLastRepresentableMillisecondIsConverted()
+    {
+        string json = """
+                      {
+                        "context": "myContextId",
+                        "url": "http://example.com",
+                        "timestamp": 253402300799999,
+                        "navigation": null
+                      }
+                      """;
+        NavigationEventArgs? eventArgs = JsonSerializer.Deserialize<NavigationEventArgs>(json, this.options);
+        Assert.NotNull(eventArgs);
+        Assert.Equal(253402300799999UL, eventArgs.EpochTimestamp);
+        Assert.Equal(new DateTime(9999, 12, 31, 23, 59, 59, 999, DateTimeKind.Utc), eventArgs.Timestamp);
     }
 
     [Fact]
@@ -97,21 +118,6 @@ public class NavigationEventArgsTests
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
-                        "url": "http://example.com",
-                        "timestamp": {{epochTimestamp}},
-                        "navigation": null
-                      }
-                      """;
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NavigationEventArgs>(json, this.options));
-    }
-
-    [Fact]
-    public void TestDeserializeWithInvalidContextValueThrows()
-    {
-        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
-        string json = $$"""
-                      {
-                        "context": {},
                         "url": "http://example.com",
                         "timestamp": {{epochTimestamp}},
                         "navigation": null
@@ -136,12 +142,13 @@ public class NavigationEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithMissingUrlValueThrows()
+    public void TestDeserializeWithInvalidContextValueThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
-                        "context": "myContextId",
+                        "context": {},
+                        "url": "http://example.com",
                         "timestamp": {{epochTimestamp}},
                         "navigation": null
                       }
@@ -150,13 +157,12 @@ public class NavigationEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithInvalidUrlValueThrows()
+    public void TestDeserializeWithMissingUrlValueThrows()
     {
         long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
                         "context": "myContextId",
-                        "url": {},
                         "timestamp": {{epochTimestamp}},
                         "navigation": null
                       }
@@ -180,12 +186,14 @@ public class NavigationEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithMissingTimestampValueThrows()
+    public void TestDeserializeWithInvalidUrlValueThrows()
     {
+        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
                         "context": "myContextId",
-                        "url": "http://example.com",
+                        "url": {},
+                        "timestamp": {{epochTimestamp}},
                         "navigation": null
                       }
                       """;
@@ -193,14 +201,12 @@ public class NavigationEventArgsTests
     }
 
     [Fact]
-    public void TestDeserializeWithInvalidTimestampValueThrows()
+    public void TestDeserializeWithMissingTimestampValueThrows()
     {
-        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
                         "context": "myContextId",
                         "url": "http://example.com",
-                        "timestamp": {},
                         "navigation": null
                       }
                       """;
@@ -216,6 +222,21 @@ public class NavigationEventArgsTests
                         "context": "myContextId",
                         "url": "http://example.com",
                         "timestamp": null,
+                        "navigation": null
+                      }
+                      """;
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NavigationEventArgs>(json, this.options));
+    }
+
+    [Fact]
+    public void TestDeserializeWithInvalidTimestampValueThrows()
+    {
+        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
+        string json = $$"""
+                      {
+                        "context": "myContextId",
+                        "url": "http://example.com",
+                        "timestamp": {},
                         "navigation": null
                       }
                       """;
@@ -267,42 +288,21 @@ public class NavigationEventArgsTests
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<NavigationEventArgs>(json, this.options));
     }
 
-    [Theory]
-    [InlineData(253402300800000UL)]
-    [InlineData(ulong.MaxValue)]
-    public void TestTimestampBeyondDateTimeRangeIsClampedToMaxValue(ulong timestamp)
+    [Fact]
+    public void TestCopySemantics()
     {
-        // The protocol's js-uint permits values far beyond what DateTime can represent; a
-        // conforming remote end must not cause the event to fail to deserialize.
+        long epochTimestamp = Convert.ToInt64((DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds);
         string json = $$"""
                       {
                         "context": "myContextId",
                         "url": "http://example.com",
-                        "timestamp": {{timestamp}},
+                        "timestamp": {{epochTimestamp}},
                         "navigation": null
                       }
                       """;
         NavigationEventArgs? eventArgs = JsonSerializer.Deserialize<NavigationEventArgs>(json, this.options);
         Assert.NotNull(eventArgs);
-        Assert.Equal(timestamp, eventArgs.EpochTimestamp);
-        Assert.Equal(DateTime.MaxValue, eventArgs.Timestamp);
-        Assert.Equal(DateTimeKind.Utc, eventArgs.Timestamp.Kind);
-    }
-
-    [Fact]
-    public void TestTimestampAtLastRepresentableMillisecondIsConverted()
-    {
-        string json = """
-                      {
-                        "context": "myContextId",
-                        "url": "http://example.com",
-                        "timestamp": 253402300799999,
-                        "navigation": null
-                      }
-                      """;
-        NavigationEventArgs? eventArgs = JsonSerializer.Deserialize<NavigationEventArgs>(json, this.options);
-        Assert.NotNull(eventArgs);
-        Assert.Equal(253402300799999UL, eventArgs.EpochTimestamp);
-        Assert.Equal(new DateTime(9999, 12, 31, 23, 59, 59, 999, DateTimeKind.Utc), eventArgs.Timestamp);
+        NavigationEventArgs copy = eventArgs with { };
+        Assert.Equal(eventArgs, copy);
     }
 }
