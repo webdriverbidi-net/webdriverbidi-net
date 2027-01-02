@@ -1,5 +1,6 @@
 namespace WebDriverBiDi.Protocol;
 
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
@@ -553,8 +554,63 @@ public class CommandTests
     }
 
     [Fact]
+    public async Task TestElapsedMillisecondsRunsWhileTheCommandIsInFlight()
+    {
+        // The remote end never answers, so the command stays pending and its timing stays running.
+        // A running command reports the interval live rather than the frozen value a completed one has.
+        TestWebSocketConnection connection = new();
+        await using Transport transport = new(connection);
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+
+        TestCommandParameters commandParameters = new("module.command");
+        Command command = await transport.SendCommandAsync(commandParameters, TestContext.Current.CancellationToken);
+
+        // Timing started before the command was sent, so it reports at least the time measured from here. No upper
+        // limit is asserted, so the test does not depend on how long the machine takes.
+        await WaitForElapsedTimeAsync(TimeSpan.FromMilliseconds(50));
+        Assert.False(command.TryGetResult(out _));
+        long firstReading = command.ElapsedMilliseconds;
+        Assert.True(firstReading >= 50, $"The command reported {firstReading} ms after at least 50 ms.");
+
+        await WaitForElapsedTimeAsync(TimeSpan.FromMilliseconds(50));
+        long secondReading = command.ElapsedMilliseconds;
+        Assert.True(secondReading >= firstReading + 50, $"The command reported {firstReading} ms, and then {secondReading} ms after at least another 50 ms.");
+    }
+
+    [Theory]
+    [InlineData("""{ "type": "success", "id": 1, "result": { "value": "response value" } }""")]
+    [InlineData("""{ "type": "error", "id": 1, "error": "unknown command", "message": "message" }""")]
+    [InlineData("""{ "type": "error", "id": 1, "error": "unknown command" }""")]
+    public async Task TestElapsedMillisecondsStopsWhenTheResponseArrives(string response)
+    {
+        TestWebSocketConnection connection = new();
+        await using Transport transport = new(connection);
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
+        Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), TestContext.Current.CancellationToken);
+        await WaitForElapsedTimeAsync(TimeSpan.FromMilliseconds(50));
+
+        await connection.RaiseDataReceivedEventAsync(response);
+        Assert.True(await command.WaitForCompletionAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+
+        long elapsedAtCompletion = command.ElapsedMilliseconds;
+        Assert.True(elapsedAtCompletion >= 50, $"The command reported {elapsedAtCompletion} ms after at least 50 ms.");
+        await WaitForElapsedTimeAsync(TimeSpan.FromMilliseconds(50));
+        Assert.Equal(elapsedAtCompletion, command.ElapsedMilliseconds);
+    }
+
+    [Fact]
     public void TestNullCommandParametersThrows()
     {
         Assert.Throws<ArgumentNullException>(() => new Command(1, null!));
+    }
+
+    private static async Task WaitForElapsedTimeAsync(TimeSpan elapsedTime)
+    {
+        // A delay can end slightly early, so the clock that commands are timed with decides.
+        long startTimestamp = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(startTimestamp) < elapsedTime)
+        {
+            await Task.Delay(1, TestContext.Current.CancellationToken);
+        }
     }
 }

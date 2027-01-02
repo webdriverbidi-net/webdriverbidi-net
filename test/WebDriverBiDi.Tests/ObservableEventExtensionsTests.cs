@@ -5,6 +5,8 @@ using WebDriverBiDi.TestUtilities;
 
 public class ObservableEventExtensionsTests
 {
+    private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+
     [Fact]
     public async Task TestToObservableReturnsIObservable()
     {
@@ -372,5 +374,167 @@ public class ObservableEventExtensionsTests
         ArgumentNullException exception = Assert.ThrowsAny<ArgumentNullException>(() => observable.Subscribe(null!));
         Assert.Equal("observer", exception.ParamName);
         Assert.Equal(0, testEventSource.TestObservableEvent.CurrentObserverCount);
+    }
+
+    [Fact]
+    [Trait("Rule", "E-35")]
+    public async Task TestASlowSubscriberHoldsUpNobody()
+    {
+        Gate slow = new();
+        List<string> slowReceived = [];
+        TestWebDriverBiDiEventSource source = new();
+        EventDataCollector<TestObservableEventArgs> other = source.TestObservableEvent.AddDataCollector();
+        IDisposable subscription = source.TestObservableEvent.ToObservable().Subscribe(new DelegateObserver<TestObservableEventArgs>(onNext: e =>
+        {
+            slow.PassAsync(true).GetAwaiter().GetResult();
+            slowReceived.Add(e.EventValue);
+        }));
+
+        await WithinBoundAsync(source.RaiseTestEventAsync("first"));
+        await slow.Reached;
+        await WithinBoundAsync(source.RaiseTestEventAsync("second"));
+        Assert.Equal(2, other.GetCollectedEventData().Count);
+        Assert.Empty(slowReceived);
+        slow.Open();
+        subscription.Dispose();
+        await WithinBoundAsync(Assert.IsType<ObservableEventSubscription<TestObservableEventArgs>>(subscription).CompletionTask);
+
+        Assert.Equal(["first", "second"], slowReceived);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Rule", "E-36")]
+    [Trait("Rule", "E-37")]
+    [Trait("Rule", "E-38")]
+    [Trait("Rule", "E-39")]
+    public async Task TestTheFailureOfATerminalMethodIsReportedOnce(bool isOnNextFailing)
+    {
+        ReportRecorder reports = new();
+        List<string> calls = [];
+        int? countInOnError = null;
+        TestWebDriverBiDiEventSource source = new();
+        source.SetObserverErrorReporter(reports.ReportAsync);
+        IDisposable subscription = source.TestObservableEvent.ToObservable().Subscribe(new DelegateObserver<TestObservableEventArgs>(
+            onNext: _ =>
+            {
+                calls.Add("next");
+                if (isOnNextFailing)
+                {
+                    throw new InvalidOperationException("next failure");
+                }
+            },
+            onError: exception =>
+            {
+                calls.Add($"error: {exception.Message}");
+                countInOnError = source.TestObservableEvent.CurrentObserverCount;
+                throw new InvalidOperationException("terminal failure");
+            },
+            onCompleted: () =>
+            {
+                calls.Add("completed");
+                throw new InvalidOperationException("terminal failure");
+            }));
+
+        await source.RaiseTestEventAsync("value");
+        if (!isOnNextFailing)
+        {
+            subscription.Dispose();
+        }
+
+        // Succeeds, although the last call has failed.
+        await WithinBoundAsync(Assert.IsType<ObservableEventSubscription<TestObservableEventArgs>>(subscription).CompletionTask);
+
+        Assert.Equal(["next", isOnNextFailing ? "error: next failure" : "completed"], calls);
+        Assert.Equal(isOnNextFailing ? 0 : null, countInOnError);
+        EventObserverErrorInfo errorInfo = await WithinBoundAsync(reports.First);
+        Assert.Equal("terminal failure", errorInfo.Exception.Message);
+        Assert.Equal("testModule.testEvent", errorInfo.ObservableEventName);
+        Assert.True(errorInfo.IsAsynchronousHandler);
+        Assert.Equal(1, reports.Count);
+    }
+
+    [Theory]
+    [InlineData("connection")]
+    [InlineData("transport")]
+    [InlineData("driver")]
+    [Trait("Rule", "E-17")]
+    [Trait("Rule", "E-38")]
+    public async Task TestAFailedSubscriberOfTheLogCannotSetOffAnotherFailure(string owner)
+    {
+        ScriptedConnection connection = new();
+        ScriptedTransport transport = new(connection) { LogLevel = WebDriverBiDiLogLevel.Warn };
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
+        ObservableEvent<LogMessageEventArgs> logEvent = owner switch
+        {
+            "connection" => connection.OnLogMessage,
+            "transport" => transport.OnLogMessage,
+            _ => driver.OnLogMessage,
+        };
+        List<string> reported = [];
+        IDisposable subscription = SubscribeFailing(logEvent);
+
+        // This handler fails when it is told of the subscriber's failure, and that is not reported in turn.
+        transport.OnEventHandlerErrorOccurred.AddObserver(e =>
+        {
+            reported.Add(e.ErrorInfo.Exception.Message);
+            throw new InvalidOperationException("report handler failure");
+        });
+        EventDataCollector<EventHandlerErrorOccurredEventArgs> reports = transport.OnEventHandlerErrorOccurred.AddDataCollector();
+
+        await connection.RaiseLogMessageEventAsync("message", WebDriverBiDiLogLevel.Warn);
+        await WithinBoundAsync(Assert.IsType<ObservableEventSubscription<LogMessageEventArgs>>(subscription).CompletionTask);
+        LogRecorder logs = new(transport.OnLogMessage);
+        await logs.FlushAsync(connection.RaiseLogMessageEventAsync, TestToken);
+
+        Assert.Equal(["terminal failure"], reported);
+        _ = Assert.Single(reports.GetCollectedEventData());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Rule", "E-17")]
+    [Trait("Rule", "E-38")]
+    public async Task TestAFailedSubscriberOfTheFailureReportsCannotSetOffAnotherFailure(bool isDriverEvent)
+    {
+        ScriptedConnection connection = new();
+        ScriptedTransport transport = new(connection) { LogLevel = WebDriverBiDiLogLevel.Warn };
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
+        List<string> reported = [];
+        IDisposable subscription = SubscribeFailing(isDriverEvent ? driver.OnEventHandlerErrorOccurred : transport.OnEventHandlerErrorOccurred);
+
+        // One handler fails when it is told of the subscriber's failure. Another would be told of that, if it were reported.
+        transport.OnEventHandlerErrorOccurred.AddObserver(e =>
+        {
+            if (e.ErrorInfo.Exception.Message == "terminal failure")
+            {
+                throw new InvalidOperationException("report handler failure");
+            }
+        });
+        transport.OnEventHandlerErrorOccurred.AddObserver(e => reported.Add(e.ErrorInfo.Exception.Message));
+        transport.OnUnknownMessageReceived.AddObserver(_ => throw new InvalidOperationException("message handler failure"));
+        await driver.StartAsync("ws://localhost", TestToken);
+
+        byte[] message = "{}"u8.ToArray();
+        await connection.DeliverAsync(new TrackingMemoryOwner(message), message.Length);
+        await WithinBoundAsync(Assert.IsType<ObservableEventSubscription<EventHandlerErrorOccurredEventArgs>>(subscription).CompletionTask);
+        LogRecorder logs = new(transport.OnLogMessage);
+        await logs.FlushAsync(connection.RaiseLogMessageEventAsync, TestToken);
+
+        Assert.Equal(["message handler failure", "terminal failure"], reported);
+    }
+
+    private static Task WithinBoundAsync(Task task) => task.WaitAsync(TestTimeouts.SafetyBound, TestToken);
+
+    private static Task<T> WithinBoundAsync<T>(Task<T> task) => task.WaitAsync(TestTimeouts.SafetyBound, TestToken);
+
+    private static IDisposable SubscribeFailing<T>(ObservableEvent<T> observableEvent)
+        where T : WebDriverBiDiEventArgs
+    {
+        return observableEvent.ToObservable().Subscribe(new DelegateObserver<T>(
+            onNext: _ => throw new InvalidOperationException("next failure"),
+            onError: _ => throw new InvalidOperationException("terminal failure")));
     }
 }

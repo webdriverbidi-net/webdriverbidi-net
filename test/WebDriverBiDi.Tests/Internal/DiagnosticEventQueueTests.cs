@@ -1,16 +1,17 @@
-namespace WebDriverBiDi.Protocol;
+namespace WebDriverBiDi.Internal;
 
+using WebDriverBiDi.Protocol;
 using WebDriverBiDi.TestUtilities;
 
 /// <summary>
 /// Tests of the queue that delivers log messages and reports of failed event handlers: that nothing waits for their
 /// handlers but the end of the session, and that failing handlers cannot set each other off.
 /// </summary>
-public class DiagnosticEventTests
+public class DiagnosticEventQueueTests
 {
+    private const string Url = "ws://localhost";
     private const string EventJson = """{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""";
     private const string TimeoutWarning = "Timed out waiting for log messages to be delivered when the session ended; a handler of OnLogMessage or OnEventHandlerErrorOccurred has not returned";
-    private const string Url = "ws://localhost";
 
     [Fact]
     [Trait("Rule", "C-18")]
@@ -258,62 +259,6 @@ public class DiagnosticEventTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    [Trait("Rule", "E-50")]
-    [Trait("Rule", "T-31")]
-    public async Task TestCancelingAStopThatWaitsForDeliveryStillThrowsTheErrorsItTook(bool isErrorCollected)
-    {
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        using CancellationTokenSource stopCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        TestTimeProvider timeProvider = new();
-        await using TestTransport transport = new(new TestWebSocketConnection(), timeProvider) { EventHandlerExceptionBehavior = TransportErrorBehavior.Collect };
-        await transport.ConnectAsync(Url, cancellationToken);
-        InvalidOperationException collectedError = new("collected");
-        if (isErrorCollected)
-        {
-            transport.CaptureEventHandlerError(collectedError);
-        }
-
-        // Read once the stop has been given the errors, to find how long it can still wait for delivery.
-        timeProvider.TimestampReading = () =>
-        {
-            if (transport.State == TransportState.Disconnected)
-            {
-                stopCancellation.Cancel();
-            }
-        };
-        Exception? exception = await Record.ExceptionAsync(() => transport.DisconnectAsync(stopCancellation.Token).WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
-
-        if (isErrorCollected)
-        {
-            Assert.Same(collectedError, Assert.Single(Assert.IsType<AggregateException>(exception).InnerExceptions));
-        }
-        else
-        {
-            Assert.Equal(stopCancellation.Token, Assert.IsAssignableFrom<OperationCanceledException>(exception).CancellationToken);
-        }
-    }
-
-    [Theory]
-    [InlineData(UnhandledErrorKind.ProtocolError, """{ "type": "event", "method": "protocol.event", "params": { "paramName": 1 } }""")]
-    [InlineData(UnhandledErrorKind.UnknownMessage, """{ "unknown": "message" }""")]
-    [InlineData(UnhandledErrorKind.UnexpectedError, """{ "type": "error", "id": null, "error": "unknown error", "message": "unexpected" }""")]
-    [InlineData(UnhandledErrorKind.EventHandlerException, EventJson)]
-    [Trait("Rule", "T-54")]
-    public async Task TestOnlyAnIgnoredErrorIsLoggedAsIgnored(UnhandledErrorKind errorKind, string json)
-    {
-        string expectedPrefix = errorKind == UnhandledErrorKind.EventHandlerException
-            ? "Ignored an exception from an event handler (event: protocol.event, observer: failing observer): handler failure"
-            : $"Ignored an error ({errorKind}): ";
-
-        LogMessageEventArgs ignored = Assert.Single(await GetMessagesOfIgnoredErrorsAsync(TransportErrorBehavior.Ignore, json));
-        Assert.StartsWith(expectedPrefix, ignored.Message, StringComparison.Ordinal);
-        Assert.Equal(WebDriverBiDiLogLevel.Warn, ignored.Level);
-        Assert.Empty(await GetMessagesOfIgnoredErrorsAsync(TransportErrorBehavior.Collect, json));
-    }
-
-    [Theory]
     [InlineData(ObservableEventHandlerOptions.RunHandlerSynchronously, false)]
     [InlineData(ObservableEventHandlerOptions.RunHandlerAsynchronously, false)]
     [InlineData(ObservableEventHandlerOptions.RunHandlerAsynchronously, true)]
@@ -352,41 +297,6 @@ public class DiagnosticEventTests
             failingHandlerMessages.Add(e.Message);
             throw new InvalidOperationException("log handler failure");
         }
-    }
-
-    [Theory]
-    [InlineData(ObservableEventHandlerOptions.RunHandlerSynchronously, TransportErrorBehavior.Ignore, 1, 0)]
-    [InlineData(ObservableEventHandlerOptions.RunHandlerSynchronously, TransportErrorBehavior.Collect, 0, 2)]
-    [InlineData(ObservableEventHandlerOptions.RunHandlerAsynchronously, TransportErrorBehavior.Ignore, 1, 0)]
-    [InlineData(ObservableEventHandlerOptions.RunHandlerAsynchronously, TransportErrorBehavior.Collect, 0, 2)]
-    [Trait("Rule", "E-17")]
-    public async Task TestFailureOfAHandlerBeingToldOfAFailedLogHandlerIsNotReported(ObservableEventHandlerOptions handlerOptions, TransportErrorBehavior behavior, int expectedLogCount, int expectedCollectedCount)
-    {
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        List<string> reportedFailures = [];
-        TestWebSocketConnection connection = new();
-        await using Transport transport = new(connection) { EventHandlerExceptionBehavior = behavior };
-        await transport.ConnectAsync(Url, cancellationToken);
-        LogRecorder ignoredErrors = new(transport.OnLogMessage, e => e.Message.StartsWith("Ignored", StringComparison.Ordinal));
-        transport.OnLogMessage.AddObserver(e =>
-        {
-            if (e.Message == "logged")
-            {
-                throw new InvalidOperationException("log handler failure");
-            }
-        });
-        transport.OnEventHandlerErrorOccurred.AddObserver(_ => Task.FromException(new InvalidOperationException("error handler failure")), handlerOptions);
-        transport.OnEventHandlerErrorOccurred.AddObserver(e => reportedFailures.Add(e.ErrorInfo.Exception.Message));
-
-        await connection.RaiseLogMessageEventAsync("logged", WebDriverBiDiLogLevel.Warn);
-
-        // A flush waits for what the first failure added, as it follows that in the queue.
-        await ignoredErrors.FlushAsync(connection.RaiseLogMessageEventAsync, cancellationToken);
-        await ignoredErrors.FlushAsync(connection.RaiseLogMessageEventAsync, cancellationToken);
-        Assert.Equal(["log handler failure"], reportedFailures);
-        Assert.Equal(expectedLogCount, ignoredErrors.Count());
-        Exception? stopException = await Record.ExceptionAsync(() => transport.DisconnectAsync(cancellationToken));
-        Assert.Equal(expectedCollectedCount, (stopException as AggregateException)?.InnerExceptions.Count ?? 0);
     }
 
     [Fact]
@@ -468,24 +378,6 @@ public class DiagnosticEventTests
     }
 
     [Fact]
-    [Trait("Rule", "E-47")]
-    public async Task TestAFailureThatCannotBeReportedDoesNotStopDelivery()
-    {
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        TestWebSocketConnection connection = new();
-        await using Transport transport = new(connection);
-        transport.OnLogMessage.AddObserver(_ => throw new UnreadableException());
-        LogRecorder logs = new(transport.OnLogMessage);
-        await transport.ConnectAsync(Url, cancellationToken);
-
-        await connection.RaiseLogMessageEventAsync("first", WebDriverBiDiLogLevel.Warn);
-        await connection.RaiseLogMessageEventAsync("second", WebDriverBiDiLogLevel.Warn);
-
-        await logs.WaitForAsync("second", cancellationToken);
-        Assert.Contains("first", logs.Messages);
-    }
-
-    [Fact]
     [Trait("Rule", "E-50")]
     public async Task TestDisposalWaitsForItsLastMessage()
     {
@@ -547,33 +439,5 @@ public class DiagnosticEventTests
 
         LogMessageEventArgs warning = Assert.Single(logs, entry => entry.Message.StartsWith("Errors of the session that no disconnect has thrown", StringComparison.Ordinal));
         Assert.Contains("log handler failure", warning.Message);
-    }
-
-    private static async Task<List<LogMessageEventArgs>> GetMessagesOfIgnoredErrorsAsync(TransportErrorBehavior behavior, string json)
-    {
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        TestWebSocketConnection connection = new();
-        await using Transport transport = new(connection)
-        {
-            ProtocolErrorBehavior = behavior,
-            UnknownMessageBehavior = behavior,
-            UnexpectedErrorBehavior = behavior,
-            EventHandlerExceptionBehavior = behavior,
-        };
-        transport.RegisterEventMessage<TestEventArgs>("protocol.event");
-        transport.OnEventReceived.AddObserver(_ => throw new InvalidOperationException("handler failure"), description: "failing observer");
-        LogRecorder logs = new(transport.OnLogMessage, e => e.Message.StartsWith("Ignored", StringComparison.Ordinal));
-        await transport.ConnectAsync(Url, cancellationToken);
-        await connection.RaiseDataReceivedEventAsync(json);
-
-        // The stop waits for the message to be processed, and for what that logs to be delivered.
-        Exception? stopException = await Record.ExceptionAsync(() => transport.DisconnectAsync(cancellationToken));
-        Assert.Equal(behavior == TransportErrorBehavior.Collect, stopException is AggregateException);
-        return [.. logs];
-    }
-
-    private sealed class UnreadableException : Exception
-    {
-        public override string Message => throw new InvalidOperationException("Simulated failure");
     }
 }

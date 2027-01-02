@@ -1,15 +1,16 @@
-namespace WebDriverBiDi.Protocol;
+namespace WebDriverBiDi.Internal;
 
+using WebDriverBiDi.Protocol;
 using WebDriverBiDi.TestUtilities;
 
 /// <summary>
 /// Tests that a custom connection or transport whose cancellation callbacks throw does not interrupt the operation
 /// that cancels, and that what they throw is logged.
 /// </summary>
-public class CancellationCallbackTests
+public class CancellationUtilitiesTests
 {
-    private const string CallbackFailure = "Simulated callback failure";
     private const string Url = "ws://localhost";
+    private const string CallbackFailure = "Simulated callback failure";
 
     [Theory]
     [InlineData(false)]

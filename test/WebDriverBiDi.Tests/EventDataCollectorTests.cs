@@ -4,6 +4,8 @@ using WebDriverBiDi.TestUtilities;
 
 public class EventDataCollectorTests
 {
+    private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+
     [Fact]
     public async Task TestCanCaptureEventData()
     {
@@ -271,4 +273,33 @@ public class EventDataCollectorTests
 
         Assert.Equal(["myValue"], collectedWhenHandlerRan);
     }
+
+    [Fact]
+    [Trait("Rule", "E-19")]
+    public async Task TestAFilterThatThrowsIsReportedAndItsOccurrenceIsNotCollected()
+    {
+        ReportRecorder reports = new();
+        bool isHandlerCalled = false;
+        TestWebDriverBiDiEventSource source = new();
+        source.SetObserverErrorReporter(reports.ReportAsync);
+        EventDataCollector<TestObservableEventArgs> collector = source.TestObservableEvent.AddDataCollector(
+            e => e.EventValue == "good" ? true : throw new InvalidOperationException("filter failure"),
+            "failing filter");
+        source.TestObservableEvent.AddObserver(_ => isHandlerCalled = true);
+
+        await source.RaiseTestEventAsync("bad");
+        await source.RaiseTestEventAsync("good");
+
+        EventObserverErrorInfo errorInfo = await WithinBoundAsync(reports.First);
+        Assert.Equal("filter failure", errorInfo.Exception.Message);
+        Assert.Equal("failing filter", errorInfo.ObserverDescription);
+        Assert.False(errorInfo.IsAsynchronousHandler);
+        Assert.Equal(1, reports.Count);
+        Assert.Equal("good", Assert.Single(collector.GetCollectedEventData()).EventValue);
+        Assert.True(isHandlerCalled);
+    }
+
+    private static Task WithinBoundAsync(Task task) => task.WaitAsync(TestTimeouts.SafetyBound, TestToken);
+
+    private static Task<T> WithinBoundAsync<T>(Task<T> task) => task.WaitAsync(TestTimeouts.SafetyBound, TestToken);
 }

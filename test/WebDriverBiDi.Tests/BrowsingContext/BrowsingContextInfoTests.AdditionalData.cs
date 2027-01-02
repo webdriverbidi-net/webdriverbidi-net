@@ -3,7 +3,10 @@ namespace WebDriverBiDi.BrowsingContext;
 using TestUtilities;
 using WebDriverBiDi.Protocol;
 
-public class BrowsingContextInfoAdditionalDataTests
+/// <summary>
+/// Tests of the additional data of each context.
+/// </summary>
+public partial class BrowsingContextInfoTests
 {
     private const string InfoJson = """{"context":"parent","clientWindow":"window","url":"about:blank","originalOpener":null,"userContext":"default","moz:scope":"chrome","moz:name":"outer","children":[{"context":"child","clientWindow":"window","url":"about:blank","originalOpener":null,"userContext":"default","children":[],"moz:scope":"content"}]}""";
 

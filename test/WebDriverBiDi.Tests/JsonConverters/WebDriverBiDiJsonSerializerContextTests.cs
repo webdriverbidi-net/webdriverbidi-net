@@ -1,6 +1,5 @@
 namespace WebDriverBiDi.JsonConverters;
 
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Numerics;
 using System.Reflection;
@@ -8,7 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
-using TestUtilities;
+using Newtonsoft.Json.Linq;
 using WebDriverBiDi.BrowsingContext;
 using WebDriverBiDi.DigitalCredentials;
 using WebDriverBiDi.Input;
@@ -18,13 +17,14 @@ using WebDriverBiDi.Protocol;
 using WebDriverBiDi.Script;
 using WebDriverBiDi.Session;
 using WebDriverBiDi.Storage;
+using WebDriverBiDi.TestUtilities;
 
 public class WebDriverBiDiJsonSerializerContextTests
 {
+    private const string VirtualWalletResponseMember = "SetVirtualWalletBehaviorCommandParameters.Response";
     private const string PointerMoveOriginMember = "PointerMoveAction.SerializableOrigin";
     private const string WheelScrollOriginMember = "WheelScrollAction.SerializableOrigin";
     private const string LocalArgumentValueMember = "LocalArgumentValue.SerializableValue";
-    private const string VirtualWalletResponseMember = "SetVirtualWalletBehaviorCommandParameters.Response";
 
     // Every shape the library sends whose serialization the source-generated context cannot settle from declared
     // types alone: a member typed as, or holding, object is written according to the runtime type of its value,
@@ -96,8 +96,6 @@ public class WebDriverBiDiJsonSerializerContextTests
             },
             [VirtualWalletResponseMember]),
     };
-
-    public static TheoryData<string> ContextSerializationCaseNames => [.. ContextSerializationCases.Keys];
 
     // Every shape the library receives whose deserialization the source-generated context cannot settle from
     // declared types alone: a payload whose runtime type is chosen by a discriminator (RemoteValue and its
@@ -230,6 +228,8 @@ public class WebDriverBiDiJsonSerializerContextTests
             {"type":"event","method":"log.entryAdded","params":{"type":"myCustomType","level":"info","source":{"realm":"myRealmId"},"text":null,"timestamp":1735689600000}}
             """),
     };
+
+    public static TheoryData<string> ContextSerializationCaseNames => [.. ContextSerializationCases.Keys];
 
     public static TheoryData<string> ContextDeserializationCaseNames => [.. ContextDeserializationCases.Keys];
 
@@ -666,6 +666,46 @@ public class WebDriverBiDiJsonSerializerContextTests
                 + string.Join("\n", staleMembers.Select(member => $"  - {member}")));
     }
 
+    [Fact]
+    public void TestLibraryContextAloneDoesNotResolveCustomTypes()
+    {
+        // The premise of RegisterTypeInfoResolver: without a registered resolver, the
+        // source-generated context knows nothing about a consumer's custom command types.
+        Assert.Null(WebDriverBiDiJsonSerializerContext.Default.GetTypeInfo(typeof(CustomCommandParameters)));
+        Assert.Null(WebDriverBiDiJsonSerializerContext.Default.GetTypeInfo(typeof(CustomCommandResult)));
+    }
+
+    [Fact]
+    public void TestCombinedResolverRoundTripsCustomCommandUnderSourceGeneration()
+    {
+        // The combination the transport builds when it connects after a registration.
+        JsonSerializerOptions options = new()
+        {
+            TypeInfoResolver = JsonTypeInfoResolver.Combine(WebDriverBiDiJsonSerializerContext.Default, CustomCommandJsonContext.Default),
+            RespectNullableAnnotations = true,
+        };
+
+        // Outbound: the library's Command wrapper (from its own context) carrying custom parameters (from ours).
+        Command command = new(7, new CustomCommandParameters("hello"));
+        string json = JsonSerializer.Serialize(command, options.GetTypeInfo(typeof(Command)));
+        JObject serialized = JObject.Parse(json);
+        Assert.Equal(7, serialized["id"]!.Value<long>());
+        Assert.Equal("custom.command", serialized["method"]!.Value<string>());
+        Assert.Equal("hello", serialized["params"]!["input"]!.Value<string>());
+
+        // Inbound: the envelope's type info is built by the library (as CommandParameters<T> does for the
+        // transport), so only the result type has to come from the combined resolver chain.
+        Assert.NotNull(options.GetTypeInfo(typeof(CustomCommandResult)));
+        JsonTypeInfo<CommandResponseMessage<CustomCommandResult>> responseTypeInfo =
+            JsonMetadataServices.CreateValueInfo<CommandResponseMessage<CustomCommandResult>>(options, new CommandResponseMessageJsonConverter<CustomCommandResult>());
+        string responseJson = """{"type":"success","id":7,"result":{"output":"HELLO"}}""";
+        CommandResponseMessage<CustomCommandResult>? response = JsonSerializer.Deserialize(responseJson, responseTypeInfo);
+        Assert.NotNull(response);
+        CustomCommandResult result = Assert.IsType<CustomCommandResult>(response.Result);
+        Assert.Equal("HELLO", result.Output);
+        Assert.False(result.IsError);
+    }
+
     private static HashSet<Type> GetRegisteredSerializableTypes()
     {
         // return [.. typeof(WebDriverBiDiJsonSerializerContext)
@@ -687,6 +727,34 @@ public class WebDriverBiDiJsonSerializerContextTests
         }
 
         return set;
+    }
+
+    private static bool IsLibraryNamespace(Type type)
+    {
+        return type.Namespace is not null && type.Namespace.StartsWith("WebDriverBiDi", StringComparison.Ordinal);
+    }
+
+    private static string FormatMissingMessage(string category, List<Type> missingTypes)
+    {
+        return $"The following {category} types are missing [JsonSerializable] attributes "
+               + $"in {nameof(WebDriverBiDiJsonSerializerContext)}:\n"
+               + string.Join("\n", missingTypes.Select(t => $"  - {t.FullName}"));
+    }
+
+    private static Type? GetCommandResultTypeFromParameters(Type commandParamsType)
+    {
+        Type? current = commandParamsType;
+        while (current is not null)
+        {
+            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(CommandParameters<>))
+            {
+                return current.GetGenericArguments()[0];
+            }
+
+            current = current.BaseType;
+        }
+
+        return null;
     }
 
     private static HashSet<Type> GetAllCoveredTypes()
@@ -715,27 +783,6 @@ public class WebDriverBiDiJsonSerializerContextTests
         }
 
         return coveredTypes;
-    }
-
-    private static bool IsLibraryNamespace(Type type)
-    {
-        return type.Namespace is not null && type.Namespace.StartsWith("WebDriverBiDi", StringComparison.Ordinal);
-    }
-
-    private static Type? GetCommandResultTypeFromParameters(Type commandParamsType)
-    {
-        Type? current = commandParamsType;
-        while (current is not null)
-        {
-            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(CommandParameters<>))
-            {
-                return current.GetGenericArguments()[0];
-            }
-
-            current = current.BaseType;
-        }
-
-        return null;
     }
 
     private static List<PropertyInfo> GetSerializableProperties(Type type)
@@ -823,27 +870,85 @@ public class WebDriverBiDiJsonSerializerContextTests
         }
     }
 
-    private static string FormatMissingMessage(string category, List<Type> missingTypes)
+    private static ContextSerializationCase LocateNodesCase(Locator locator)
     {
-        return $"The following {category} types are missing [JsonSerializable] attributes "
-               + $"in {nameof(WebDriverBiDiJsonSerializerContext)}:\n"
-               + string.Join("\n", missingTypes.Select(t => $"  - {t.FullName}"));
+        return new(typeof(LocateNodesCommandParameters), () => new LocateNodesCommandParameters("myContext", locator), []);
     }
 
-    private static bool ContainsObjectType(Type type)
+    private static ContextSerializationCase PointerMoveCase(Origin? origin)
     {
-        Type underlying = Nullable.GetUnderlyingType(type) ?? type;
-        if (underlying == typeof(object))
-        {
-            return true;
-        }
+        return new(
+            typeof(PerformActionsCommandParameters),
+            () =>
+            {
+                PerformActionsCommandParameters parameters = new("myContext");
+                PointerSourceActions pointerActions = new("pointer");
+                pointerActions.Actions.Add(new PointerMoveAction(1.5, 2) { Origin = origin });
+                parameters.Actions.Add(pointerActions);
+                return parameters;
+            },
+            [PointerMoveOriginMember]);
+    }
 
-        if (underlying.IsArray)
-        {
-            return ContainsObjectType(underlying.GetElementType()!);
-        }
+    private static ContextSerializationCase WheelScrollCase(Origin? origin)
+    {
+        return new(
+            typeof(PerformActionsCommandParameters),
+            () =>
+            {
+                PerformActionsCommandParameters parameters = new("myContext");
+                WheelSourceActions wheelActions = new("wheel");
+                wheelActions.Actions.Add(new WheelScrollAction(1, 2, 3, 4) { Origin = origin });
+                parameters.Actions.Add(wheelActions);
+                return parameters;
+            },
+            [WheelScrollOriginMember]);
+    }
 
-        return underlying.IsGenericType && underlying.GetGenericArguments().Any(ContainsObjectType);
+    private static ContextSerializationCase ArgumentCase(LocalValue argument)
+    {
+        return new(typeof(CallFunctionCommandParameters), () => CreateCallFunctionParameters(argument), [LocalArgumentValueMember]);
+    }
+
+    private static CallFunctionCommandParameters CreateCallFunctionParameters(LocalValue argument)
+    {
+        CallFunctionCommandParameters parameters = new("(arg) => arg", false, new ContextTarget("myContext"));
+        parameters.Arguments.Add(argument);
+        return parameters;
+    }
+
+    private static ContextSerializationCase PrintCase(params PageRange[] pageRanges)
+    {
+        return new(
+            typeof(PrintCommandParameters),
+            () =>
+            {
+                PrintCommandParameters parameters = new("myContext");
+                parameters.PageRanges.AddRange(pageRanges);
+                return parameters;
+            },
+            []);
+    }
+
+    // The payload of a received message: the command result, or the event's arguments. Both carry the types
+    // whose deserialization the context has to settle, and both are what the driver hands a consumer.
+    private static object SelectPayload(object message)
+    {
+        Type messageType = message.GetType();
+        PropertyInfo? payloadProperty = messageType.GetProperty("Result") ?? messageType.GetProperty("EventData");
+        Assert.NotNull(payloadProperty);
+        object? payload = payloadProperty.GetValue(message);
+        Assert.NotNull(payload);
+        return payload;
+    }
+
+    private static ContextDeserializationCase EvaluateResultCase(string remoteValueJson)
+    {
+        return new(
+            typeof(CommandResponseMessage<EvaluateResult>),
+            """{"type":"success","id":1,"result":{"type":"success","realm":"myRealmId","result":"""
+                + remoteValueJson.Trim()
+                + "}}");
     }
 
     // Collects the runtime type of every library object reachable from a deserialized message, following
@@ -904,85 +1009,20 @@ public class WebDriverBiDiJsonSerializerContextTests
         }
     }
 
-    // The payload of a received message: the command result, or the event's arguments. Both carry the types
-    // whose deserialization the context has to settle, and both are what the driver hands a consumer.
-    private static object SelectPayload(object message)
+    private static bool ContainsObjectType(Type type)
     {
-        Type messageType = message.GetType();
-        PropertyInfo? payloadProperty = messageType.GetProperty("Result") ?? messageType.GetProperty("EventData");
-        Assert.NotNull(payloadProperty);
-        object? payload = payloadProperty.GetValue(message);
-        Assert.NotNull(payload);
-        return payload;
-    }
+        Type underlying = Nullable.GetUnderlyingType(type) ?? type;
+        if (underlying == typeof(object))
+        {
+            return true;
+        }
 
-    private static ContextDeserializationCase EvaluateResultCase(string remoteValueJson)
-    {
-        return new(
-            typeof(CommandResponseMessage<EvaluateResult>),
-            """{"type":"success","id":1,"result":{"type":"success","realm":"myRealmId","result":"""
-                + remoteValueJson.Trim()
-                + "}}");
-    }
+        if (underlying.IsArray)
+        {
+            return ContainsObjectType(underlying.GetElementType()!);
+        }
 
-    private static ContextSerializationCase LocateNodesCase(Locator locator)
-    {
-        return new(typeof(LocateNodesCommandParameters), () => new LocateNodesCommandParameters("myContext", locator), []);
-    }
-
-    private static ContextSerializationCase PointerMoveCase(Origin? origin)
-    {
-        return new(
-            typeof(PerformActionsCommandParameters),
-            () =>
-            {
-                PerformActionsCommandParameters parameters = new("myContext");
-                PointerSourceActions pointerActions = new("pointer");
-                pointerActions.Actions.Add(new PointerMoveAction(1.5, 2) { Origin = origin });
-                parameters.Actions.Add(pointerActions);
-                return parameters;
-            },
-            [PointerMoveOriginMember]);
-    }
-
-    private static ContextSerializationCase WheelScrollCase(Origin? origin)
-    {
-        return new(
-            typeof(PerformActionsCommandParameters),
-            () =>
-            {
-                PerformActionsCommandParameters parameters = new("myContext");
-                WheelSourceActions wheelActions = new("wheel");
-                wheelActions.Actions.Add(new WheelScrollAction(1, 2, 3, 4) { Origin = origin });
-                parameters.Actions.Add(wheelActions);
-                return parameters;
-            },
-            [WheelScrollOriginMember]);
-    }
-
-    private static ContextSerializationCase ArgumentCase(LocalValue argument)
-    {
-        return new(typeof(CallFunctionCommandParameters), () => CreateCallFunctionParameters(argument), [LocalArgumentValueMember]);
-    }
-
-    private static CallFunctionCommandParameters CreateCallFunctionParameters(LocalValue argument)
-    {
-        CallFunctionCommandParameters parameters = new("(arg) => arg", false, new ContextTarget("myContext"));
-        parameters.Arguments.Add(argument);
-        return parameters;
-    }
-
-    private static ContextSerializationCase PrintCase(params PageRange[] pageRanges)
-    {
-        return new(
-            typeof(PrintCommandParameters),
-            () =>
-            {
-                PrintCommandParameters parameters = new("myContext");
-                parameters.PageRanges.AddRange(pageRanges);
-                return parameters;
-            },
-            []);
+        return underlying.IsGenericType && underlying.GetGenericArguments().Any(ContainsObjectType);
     }
 
     /// <summary>

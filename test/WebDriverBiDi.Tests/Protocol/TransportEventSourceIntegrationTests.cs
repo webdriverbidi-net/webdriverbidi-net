@@ -3,7 +3,7 @@ namespace WebDriverBiDi.Protocol;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Diagnostics.Tracing;
-using TestUtilities;
+using WebDriverBiDi.TestUtilities;
 
 /// <summary>
 /// Integration tests to verify EventSource instrumentation in Transport class.
@@ -12,6 +12,9 @@ using TestUtilities;
 [Collection("EventSourceTests")]
 public class TransportEventSourceIntegrationTests
 {
+    private const string EventJson = """{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""";
+    private const string Url = "ws://localhost";
+
     [Fact]
     public async Task TestEventsFromTwoTransportsCarryDifferentConnectionIds()
     {
@@ -937,5 +940,42 @@ public class TransportEventSourceIntegrationTests
         EventWrittenEventArgs error = Assert.Single(listener.GetEventsForEventName("ConnectionError"));
         Assert.NotNull(error.Payload);
         Assert.Contains("Simulated connect failure", (string)error.Payload[2]!);
+    }
+
+    [Fact]
+    public async Task TestDisconnectWaitsForReceivedMessagesAndReportsTheEndOfTheSession()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        using TestEventListener listener = new();
+        TaskCompletionSource handlerEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestWebSocketConnection connection = new() { BypassStop = false };
+        TestTransport transport = new(connection, new TestTimeProvider()) { LogLevel = WebDriverBiDiLogLevel.Info };
+        transport.RegisterEventMessage<TestEventArgs>("protocol.event");
+        transport.OnEventReceived.AddObserver(async _ =>
+        {
+            handlerEntered.TrySetResult();
+            await releaseHandler.Task;
+        });
+        LogRecorder logMessages = new(transport.OnLogMessage);
+        await transport.ConnectAsync(Url, cancellationToken);
+        connection.ThrowOnStop = true;
+        Command pendingCommand = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
+        await connection.RaiseDataReceivedEventAsync(EventJson);
+        await handlerEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+
+        Task disconnectTask = transport.DisconnectAsync(cancellationToken);
+
+        // Canceling the pending command comes after the stop and before the wait for the handler.
+        await pendingCommand.WaitForCompletionAsync(Timeout.InfiniteTimeSpan, cancellationToken).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        Assert.False(disconnectTask.IsCompleted);
+        releaseHandler.TrySetResult();
+        await disconnectTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+
+        await logMessages.WaitForAsync(log => log.Level == WebDriverBiDiLogLevel.Warn && log.Message.EndsWith("Simulated stop failure", StringComparison.Ordinal), cancellationToken);
+        Assert.Single(listener.GetEventsForEventName("MessageStatistics"));
+        await logMessages.WaitForAsync("Transport disconnected", cancellationToken);
+        connection.ThrowOnStop = false;
+        await transport.DisposeAsync();
     }
 }
