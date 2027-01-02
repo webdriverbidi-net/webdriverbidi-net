@@ -68,6 +68,21 @@ public partial class ConnectionTests
     }
 
     [Fact]
+    public void TestTimeoutsCanBeSet()
+    {
+        ScriptedConnection connection = new()
+        {
+            StartupTimeout = TimeSpan.FromSeconds(1),
+            ShutdownTimeout = TimeSpan.FromSeconds(2),
+            DataTimeout = TimeSpan.FromSeconds(3),
+        };
+
+        Assert.Equal(TimeSpan.FromSeconds(1), connection.StartupTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(2), connection.ShutdownTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(3), connection.DataTimeout);
+    }
+
+    [Fact]
     public void TestStartupTimeoutRejectsNegativeValue()
     {
         WebSocketConnection connection = new();

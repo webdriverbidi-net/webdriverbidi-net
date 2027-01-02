@@ -455,6 +455,75 @@ public partial class EventObserverTests
         await transport.DisconnectAsync(TestToken);
     }
 
+    [Fact]
+    [Trait("Rule", "E-19")]
+    public async Task TestTheFailureOfAFilterNamesItsCollector()
+    {
+        ReportRecorder reports = new();
+        TestWebDriverBiDiEventSource source = new();
+        source.SetObserverErrorReporter(reports.ReportAsync);
+        source.TestObservableEvent.AddDataCollector(_ => throw new InvalidOperationException("filter failure"));
+
+        await source.RaiseTestEventAsync("value");
+
+        EventObserverErrorInfo errorInfo = await WithinBoundAsync(reports.First);
+        Assert.Equal($"EventDataCollector<TestObservableEventArgs> (id: {errorInfo.ObserverId})", errorInfo.ObserverDescription);
+    }
+
+    [Fact]
+    [Trait("Rule", "E-15")]
+    public async Task TestTheFailureOfAHandlerOfEveryProtocolEventNamesTheOneItWasCalledFor()
+    {
+        ScriptedConnection connection = new();
+        await using Transport transport = new(connection);
+        transport.RegisterEventMessage<TestEventArgs>("protocol.event");
+        TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.OnEventHandlerErrorOccurred.AddObserver(e => reported.SetResult(e.ErrorInfo));
+        EventObserver<EventReceivedEventArgs> observer = transport.OnEventReceived.AddObserver(_ => Task.FromException(new InvalidOperationException("handler failure")));
+        await transport.ConnectAsync(Url, TestToken);
+
+        await DeliverAsync(connection, """{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""");
+
+        EventObserverErrorInfo errorInfo = await WithinBoundAsync(reported.Task);
+        Assert.Equal("protocol.event", errorInfo.ObservableEventName);
+        Assert.Equal(observer.Id, errorInfo.ObserverId);
+    }
+
+    [Theory]
+    [Trait("Rule", "E-38")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestTheFailureOfASubscriberIsReported(bool isLogSubscriber)
+    {
+        ScriptedConnection connection = new();
+        await using Transport transport = new(connection);
+        TaskCompletionSource<EventObserverErrorInfo> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.OnEventHandlerErrorOccurred.AddObserver(e => reported.SetResult(e.ErrorInfo));
+        await transport.ConnectAsync(Url, TestToken);
+        if (isLogSubscriber)
+        {
+            SubscribeFailing(transport.OnLogMessage);
+            await connection.RaiseLogMessageEventAsync("message", WebDriverBiDiLogLevel.Warn);
+        }
+        else
+        {
+            SubscribeFailing(transport.OnUnknownMessageReceived);
+            await DeliverAsync(connection, UnknownJson);
+        }
+
+        EventObserverErrorInfo errorInfo = await WithinBoundAsync(reported.Task);
+        Assert.Equal("terminal failure", errorInfo.Exception.Message);
+        Assert.Equal(isLogSubscriber ? transport.OnLogMessage.EventName : transport.OnUnknownMessageReceived.EventName, errorInfo.ObservableEventName);
+
+        static void SubscribeFailing<T>(ObservableEvent<T> observableEvent)
+            where T : WebDriverBiDiEventArgs
+        {
+            observableEvent.ToObservable().Subscribe(new DelegateObserver<T>(
+                onNext: _ => throw new InvalidOperationException("next failure"),
+                onError: _ => throw new InvalidOperationException("terminal failure")));
+        }
+    }
+
     private static Task FailAsync(Failure failure, Gate handler)
     {
         return failure switch

@@ -599,6 +599,29 @@ public class CommandTests
     }
 
     [Fact]
+    public async Task TestACommandEndedByTheSessionSaysSo()
+    {
+        TaskCompletionSource sent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ScriptedConnection connection = new()
+        {
+            OnSend = (_, _) =>
+            {
+                sent.SetResult();
+                return Task.CompletedTask;
+            },
+        };
+        await using BiDiDriver driver = new(Timeout.InfiniteTimeSpan, new Transport(connection));
+        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
+        Task<TestCommandResult> commandTask = driver.ExecuteCommandAsync(new TestCommandParameters("module.command"), cancellationToken: TestContext.Current.CancellationToken);
+        await sent.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        await driver.StopAsync(TestContext.Current.CancellationToken);
+
+        WebDriverBiDiException exception = await Assert.ThrowsAnyAsync<WebDriverBiDiException>(() => commandTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken));
+        Assert.Contains("command module.command with id 1 ended", exception.Message);
+    }
+
+    [Fact]
     public void TestNullCommandParametersThrows()
     {
         Assert.Throws<ArgumentNullException>(() => new Command(1, null!));

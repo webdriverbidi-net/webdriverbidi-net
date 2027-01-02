@@ -185,4 +185,29 @@ public partial class ConnectionTests
         Assert.True(owner.IsDisposed);
         Assert.Equal(0, deliveryCount);
     }
+
+    [Fact]
+    [Trait("Rule", "C-17")]
+    [Trait("Rule", "C-20")]
+    public async Task TestAMessageReceivedInPiecesIsDeliveredWholeAndAnEmptyOneIsSkipped()
+    {
+        await using TestReportingConnection connection = new();
+        List<string> delivered = [];
+        connection.OnDataReceived.AddObserver(e =>
+        {
+            using (e.BufferOwner)
+            {
+                delivered.Add(Encoding.UTF8.GetString(e.BufferOwner.Memory.Span[..e.DataLength]));
+            }
+        });
+        using MessageBuffer messageBuffer = new();
+
+        await connection.DeliverMessageBufferAsync(messageBuffer);
+        messageBuffer.Append("Hel"u8);
+        messageBuffer.Append("lo"u8);
+        await connection.DeliverMessageBufferAsync(messageBuffer);
+
+        Assert.Equal(["Hello"], delivered);
+        Assert.False(messageBuffer.HasData);
+    }
 }

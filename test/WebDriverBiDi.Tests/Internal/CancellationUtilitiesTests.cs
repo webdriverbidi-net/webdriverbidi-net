@@ -121,6 +121,29 @@ public class CancellationUtilitiesTests
         await callbackFailureLogged.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
     }
 
+    [Fact]
+    public async Task TestNothingIsLoggedWhenNoCallbackThrows()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        int canceledCount = 0;
+        ScriptedConnection connection = new();
+        connection.OnSend = (_, token) =>
+        {
+            token.Register(() => Interlocked.Increment(ref canceledCount));
+            return Task.CompletedTask;
+        };
+        LogRecorder warnings = new(connection.OnLogMessage, entry => entry.Level == WebDriverBiDiLogLevel.Warn);
+        await connection.StartAsync(Url, cancellationToken);
+        await connection.SendDataAsync("{}"u8.ToArray(), cancellationToken);
+
+        await connection.ReportRemoteDisconnectAsync();
+
+        Assert.Equal(1, canceledCount);
+        await warnings.FlushAsync(connection.RaiseLogMessageEventAsync, cancellationToken);
+        Assert.Empty(warnings);
+        await connection.DisposeAsync();
+    }
+
     private static Task ObserveCallbackFailure(ObservableEvent<LogMessageEventArgs> logEvent)
     {
         TaskCompletionSource failureLogged = new(TaskCreationOptions.RunContinuationsAsynchronously);
