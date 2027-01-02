@@ -338,7 +338,7 @@ Use `break` to exit the loop early when a condition is met:
 A few things to be aware of when using `Events`:
 
 - **`Events` and `GetCollectedEventData()` share the same buffer.** Consuming an item via one removes it from the other. Use one reading approach at a time per collector.
-- **The sequence ends when the collector is disposed.** An active `await foreach` will drain any remaining buffered items and then exit cleanly when `Dispose` or `DisposeAsync` is called.
+- **The sequence ends when the collector is disposed, or when the session is over.** An active `await foreach` drains any remaining buffered items and then exits cleanly. See [When the Session Ends](#when-the-session-ends).
 - **The filter predicate applies to the stream.** Events that do not satisfy the predicate are never buffered, so they never appear in `Events` either.
 - **`await foreach` blocks the current async method** while waiting for the next event. If you need to both stream events and do other work concurrently, drive the `await foreach` from a separate `Task`.
 
@@ -371,7 +371,7 @@ The BCL `IObservable<T>.Subscribe` method requires an `IObserver<T>` implementat
 
 Each call to `Subscribe` creates an independent `EventDataCollector<T>` on the source event. A background task drains that collector's channel and calls `observer.OnNext` for each item. When you dispose the handle returned by `Subscribe`, the collector is removed from the event, the channel completes, and `observer.OnCompleted` is called once the drain loop exits.
 
-The handle is an `ObservableEventSubscription<T>` (the BCL `Subscribe` signature types it as `IDisposable`, so cast it to reach the extra member). Its `CompletionTask` completes once delivery has ended — after `OnCompleted` has returned following disposal, or after `OnError` has returned when `OnNext` threw — so you can await it after disposing to be certain the observer will receive no further calls before tearing down anything the observer uses:
+The handle is an `ObservableEventSubscription<T>` (the BCL `Subscribe` signature types it as `IDisposable`, so cast it to reach the extra member). Its `CompletionTask` completes once delivery has ended — after `OnCompleted` has returned following disposal or the end of the session, or after `OnError` has returned when `OnNext` threw — so you can await it after disposing to be certain the observer will receive no further calls before tearing down anything the observer uses:
 
 [!code-csharp[ToObservable CompletionTask](../code/events-observables/EventObserverSamples.cs#ToObservableCompletionTask)]
 
@@ -379,8 +379,9 @@ The handle is an `ObservableEventSubscription<T>` (the BCL `Subscribe` signature
 
 The adapter partially satisfies the Rx push-stream contract. Be aware of these differences from a fully conformant `IObservable<T>`:
 
-- **`OnCompleted` is triggered by disposal, not by a natural stream end.** BiDi events are an indefinite stream with no terminal signal from the browser. The sequence ends only when you dispose the subscription handle.
-- **`OnError` is called only if `OnNext` throws.** Exceptions thrown by other observers on the same `ObservableEvent<T>` do not flow through `OnError`.
+- **`OnCompleted` is triggered by disposing the handle or by the end of the session.** The browser sends no signal that an event will not occur again, so nothing else ends the sequence. See [When the Session Ends](#when-the-session-ends).
+- **`OnError` is called only if `OnNext` throws.** The subscription has ended by then. Exceptions thrown by other observers on the same `ObservableEvent<T>` do not flow through `OnError`.
+- **An exception from `OnError` or `OnCompleted` is reported** as the failure of an event handler is: on `OnEventHandlerErrorOccurred`, and as `EventHandlerExceptionBehavior` says.
 - **Each `Subscribe` call counts as one observer** against `ObservableEvent<T>.MaxObserverCount`.
 - **`OnNext` is called on a background thread.** If your observer implementation is not thread-safe, synchronize access to shared state.
 
@@ -480,16 +481,16 @@ The `EventObserver<T>` class provides a capture API for synchronizing with event
 
 ### Capture API Thread Safety
 
-Capture API methods are thread-safe. Concurrent calls to `WaitForCapturedTasksAsync` or `GetCapturedTasks` are
-serialized internally — each caller gets a contiguous, non-interleaved slice of captured tasks.
+Capture API methods are thread-safe. Concurrent calls to `WaitForCapturedTasksAsync` and
+`WaitForCapturedTasksCompleteAsync` take turns — each caller gets a contiguous, non-interleaved slice of captured tasks.
 `StartCapturingTasks`, `StopCapturingTasks`, and the observer's notification path are all safe to call from
 any thread.
 
-> **Note for async callers:** `GetCapturedTasks()` is a synchronous method that acquires an internal reader
-> lock. If a concurrent `WaitForCapturedTasksAsync` call holds the lock, `GetCapturedTasks()` will block the
-> calling thread until it is released. In async contexts — particularly those with a single-threaded
-> `SynchronizationContext`, such as WPF or legacy ASP.NET — prefer `WaitForCapturedTasksAsync` to avoid
-> blocking the calling thread.
+`GetCapturedTasks()` never waits. While another call is waiting for tasks, it returns none, because the tasks that
+arrive belong to that call.
+
+Every call of the handler that begins during the capture is captured, whether it succeeds or fails, and however the
+handler is run. The task of a synchronously-run handler is captured once it has completed.
 
 Only one capture session may be active at a time. Calling `StartCapturingTasks` when a session is already
 active throws `WebDriverBiDiException`. `EventObserver<T>.IsCapturing` reports whether a session is open, so
@@ -499,6 +500,22 @@ Disposing the observer ends any active capture session. A `WaitForCapturedTasksA
 `WaitForCapturedTasksCompleteAsync` call that is still waiting when the observer is disposed completes with
 `ObjectDisposedException` rather than waiting out its timeout, and any capture method called after disposal
 throws `ObjectDisposedException`. `Unobserve()`, `StopCapturingTasks()` and repeated disposal remain safe no-ops.
+
+### When the Session Ends
+
+Once the session is over, however it ended, the browser can send no more events. Whatever waits for one then stops waiting:
+
+- `await foreach` over a collector's `Events` gives out what is stored, and ends.
+- An `IObservable<T>` subscription delivers what is stored, and calls `OnCompleted`.
+- `WaitForCapturedTasksAsync` returns the tasks it has, and `WaitForCapturedTasksCompleteAsync` returns `false` if too few
+  arrived, as both do when their time is up. If all the tasks arrived, it still waits for their handlers.
+
+A wait that begins after the end behaves in the same way, so none of them can hang. What was collected or captured before
+the end can still be read, until you dispose the collector or the observer.
+
+`OnTransportDisconnected` and `OnConnectionLost` are raised when the session is over, and waits for them end after that.
+`OnLogMessage` and `OnEventHandlerErrorOccurred` can occur even later, so waits for them go on until their timeout, or until
+you dispose the collector, subscription or observer.
 
 ## Async Event Handlers
 
@@ -584,11 +601,11 @@ This method waits, in order, for:
 **Note**: The single `timeout` argument is a budget for *both* phases: whatever time remains after the
 events arrive is the time allowed for the handlers to finish. A `false` return therefore means either that
 fewer than the requested number of events arrived, or that all events arrived but one or more handlers had
-not finished before the budget was exhausted, or that `StopCapturingTasks` ended the session while the method was waiting; if you need to tell these apart, use
+not finished before the budget was exhausted, or that `StopCapturingTasks` ended the capture, or the [driver's session ended](#when-the-session-ends), while the method was waiting; if you need to tell these apart, use
 `WaitForCapturedTasksAsync` and await the returned tasks with your own timeout handling. Pass
 `Timeout.InfiniteTimeSpan` to wait indefinitely for both phases.
 
-**Important**: When you use `WaitForCapturedTasksCompleteAsync()`, exceptions from the captured async handler tasks are propagated through this method. An exception it throws is considered owned by the caller and is not surfaced again through transport-level `EventHandlerExceptionBehavior`. When more than one handler fails, the method throws the first failure, in the order the events arrived, and reports the others through `EventHandlerExceptionBehavior`; use `WaitForCapturedTasksAsync()` to receive them all.
+**Important**: When you use `WaitForCapturedTasksCompleteAsync()`, exceptions from the captured handler tasks are propagated through this method. An exception it throws is considered owned by the caller and is not surfaced again through transport-level `EventHandlerExceptionBehavior`. When more than one handler fails, the method throws the first failure, in the order the events arrived, whether an exception or a cancellation, and reports the others through `EventHandlerExceptionBehavior`; use `WaitForCapturedTasksAsync()` to receive them all.
 
 Ownership passes to you only with tasks you receive. A captured task that never reaches you is handed back, and its failure is reported through `EventHandlerExceptionBehavior` as if no capture session existed. That covers every way a task can miss you: a wait that returns no tasks (`WaitForCapturedTasksCompleteAsync` returning `false`, whether too few events arrived or the handlers did not finish in time, or either method ending because it was cancelled or the observer was disposed), failures other than the one `WaitForCapturedTasksCompleteAsync` throws, and tasks still in the buffer when you call `StopCapturingTasks()` or dispose the observer. A later wait never counts a task that an earlier one took.
 

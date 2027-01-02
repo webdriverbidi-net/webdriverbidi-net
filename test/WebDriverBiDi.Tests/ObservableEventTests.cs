@@ -46,6 +46,7 @@ public class ObservableEventTests
     }
 
     [Fact]
+    [Trait("Rule", "E-4")]
     public async Task TestCannotAddMoreThanMaxObserversUsingStandardObservers()
     {
         TestWebDriverBiDiEventSource testEventSource = new(1);
@@ -68,6 +69,7 @@ public class ObservableEventTests
     }
 
     [Fact]
+    [Trait("Rule", "E-4")]
     public async Task TestCannotAddMoreThanMaxObserversUsingEventDataCollectors()
     {
         TestWebDriverBiDiEventSource testEventSource = new(1);
@@ -88,6 +90,7 @@ public class ObservableEventTests
     }
 
     [Fact]
+    [Trait("Rule", "E-4")]
     public async Task TestCannotAddMoreThanMaxObserversUsingMixedObservers()
     {
         TestWebDriverBiDiEventSource testEventSource = new(2);
@@ -157,6 +160,7 @@ public class ObservableEventTests
     }
 
     [Fact]
+    [Trait("Rule", "E-14")]
     public async Task TestThrowingObserverDoesNotPreventSubsequentObserversFromBeingNotified()
     {
         string? observedValue = null;
@@ -226,6 +230,7 @@ public class ObservableEventTests
     }
 
     [Fact]
+    [Trait("Rule", "E-14")]
     public async Task TestThrowingAsyncObserverDoesNotPreventSubsequentObserversFromBeingNotified()
     {
         string? observedValue = null;
@@ -256,6 +261,7 @@ public class ObservableEventTests
     }
 
     [Fact]
+    [Trait("Rule", "E-3")]
     public async Task TestRemovingAlreadyRemovedObserverIsNoOp()
     {
         // Exercises the TryGetValue-returns-false branch in RemoveObserver: calling
@@ -274,6 +280,7 @@ public class ObservableEventTests
     }
 
     [Fact]
+    [Trait("Rule", "E-6")]
     public async Task TestHandlersExecuteInAdditionOrder()
     {
         List<string> eventValues = [];
@@ -295,6 +302,7 @@ public class ObservableEventTests
     }
 
     [Fact]
+    [Trait("Rule", "E-9")]
     public async Task TestActionHandlerRunAsynchronouslyDoesNotBlockNotification()
     {
         // An Action<T> handler has no Task of its own to become asynchronous, so the

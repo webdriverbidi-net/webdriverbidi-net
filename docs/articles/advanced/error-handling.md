@@ -118,7 +118,7 @@ For handlers registered with `ObservableEventHandlerOptions.RunHandlerAsynchrono
 
 Each failing observer is reported on its own, whether it runs synchronously or asynchronously, and the report identifies it: `OnEventHandlerErrorOccurred` receives the observer's `ObserverId` and `ObserverDescription`, the name of the event it was added to, and the exception it threw. When several observers of one event fail, each is reported separately, and every observer is still notified.
 
-The one important exception is capture session task capture. If you capture async handler tasks by using `WaitForCapturedTasksAsync()` or `WaitForCapturedTasksCompleteAsync()`, those task exceptions remain owned by your code. They are propagated through the captured task path rather than being surfaced again through `EventHandlerExceptionBehavior`. `WaitForCapturedTasksCompleteAsync()` can throw only one exception, so when several handlers fail, the failures after the first do go through `EventHandlerExceptionBehavior`.
+The one important exception is capture session task capture. If you capture handler tasks, of synchronously or asynchronously run handlers, by using `WaitForCapturedTasksAsync()` or `WaitForCapturedTasksCompleteAsync()`, those task exceptions remain owned by your code. They are propagated through the captured task path rather than being surfaced again through `EventHandlerExceptionBehavior`. `WaitForCapturedTasksCompleteAsync()` can throw only one exception, so when several handlers fail, or are canceled, the failures after the first do go through `EventHandlerExceptionBehavior`.
 
 ### Why Ignore is the Default
 

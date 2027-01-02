@@ -649,6 +649,7 @@ public class WebDriverBiDiConventionTests
     }
 
     [Fact]
+    [Trait("Rule", "E-12")]
     public void TestReceivedTypesExposeNoMutableCollectionType()
     {
         // A received type hands the caller data the library deserialized. Exposing the concrete
@@ -965,6 +966,7 @@ public class WebDriverBiDiConventionTests
     }
 
     [Fact]
+    [Trait("Rule", "E-12")]
     public void TestReceivedTypesHaveNoPublicSetters()
     {
         // Collect all types received from the remote end, and validate

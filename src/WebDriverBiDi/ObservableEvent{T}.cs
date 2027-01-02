@@ -39,6 +39,9 @@ public sealed class ObservableEvent<T>
     private readonly Dictionary<string, EventObserver<T>> observers = [];
     private readonly TimeProvider timeProvider;
 
+    // Canceled once the event can no longer occur. Never disposed, as it holds no timer or wait handle.
+    private readonly CancellationTokenSource endedTokenSource = new();
+
     // The observers in notification order, rebuilt whenever one is added or removed and published as
     // a whole. It is never mutated in place, so a notification can iterate it without a lock and
     // without copying: the array it read stays intact for the whole dispatch even as registration
@@ -104,6 +107,17 @@ public sealed class ObservableEvent<T>
     /// further observer is called; or <see langword="null"/> for an event that no message raises.
     /// </summary>
     internal Func<bool>? IsProcessingGivenUp { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this is a diagnostic event, which is delivered from a queue.
+    /// </summary>
+    internal bool IsDiagnostic { get; set; }
+
+    /// <summary>
+    /// Gets a token that is canceled once the event can no longer occur, which ends every wait for it. Only code of this
+    /// library may be registered on it, as the callbacks run while the transport holds a lock.
+    /// </summary>
+    internal CancellationToken EndedToken => this.endedTokenSource.Token;
 
     /// <summary>
     /// Gets a value indicating whether anyone observes this event, or an event it is forwarded to.
@@ -253,6 +267,15 @@ public sealed class ObservableEvent<T>
     }
 
     /// <summary>
+    /// Ends the waits for this event once a token is canceled, which can have happened already.
+    /// </summary>
+    /// <param name="endedToken">The token that is canceled once the event can no longer occur.</param>
+    internal void EndWith(CancellationToken endedToken)
+    {
+        endedToken.Register(this.endedTokenSource.Cancel);
+    }
+
+    /// <summary>
     /// Passes every later occurrence that this event queues on to another event as well, after its own observers.
     /// </summary>
     /// <param name="target">The event to pass occurrences on to.</param>
@@ -373,24 +396,26 @@ public sealed class ObservableEvent<T>
     }
 
     /// <summary>
-    /// Starts every observer of this event, and of the events it is forwarded to, without waiting for any of them. Each
-    /// one runs on the thread pool, so that one that blocks its thread holds up no other.
+    /// Raises an event that the end of the session causes, for the observers of this event and of those it is forwarded
+    /// to. Each handler runs on the thread pool, so that one that blocks its thread holds up no other.
     /// </summary>
     /// <param name="notifyData">The data of the event.</param>
-    /// <returns>A task that completes when the last observer has been started.</returns>
+    /// <returns>A task that completes when every collector has the occurrence and every handler has been started.</returns>
     internal async Task StartObserversAsync(T notifyData)
     {
         List<EventObserver<T>> recipients = [];
         this.AddRecipients(recipients, string.Empty);
         foreach (EventObserver<T> recipient in recipients)
         {
-            TaskCompletionSource<int> startedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            _ = Task.Run(() =>
+            if (recipient.Priority == EventObserverPriority.DataCollectorObserverPriority)
             {
-                startedSource.SetResult(0);
-                return recipient.NotifyAsync(notifyData);
-            });
-            await startedSource.Task.ConfigureAwait(false);
+                // Its filter is the user's code. The handlers that follow rely on the occurrence having been collected.
+                await Task.Run(() => NotifyRecipientsAsync([recipient], notifyData, EventDeliveryKind.Ordinary)).ConfigureAwait(false);
+            }
+            else
+            {
+                await recipient.StartAsync(notifyData).ConfigureAwait(false);
+            }
         }
     }
 

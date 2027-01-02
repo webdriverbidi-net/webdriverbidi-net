@@ -158,6 +158,7 @@ public abstract class Connection : IAsyncDisposable
     {
         this.sendCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(this.connectionCancellationTokenSource.Token);
         this.SetObserverErrorReporter(this.RecordObserverError);
+        this.logMessageEventSource.Event.IsDiagnostic = true;
     }
 
     private enum ConnectionState
