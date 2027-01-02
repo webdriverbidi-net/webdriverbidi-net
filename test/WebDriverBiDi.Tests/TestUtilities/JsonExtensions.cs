@@ -1,5 +1,6 @@
 namespace WebDriverBiDi.TestUtilities;
 
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 public static class JsonExtensions
@@ -7,6 +8,15 @@ public static class JsonExtensions
     public static Dictionary<string, object?> ToParsedDictionary(this JToken token)
     {
         return ParseToken(token) as Dictionary<string, object?> ?? [];
+    }
+
+    /// <summary>
+    /// Parses a JSON object without turning strings that look like dates into dates, for tests of how a date is written.
+    /// </summary>
+    public static JObject ParseKeepingDateText(string json)
+    {
+        using JsonTextReader reader = new(new StringReader(json)) { DateParseHandling = DateParseHandling.None };
+        return JObject.Load(reader);
     }
 
     private static object? ParseToken(JToken token)

@@ -132,6 +132,17 @@ public class AddInterceptCommandParametersTests
     public void TestCanConstructWithListOfPhases()
     {
         AddInterceptCommandParameters properties = new([InterceptPhase.BeforeRequestSent, InterceptPhase.AuthRequired, InterceptPhase.BeforeRequestSent]);
-        Assert.Equal("""{"phases":["beforeRequestSent","authRequired"]}""", JsonSerializer.Serialize(properties));
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+        Assert.Single(serialized);
+
+        Assert.True(serialized.ContainsKey("phases"));
+        JArray? phases = serialized["phases"] as JArray;
+        Assert.NotNull(phases);
+        Assert.Equal(2, phases.Count);
+        Assert.Equal(JTokenType.String, phases[0].Type);
+        Assert.Equal("beforeRequestSent", phases[0].Value<string>());
+        Assert.Equal(JTokenType.String, phases[1].Type);
+        Assert.Equal("authRequired", phases[1].Value<string>());
     }
 }

@@ -1,6 +1,7 @@
 namespace WebDriverBiDi.Script;
 
 using System.Text.Json;
+using Newtonsoft.Json.Linq;
 
 public class SharedReferenceInfoTests
 {
@@ -112,11 +113,23 @@ public class SharedReferenceInfoTests
         reference.AdditionalData["extraData"] = "changed";
         Assert.Equal("myExtraData", info.AdditionalData["extraData"]);
 
-        string serialized = JsonSerializer.Serialize(reference);
-        using JsonDocument document = JsonDocument.Parse(serialized);
         Assert.Equal("myExtraData", info.AdditionalData["extraData"]);
-        Assert.Equal("changed", document.RootElement.GetProperty("extraData").GetString());
-        Assert.Equal(1, document.RootElement.GetProperty("nested").GetProperty("key").GetInt32());
+
+        string serializedReference = JsonSerializer.Serialize(reference);
+        JObject serialized = JObject.Parse(serializedReference);
+        Assert.True(serialized.ContainsKey("extraData"));
+        JToken? extraData = serialized["extraData"];
+        Assert.NotNull(extraData);
+        Assert.Equal(JTokenType.String, extraData.Type);
+        Assert.Equal("changed", extraData.Value<string>());
+
+        JObject? serializedNested = serialized["nested"] as JObject;
+        Assert.NotNull(serializedNested);
+        Assert.True(serializedNested.ContainsKey("key"));
+        JToken? key = serializedNested["key"];
+        Assert.NotNull(key);
+        Assert.Equal(JTokenType.Integer, key.Type);
+        Assert.Equal(1, key.Value<int>());
     }
 
     [Fact]

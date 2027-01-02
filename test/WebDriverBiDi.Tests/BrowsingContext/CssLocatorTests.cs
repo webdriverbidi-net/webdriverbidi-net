@@ -37,6 +37,20 @@ public class CssLocatorTests
     public void TestCanSetValue()
     {
         CssLocator properties = new(".selector") { Value = "other" };
-        Assert.Equal("""{"type":"css","value":"other"}""", JsonSerializer.Serialize(properties));
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+        Assert.Equal(2, serialized.Count);
+
+        Assert.True(serialized.ContainsKey("type"));
+        JToken? type = serialized["type"];
+        Assert.NotNull(type);
+        Assert.Equal(JTokenType.String, type.Type);
+        Assert.Equal("css", type.Value<string>());
+
+        Assert.True(serialized.ContainsKey("value"));
+        JToken? value = serialized["value"];
+        Assert.NotNull(value);
+        Assert.Equal(JTokenType.String, value.Type);
+        Assert.Equal("other", value.Value<string>());
     }
 }

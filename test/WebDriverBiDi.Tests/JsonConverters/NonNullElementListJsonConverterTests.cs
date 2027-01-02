@@ -1,9 +1,9 @@
 namespace WebDriverBiDi.JsonConverters;
 
 using System.Text.Json;
+using Newtonsoft.Json.Linq;
 using WebDriverBiDi.Network;
 using WebDriverBiDi.Script;
-using WebDriverBiDi.Session;
 
 public class NonNullElementListJsonConverterTests
 {
@@ -81,7 +81,7 @@ public class NonNullElementListJsonConverterTests
         List<Header> headers = [new Header("first", "firstValue")];
         string withConverter = JsonSerializer.Serialize(headers, Options<Header>());
         string withoutConverter = JsonSerializer.Serialize(headers);
-        Assert.Equal(withoutConverter, withConverter);
+        Assert.True(JToken.DeepEquals(JToken.Parse(withoutConverter), JToken.Parse(withConverter)), $"Expected {withoutConverter}, but got {withConverter}");
     }
 
     [Fact]
@@ -90,13 +90,21 @@ public class NonNullElementListJsonConverterTests
         // A custom module may apply this converter to a type that is also sent, so it writes rather than
         // throwing as the library's inbound-only converters do.
         List<string> addresses = ["localhost", "127.0.0.1"];
-        Assert.Equal(@"[""localhost"",""127.0.0.1""]", JsonSerializer.Serialize(addresses, Options<string>()));
+        string json = JsonSerializer.Serialize(addresses, Options<string>());
+        JArray serialized = JArray.Parse(json);
+        Assert.Equal(2, serialized.Count);
+        Assert.Equal(JTokenType.String, serialized[0].Type);
+        Assert.Equal("localhost", serialized[0].Value<string>());
+        Assert.Equal(JTokenType.String, serialized[1].Type);
+        Assert.Equal("127.0.0.1", serialized[1].Value<string>());
     }
 
     [Fact]
     public void TestSerializingEmptyList()
     {
-        Assert.Equal("[]", JsonSerializer.Serialize(new List<Header>(), Options<Header>()));
+        string json = JsonSerializer.Serialize(new List<Header>(), Options<Header>());
+        JArray serialized = JArray.Parse(json);
+        Assert.Empty(serialized);
     }
 
     [Fact]

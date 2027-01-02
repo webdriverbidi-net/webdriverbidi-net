@@ -96,7 +96,14 @@ public class SubscribeCommandParametersTests
     public void TestSendsEmptyEventListForRemoteEndToReject()
     {
         SubscribeCommandParameters properties = new(Array.Empty<string>());
-        Assert.Equal("""{"events":[]}""", JsonSerializer.Serialize(properties));
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+        Assert.Single(serialized);
+
+        Assert.True(serialized.ContainsKey("events"));
+        JArray? events = serialized["events"] as JArray;
+        Assert.NotNull(events);
+        Assert.Empty(events);
     }
 
     [Fact]
@@ -107,20 +114,67 @@ public class SubscribeCommandParametersTests
             BrowsingContextIds = { "myContext" },
             UserContextIds = { "myUserContext" },
         };
-        Assert.Equal("""{"events":["some.event"],"contexts":["myContext"],"userContexts":["myUserContext"]}""", JsonSerializer.Serialize(properties));
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+        Assert.Equal(3, serialized.Count);
+
+        Assert.True(serialized.ContainsKey("events"));
+        JArray? events = serialized["events"] as JArray;
+        Assert.NotNull(events);
+        Assert.Single(events);
+        Assert.Equal(JTokenType.String, events[0].Type);
+        Assert.Equal("some.event", events[0].Value<string>());
+
+        Assert.True(serialized.ContainsKey("contexts"));
+        JArray? contexts = serialized["contexts"] as JArray;
+        Assert.NotNull(contexts);
+        Assert.Single(contexts);
+        Assert.Equal(JTokenType.String, contexts[0].Type);
+        Assert.Equal("myContext", contexts[0].Value<string>());
+
+        Assert.True(serialized.ContainsKey("userContexts"));
+        JArray? userContexts = serialized["userContexts"] as JArray;
+        Assert.NotNull(userContexts);
+        Assert.Single(userContexts);
+        Assert.Equal(JTokenType.String, userContexts[0].Type);
+        Assert.Equal("myUserContext", userContexts[0].Value<string>());
     }
 
     [Fact]
     public void TestCanConstructWithAdditionalEventNames()
     {
         SubscribeCommandParameters properties = new("some.event", "some.otherEvent", "third.event");
-        Assert.Equal("""{"events":["some.event","some.otherEvent","third.event"]}""", JsonSerializer.Serialize(properties));
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+        Assert.Single(serialized);
+
+        Assert.True(serialized.ContainsKey("events"));
+        JArray? events = serialized["events"] as JArray;
+        Assert.NotNull(events);
+        Assert.Equal(3, events.Count);
+        Assert.Equal(JTokenType.String, events[0].Type);
+        Assert.Equal("some.event", events[0].Value<string>());
+        Assert.Equal(JTokenType.String, events[1].Type);
+        Assert.Equal("some.otherEvent", events[1].Value<string>());
+        Assert.Equal(JTokenType.String, events[2].Type);
+        Assert.Equal("third.event", events[2].Value<string>());
     }
 
     [Fact]
     public void TestCanConstructFromAnyEnumerable()
     {
         SubscribeCommandParameters properties = new(new[] { "event", "otherEvent" }.Select(name => $"some.{name}"));
-        Assert.Equal("""{"events":["some.event","some.otherEvent"]}""", JsonSerializer.Serialize(properties));
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+        Assert.Single(serialized);
+
+        Assert.True(serialized.ContainsKey("events"));
+        JArray? events = serialized["events"] as JArray;
+        Assert.NotNull(events);
+        Assert.Equal(2, events.Count);
+        Assert.Equal(JTokenType.String, events[0].Type);
+        Assert.Equal("some.event", events[0].Value<string>());
+        Assert.Equal(JTokenType.String, events[1].Type);
+        Assert.Equal("some.otherEvent", events[1].Value<string>());
     }
 }

@@ -40,7 +40,50 @@ public class GeolocationCoordinatesTests
             Speed = 0,
         };
         string json = JsonSerializer.Serialize(coordinates);
-        Assert.Equal("""{"latitude":45.0,"longitude":-90.0,"accuracy":1.0,"altitude":100.0,"altitudeAccuracy":5.0,"heading":90.0,"speed":0.0}""", json);
+        JObject serialized = JObject.Parse(json);
+        Assert.Equal(7, serialized.Count);
+
+        Assert.True(serialized.ContainsKey("latitude"));
+        JToken? latitude = serialized["latitude"];
+        Assert.NotNull(latitude);
+        Assert.Equal(JTokenType.Float, latitude.Type);
+        Assert.Equal(45.0, latitude.Value<double>());
+
+        Assert.True(serialized.ContainsKey("longitude"));
+        JToken? longitude = serialized["longitude"];
+        Assert.NotNull(longitude);
+        Assert.Equal(JTokenType.Float, longitude.Type);
+        Assert.Equal(-90.0, longitude.Value<double>());
+
+        Assert.True(serialized.ContainsKey("accuracy"));
+        JToken? accuracy = serialized["accuracy"];
+        Assert.NotNull(accuracy);
+        Assert.Equal(JTokenType.Float, accuracy.Type);
+        Assert.Equal(1.0, accuracy.Value<double>());
+
+        Assert.True(serialized.ContainsKey("altitude"));
+        JToken? altitude = serialized["altitude"];
+        Assert.NotNull(altitude);
+        Assert.Equal(JTokenType.Float, altitude.Type);
+        Assert.Equal(100.0, altitude.Value<double>());
+
+        Assert.True(serialized.ContainsKey("altitudeAccuracy"));
+        JToken? altitudeAccuracy = serialized["altitudeAccuracy"];
+        Assert.NotNull(altitudeAccuracy);
+        Assert.Equal(JTokenType.Float, altitudeAccuracy.Type);
+        Assert.Equal(5.0, altitudeAccuracy.Value<double>());
+
+        Assert.True(serialized.ContainsKey("heading"));
+        JToken? heading = serialized["heading"];
+        Assert.NotNull(heading);
+        Assert.Equal(JTokenType.Float, heading.Type);
+        Assert.Equal(90.0, heading.Value<double>());
+
+        Assert.True(serialized.ContainsKey("speed"));
+        JToken? speed = serialized["speed"];
+        Assert.NotNull(speed);
+        Assert.Equal(JTokenType.Float, speed.Type);
+        Assert.Equal(0.0, speed.Value<double>());
     }
 
     [Fact]

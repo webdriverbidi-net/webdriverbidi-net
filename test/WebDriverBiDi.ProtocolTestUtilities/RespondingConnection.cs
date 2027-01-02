@@ -1,6 +1,6 @@
 namespace WebDriverBiDi.TestUtilities;
 
-using System.Text.Json.Nodes;
+using Newtonsoft.Json.Linq;
 
 /// <summary>
 /// Creates connections that answer every command with the same result, and reads what was sent to them.
@@ -31,7 +31,12 @@ public static class RespondingConnection
     /// <returns><see langword="true"/> if the last command has the method and parameters.</returns>
     public static bool HasSent(this TestWebSocketConnection connection, string method, string parametersJson)
     {
-        JsonNode? sent = JsonNode.Parse(connection.DataSent ?? "null");
-        return (string?)sent?["method"] == method && JsonNode.DeepEquals(sent?["params"], JsonNode.Parse(parametersJson));
+        if (connection.DataSent is null)
+        {
+            return false;
+        }
+
+        JObject sent = JObject.Parse(connection.DataSent);
+        return (string?)sent["method"] == method && JToken.DeepEquals(sent["params"], JToken.Parse(parametersJson));
     }
 }

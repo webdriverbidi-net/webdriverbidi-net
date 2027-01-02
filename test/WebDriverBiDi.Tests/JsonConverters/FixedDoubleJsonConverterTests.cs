@@ -2,6 +2,7 @@ namespace WebDriverBiDi.JsonConverters;
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Newtonsoft.Json.Linq;
 
 public class FixedDoubleJsonConverterTests
 {
@@ -28,7 +29,14 @@ public class FixedDoubleJsonConverterTests
     {
         TestWrapper wrapper = new() { Value = 42.0 };
         string json = JsonSerializer.Serialize(wrapper);
-        Assert.Contains("42.0", json);
+        JObject serialized = JObject.Parse(json);
+        Assert.Single(serialized);
+
+        Assert.True(serialized.ContainsKey("value"));
+        JToken? value = serialized["value"];
+        Assert.NotNull(value);
+        Assert.Equal(JTokenType.Float, value.Type);
+        Assert.Equal(42.0, value.Value<double>());
     }
 
     [Fact]
@@ -36,7 +44,14 @@ public class FixedDoubleJsonConverterTests
     {
         TestWrapper wrapper = new() { Value = 3.14 };
         string json = JsonSerializer.Serialize(wrapper);
-        Assert.Contains("3.14", json);
+        JObject serialized = JObject.Parse(json);
+        Assert.Single(serialized);
+
+        Assert.True(serialized.ContainsKey("value"));
+        JToken? value = serialized["value"];
+        Assert.NotNull(value);
+        Assert.Equal(JTokenType.Float, value.Type);
+        Assert.Equal(3.14, value.Value<double>());
     }
 
     [Fact]
@@ -45,7 +60,15 @@ public class FixedDoubleJsonConverterTests
         double preciseValue = 1.23456789012345;
         TestWrapper wrapper = new() { Value = preciseValue };
         string json = JsonSerializer.Serialize(wrapper);
-        Assert.Contains("1.23456789012345", json);
+        JObject serialized = JObject.Parse(json);
+        Assert.Single(serialized);
+
+        Assert.True(serialized.ContainsKey("value"));
+        JToken? value = serialized["value"];
+        Assert.NotNull(value);
+        Assert.Equal(JTokenType.Float, value.Type);
+        Assert.Equal(preciseValue, value.Value<double>());
+
         TestWrapper? deserialized = JsonSerializer.Deserialize<TestWrapper>(json);
         Assert.NotNull(deserialized);
         Assert.Equal(preciseValue, deserialized.Value);

@@ -48,6 +48,25 @@ public class ContextLocatorTests
     {
         ContextLocator properties = new("myContext") { BrowsingContextId = "myOtherContext" };
         Assert.Equal("myOtherContext", properties.BrowsingContextId);
-        Assert.Equal("""{"type":"context","value":{"context":"myOtherContext"}}""", JsonSerializer.Serialize(properties));
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+        Assert.Equal(2, serialized.Count);
+
+        Assert.True(serialized.ContainsKey("type"));
+        JToken? type = serialized["type"];
+        Assert.NotNull(type);
+        Assert.Equal(JTokenType.String, type.Type);
+        Assert.Equal("context", type.Value<string>());
+
+        Assert.True(serialized.ContainsKey("value"));
+        JObject? value = serialized["value"] as JObject;
+        Assert.NotNull(value);
+        Assert.Single(value);
+
+        Assert.True(value.ContainsKey("context"));
+        JToken? context = value["context"];
+        Assert.NotNull(context);
+        Assert.Equal(JTokenType.String, context.Type);
+        Assert.Equal("myOtherContext", context.Value<string>());
     }
 }

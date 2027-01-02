@@ -65,7 +65,7 @@ public class ProfilerModuleTests
 
         await module.StartAsync(parameters, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.True(connection.HasSent("moz:profiler.start", """{"entries":1000,"interval":5,"features":["js"],"threads":["GeckoMain"],"activeContext":"myContext"}"""), connection.DataSent);
+        Assert.True(connection.HasSent("moz:profiler.start", """{"entries":1000,"interval":5.0,"features":["js"],"threads":["GeckoMain"],"activeContext":"myContext"}"""), connection.DataSent);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public class ProfilerModuleTests
 
         await module.StartAsync(new StartOptionsCommandParameters(1000, 5), cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.True(connection.HasSent("moz:profiler.start", """{"entries":1000,"interval":5,"features":[],"threads":[]}"""), connection.DataSent);
+        Assert.True(connection.HasSent("moz:profiler.start", """{"entries":1000,"interval":5.0,"features":[],"threads":[]}"""), connection.DataSent);
     }
 
     [Fact]

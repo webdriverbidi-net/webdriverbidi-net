@@ -162,6 +162,25 @@ public class WheelSourceActionsTests
     public void TestCanSetSourceId()
     {
         WheelSourceActions properties = new("mySource") { SourceId = "myOtherSource" };
-        Assert.Equal("""{"type":"wheel","actions":[],"id":"myOtherSource"}""", JsonSerializer.Serialize(properties));
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+        Assert.Equal(3, serialized.Count);
+
+        Assert.True(serialized.ContainsKey("type"));
+        JToken? type = serialized["type"];
+        Assert.NotNull(type);
+        Assert.Equal(JTokenType.String, type.Type);
+        Assert.Equal("wheel", type.Value<string>());
+
+        Assert.True(serialized.ContainsKey("actions"));
+        JArray? actions = serialized["actions"] as JArray;
+        Assert.NotNull(actions);
+        Assert.Empty(actions);
+
+        Assert.True(serialized.ContainsKey("id"));
+        JToken? id = serialized["id"];
+        Assert.NotNull(id);
+        Assert.Equal(JTokenType.String, id.Type);
+        Assert.Equal("myOtherSource", id.Value<string>());
     }
 }

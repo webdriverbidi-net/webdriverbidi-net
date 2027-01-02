@@ -89,7 +89,14 @@ public class SentinelNullJsonConverterTests
             DoubleProperty = 2,
         };
         string json = JsonSerializer.Serialize(instance);
-        Assert.Equal("""{"double":2}""", json);
+        JObject serialized = JObject.Parse(json);
+        Assert.Single(serialized);
+
+        Assert.True(serialized.ContainsKey("double"));
+        JToken? doubleToken = serialized["double"];
+        Assert.NotNull(doubleToken);
+        Assert.Equal(JTokenType.Integer, doubleToken.Type);
+        Assert.Equal(2, doubleToken.Value<int>());
     }
 
     [Fact]
@@ -100,8 +107,8 @@ public class SentinelNullJsonConverterTests
             FixedDoubleProperty = 2,
         };
         string json = JsonSerializer.Serialize(instance);
-        Assert.Equal("""{"fixedDouble":2.0}""", json);
         JObject serialized = JObject.Parse(json);
+        Assert.Single(serialized);
         JToken? doubleToken = serialized["fixedDouble"];
         Assert.NotNull(doubleToken);
         Assert.Equal(JTokenType.Float, doubleToken.Type);
@@ -116,7 +123,13 @@ public class SentinelNullJsonConverterTests
             FixedDoubleProperty = -1,
         };
         string json = JsonSerializer.Serialize(instance);
-        Assert.Equal("""{"fixedDouble":null}""", json);
+        JObject serialized = JObject.Parse(json);
+        Assert.Single(serialized);
+
+        Assert.True(serialized.ContainsKey("fixedDouble"));
+        JToken? doubleToken = serialized["fixedDouble"];
+        Assert.NotNull(doubleToken);
+        Assert.Equal(JTokenType.Null, doubleToken.Type);
     }
 
     [Fact]
@@ -156,7 +169,8 @@ public class SentinelNullJsonConverterTests
         writer.WriteEndObject();
         writer.Flush();
         string json = Encoding.UTF8.GetString(stream.ToArray());
-        Assert.Equal("{}", json);
+        JObject serialized = JObject.Parse(json);
+        Assert.Empty(serialized);
     }
 
     [Fact]

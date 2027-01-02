@@ -24,6 +24,14 @@ public class RealmTargetTests
     public void TestCanChangeRealmId()
     {
         Target target = new RealmTarget("first") { RealmId = "second" };
-        Assert.Equal("""{"realm":"second"}""", JsonSerializer.Serialize(target));
+        string json = JsonSerializer.Serialize(target);
+        JObject serialized = JObject.Parse(json);
+        Assert.Single(serialized);
+
+        Assert.True(serialized.ContainsKey("realm"));
+        JToken? realm = serialized["realm"];
+        Assert.NotNull(realm);
+        Assert.Equal(JTokenType.String, realm.Type);
+        Assert.Equal("second", realm.Value<string>());
     }
 }

@@ -260,6 +260,23 @@ public class SetFileDialogBehaviorCommandParametersTests
     public void TestCanConstructAcceptBehaviorWithListOfPaths()
     {
         FileDialogBehaviorAccept properties = new(["/path/to/file.txt", "/path/to/second.txt"]);
-        Assert.Equal("""{"type":"accept","paths":["/path/to/file.txt","/path/to/second.txt"]}""", JsonSerializer.Serialize(properties));
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+        Assert.Equal(2, serialized.Count);
+
+        Assert.True(serialized.ContainsKey("type"));
+        JToken? type = serialized["type"];
+        Assert.NotNull(type);
+        Assert.Equal(JTokenType.String, type.Type);
+        Assert.Equal("accept", type.Value<string>());
+
+        Assert.True(serialized.ContainsKey("paths"));
+        JArray? paths = serialized["paths"] as JArray;
+        Assert.NotNull(paths);
+        Assert.Equal(2, paths.Count);
+        Assert.Equal(JTokenType.String, paths[0].Type);
+        Assert.Equal("/path/to/file.txt", paths[0].Value<string>());
+        Assert.Equal(JTokenType.String, paths[1].Type);
+        Assert.Equal("/path/to/second.txt", paths[1].Value<string>());
     }
 }

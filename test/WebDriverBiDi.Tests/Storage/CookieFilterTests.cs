@@ -274,7 +274,9 @@ public class CookieFilterTests
         };
         properties.Expires = null;
         Assert.Null(properties.Expires);
-        Assert.DoesNotContain("expiry", JsonSerializer.Serialize(properties));
+        string json = JsonSerializer.Serialize(properties);
+        JObject serialized = JObject.Parse(json);
+        Assert.False(serialized.ContainsKey("expiry"));
     }
 
     [Fact]
