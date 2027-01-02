@@ -24,4 +24,9 @@ public record WebDriverBiDiEventArgs
     /// <c>type</c>, <c>method</c> and <c>params</c>, such as Chromium's <c>goog:channel</c>.
     /// </summary>
     public ReceivedDataDictionary AdditionalEventProperties { get; internal set; } = ReceivedDataDictionary.EmptyDictionary;
+
+    /// <summary>
+    /// Gets the name to report the failure of a handler under, or <see langword="null"/> for that of the observed event.
+    /// </summary>
+    internal virtual string? HandlerFailureEventName => null;
 }

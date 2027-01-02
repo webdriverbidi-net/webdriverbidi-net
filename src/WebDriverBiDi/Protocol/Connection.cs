@@ -157,8 +157,7 @@ public abstract class Connection : IAsyncDisposable
     protected Connection()
     {
         this.sendCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(this.connectionCancellationTokenSource.Token);
-        this.SetObserverErrorReporter(this.RecordObserverError);
-        this.logMessageEventSource.Event.IsDiagnostic = true;
+        this.SetObserverErrorReporter(this.RecordObserverError, this.RecordObserverError);
     }
 
     private enum ConnectionState
@@ -688,13 +687,14 @@ public abstract class Connection : IAsyncDisposable
     /// </remarks>
     public bool IsLogLevelEnabled(WebDriverBiDiLogLevel level)
     {
-        return level != WebDriverBiDiLogLevel.Off && level >= this.LogLevel && this.OnLogMessage.HasObserversToQueueFor;
+        return level != WebDriverBiDiLogLevel.Off && level >= this.LogLevel && this.logMessageEventSource.HasAnyObservers;
     }
 
     /// <summary>
     /// Installs the reporter used to surface failures of observers of this connection's events.
     /// </summary>
-    /// <param name="reporter">The reporter callback.</param>
+    /// <param name="reporter">The reporter callback for every event but <see cref="OnLogMessage"/>.</param>
+    /// <param name="diagnosticReporter">The reporter callback for <see cref="OnLogMessage"/>, whose failures must not set each other off.</param>
     /// <remarks>
     /// <para>
     /// Every failure of an observer of this connection's events is reported through the reporter,
@@ -714,16 +714,20 @@ public abstract class Connection : IAsyncDisposable
     /// when the observer is created.
     /// </para>
     /// </remarks>
-    internal void SetObserverErrorReporter(Func<EventObserverErrorInfo, Task> reporter)
+    internal void SetObserverErrorReporter(Func<EventObserverErrorInfo, Task> reporter, Func<EventObserverErrorInfo, Task> diagnosticReporter)
     {
-        // Every reporter is applied to all the events alike, so a failure is reported the same way whichever
-        // connection event the failing observer was added to.
         this.dataReceivedEventSource.SetObserverErrorReporter(reporter);
         this.connectionErrorEventSource.SetObserverErrorReporter(reporter);
         this.remoteDisconnectedEventSource.SetObserverErrorReporter(reporter);
-        this.logMessageEventSource.SetObserverErrorReporter(reporter);
+        this.logMessageEventSource.SetObserverErrorReporter(diagnosticReporter);
         this.stoppingEventSource.SetObserverErrorReporter(reporter);
     }
+
+    /// <summary>
+    /// Passes every later log message of this connection on to another event, after the observers of <see cref="OnLogMessage"/>.
+    /// </summary>
+    /// <param name="target">The source of the event to pass log messages on to.</param>
+    internal void ForwardLogMessagesTo(ObservableEventSource<LogMessageEventArgs> target) => this.logMessageEventSource.ForwardTo(target);
 
     /// <summary>
     /// Asynchronously establishes the transport-specific connection to the remote end, to the target
@@ -978,7 +982,7 @@ public abstract class Connection : IAsyncDisposable
         try
         {
             await this.LogMessageContentAsync(LogReceiveMessagePrefix, messageOwner.Memory, messageLength).ConfigureAwait(false);
-            if (!await this.dataReceivedEventSource.Event.NotifyObserversAsync(new ConnectionDataReceivedEventArgs(messageOwner, messageLength)).ConfigureAwait(false))
+            if (!await this.dataReceivedEventSource.NotifyAnyObserversAsync(new ConnectionDataReceivedEventArgs(messageOwner, messageLength)).ConfigureAwait(false))
             {
                 // The last observer has left since it was counted above.
                 messageOwner.Dispose();
@@ -1070,7 +1074,7 @@ public abstract class Connection : IAsyncDisposable
             return Task.CompletedTask;
         }
 
-        this.OnLogMessage.QueueNotification(this.DiagnosticEvents, new LogMessageEventArgs(message, level, LoggerComponentName));
+        this.logMessageEventSource.EnqueueNotification(this.DiagnosticEvents, new LogMessageEventArgs(message, level, LoggerComponentName));
         return Task.CompletedTask;
     }
 

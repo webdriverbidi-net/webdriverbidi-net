@@ -11,7 +11,7 @@ namespace WebDriverBiDi.Benchmarks;
 /// Benchmarks for <see cref="ObservableEvent{T}"/> notification. Notification
 /// is on the hot path for every protocol event the browser emits: the
 /// transport reads the message, locates the registered event type, and calls
-/// <see cref="ObservableEvent{T}.NotifyObserversAsync"/>. This suite varies
+/// <see cref="ObservableEventSource{T}.NotifyObserversAsync"/>. This suite varies
 /// the observer count and measures dispatch cost, which includes the lock-free
 /// read of the observer snapshot and the per-observer handler invocation loop.
 /// </summary>

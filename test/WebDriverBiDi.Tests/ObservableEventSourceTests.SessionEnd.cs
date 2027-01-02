@@ -8,7 +8,7 @@ using WebDriverBiDi.TestUtilities;
 /// Tests of what the end of the session does to an event: it ends every wait for one that can no longer occur, and loses
 /// nothing that was collected or captured before.
 /// </summary>
-public partial class ObservableEventTests
+public partial class ObservableEventSourceTests
 {
     private const string Url = "ws://localhost";
     private const string EventJson = """{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""";

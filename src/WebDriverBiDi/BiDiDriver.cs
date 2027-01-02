@@ -53,7 +53,7 @@ using WebDriverBiDi.WebExtension;
 /// <seealso cref="IBiDiDriverEvents"/>
 /// <seealso cref="IBiDiDriverLifecycleManager"/>
 /// <seealso cref="IEventObserverErrorReporter"/>
-public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDriverConfiguration, IBiDiDriverEvents, IEventObserverErrorReporter, IMessageProcessingMonitor
+public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDriverConfiguration, IBiDiDriverEvents, IEventObserverErrorReporter, IEventLifetimeProvider
 {
     /// <summary>
     /// Gets the component name for this class to use in log messages.
@@ -216,26 +216,20 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         this.transportUnknownMessageReceivedObserver = this.transport.OnUnknownMessageReceived.AddObserver(this.OnTransportUnknownMessageReceivedAsync, description: "driver dispatch of unknown messages");
 
         this.eventReceivedEventSource = this.CreateEventSource<EventReceivedEventArgs>(EventReceivedEventName);
-        this.eventReceivedEventSource.Event.IsProcessingGivenUp = () => this.transport.IsProcessingGivenUp;
-        this.eventReceivedEventSource.Event.EndWith(this.transport.MessageEventsEndedToken);
+        this.eventReceivedEventSource.SetLifetime(this.transport.MessageEventsLifetime);
         this.errorReceivedEventSource = this.CreateEventSource<ErrorReceivedEventArgs>(UnexpectedErrorReceivedEventName);
-        this.errorReceivedEventSource.Event.IsProcessingGivenUp = () => this.transport.IsProcessingGivenUp;
-        this.errorReceivedEventSource.Event.EndWith(this.transport.MessageEventsEndedToken);
+        this.errorReceivedEventSource.SetLifetime(this.transport.MessageEventsLifetime);
         this.unknownMessageReceivedEventSource = this.CreateEventSource<UnknownMessageReceivedEventArgs>(UnknownMessageReceivedEventName);
-        this.unknownMessageReceivedEventSource.Event.IsProcessingGivenUp = () => this.transport.IsProcessingGivenUp;
-        this.unknownMessageReceivedEventSource.Event.EndWith(this.transport.MessageEventsEndedToken);
-        this.eventHandlerErrorOccurredEventSource = this.CreateEventSource<EventHandlerErrorOccurredEventArgs>(EventHandlerErrorOccurredEventName);
-        this.eventHandlerErrorOccurredEventSource.Event.IsDiagnostic = true;
-        this.logMessageEventSource = this.CreateEventSource<LogMessageEventArgs>(LogMessageEventName);
-        this.logMessageEventSource.Event.IsDiagnostic = true;
-        this.transport.OnEventHandlerErrorOccurred.ForwardTo(this.OnEventHandlerErrorOccurred);
-        this.transport.OnLogMessage.ForwardTo(this.OnLogMessage);
+        this.unknownMessageReceivedEventSource.SetLifetime(this.transport.MessageEventsLifetime);
+        this.eventHandlerErrorOccurredEventSource = new ObservableEventSource<EventHandlerErrorOccurredEventArgs>(EventHandlerErrorOccurredEventName);
+        this.eventHandlerErrorOccurredEventSource.SetObserverErrorReporter(this.transport.ReportDiagnosticEventObserverErrorAsync);
+        this.logMessageEventSource = new ObservableEventSource<LogMessageEventArgs>(LogMessageEventName);
+        this.logMessageEventSource.SetObserverErrorReporter(this.transport.ReportDiagnosticEventObserverErrorAsync);
         this.transportDisconnectedEventSource = this.CreateEventSource<TransportDisconnectedEventArgs>(TransportDisconnectedEventName);
-        this.transportDisconnectedEventSource.Event.EndWith(this.transport.EndEventsEndedToken);
+        this.transportDisconnectedEventSource.SetLifetime(this.transport.EndEventsLifetime);
         this.connectionLostEventSource = this.CreateEventSource<ConnectionLostEventArgs>(ConnectionLostEventName);
-        this.connectionLostEventSource.Event.EndWith(this.transport.EndEventsEndedToken);
-        this.transport.OnDisconnected.ForwardTo(this.OnTransportDisconnected);
-        this.transport.OnConnectionLost.ForwardTo(this.OnConnectionLost);
+        this.connectionLostEventSource.SetLifetime(this.transport.EndEventsLifetime);
+        this.transport.ForwardEventsTo(this.logMessageEventSource, this.eventHandlerErrorOccurredEventSource, this.transportDisconnectedEventSource, this.connectionLostEventSource);
 
         this.moduleExecutor = new(this);
 
@@ -502,14 +496,9 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     Func<EventObserverErrorInfo, Task> IEventObserverErrorReporter.EventObserverErrorReporter => this.transport.ReportEventObserverErrorAsync;
 
     /// <summary>
-    /// Gets a value indicating whether the processing of messages was given up when the session ended.
+    /// Gets the lifetime of the events that messages raise.
     /// </summary>
-    bool IMessageProcessingMonitor.IsProcessingGivenUp => this.transport.IsProcessingGivenUp;
-
-    /// <summary>
-    /// Gets a token that is canceled once the session is over, after which no message raises an event.
-    /// </summary>
-    CancellationToken IMessageProcessingMonitor.MessageEventsEndedToken => this.transport.MessageEventsEndedToken;
+    EventLifetime IEventLifetimeProvider.MessageEventsLifetime => this.transport.MessageEventsLifetime;
 
     /// <summary>
     /// Gets a value indicating whether this driver is disposed.
@@ -935,7 +924,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
             return Task.CompletedTask;
         }
 
-        this.OnLogMessage.QueueNotification(this.transport.DiagnosticEvents, new LogMessageEventArgs(message, logLevel, LoggerComponentName));
+        this.logMessageEventSource.EnqueueNotification(this.transport.DiagnosticEvents, new LogMessageEventArgs(message, logLevel, LoggerComponentName));
         return Task.CompletedTask;
     }
 
@@ -1176,7 +1165,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// constructor has run. Every other member forwards to the driver, including its virtual members, so
     /// overrides still apply to the modules' commands.
     /// </summary>
-    private sealed class BuiltInModuleExecutor : IBiDiModuleHost, IEventObserverErrorReporter, IMessageProcessingMonitor
+    private sealed class BuiltInModuleExecutor : IBiDiModuleHost, IEventObserverErrorReporter, IEventLifetimeProvider
     {
         private readonly BiDiDriver driver;
 
@@ -1185,9 +1174,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
             this.driver = driver;
         }
 
-        public bool IsProcessingGivenUp => this.driver.transport.IsProcessingGivenUp;
-
-        public CancellationToken MessageEventsEndedToken => this.driver.transport.MessageEventsEndedToken;
+        public EventLifetime MessageEventsLifetime => this.driver.transport.MessageEventsLifetime;
 
         public Func<EventObserverErrorInfo, Task> EventObserverErrorReporter => ((IEventObserverErrorReporter)this.driver).EventObserverErrorReporter;
 

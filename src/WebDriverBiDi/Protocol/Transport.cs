@@ -100,11 +100,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     private readonly ObservableEventSource<TransportDisconnectedEventArgs> disconnectedEventSource;
     private readonly ObservableEventSource<ConnectionLostEventArgs> connectionLostEventSource;
 
-    // Canceled once no message, and no end of the session, can raise an event. Only code of this library is registered on
-    // their tokens. Never disposed, as they hold no timer or wait handle.
-    private readonly CancellationTokenSource messageEventsEndedTokenSource = new();
-    private readonly CancellationTokenSource endEventsEndedTokenSource = new();
-
     private readonly ConcurrentDictionary<string, EventMessageRegistration> eventMessageTypes = [];
     private readonly EventNamePrefixMap<EventMessageRegistration> eventMessagePrefixTypes = new();
     private readonly ConcurrentDictionary<Type, JsonTypeInfo> responseTypeInfoCache = [];
@@ -205,22 +200,19 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         this.errorResponseJsonTypeInfo = (JsonTypeInfo<ErrorResponseMessage>)this.options.GetTypeInfo(typeof(ErrorResponseMessage));
 
         this.eventReceivedEventSource = this.CreateEventSource<EventReceivedEventArgs>(EventReceivedEventName);
-        this.eventReceivedEventSource.Event.IsProcessingGivenUp = () => this.IsProcessingGivenUp;
-        this.eventReceivedEventSource.Event.EndWith(this.MessageEventsEndedToken);
+        this.eventReceivedEventSource.SetLifetime(this.MessageEventsLifetime);
         this.unexpectedErrorReceivedEventSource = this.CreateEventSource<ErrorReceivedEventArgs>(UnexpectedErrorReceivedEventName);
-        this.unexpectedErrorReceivedEventSource.Event.IsProcessingGivenUp = () => this.IsProcessingGivenUp;
-        this.unexpectedErrorReceivedEventSource.Event.EndWith(this.MessageEventsEndedToken);
+        this.unexpectedErrorReceivedEventSource.SetLifetime(this.MessageEventsLifetime);
         this.unknownMessageReceivedEventSource = this.CreateEventSource<UnknownMessageReceivedEventArgs>(UnknownMessageReceivedEventName);
-        this.unknownMessageReceivedEventSource.Event.IsProcessingGivenUp = () => this.IsProcessingGivenUp;
-        this.unknownMessageReceivedEventSource.Event.EndWith(this.MessageEventsEndedToken);
-        this.eventHandlerErrorOccurredEventSource = this.CreateEventSource<EventHandlerErrorOccurredEventArgs>(EventHandlerErrorOccurredEventName);
-        this.eventHandlerErrorOccurredEventSource.Event.IsDiagnostic = true;
-        this.logMessageEventSource = this.CreateEventSource<LogMessageEventArgs>(LogMessageEventName);
-        this.logMessageEventSource.Event.IsDiagnostic = true;
+        this.unknownMessageReceivedEventSource.SetLifetime(this.MessageEventsLifetime);
+        this.eventHandlerErrorOccurredEventSource = new ObservableEventSource<EventHandlerErrorOccurredEventArgs>(EventHandlerErrorOccurredEventName);
+        this.eventHandlerErrorOccurredEventSource.SetObserverErrorReporter(this.ReportDiagnosticEventObserverErrorAsync);
+        this.logMessageEventSource = new ObservableEventSource<LogMessageEventArgs>(LogMessageEventName);
+        this.logMessageEventSource.SetObserverErrorReporter(this.ReportDiagnosticEventObserverErrorAsync);
         this.disconnectedEventSource = this.CreateEventSource<TransportDisconnectedEventArgs>(DisconnectedEventName);
-        this.disconnectedEventSource.Event.EndWith(this.EndEventsEndedToken);
+        this.disconnectedEventSource.SetLifetime(this.EndEventsLifetime);
         this.connectionLostEventSource = this.CreateEventSource<ConnectionLostEventArgs>(ConnectionLostEventName);
-        this.connectionLostEventSource.Event.EndWith(this.EndEventsEndedToken);
+        this.connectionLostEventSource.SetLifetime(this.EndEventsLifetime);
 
         // Route failures of observers of the connection's own events through this transport's
         // unhandled-error pipeline, so that a fault in a user's asynchronously-run observer of
@@ -228,13 +220,13 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // exactly like a fault in an observer of a transport or module event, rather than being
         // observed and then discarded. This applies to observers the connection already carries,
         // because the reporter is read when a fault is reported, not when an observer is added.
-        connection.SetObserverErrorReporter(this.ReportEventObserverErrorAsync);
+        connection.SetObserverErrorReporter(this.ReportEventObserverErrorAsync, this.ReportDiagnosticEventObserverErrorAsync);
 
         this.connectionDataReceivedObserver = connection.OnDataReceived.AddObserver(this.OnConnectionDataReceivedAsync);
         this.connectionErrorObserver = connection.OnConnectionError.AddObserver(this.OnConnectionErrorAsync);
         this.connectionRemoteDisconnectObserver = connection.OnRemoteDisconnected.AddObserver(this.OnConnectionRemotelyDisconnectedAsync);
         this.connectionStoppingObserver = connection.OnStopping.AddObserver(this.OnConnectionStoppingAsync);
-        connection.OnLogMessage.ForwardTo(this.OnLogMessage);
+        connection.ForwardLogMessagesTo(this.logMessageEventSource);
     }
 
     private enum TransportPhase
@@ -519,19 +511,14 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     internal bool CanRegister => !this.IsDisposed && this.Phase == TransportPhase.New;
 
     /// <summary>
-    /// Gets a value indicating whether the processing of messages was given up when the session ended.
+    /// Gets the lifetime of the events that messages raise, which ends once the session is over.
     /// </summary>
-    internal bool IsProcessingGivenUp => this.session.IsProcessingGivenUp;
+    internal EventLifetime MessageEventsLifetime { get; } = new();
 
     /// <summary>
-    /// Gets a token that is canceled once the session is over, after which no message raises an event.
+    /// Gets the lifetime of the events that tell of the end of the session, which ends once they have been raised.
     /// </summary>
-    internal CancellationToken MessageEventsEndedToken => this.messageEventsEndedTokenSource.Token;
-
-    /// <summary>
-    /// Gets a token that is canceled once the events that tell of the end of the session have been raised.
-    /// </summary>
-    internal CancellationToken EndEventsEndedToken => this.endEventsEndedTokenSource.Token;
+    internal EventLifetime EndEventsLifetime { get; } = new();
 
     /// <summary>
     /// Gets the identifier of the connection, for the diagnostic events raised by this transport.
@@ -946,7 +933,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     /// </remarks>
     public bool IsLogLevelEnabled(WebDriverBiDiLogLevel level)
     {
-        return level != WebDriverBiDiLogLevel.Off && level >= this.LogLevel && this.OnLogMessage.HasObserversToQueueFor;
+        return level != WebDriverBiDiLogLevel.Off && level >= this.LogLevel && this.logMessageEventSource.HasAnyObservers;
     }
 
     /// <summary>
@@ -996,43 +983,44 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     }
 
     /// <summary>
+    /// Passes every later occurrence of the events of this transport that have a counterpart on the driver on to it, after the
+    /// observers of this transport's own event.
+    /// </summary>
+    /// <param name="logMessageTarget">The source of the counterpart of <see cref="OnLogMessage"/>.</param>
+    /// <param name="eventHandlerErrorTarget">The source of the counterpart of <see cref="OnEventHandlerErrorOccurred"/>.</param>
+    /// <param name="disconnectedTarget">The source of the counterpart of <see cref="OnDisconnected"/>.</param>
+    /// <param name="connectionLostTarget">The source of the counterpart of <see cref="OnConnectionLost"/>.</param>
+    internal void ForwardEventsTo(
+        ObservableEventSource<LogMessageEventArgs> logMessageTarget,
+        ObservableEventSource<EventHandlerErrorOccurredEventArgs> eventHandlerErrorTarget,
+        ObservableEventSource<TransportDisconnectedEventArgs> disconnectedTarget,
+        ObservableEventSource<ConnectionLostEventArgs> connectionLostTarget)
+    {
+        this.logMessageEventSource.ForwardTo(logMessageTarget);
+        this.eventHandlerErrorOccurredEventSource.ForwardTo(eventHandlerErrorTarget);
+        this.disconnectedEventSource.ForwardTo(disconnectedTarget);
+        this.connectionLostEventSource.ForwardTo(connectionLostTarget);
+    }
+
+    /// <summary>
     /// Reports the failure of an event handler: raises <see cref="OnEventHandlerErrorOccurred"/>, and treats the failure
     /// as <see cref="EventHandlerExceptionBehavior"/> says, logging it if that is <see cref="TransportErrorBehavior.Ignore"/>.
     /// </summary>
     /// <param name="errorInfo">The details of the observer failure.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     /// <remarks>
-    /// The failure of a handler of a diagnostic event is neither raised nor logged to that handler, and if the handler
-    /// was itself being told of such a failure, to nobody, so that failing handlers cannot set each other off. Once the
-    /// session is over, every other failure is logged, whatever <see cref="EventHandlerExceptionBehavior"/> says.
+    /// Once the session is over, every failure is logged, whatever <see cref="EventHandlerExceptionBehavior"/> says.
     /// </remarks>
-    internal Task ReportEventObserverErrorAsync(EventObserverErrorInfo errorInfo)
-    {
-        WebDriverBiDiEventSource.RaiseEvent.EventHandlerError(this.ConnectionId, this.CurrentSessionId, errorInfo.ObservableEventName, errorInfo.Exception.Message);
-        bool isLate;
-        lock (this.stateLock)
-        {
-            isLate = this.areErrorsReported;
-        }
+    internal Task ReportEventObserverErrorAsync(EventObserverErrorInfo errorInfo) => this.ReportHandlerFailureAsync(errorInfo, null);
 
-        if (errorInfo.DeliveryKind != EventDeliveryKind.DiagnosticHandlerFailure)
-        {
-            EventDeliveryKind reportKind = errorInfo.DeliveryKind == EventDeliveryKind.Ordinary ? EventDeliveryKind.Diagnostic : EventDeliveryKind.DiagnosticHandlerFailure;
-            this.OnEventHandlerErrorOccurred.QueueNotification(this.DiagnosticEvents, new EventHandlerErrorOccurredEventArgs(errorInfo), reportKind, errorInfo.ObserverId);
-            if (isLate || this.EventHandlerExceptionBehavior == TransportErrorBehavior.Ignore)
-            {
-                string description = isLate ? "An event handler threw an exception after the session had ended" : "Ignored an exception from an event handler";
-                this.Log($"{description} (event: {errorInfo.ObservableEventName}, observer: {errorInfo.ObserverDescription}): {errorInfo.Exception.Message}", WebDriverBiDiLogLevel.Warn, reportKind, errorInfo.ObserverId);
-            }
-        }
-
-        if (!isLate)
-        {
-            this.RecordError(UnhandledErrorKind.EventHandlerException, errorInfo.Exception, this.GetEventHandlerTerminalReason(errorInfo.ObservableEventName));
-        }
-
-        return Task.CompletedTask;
-    }
+    /// <summary>
+    /// Reports the failure of a handler of a diagnostic event as <see cref="ReportEventObserverErrorAsync"/> does, except
+    /// that it is neither raised nor logged to that handler, and that a handler that fails when told of it is not reported
+    /// to anybody, so that failing handlers cannot set each other off.
+    /// </summary>
+    /// <param name="errorInfo">The details of the observer failure.</param>
+    /// <returns>A task that represents the asynchronous operation.</returns>
+    internal Task ReportDiagnosticEventObserverErrorAsync(EventObserverErrorInfo errorInfo) => this.ReportHandlerFailureAsync(errorInfo, this.RecordHandlerFailureAsync);
 
     /// <summary>
     /// Gets the exception that every command throws once an error has ended the session.
@@ -1185,7 +1173,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         bool isProcessed = false;
         using (packet)
         {
-            if (this.IsProcessingGivenUp)
+            if (this.MessageEventsLifetime.IsDispatchStopped)
             {
                 // An override has held the message until now.
                 await this.LogAsync(GetDiscardedMessagesText(1), WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
@@ -1629,7 +1617,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         }
         catch (Exception ex)
         {
-            this.Log($"Unexpected exception {description}: {ex.Message}", WebDriverBiDiLogLevel.Warn, EventDeliveryKind.Diagnostic, string.Empty);
+            this.Log($"Unexpected exception {description}: {ex.Message}", WebDriverBiDiLogLevel.Warn);
         }
     }
 
@@ -1775,14 +1763,14 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     {
         if (reason is not null)
         {
-            await this.disconnectedEventSource.Event.StartObserversAsync(new TransportDisconnectedEventArgs(reason.Value)).ConfigureAwait(false);
+            await this.disconnectedEventSource.StartHandlersAsync(new TransportDisconnectedEventArgs(reason.Value)).ConfigureAwait(false);
             if (loss is not null)
             {
-                await this.connectionLostEventSource.Event.StartObserversAsync(new ConnectionLostEventArgs(loss.Exception)).ConfigureAwait(false);
+                await this.connectionLostEventSource.StartHandlersAsync(new ConnectionLostEventArgs(loss.Exception)).ConfigureAwait(false);
             }
         }
 
-        this.endEventsEndedTokenSource.Cancel();
+        this.EndEventsLifetime.SignalNoMoreEvents();
     }
 
     private async Task RunEndingStepAsync(Func<Task> step)
@@ -1832,7 +1820,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         }
 
         int discardedMessageCount = 0;
-        foreach (IncomingMessage message in this.session.GiveUpProcessing())
+        foreach (IncomingMessage message in this.session.GiveUpProcessing(this.MessageEventsLifetime))
         {
             if (this.PendingCommands.TrackedCanceledCommandCount > 0
                 && TransportSession.GetReplyCommandId(message) is long commandId
@@ -1916,7 +1904,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
             this.areErrorsReported = true;
             this.Phase = TransportPhase.Ended;
-            this.messageEventsEndedTokenSource.Cancel();
+            this.MessageEventsLifetime.SignalNoMoreEvents();
         }
 
         this.overSource.SetResult(0);
@@ -1952,7 +1940,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
     {
         if (exception is not null)
         {
-            this.Log($"Errors of the session that no disconnect has thrown: {exception.Message}", WebDriverBiDiLogLevel.Warn, EventDeliveryKind.Diagnostic, string.Empty);
+            this.Log($"Errors of the session that no disconnect has thrown: {exception.Message}", WebDriverBiDiLogLevel.Warn);
         }
     }
 
@@ -2210,15 +2198,63 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
     private Task LogAsync(string message, WebDriverBiDiLogLevel level)
     {
-        this.Log(message, level, EventDeliveryKind.Diagnostic, string.Empty);
+        this.Log(message, level);
         return Task.CompletedTask;
     }
 
-    private void Log(string message, WebDriverBiDiLogLevel level, EventDeliveryKind deliveryKind, string excludedObserverId)
+    private void Log(string message, WebDriverBiDiLogLevel level, Func<EventObserverErrorInfo, Task>? reporter = null, string excludedObserverId = "")
     {
         if (this.IsLogLevelEnabled(level))
         {
-            this.OnLogMessage.QueueNotification(this.DiagnosticEvents, new LogMessageEventArgs(message, level, LoggerComponentName), deliveryKind, excludedObserverId);
+            this.logMessageEventSource.EnqueueNotification(this.DiagnosticEvents, new LogMessageEventArgs(message, level, LoggerComponentName), reporter, excludedObserverId);
+        }
+    }
+
+    // Tells everybody but the failed handler of its failure, and records it. The reporter is for handlers that fail when
+    // told, or null to use that of their event.
+    private Task ReportHandlerFailureAsync(EventObserverErrorInfo errorInfo, Func<EventObserverErrorInfo, Task>? reporter)
+    {
+        this.TraceHandlerFailure(errorInfo);
+
+        // Read once, so that a failure is either logged as late or recorded.
+        bool isLate = this.AreErrorsReported();
+        this.eventHandlerErrorOccurredEventSource.EnqueueNotification(this.DiagnosticEvents, new EventHandlerErrorOccurredEventArgs(errorInfo), reporter, errorInfo.ObserverId);
+        if (isLate || this.EventHandlerExceptionBehavior == TransportErrorBehavior.Ignore)
+        {
+            string description = isLate ? "An event handler threw an exception after the session had ended" : "Ignored an exception from an event handler";
+            this.Log($"{description} (event: {errorInfo.ObservableEventName}, observer: {errorInfo.ObserverDescription}): {errorInfo.Exception.Message}", WebDriverBiDiLogLevel.Warn, reporter, errorInfo.ObserverId);
+        }
+
+        this.RecordHandlerFailure(errorInfo, isLate);
+        return Task.CompletedTask;
+    }
+
+    private Task RecordHandlerFailureAsync(EventObserverErrorInfo errorInfo)
+    {
+        this.TraceHandlerFailure(errorInfo);
+        this.RecordHandlerFailure(errorInfo, this.AreErrorsReported());
+        return Task.CompletedTask;
+    }
+
+    private void RecordHandlerFailure(EventObserverErrorInfo errorInfo, bool isLate)
+    {
+        if (!isLate)
+        {
+            this.RecordError(UnhandledErrorKind.EventHandlerException, errorInfo.Exception, this.GetEventHandlerTerminalReason(errorInfo.ObservableEventName));
+        }
+    }
+
+    private void TraceHandlerFailure(EventObserverErrorInfo errorInfo)
+    {
+        WebDriverBiDiEventSource.RaiseEvent.EventHandlerError(this.ConnectionId, this.CurrentSessionId, errorInfo.ObservableEventName, errorInfo.Exception.Message);
+    }
+
+    // Once they have been, a failure comes too late for a disconnect to throw it.
+    private bool AreErrorsReported()
+    {
+        lock (this.stateLock)
+        {
+            return this.areErrorsReported;
         }
     }
 
@@ -2231,7 +2267,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         }
         catch (Exception ex)
         {
-            this.Log($"Unexpected exception from an override of {nameof(this.CaptureUnhandledError)}: {ex.Message}", WebDriverBiDiLogLevel.Warn, EventDeliveryKind.Diagnostic, string.Empty);
+            this.Log($"Unexpected exception from an override of {nameof(this.CaptureUnhandledError)}: {ex.Message}", WebDriverBiDiLogLevel.Warn);
             if (!this.UnhandledErrors.Exceptions.Contains(exception))
             {
                 this.StoreError(errorType, exception, terminalReason);
@@ -2262,12 +2298,12 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
 
         if (isLate)
         {
-            this.Log($"An error ({errorType}) arose after the session had ended: {exception.Message}", WebDriverBiDiLogLevel.Warn, EventDeliveryKind.Diagnostic, string.Empty);
+            this.Log($"An error ({errorType}) arose after the session had ended: {exception.Message}", WebDriverBiDiLogLevel.Warn);
         }
         else if (errorBehavior == TransportErrorBehavior.Ignore && errorType != UnhandledErrorKind.EventHandlerException)
         {
             // The failure of an event handler is logged where it is reported, which knows whose it was.
-            this.Log($"Ignored an error ({errorType}): {exception.Message}", WebDriverBiDiLogLevel.Warn, EventDeliveryKind.Diagnostic, string.Empty);
+            this.Log($"Ignored an error ({errorType}): {exception.Message}", WebDriverBiDiLogLevel.Warn);
         }
     }
 
@@ -2418,7 +2454,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         // Both are guarded by queueLock.
         private bool isMessageProcessingInProgress = false;
         private bool isMessageQueueClosed = false;
-        private int isProcessingGivenUpFlag = 0;
         private long commandMessagesSent = 0;
         private long commandResponseMessagesReceived = 0;
         private long eventMessagesReceived = 0;
@@ -2465,11 +2500,6 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// Gets a task that completes when the start of the session has been announced, which comes before its end is.
         /// </summary>
         public Task AnnouncedTask => this.announcedSource.Task;
-
-        /// <summary>
-        /// Gets a value indicating whether the messages not yet processed were given up when the session ended.
-        /// </summary>
-        public bool IsProcessingGivenUp => Interlocked.CompareExchange(ref this.isProcessingGivenUpFlag, 0, 0) == 1;
 
         /// <summary>
         /// Gets the pending commands of this session.
@@ -2659,14 +2689,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         /// <summary>
         /// Gives up the processing of the messages that have not been processed, if there are any.
         /// </summary>
+        /// <param name="messageEventsLifetime">The lifetime of the events that the messages raise.</param>
         /// <returns>The messages that were waiting in the queue, which the caller must dispose.</returns>
-        public List<IncomingMessage> GiveUpProcessing()
+        public List<IncomingMessage> GiveUpProcessing(EventLifetime messageEventsLifetime)
         {
             lock (this.queueLock)
             {
                 if (this.isMessageProcessingInProgress || this.queuedMessages.Count > 0)
                 {
-                    Interlocked.Exchange(ref this.isProcessingGivenUpFlag, 1);
+                    messageEventsLifetime.StopDispatch();
                 }
 
                 return this.TakeQueuedMessages();

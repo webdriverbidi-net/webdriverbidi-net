@@ -11,6 +11,22 @@ using WebDriverBiDi.TestUtilities;
 public partial class BiDiDriverTests
 {
     [Fact]
+    public async Task TestTransportDisconnectedIsRaisedWhenTheDriverIsStopped()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource<TransportDisconnectedEventArgs> disconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(new TestWebSocketConnection()));
+        driver.OnTransportDisconnected.AddObserver(e => disconnected.TrySetResult(e));
+        await driver.StartAsync("ws://localhost", cancellationToken);
+
+        await driver.StopAsync(cancellationToken);
+
+        TransportDisconnectedEventArgs e = await disconnected.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        Assert.Equal(TransportDisconnectReason.Stopped, e.Reason);
+        Assert.Equal("driver.transportDisconnected", driver.OnTransportDisconnected.EventName);
+    }
+
+    [Fact]
     public async Task TestConnectionLossIsForwardedToTheDriver()
     {
         TaskCompletionSource<ConnectionLostEventArgs> lost = new(TaskCreationOptions.RunContinuationsAsynchronously);
