@@ -1,4 +1,4 @@
-// <copyright file="BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.cs" company="WebDriverBiDi.NET Committers">
+// <copyright file="BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.cs" company="WebDriverBiDi.NET Committers">
 // Copyright (c) WebDriverBiDi.NET Committers. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 // </copyright>
@@ -16,57 +16,33 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 
 /// <summary>
-/// Analyzer that suggests calling StopAsync before DisposeAsync on BiDiDriver (BIDI012), and
-/// warns when a Collect error behavior makes the omission discard errors (BIDI043).
+/// Analyzer that warns when BiDiDriver is disposed without being stopped in a method that sets an error behavior to
+/// Collect, as the collected errors are then logged instead of thrown.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
-public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnalyzer
+public class BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnalyzer
 {
     /// <summary>
     /// The diagnostic ID for this analyzer.
     /// </summary>
-    public const string DiagnosticId = "BIDI012";
+    public const string DiagnosticId = "BIDI043";
 
-    /// <summary>
-    /// The diagnostic ID reported instead of <see cref="DiagnosticId"/> when the method also sets a
-    /// <c>TransportErrorBehavior</c> to <c>Collect</c>.
-    /// </summary>
-    public const string CollectModeDiagnosticId = "BIDI043";
+    private const string Category = "Reliability";
 
-    private const string Category = "Design";
+    private static readonly LocalizableString Title = "Call StopAsync before DisposeAsync when errors are collected";
 
-    private const string CollectModeCategory = "Reliability";
+    private static readonly LocalizableString Description = "When any TransportErrorBehavior is set to Collect, the collected errors are thrown only by StopAsync; DisposeAsync logs and discards them.";
 
-    private static readonly LocalizableString Title = "Call StopAsync before DisposeAsync";
-
-    private static readonly LocalizableString MessageFormat = "Consider calling StopAsync on '{0}' before calling DisposeAsync for cleaner shutdown";
-
-    private static readonly LocalizableString Description = "While DisposeAsync internally calls StopAsync, explicitly calling StopAsync before DisposeAsync provides better error handling and distinguishes intentional shutdown from disposal errors.";
-
-    private static readonly LocalizableString CollectModeTitle = "Call StopAsync before DisposeAsync when errors are collected";
-
-    private static readonly LocalizableString CollectModeDescription = "When any TransportErrorBehavior is set to Collect, the collected errors are thrown only by StopAsync; DisposeAsync catches, logs, and discards them.";
-
-    private static readonly LocalizableString CollectModeMessageFormat = "Call StopAsync on '{0}' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them";
+    private static readonly LocalizableString MessageFormat = "Call StopAsync on '{0}' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them";
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
         Title,
         MessageFormat,
         Category,
-        DiagnosticSeverity.Info,
-        isEnabledByDefault: true,
-        description: Description,
-        helpLinkUri: "https://webdriverbidi-net.github.io/webdriverbidi-net/articles/advanced/analyzers.html#bidi012");
-
-    private static readonly DiagnosticDescriptor CollectModeRule = new(
-        CollectModeDiagnosticId,
-        CollectModeTitle,
-        CollectModeMessageFormat,
-        CollectModeCategory,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: CollectModeDescription,
+        description: Description,
         helpLinkUri: "https://webdriverbidi-net.github.io/webdriverbidi-net/articles/advanced/analyzers.html#bidi043");
 
     /// <summary>
@@ -89,7 +65,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
     ];
 
     /// <inheritdoc/>
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule, CollectModeRule);
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
 
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
@@ -103,7 +79,7 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
     private static void AnalyzeMethod(SyntaxNodeAnalysisContext context)
     {
         // Computed lazily: only needed once a DisposeAsync call without a preceding StopAsync is found.
-        bool? hasCollectBehaviorAssignment = null;
+        Lazy<bool> isCollecting = new(() => HasCollectBehaviorAssignment(context.Node, context.SemanticModel));
         Lazy<ILookup<ISymbol?, ExpressionSyntax>> stoppedDrivers = new(() => GetStoppedDrivers(context.Node, context.SemanticModel));
 
         foreach (InvocationExpressionSyntax disposeAsyncCall in AnalyzerSymbolHelpers.GetBodyDescendantNodes(context.Node).OfType<InvocationExpressionSyntax>())
@@ -118,13 +94,9 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
             // Check if StopAsync was called on the same variable before DisposeAsync
             bool hasStopAsyncBefore = HasStopAsyncBefore(disposeAsyncCall, stoppedDrivers.Value[driverVariable]);
 
-            if (!hasStopAsyncBefore)
+            if (!hasStopAsyncBefore && isCollecting.Value)
             {
-                hasCollectBehaviorAssignment ??= HasCollectBehaviorAssignment(context.Node, context.SemanticModel);
-                Diagnostic diagnostic = hasCollectBehaviorAssignment.Value
-                    ? Diagnostic.Create(CollectModeRule, disposeAsyncCall.GetLocation(), driverVariable.Name)
-                    : Diagnostic.Create(Rule, disposeAsyncCall.GetLocation(), driverVariable.Name);
-                context.ReportDiagnostic(diagnostic);
+                context.ReportDiagnostic(Diagnostic.Create(Rule, disposeAsyncCall.GetLocation(), driverVariable.Name));
             }
         }
 
@@ -133,14 +105,10 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
         // in that scope runs before the implicit disposal and counts as "before".
         foreach (AwaitUsingDriver driver in GetAwaitUsingDrivers(context.Node, context.SemanticModel))
         {
-            if (!stoppedDrivers.Value[driver.Variable].Any(stopped => driver.Scope.Contains(stopped.Span)))
+            if (!stoppedDrivers.Value[driver.Variable].Any(stopped => driver.Scope.Contains(stopped.Span)) && isCollecting.Value)
             {
-                hasCollectBehaviorAssignment ??= HasCollectBehaviorAssignment(context.Node, context.SemanticModel);
                 ImmutableDictionary<string, string?> properties = ImmutableDictionary<string, string?>.Empty.Add(FormPropertyName, AwaitUsingFormValue);
-                Diagnostic diagnostic = hasCollectBehaviorAssignment.Value
-                    ? Diagnostic.Create(CollectModeRule, driver.Location, properties, driver.VariableName)
-                    : Diagnostic.Create(Rule, driver.Location, properties, driver.VariableName);
-                context.ReportDiagnostic(diagnostic);
+                context.ReportDiagnostic(Diagnostic.Create(Rule, driver.Location, properties, driver.VariableName));
             }
         }
     }
@@ -326,8 +294,8 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer : DiagnosticAnaly
     /// <summary>
     /// Determines whether the method assigns <c>TransportErrorBehavior.Collect</c> to any of the
     /// four error-behavior properties, on any receiver (a <c>BiDiDriver</c>, a <c>Transport</c>, or
-    /// an object initializer for either), so that the diagnostic can explain the consequence of
-    /// disposing without stopping.
+    /// an object initializer for either), without which disposing without
+    /// stopping loses nothing.
     /// </summary>
     /// <param name="node">The executable body being analyzed.</param>
     /// <param name="semanticModel">The semantic model for the method.</param>

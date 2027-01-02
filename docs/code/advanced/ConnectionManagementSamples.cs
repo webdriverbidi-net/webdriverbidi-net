@@ -426,8 +426,8 @@ public static class ConnectionManagementSamples
     }
 
     /// <summary>
-    /// Transport.ShutdownTimeout controls how long DisconnectAsync waits for
-    /// the message-processing task to drain before proceeding.
+    /// Transport.ShutdownTimeout controls how long the ending of a session waits for
+    /// the messages already received to be processed.
     /// </summary>
     public static async Task TransportShutdownTimeout(string url)
     {
@@ -449,34 +449,11 @@ public static class ConnectionManagementSamples
         }
         finally
         {
-            // If the message-processing task has not completed within ShutdownTimeout,
-            // DisconnectAsync logs a warning and proceeds, canceling any pending commands.
-            // Messages already delivered to the queue go on being processed in the
-            // background; only the wait for them is bounded.
+            // If the messages already received have not been processed within ShutdownTimeout,
+            // the driver logs a warning, leaves the handler that is running to finish, and
+            // discards the messages behind it.
             await driver.StopAsync();
         }
-        #endregion
-    }
-
-    /// <summary>
-    /// Transport.ConnectionLockTimeout bounds the wait for exclusive access to the connection, so an
-    /// operation issued from a method of a custom connection fails instead of waiting forever.
-    /// </summary>
-    public static async Task TransportConnectionLockTimeout(string url)
-    {
-        #region TransportConnectionLockTimeout
-        // Connect, disconnect and command send each take exclusive access to the connection for the
-        // duration of their work. ConnectionLockTimeout bounds how long one of them waits while
-        // another holds it.
-        BiDiDriver driver = new BiDiDriver(TimeSpan.FromSeconds(30));
-
-        // Default is 60 seconds, which is longer than the longest legitimate hold. Lower it only to
-        // fail faster; a value below the longest hold a session can legitimately take will fail
-        // operations that would otherwise have succeeded.
-        driver.TransportConfiguration.ConnectionLockTimeout = TimeSpan.FromSeconds(30);
-
-        await driver.StartAsync(url);
-        await driver.StopAsync();
         #endregion
     }
 

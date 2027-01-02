@@ -30,4 +30,9 @@ public class UnhandledError
     /// Gets the exception thrown by the unhandled error.
     /// </summary>
     public Exception Exception { get; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the error has been thrown or logged. Guarded by the lock of the collection.
+    /// </summary>
+    internal bool IsReported { get; set; }
 }

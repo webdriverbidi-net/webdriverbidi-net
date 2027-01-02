@@ -28,6 +28,11 @@ public sealed class TestTimeProvider : FakeTimeProvider
     }
 
     /// <summary>
+    /// Gets or sets an action to run each time the code under test reads the clock to measure a time.
+    /// </summary>
+    public Action? TimestampReading { get; set; }
+
+    /// <summary>
     /// Gets a task that completes once more timers have been created than <paramref name="observedTimerCount"/>.
     /// </summary>
     /// <param name="observedTimerCount">The count the caller has already accounted for.</param>
@@ -89,6 +94,13 @@ public sealed class TestTimeProvider : FakeTimeProvider
             accountedFor = this.TimerCount;
             this.Advance(step);
         }
+    }
+
+    /// <inheritdoc/>
+    public override long GetTimestamp()
+    {
+        this.TimestampReading?.Invoke();
+        return base.GetTimestamp();
     }
 
     /// <inheritdoc/>

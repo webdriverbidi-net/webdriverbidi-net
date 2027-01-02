@@ -12,8 +12,8 @@ namespace WebDriverBiDi.Benchmarks;
 /// <summary>
 /// Benchmarks for the transport's pending-command bookkeeping. Every command
 /// traverses an add-then-remove cycle through <see cref="PendingCommandCollection"/>:
-/// acquire the addition semaphore, insert into the backing concurrent
-/// dictionary, release the semaphore, then later remove from the dictionary
+/// take the addition lock, insert into the backing concurrent
+/// dictionary, release the lock, then later remove from the dictionary
 /// when the response arrives. This benchmark exercises that round trip in
 /// isolation from the rest of the transport.
 /// </summary>
@@ -37,21 +37,12 @@ public class PendingCommandCollectionBenchmarks
     }
 
     /// <summary>
-    /// Releases the collection between benchmark runs.
-    /// </summary>
-    [GlobalCleanup]
-    public void Cleanup()
-    {
-        this.collection.Dispose();
-    }
-
-    /// <summary>
     /// Measures the full add-then-remove round trip through the collection.
     /// </summary>
     [Benchmark]
     public bool AddRemovePendingCommand()
     {
-        this.collection.AddPendingCommandAsync(this.command).GetAwaiter().GetResult();
+        this.collection.AddPendingCommand(this.command);
         return this.collection.RemovePendingCommand(this.command.CommandId, out _);
     }
 }

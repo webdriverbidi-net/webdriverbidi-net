@@ -9,9 +9,6 @@ using WebDriverBiDi;
 public class TestTransport : Transport
 {
     private int deserializeThrowCount;
-    private int disconnectCallCount;
-    private int concurrentConnectLockAcquisitions = 0;
-    private Func<Task>? afterAcquireLockAsyncCallback;
 
     public TestTransport(WebSocketConnection connection, TimeProvider? timeProvider = null) : base(connection)
     {
@@ -40,7 +37,15 @@ public class TestTransport : Transport
 
     public bool IsDisposed { get; private set; }
 
-    public bool ThrowOnDisconnect { get; set; }
+    /// <summary>
+    /// Gets or sets the exception that releasing the resources of this transport fails with.
+    /// </summary>
+    public Exception? ReleaseFailure { get; set; }
+
+    /// <summary>
+    /// Gets or sets an action to run as a command is serialized, after it was found that the transport is connected.
+    /// </summary>
+    public Action? CommandSerializing { get; set; }
 
     public bool ReturnCustomValue { get; set; }
 
@@ -56,43 +61,8 @@ public class TestTransport : Transport
 
     public CommandResult? CustomReturnValue { get; set; }
 
-    public int DisconnectCallCount => this.disconnectCallCount;
-
-    public int ConcurrentConnectLockAcquisitions => this.concurrentConnectLockAcquisitions;
-
     /// <summary>
-    /// Optional callback invoked before acquiring the connection lock.
-    /// Used for precise test synchronization.
-    /// </summary>
-    public Func<Task>? BeforeAcquireLockCallback { get; set; }
-
-    /// <summary>
-    /// Optional callback invoked after acquiring the connection lock.
-    /// Used for precise test synchronization.
-    /// </summary>
-    public Action? AfterAcquireLockCallback { get; set; }
-
-    /// <summary>
-    /// Optional callback invoked when a wait for the connection lock is abandoned rather than granted.
-    /// </summary>
-    public Action? AcquireLockFailedCallback { get; set; }
-
-    /// <summary>
-    /// Optional asynchronous callback invoked once, immediately after the next acquisition of
-    /// the connection lock, and then cleared. Because the lock is held while it runs, the
-    /// callback can deterministically stage work that must overlap the lock holder's critical
-    /// section (for example, ending the connection's receive loop while
-    /// <see cref="Transport.DisconnectAsync(CancellationToken)"/> holds the lock).
-    /// </summary>
-    public Func<Task>? AfterAcquireLockAsyncCallback
-    {
-        get => Interlocked.CompareExchange(ref this.afterAcquireLockAsyncCallback, null, null);
-        set => Interlocked.Exchange(ref this.afterAcquireLockAsyncCallback, value);
-    }
-
-    /// <summary>
-    /// Gets or sets a gate awaited by the message-processing loop before each message is processed. Use it to
-    /// hold a message in flight deterministically instead of relying on a timed delay.
+    /// Gets or sets a function whose task holds up the processing of each message.
     /// </summary>
     public Func<Task>? MessageProcessingGate { get; set; }
 
@@ -149,21 +119,6 @@ public class TestTransport : Transport
         return await base.SendCommandAsync(commandParameters, cancellationToken);
     }
 
-    /// <summary>
-    /// Takes the connection lock, without the callbacks of this class, until <see cref="LetGoOfConnectionLock"/>.
-    /// </summary>
-    /// <param name="cancellationToken">A token that ends the wait for the lock.</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
-    public Task HoldConnectionLockAsync(CancellationToken cancellationToken)
-    {
-        return base.AcquireConnectionLockAsync(cancellationToken);
-    }
-
-    public void LetGoOfConnectionLock()
-    {
-        this.ReleaseConnectionLock();
-    }
-
     public Connection GetConnection()
     {
         return this.Connection;
@@ -216,57 +171,16 @@ public class TestTransport : Transport
         }
     }
 
-    /// <summary>
-    /// COnfigures the transport to simulate concurrent acquisition of the connection lock
-    /// by ConnectAsync and DisconnectAsync, which can occur when a connection error
-    /// happens during connection or disconnection. This is used to test for correct
-    /// handling of such concurrency, such as ensuring that only one method actually
-    /// acquires the lock and processes, and that the other method correctly observes
-    /// the post-lock state (connected vs. disconnected) when it acquires the lock after
-    /// the first method releases it. The orchestration of the concurrency is tricky,
-    /// and is done here to centralize the logic and ensure correct timing.
-    /// </summary>
-    public Task EnableConnectLockConcurrencyTesting()
-    {
-        TaskCompletionSource firstCallerReadyTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource secondCallerReadyTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource firstCallerAcquiredLockTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        // Signal once caller 1 has actually acquired the semaphore so caller 2 can
-        // proceed deterministically rather than relying on a fixed-duration delay.
-        this.AfterAcquireLockCallback = () => firstCallerAcquiredLockTaskCompletionSource.TrySetResult();
-
-        this.BeforeAcquireLockCallback = async () =>
-        {
-            int currentCallCount = Interlocked.Increment(ref this.concurrentConnectLockAcquisitions);
-            if (currentCallCount == 1)
-            {
-                // ConnectAsync or DisconnectAsync is first into the AcquireConnectionLockAsync,
-                // and is about to acquire the lock. Signal it, then wait for the other method
-                // to also enter the callback.
-                firstCallerReadyTaskCompletionSource.TrySetResult();
-                await secondCallerReadyTaskCompletionSource.Task;
-            }
-            else if (currentCallCount == 2)
-            {
-                // The other method has entered AcquireConnectionLockAsync; it will block.
-                // Signal that it's here, then wait until caller 1 has acquired the semaphore
-                // before proceeding — this is deterministic unlike a fixed-duration delay.
-                secondCallerReadyTaskCompletionSource.TrySetResult();
-                await firstCallerAcquiredLockTaskCompletionSource.Task;
-            }
-        };
-
-        // Return the task that completes when the first caller has entered the callback.
-        // Tests that care about which caller is "first" should start their first task,
-        // await this returned task, then start their second task.
-        return firstCallerReadyTaskCompletionSource.Task;
-    }
-
     protected override IncomingMessage CreateIncomingMessage(IMemoryOwner<byte> owner, int length)
     {
         bool throwOnDeserialization = Interlocked.Decrement(ref this.deserializeThrowCount) >= 0;
         return new TestIncomingMessage(owner, length, throwOnDeserialization);
+    }
+
+    protected override byte[] SerializeCommand(Command command)
+    {
+        this.CommandSerializing?.Invoke();
+        return base.SerializeCommand(command);
     }
 
     protected override async Task ProcessMessageAsync(IncomingMessage packet, PendingCommandCollection pendingCommands)
@@ -282,65 +196,20 @@ public class TestTransport : Transport
         await base.ProcessMessageAsync(packet, pendingCommands).ConfigureAwait(false);
     }
 
-    protected override async Task DisconnectAsync(bool throwCollectedExceptions, CancellationToken cancellationToken = default)
-    {
-        if (this.ThrowOnDisconnect)
-        {
-            throw new WebDriverBiDiException("Simulated disconnect failure");
-        }
-
-        await base.DisconnectAsync(throwCollectedExceptions, cancellationToken).ConfigureAwait(false);
-
-        // Only increment after base.DisconnectAsync completes, which means the disconnect
-        // logic actually executed (didn't return early via fast-path or double-check)
-        Interlocked.Increment(ref this.disconnectCallCount);
-    }
-
-    protected override async Task AcquireConnectionLockAsync(CancellationToken cancellationToken = default)
-    {
-        if (this.BeforeAcquireLockCallback is not null)
-        {
-            await this.BeforeAcquireLockCallback().ConfigureAwait(false);
-        }
-
-        try
-        {
-            await base.AcquireConnectionLockAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (WebDriverBiDiTimeoutException)
-        {
-            // Signalled before the rethrow, so a test observes the abandonment before the code under
-            // test does.
-            this.AcquireLockFailedCallback?.Invoke();
-            throw;
-        }
-
-        this.AfterAcquireLockCallback?.Invoke();
-
-        Func<Task>? afterAcquireAsyncCallback = Interlocked.Exchange(ref this.afterAcquireLockAsyncCallback, null);
-        if (afterAcquireAsyncCallback is not null)
-        {
-            await afterAcquireAsyncCallback().ConfigureAwait(false);
-        }
-    }
-
     protected override async ValueTask DisposeAsyncCore()
     {
         this.IsDisposed = true;
         await base.DisposeAsyncCore().ConfigureAwait(false);
+        if (this.ReleaseFailure is not null)
+        {
+            throw this.ReleaseFailure;
+        }
     }
 
     /// <summary>
-    /// Gets or sets an exception that faults the message-processing loop the next time it reports a failure to
-    /// process a message. Used to exercise the fault continuation attached in Transport.ConnectAsync.
+    /// Gets or sets the exception that the override of <see cref="CaptureUnhandledError"/> throws.
     /// </summary>
-    /// <remarks>
-    /// The loop catches every exception a message throws, and faults only if reporting that failure throws. The
-    /// override of <see cref="CaptureUnhandledError"/> below throws this exception when asked to capture such a
-    /// failure, and captures normally otherwise, so the continuation's own capture of the fault succeeds. Combine
-    /// it with <see cref="DeserializeThrowCount"/> and deliver a message to make a message fail.
-    /// </remarks>
-    public Exception? ReaderFault { get; set; }
+    public Exception? CaptureFailure { get; set; }
 
     /// <summary>
     /// Captures an error as the failure of an event handler.
@@ -353,9 +222,9 @@ public class TestTransport : Transport
 
     protected override void CaptureUnhandledError(UnhandledErrorKind errorType, Exception ex, string terminalReason)
     {
-        if (terminalReason == "Unexpected error in message processing loop" && this.ReaderFault is Exception readerFault)
+        if (this.CaptureFailure is not null)
         {
-            throw readerFault;
+            throw this.CaptureFailure;
         }
 
         base.CaptureUnhandledError(errorType, ex, terminalReason);

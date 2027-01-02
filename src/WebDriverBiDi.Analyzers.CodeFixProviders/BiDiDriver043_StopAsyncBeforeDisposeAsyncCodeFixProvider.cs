@@ -1,4 +1,4 @@
-// <copyright file="BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider.cs" company="WebDriverBiDi.NET Committers">
+// <copyright file="BiDiDriver043_StopAsyncBeforeDisposeAsyncCodeFixProvider.cs" company="WebDriverBiDi.NET Committers">
 // Copyright (c) WebDriverBiDi.NET Committers. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 // </copyright>
@@ -17,19 +17,19 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 /// <summary>
-/// Code fix provider for BIDI012 and BIDI043 that inserts StopAsync before DisposeAsync.
+/// Code fix provider for BIDI043 that inserts StopAsync before DisposeAsync.
 /// </summary>
-[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider))]
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(BiDiDriver043_StopAsyncBeforeDisposeAsyncCodeFixProvider))]
 [Shared]
-public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixProvider
+public class BiDiDriver043_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixProvider
 {
     /// <inheritdoc/>
-    public sealed override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId);
+    public sealed override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create(BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId);
 
     /// <inheritdoc/>
     // Fixes for drivers disposed at the end of the same scope insert at the same position, where the batch fixer
     // would keep one edit and drop the rest; the fixes are applied one after another instead.
-    public sealed override FixAllProvider GetFixAllProvider() => SequentialDocumentFixAllProvider.Create(this, new BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer(), SequentialFixOrder.DocumentOrder);
+    public sealed override FixAllProvider GetFixAllProvider() => SequentialDocumentFixAllProvider.Create(this, new BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer(), SequentialFixOrder.DocumentOrder);
 
     /// <inheritdoc/>
     public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)
@@ -39,8 +39,8 @@ public class BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider : CodeFixP
         Diagnostic diagnostic = context.Diagnostics.First();
         Microsoft.CodeAnalysis.Text.TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
 
-        if (diagnostic.Properties.TryGetValue(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.FormPropertyName, out string? form)
-            && form == BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.AwaitUsingFormValue)
+        if (diagnostic.Properties.TryGetValue(BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.FormPropertyName, out string? form)
+            && form == BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.AwaitUsingFormValue)
         {
             // The diagnostic is on the declarator of an `await using` declaration, or on the receiver
             // expression of an `await using (driver)` statement. Both sit inside an `await using`, so

@@ -291,8 +291,8 @@ write. The difference between the two is what passing a token costs on a round
 trip: the wait for the command's response registers a callback on the caller's
 token rather than none. With or without a token, each command also builds a linked
 `CancellationTokenSource`, so that a send the caller gives up on can be canceled.
-The connection lock builds another only when it has to wait for another operation,
-which does not happen in the round trip measured here.
+A send builds another only when it has to wait for another send, which does not
+happen in the round trip measured here.
 
 To run the suite yourself:
 

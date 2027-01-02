@@ -21,6 +21,7 @@ public class Command
 
     private long startTimestamp = ElapsedTimeUtilities.TimestampNotSet;
     private long stopTimestamp = ElapsedTimeUtilities.TimestampNotSet;
+    private string? sessionEndDescription;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Command" /> class whose completion timeout is
@@ -151,6 +152,15 @@ public class Command
     /// Gets or sets the ID of the transport session this command was sent in, or an empty string if it has not been sent.
     /// </summary>
     internal string SessionId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets a description of how the end of the session ended this command, or <see langword="null"/> if it did not.
+    /// </summary>
+    internal string? SessionEndDescription
+    {
+        get => Interlocked.CompareExchange(ref this.sessionEndDescription, null, null);
+        set => Interlocked.Exchange(ref this.sessionEndDescription, value);
+    }
 
     /// <summary>
     /// Waits for the command to complete or until the specified timeout elapses.

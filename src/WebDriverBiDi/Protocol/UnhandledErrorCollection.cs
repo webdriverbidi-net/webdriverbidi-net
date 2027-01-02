@@ -241,4 +241,29 @@ public class UnhandledErrorCollection
             return true;
         }
     }
+
+    /// <summary>
+    /// Gets the exceptions of the errors whose behavior is <see cref="TransportErrorBehavior.Terminate"/>, and records that
+    /// they have been reported. They stay in the collection, since every later command reports them again.
+    /// </summary>
+    /// <param name="isReportedErrorIncluded"><see langword="false"/> to get only those that have not been reported before.</param>
+    /// <returns>The exceptions, or an empty list if there are none.</returns>
+    internal IList<Exception> ReportTerminateExceptions(bool isReportedErrorIncluded)
+    {
+        lock (this.collectionLock)
+        {
+            List<Exception> exceptions = [];
+            foreach (UnhandledError error in this.unhandledErrors.Where(error => this.errorBehaviors[error.ErrorType] == TransportErrorBehavior.Terminate))
+            {
+                if (isReportedErrorIncluded || !error.IsReported)
+                {
+                    exceptions.Add(error.Exception);
+                }
+
+                error.IsReported = true;
+            }
+
+            return exceptions;
+        }
+    }
 }

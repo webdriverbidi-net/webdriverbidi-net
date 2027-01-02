@@ -39,7 +39,7 @@ public abstract class Module
     protected void RegisterObservableEvent<T>(ObservableEventSource<T> eventSource)
         where T : WebDriverBiDiEventArgs
     {
-        this.ConfigureObserverErrorReporting(eventSource);
+        this.ConfigureEventSource(eventSource);
 
         Task EventInvoker(EventInfo<T> eventData)
         {
@@ -63,7 +63,7 @@ public abstract class Module
     protected void RegisterObservableEvent<T, TEventArgs>(ObservableEventSource<TEventArgs> eventSource, Func<T, TEventArgs> eventArgsConverter)
         where TEventArgs : WebDriverBiDiEventArgs
     {
-        this.ConfigureObserverErrorReporting(eventSource);
+        this.ConfigureEventSource(eventSource);
 
         Task EventInvoker(EventInfo<T> eventData)
         {
@@ -84,7 +84,7 @@ public abstract class Module
     protected void RegisterObservableEventPrefix<T>(string eventNamePrefix, ObservableEventSource<T> eventSource)
         where T : WebDriverBiDiEventArgs
     {
-        this.ConfigureObserverErrorReporting(eventSource);
+        this.ConfigureEventSource(eventSource);
 
         Task EventInvoker(EventInfo<T> eventData)
         {
@@ -95,12 +95,17 @@ public abstract class Module
         this.Driver.RegisterEventPrefix<T>(eventNamePrefix, EventInvoker);
     }
 
-    private void ConfigureObserverErrorReporting<T>(ObservableEventSource<T> eventSource)
+    private void ConfigureEventSource<T>(ObservableEventSource<T> eventSource)
         where T : WebDriverBiDiEventArgs
     {
         if (this.Driver is IEventObserverErrorReporter observerErrorReporter)
         {
             eventSource.SetObserverErrorReporter(observerErrorReporter.EventObserverErrorReporter);
+        }
+
+        if (this.Driver is IMessageProcessingMonitor monitor)
+        {
+            eventSource.Event.IsProcessingGivenUp = () => monitor.IsProcessingGivenUp;
         }
     }
 }

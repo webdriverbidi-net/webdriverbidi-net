@@ -123,25 +123,24 @@ public interface ITransportConfiguration
     TransportErrorBehavior UnexpectedErrorBehavior { get; set; }
 
     /// <summary>
-    /// Gets or sets the timeout to wait for the incoming message queue to be emptied and its messages
-    /// processed when disconnecting. The default is 10 seconds.
+    /// Gets or sets how long the ending of the session waits for the messages already received to be processed. The default
+    /// is 10 seconds.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// This timeout applies to waiting for the incoming message queue to empty, to waiting for the
-    /// messages in the queue to be processed, and, during disposal, to waiting for an in-flight connect
-    /// attempt to complete before the transport's resources are released. It is distinct from
-    /// <see cref="Connection.ShutdownTimeout"/>, which bounds the underlying connection's close handshake.
+    /// When this time has passed, the handler that is still running is left to finish, the observers not yet called for its
+    /// message are not called, and the messages behind it are discarded. Both are logged at
+    /// <see cref="WebDriverBiDiLogLevel.Warn"/>. Nothing is processed once the session is over.
     /// </para>
     /// <para>
-    /// Abandoning the wait does not stop the reader. Messages already delivered to the queue go on being
-    /// processed in the background, and their handlers go on running; what this timeout bounds is how
-    /// long the shutdown waits for them, not whether they run.
+    /// Stopping and disposal then wait for at most one more such period for the occurrences of
+    /// <see cref="BiDiDriver.OnLogMessage"/> and <see cref="BiDiDriver.OnEventHandlerErrorOccurred"/> raised so far to be
+    /// delivered. What is left then is still delivered in the background.
     /// </para>
     /// <para>
-    /// Once the session is over, stopping and disposal wait for at most one more such period, which they share, for the
-    /// occurrences of <see cref="BiDiDriver.OnLogMessage"/> and <see cref="BiDiDriver.OnEventHandlerErrorOccurred"/>
-    /// raised so far to be delivered. What is left then is still delivered in the background.
+    /// The connection is stopped before these waits, for at most two <see cref="Connection.ShutdownTimeout"/> periods, so the
+    /// whole ending takes at most about 40 seconds at the default settings. <see cref="TimeSpan.Zero"/> does not wait, and
+    /// <see cref="Timeout.InfiniteTimeSpan"/> waits without a limit.
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
@@ -149,34 +148,6 @@ public interface ITransportConfiguration
     /// the maximum timer duration supported by the runtime.
     /// </exception>
     TimeSpan ShutdownTimeout { get; set; }
-
-    /// <summary>
-    /// Gets or sets the timeout to wait for exclusive access to the transport's connection while another
-    /// operation holds it. The default is 60 seconds.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Connecting, disconnecting and sending a command each take exclusive access for the duration of their work, so one of them waits while another is in
-    /// progress. Bounding that wait keeps an operation issued from code the transport itself invoked
-    /// while holding the access — a method of a custom <see cref="Connection"/> that sends a command, for
-    /// example — from waiting on an operation that is itself waiting on that code to return. Such an
-    /// operation fails with <see cref="WebDriverBiDiTimeoutException"/> instead of never completing. No
-    /// observer of <see cref="BiDiDriver.OnLogMessage"/> or <see cref="BiDiDriver.OnEventHandlerErrorOccurred"/>
-    /// is invoked while the access is held.
-    /// </para>
-    /// <para>
-    /// The default is deliberately longer than the longest legitimate hold, so that lowering it is a
-    /// deliberate choice rather than a trap. A value shorter than the longest hold a session can
-    /// legitimately take will fail operations that would otherwise have succeeded.
-    /// <see cref="TimeSpan.Zero"/> never waits, and <see cref="Timeout.InfiniteTimeSpan"/> restores an
-    /// unbounded wait.
-    /// </para>
-    /// </remarks>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// Thrown when the value is negative (other than <see cref="Timeout.InfiniteTimeSpan"/>) or exceeds
-    /// the maximum timer duration supported by the runtime.
-    /// </exception>
-    TimeSpan ConnectionLockTimeout { get; set; }
 
     /// <summary>
     /// Gets or sets the number of most recent command cancellations within which a canceled command is

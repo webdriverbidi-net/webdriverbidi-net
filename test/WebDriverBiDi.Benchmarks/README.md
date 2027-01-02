@@ -77,8 +77,7 @@ in-memory echo connection with zero simulated latency:
   callers to write. Passing a token makes `Command.WaitForCompletionAsync`
   register a callback on the token rather than none. The driver builds one
   linked `CancellationTokenSource` for every command, with or without a token;
-  the ones for waiting on another send or on the connection lock are not needed
-  in the uncontended round trip measured here. The difference between the
+  the one for waiting on another send is not needed in the uncontended round trip measured here. The difference between the
   two methods is the price of passing a token through the round trip.
 
 The echo connection synthesizes its response in `SendConnectionDataAsync`, the

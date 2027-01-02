@@ -100,6 +100,12 @@ public sealed class ObservableEvent<T>
     internal Func<EventObserverErrorInfo, Task>? ObserverErrorReporter { get; set; }
 
     /// <summary>
+    /// Gets or sets a function that says whether the processing of messages was given up when the session ended, after which no
+    /// further observer is called; or <see langword="null"/> for an event that no message raises.
+    /// </summary>
+    internal Func<bool>? IsProcessingGivenUp { get; set; }
+
+    /// <summary>
     /// Gets a value indicating whether anyone observes this event, or an event it is forwarded to.
     /// </summary>
     internal bool HasObserversToQueueFor => this.CurrentObserverCount > 0 || Interlocked.CompareExchange(ref this.forwardingTargets, null!, null!).Any(target => target.HasObserversToQueueFor);
@@ -314,13 +320,22 @@ public sealed class ObservableEvent<T>
         // should propagate properly.
         if (observersToNotify.Length == 1)
         {
-            await observersToNotify[0].NotifyAsync(notifyData).ConfigureAwait(false);
+            if (this.IsProcessingGivenUp?.Invoke() != true)
+            {
+                await observersToNotify[0].NotifyAsync(notifyData).ConfigureAwait(false);
+            }
+
             return true;
         }
 
         List<Exception>? exceptions = null;
         foreach (EventObserver<T> observer in observersToNotify)
         {
+            if (this.IsProcessingGivenUp?.Invoke() == true)
+            {
+                break;
+            }
+
             try
             {
                 await observer.NotifyAsync(notifyData).ConfigureAwait(false);
@@ -357,6 +372,28 @@ public sealed class ObservableEvent<T>
         return true;
     }
 
+    /// <summary>
+    /// Starts every observer of this event, and of the events it is forwarded to, without waiting for any of them. Each
+    /// one runs on the thread pool, so that one that blocks its thread holds up no other.
+    /// </summary>
+    /// <param name="notifyData">The data of the event.</param>
+    /// <returns>A task that completes when the last observer has been started.</returns>
+    internal async Task StartObserversAsync(T notifyData)
+    {
+        List<EventObserver<T>> recipients = [];
+        this.AddRecipients(recipients, string.Empty);
+        foreach (EventObserver<T> recipient in recipients)
+        {
+            TaskCompletionSource<int> startedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _ = Task.Run(() =>
+            {
+                startedSource.SetResult(0);
+                return recipient.NotifyAsync(notifyData);
+            });
+            await startedSource.Task.ConfigureAwait(false);
+        }
+    }
+
     private static async Task NotifyRecipientsAsync(List<EventObserver<T>> recipients, T notifyData, EventDeliveryKind deliveryKind)
     {
         foreach (EventObserver<T> recipient in recipients)
@@ -367,8 +404,7 @@ public sealed class ObservableEvent<T>
             }
             catch (Exception)
             {
-                // The handler's own failure has been reported. Only reporting it can throw, if an override of
-                // Transport.CaptureUnhandledError does, and reporting that the same way could go on for ever.
+                // Only reporting the handler's failure can throw, if its exception has a Message property that does.
             }
         }
     }

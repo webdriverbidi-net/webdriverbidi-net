@@ -35,7 +35,7 @@ Exception
 |------|-------------|------------------|
 | `WebDriverBiDiCommandException` | The browser answers a command with an error response | From the command call (`NavigateAsync`, `ExecuteCommandAsync`, ...) |
 | `WebDriverBiDiProtocolException` | The browser sends an error response that matches no pending command | Never from a command call; routed through `UnexpectedErrorBehavior` (ignored, collected, or thrown from the next command) |
-| `WebDriverBiDiTimeoutException` | A command is not sent and answered within the command timeout; a connection does not open within its `StartupTimeout`; a send does not obtain exclusive access to the connection within its `DataTimeout`; or an operation does not obtain exclusive access to the connection within `Transport.ConnectionLockTimeout` (see [Transport Connection Lock Timeout](connection-management.md#transport-connection-lock-timeout)) | From the command call, or from `StartAsync` or `StopAsync` |
+| `WebDriverBiDiTimeoutException` | A command is not sent and answered within the command timeout; a connection does not open within its `StartupTimeout`; or a send does not obtain exclusive access to the connection within its `DataTimeout` | From the command call, or from `StartAsync` |
 | `WebDriverBiDiConnectionException` | Sending while not connected; starting a driver that is already started, or whose session has ended; the connection drops before a command is sent and answered, or is stopped before it is sent; the connection cannot be opened; or the connection is lost while the session is being established (see [Losing the connection while connecting](connection-management.md#losing-the-connection-while-connecting)) | From the command call, or from `StartAsync` |
 | `WebDriverBiDiSerializationException` | Command parameters cannot be serialized, or a response cannot be deserialized | From the command call. A malformed error response or event that belongs to no command is routed through `ProtocolErrorBehavior` instead, and a message that is not valid JSON through `UnknownMessageBehavior` |
 | `WebDriverBiDiException` (directly) | The driver is stopped while a command waits for its response; a command returns no result or a result of the wrong type; a duplicate command ID; exactly one error was recorded under `TransportErrorBehavior.Terminate`, which becomes the `InnerException`; an `As<T>()` cast fails on a `RemoteValue`, `EvaluateResult`, `RealmInfo`, `EntryAddedEventArgs`, `DownloadEndEventArgs` or `ProxyConfigurationResult`; a conversion to a `LocalValue` or a remote reference fails; an observer is added to an event that already has its maximum number; `StartCapturingTasks()` is called while a capture session is active; event arguments of an unexpected type | From the call that performed the cast, conversion, registration, capture, or command |
@@ -192,14 +192,13 @@ Collect mode stores transport errors in a list, throwing them when the driver is
 **Important:** Your code continues normally—errors throw when driver stopped as an `AggregateException`.
 This includes exceptions from handlers being run asynchronously unless you have explicitly captured those handler tasks via a capture session.
 
-**Collected errors are thrown only by `StopAsync()`.** `DisposeAsync()` calls `StopAsync()` internally, but it catches
-the resulting `AggregateException`, logs it at `Warn` level through `OnLogMessage`, and does not rethrow. If you rely on
+**Collected errors are thrown only by `StopAsync()`.** `DisposeAsync()` ends the session in the same way, but logs the
+errors at `Warn` level through `OnLogMessage` instead of throwing them. If you rely on
 `await using` (or a bare `DisposeAsync()`) without calling `StopAsync()` first, every collected error is discarded after that single log message.
 Always call `await driver.StopAsync()` inside a `try` block and observe the `AggregateException` there, as the sample above
-does. Each error is thrown once: one that arises after `StopAsync()` has thrown, such as the later failure of a handler
-run asynchronously, is thrown by the next `StopAsync()`, or logged by `DisposeAsync()` if it arises before the disposal
-ends. A `DisposeAsync()` that gives up
-waiting for a `StopAsync()` still in progress logs the errors and leaves them for that `StopAsync()` to throw.
+does. Each error is reported once, by the first `StopAsync()` that is waiting when the session is over, or else by the first
+`StopAsync()` or `DisposeAsync()` that follows. An error that arises after the session is over, such as the later failure
+of a handler run asynchronously, is logged at `Warn` level.
 The [BIDI043](analyzers.md#available-analyzers) analyzer reports a warning when a `Collect` behavior is configured
 in a method that disposes the driver without stopping it first.
 

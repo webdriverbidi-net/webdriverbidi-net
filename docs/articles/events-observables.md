@@ -127,7 +127,7 @@ observable events in the library.
 
 ### Driver-Level Observable Events
 
-In addition to the module events above, `BiDiDriver` exposes six observable events that reflect the
+In addition to the module events above, `BiDiDriver` exposes seven observable events that reflect the
 library's own communication layer. These events do **not** correspond to WebDriver BiDi protocol events
 and do **not** require a `session.SubscribeAsync` call — they fire whenever the transport or driver
 itself raises the underlying condition.
@@ -237,6 +237,18 @@ wait in a queue, and are delivered in the background, one at a time and in the o
   `TransportConfiguration.ShutdownTimeout`. What is left then is still delivered, but nothing waits for it. A synchronously run handler
   that waits for its own driver to stop is therefore held until that limit.
 
+#### OnTransportDisconnected
+
+Fires once when the session is over, however it ended. `Reason` is a `TransportDisconnectReason`: `Stopped`, `Disposed`,
+`ConnectionLost`, or `Terminated` when a command found an error under `TransportErrorBehavior.Terminate`.
+
+[!code-csharp[OnTransportDisconnected](../code/events-observables/EventObserverSamples.cs#OnTransportDisconnected)]
+
+The event is raised after the messages already received have been processed, or given up after `Transport.ShutdownTimeout`.
+By then `IsStarted` is `false`, and every command has ended. Nothing waits for its observers: one can stop or dispose the driver
+without `ObservableEventHandlerOptions.RunHandlerAsynchronously`, and may still be running when `StopAsync` returns. If one throws,
+its exception is logged, whatever `EventHandlerExceptionBehavior` says. The event is not raised for a `StartAsync` that failed.
+
 #### OnConnectionLost
 
 Fires when an established connection ends without the driver being stopped: the browser closed it, as it
@@ -245,11 +257,9 @@ command fails.
 
 [!code-csharp[OnConnectionLost](../code/events-observables/EventObserverSamples.cs#OnConnectionLost)]
 
-The event is raised by the loop that delivers events, after every event received before the loss, once the
-session has been torn down: `IsStarted` is `false` and commands with no reply have failed with
-`WebDriverBiDiConnectionException`. A driver serves one session, so to go on, create a new one. An observer that stops or
-disposes the old driver should be added with `ObservableEventHandlerOptions.RunHandlerAsynchronously`: both wait for the
-loop to finish, so a synchronously run observer would wait for itself, for at most `Transport.ShutdownTimeout`. The
+The event is raised after `OnTransportDisconnected`, and the same is true of its observers. It does not wait for the
+observers of `OnTransportDisconnected` to finish. Commands with no reply have failed with
+`WebDriverBiDiConnectionException`. A driver serves one session, so to go on, create a new one. The
 `Exception` property is a `WebDriverBiDiConnectionException` whose message says whether the remote end closed
 the connection or the connection failed; for a failure, its `InnerException` is the connection's error.
 `StopAsync` does not raise it, and neither does a connection lost while `StartAsync` is still connecting,

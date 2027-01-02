@@ -32,7 +32,7 @@ public interface ITransportDiagnostics
     /// <see cref="BiDiDriver.IsStarted"/> derives from this value, and so do the registration-timing
     /// rules for modules, custom events and type info resolvers. This property distinguishes the states
     /// that <see cref="BiDiDriver.IsStarted"/> collapses into <see langword="false"/>, such as a
-    /// transport that is still connecting from one that has already disconnected.
+    /// transport that is still connecting from one whose session is ending or has ended.
     /// </remarks>
     TransportState State { get; }
 

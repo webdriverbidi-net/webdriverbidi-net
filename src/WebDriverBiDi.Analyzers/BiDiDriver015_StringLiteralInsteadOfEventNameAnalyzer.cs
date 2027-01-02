@@ -112,7 +112,7 @@ public class BiDiDriver015_StringLiteralInsteadOfEventNameAnalyzer : DiagnosticA
         // `driver.Session` and `this.driver.Session` root in a driver, the first as a bare identifier
         // and the second as a this-qualified field. Unwrapping all the way to a bare identifier would
         // reach the `this` and give up, which silently skips every call written with the `this.`
-        // prefix that a field conventionally carries. BIDI012 already accepts both spellings.
+        // prefix that a field conventionally carries. BIDI043 already accepts both spellings.
         ExpressionSyntax current = receiver;
         while (current is MemberAccessExpressionSyntax memberAccess && memberAccess.Expression is not ThisExpressionSyntax)
         {

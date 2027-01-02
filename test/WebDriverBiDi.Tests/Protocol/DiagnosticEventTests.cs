@@ -149,14 +149,34 @@ public class DiagnosticEventTests
         await logs.WaitForAsync(TimeoutWarning, cancellationToken);
     }
 
+    [Fact]
+    [Trait("Rule", "E-50")]
+    [Trait("Rule", "T-48")]
+    public async Task TestUndeliveredMessagesAreReportedEvenIfTheirTimeIsUpBeforeTheWait()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        Gate handler = new();
+        TestTimeProvider timeProvider = new();
+        await using TestTransport transport = new(new TestWebSocketConnection(), timeProvider);
+        LogRecorder logs = new(transport.OnLogMessage);
+        transport.OnLogMessage.AddObserver(_ => handler.PassAsync());
+        await transport.ConnectAsync(Url, cancellationToken);
+
+        // However short, every time that is measured has then reached its limit.
+        timeProvider.TimestampReading = () => timeProvider.Advance(transport.ShutdownTimeout);
+        await transport.DisconnectAsync(cancellationToken).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        handler.Open();
+
+        await logs.WaitForAsync(TimeoutWarning, cancellationToken);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     [Trait("Rule", "E-50")]
     public async Task TestEndOfTheSessionWaitsForDelivery(bool isDisposing)
     {
-        // The handler also takes the connection lock, which the stop must therefore not hold while it waits. The clock
-        // never advances, so the wait cannot end by reaching its limit.
+        // The clock never advances, so the wait cannot end by reaching its limit.
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         bool isLastMessageHandled = false;
         TestWebSocketConnection connection = new();
@@ -165,8 +185,7 @@ public class DiagnosticEventTests
         {
             if (e.Message == "Transport disconnected")
             {
-                await transport.HoldConnectionLockAsync(cancellationToken);
-                transport.LetGoOfConnectionLock();
+                await Task.Yield();
                 isLastMessageHandled = true;
             }
         });
@@ -242,14 +261,13 @@ public class DiagnosticEventTests
     [InlineData(false)]
     [InlineData(true)]
     [Trait("Rule", "E-50")]
+    [Trait("Rule", "T-31")]
     public async Task TestCancelingAStopThatWaitsForDeliveryStillThrowsTheErrorsItTook(bool isErrorCollected)
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        TaskCompletionSource releaseHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using CancellationTokenSource stopCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        using TestEventListener listener = new();
-        await using TestTransport transport = new(new TestWebSocketConnection(), new TestTimeProvider()) { EventHandlerExceptionBehavior = TransportErrorBehavior.Collect };
-        transport.OnLogMessage.AddObserver(_ => releaseHandler.Task);
+        TestTimeProvider timeProvider = new();
+        await using TestTransport transport = new(new TestWebSocketConnection(), timeProvider) { EventHandlerExceptionBehavior = TransportErrorBehavior.Collect };
         await transport.ConnectAsync(Url, cancellationToken);
         InvalidOperationException collectedError = new("collected");
         if (isErrorCollected)
@@ -257,32 +275,23 @@ public class DiagnosticEventTests
             transport.CaptureEventHandlerError(collectedError);
         }
 
-        // Written once the stop has taken the collected errors, and before it waits for delivery.
-        listener.EventCaptured = e =>
+        // Read once the stop has been given the errors, to find how long it can still wait for delivery.
+        timeProvider.TimestampReading = () =>
         {
-            if (e.EventName == "TransportStopped")
+            if (transport.State == TransportState.Disconnected)
             {
                 stopCancellation.Cancel();
             }
         };
-        try
+        Exception? exception = await Record.ExceptionAsync(() => transport.DisconnectAsync(stopCancellation.Token).WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
+
+        if (isErrorCollected)
         {
-            Exception? exception = await Record.ExceptionAsync(() => transport.DisconnectAsync(stopCancellation.Token).WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
-
-            if (isErrorCollected)
-            {
-                Assert.Same(collectedError, Assert.Single(Assert.IsType<AggregateException>(exception).InnerExceptions));
-            }
-            else
-            {
-                Assert.Equal(stopCancellation.Token, Assert.IsAssignableFrom<OperationCanceledException>(exception).CancellationToken);
-            }
-
-            Assert.Equal(TransportState.Disconnected, transport.State);
+            Assert.Same(collectedError, Assert.Single(Assert.IsType<AggregateException>(exception).InnerExceptions));
         }
-        finally
+        else
         {
-            releaseHandler.TrySetResult();
+            Assert.Equal(stopCancellation.Token, Assert.IsAssignableFrom<OperationCanceledException>(exception).CancellationToken);
         }
     }
 
@@ -459,6 +468,24 @@ public class DiagnosticEventTests
     }
 
     [Fact]
+    [Trait("Rule", "E-47")]
+    public async Task TestAFailureThatCannotBeReportedDoesNotStopDelivery()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TestWebSocketConnection connection = new();
+        await using Transport transport = new(connection);
+        transport.OnLogMessage.AddObserver(_ => throw new UnreadableException());
+        LogRecorder logs = new(transport.OnLogMessage);
+        await transport.ConnectAsync(Url, cancellationToken);
+
+        await connection.RaiseLogMessageEventAsync("first", WebDriverBiDiLogLevel.Warn);
+        await connection.RaiseLogMessageEventAsync("second", WebDriverBiDiLogLevel.Warn);
+
+        await logs.WaitForAsync("second", cancellationToken);
+        Assert.Contains("first", logs.Messages);
+    }
+
+    [Fact]
     [Trait("Rule", "E-50")]
     public async Task TestDisposalWaitsForItsLastMessage()
     {
@@ -476,7 +503,7 @@ public class DiagnosticEventTests
                 throw new InvalidOperationException("log handler failure");
             }
 
-            if (e.Message.StartsWith("Collected errors not thrown before disposal", StringComparison.Ordinal))
+            if (e.Message.StartsWith("Errors of the session that no disconnect has thrown", StringComparison.Ordinal))
             {
                 lastMessageReached.SetResult();
                 await releaseHandler.Task;
@@ -518,7 +545,7 @@ public class DiagnosticEventTests
 
         await transport.DisposeAsync();
 
-        LogMessageEventArgs warning = Assert.Single(logs, entry => entry.Message.StartsWith("Collected errors not thrown before disposal", StringComparison.Ordinal));
+        LogMessageEventArgs warning = Assert.Single(logs, entry => entry.Message.StartsWith("Errors of the session that no disconnect has thrown", StringComparison.Ordinal));
         Assert.Contains("log handler failure", warning.Message);
     }
 
@@ -543,5 +570,10 @@ public class DiagnosticEventTests
         Exception? stopException = await Record.ExceptionAsync(() => transport.DisconnectAsync(cancellationToken));
         Assert.Equal(behavior == TransportErrorBehavior.Collect, stopException is AggregateException);
         return [.. logs];
+    }
+
+    private sealed class UnreadableException : Exception
+    {
+        public override string Message => throw new InvalidOperationException("Simulated failure");
     }
 }

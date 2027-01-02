@@ -140,7 +140,7 @@ public abstract class Connection : IAsyncDisposable
 
     private TimeSpan startupTimeout = DefaultTimeout;
     private TimeSpan shutdownTimeout = DefaultTimeout;
-    private TimeSpan dataTimeout = DefaultTimeout;
+    private TimeSpan dataTimeout = TimeSpan.FromSeconds(60);
 
     // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required
     private int isDisposedFlag;
@@ -295,7 +295,7 @@ public abstract class Connection : IAsyncDisposable
 
     /// <summary>
     /// Gets or sets the value of the timeout to wait for exclusive access when sending data over the connection.
-    /// It bounds only that wait, not the send itself and not any receive.
+    /// It bounds only that wait, not the send itself and not any receive. The default is 60 seconds.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">
     /// Thrown when the value is negative (other than <see cref="Timeout.InfiniteTimeSpan"/>) or exceeds
@@ -722,21 +722,6 @@ public abstract class Connection : IAsyncDisposable
         this.remoteDisconnectedEventSource.SetObserverErrorReporter(reporter);
         this.logMessageEventSource.SetObserverErrorReporter(reporter);
         this.stoppingEventSource.SetObserverErrorReporter(reporter);
-    }
-
-    /// <summary>
-    /// Stops this connection as <see cref="StopAsync"/> does, except that canceling the token also ends the part of the close
-    /// that waits for the remote end, and that this then returns rather than throwing.
-    /// </summary>
-    /// <param name="cancellationToken">The token.</param>
-    /// <returns>A task that represents the asynchronous operation.</returns>
-    internal async Task StopForTransportAsync(CancellationToken cancellationToken)
-    {
-        Task closedTask = this.BeginClosing();
-        using CancellationTokenRegistration registration = cancellationToken.Register(() => _ = CancellationUtilities.CancelAsync(this.agreementCancellationTokenSource, this.LogAsync));
-        using CancellationTokenSource waitTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        await Task.WhenAny(closedTask, TimeoutUtilities.DelayAsync(this.TimeProvider, Timeout.InfiniteTimeSpan, waitTokenSource.Token)).ConfigureAwait(false);
-        waitTokenSource.Cancel();
     }
 
     /// <summary>
@@ -1291,8 +1276,7 @@ public abstract class Connection : IAsyncDisposable
         // A start in progress has nothing to close by agreement, so it is canceled first.
         Task cancellationCall = openingCall.IsCompleted ? Task.CompletedTask : this.CancelConnectionAsync();
         Task stopCall = this.CloseChannelAsync(openingCall);
-        Task agreementCanceled = TimeoutUtilities.DelayAsync(this.TimeProvider, Timeout.InfiniteTimeSpan, this.agreementCancellationTokenSource.Token);
-        await Task.WhenAny(Task.WhenAll(stopCall, sendCall), agreementLimit, agreementCanceled).ConfigureAwait(false);
+        await Task.WhenAny(Task.WhenAll(stopCall, sendCall), agreementLimit).ConfigureAwait(false);
         if (openingCall.IsCompleted && !stopCall.IsCompleted && agreementLimit.IsCompleted)
         {
             await this.LogAsync($"Timed out waiting for the {this.ConnectionKind} connection to close by agreement with the remote end", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);

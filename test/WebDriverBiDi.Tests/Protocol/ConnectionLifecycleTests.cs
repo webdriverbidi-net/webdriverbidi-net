@@ -144,9 +144,10 @@ public class ConnectionLifecycleTests
         TrackingMemoryOwner late = new(Message);
         await connection.DeliverAsync(late, late.Length);
 
-        Assert.True(late.IsDisposed);
+        // It is still accepted, so it is released once it has been processed.
         stop.Open();
         await WithinBoundAsync(transport.DisposeAsync().AsTask());
+        Assert.True(late.IsDisposed);
     }
 
     [Theory]
@@ -987,30 +988,4 @@ public class ConnectionLifecycleTests
     /// <summary>
     /// Holds each call that passes it until it is opened, and tells when the first has arrived.
     /// </summary>
-    private sealed class Gate
-    {
-        private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task Reached => WithinBoundAsync(this.reached.Task);
-
-        public void Open() => this.opened.TrySetResult();
-
-        public Task PassAsync(CancellationToken cancellationToken)
-        {
-            this.reached.TrySetResult();
-            return this.opened.Task.WaitAsync(cancellationToken);
-        }
-
-        public Task PassAsync(bool isThreadBlocked = false)
-        {
-            this.reached.TrySetResult();
-            if (isThreadBlocked)
-            {
-                this.opened.Task.GetAwaiter().GetResult();
-            }
-
-            return this.opened.Task;
-        }
-    }
 }
