@@ -402,7 +402,8 @@ public class TransportTests
         await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         cancellationTokenSource.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await sendTask);
+        // The write is never given the caller's token, so a write that is canceled has failed.
+        await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await sendTask);
 
         Assert.Equal(0, transport.TestPendingCommandCount);
     }
@@ -583,19 +584,22 @@ public class TransportTests
         Assert.Equal("response value", convertedResult.Value);
         await recorder.WaitForAsync(log => log.Message.Contains("Received result for command"), TestContext.Current.CancellationToken);
 
-        // The connection delivers the response the way a real receive loop does, so at Trace it logs the received
-        // message before the transport reads it. The transport's own command messages bracket that entry.
+        // At Trace, the connection logs the message it sends and the one it receives. The transport's own command
+        // messages bracket those entries.
         LogMessageEventArgs[] logs = [.. recorder];
-        Assert.Equal(3, logs.Length);
+        Assert.Equal(4, logs.Length);
         Assert.Contains("Sending command data for command", logs[0].Message);
         Assert.Equal(WebDriverBiDiLogLevel.Debug, logs[0].Level);
         Assert.Equal(Transport.LoggerComponentName, logs[0].ComponentName);
-        Assert.StartsWith("RECV <<< ", logs[1].Message, StringComparison.Ordinal);
+        Assert.StartsWith("SEND >>> ", logs[1].Message, StringComparison.Ordinal);
         Assert.Equal(WebDriverBiDiLogLevel.Trace, logs[1].Level);
         Assert.Equal(Connection.LoggerComponentName, logs[1].ComponentName);
-        Assert.Contains("Received result for command", logs[2].Message);
-        Assert.Equal(WebDriverBiDiLogLevel.Debug, logs[2].Level);
-        Assert.Equal(Transport.LoggerComponentName, logs[2].ComponentName);
+        Assert.StartsWith("RECV <<< ", logs[2].Message, StringComparison.Ordinal);
+        Assert.Equal(WebDriverBiDiLogLevel.Trace, logs[2].Level);
+        Assert.Equal(Connection.LoggerComponentName, logs[2].ComponentName);
+        Assert.Contains("Received result for command", logs[3].Message);
+        Assert.Equal(WebDriverBiDiLogLevel.Debug, logs[3].Level);
+        Assert.Equal(Transport.LoggerComponentName, logs[3].ComponentName);
     }
 
     [Fact]
@@ -2480,7 +2484,13 @@ public class TransportTests
         TaskCompletionSource disconnectHoldingLock = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseDisconnect = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestTimeProvider timeProvider = new();
-        TestWebSocketConnection connection = new() { StopStarted = HoldStop };
+        TestWebSocketConnection connection = new(timeProvider)
+        {
+            StopStarted = HoldStop,
+
+            // The connection never gives its stop up, so only the transport's own timeout can end the wait for the disconnect.
+            ShutdownTimeout = Timeout.InfiniteTimeSpan,
+        };
         TestTransport transport = new(connection, timeProvider)
         {
             ShutdownTimeout = TimeSpan.FromSeconds(1),
@@ -2492,13 +2502,15 @@ public class TransportTests
         await disconnectHoldingLock.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
         Task disposeTask = transport.DisposeAsync().AsTask();
-        await timeProvider.AdvanceUntilCompletedAsync(disposeTask, transport.ShutdownTimeout + TimeSpan.FromMilliseconds(1), cancellationToken);
-        await disposeTask;
-        Assert.True(connection.Disposed);
-        await warnings.WaitForAsync("Timed out waiting for an in-progress connection operation to complete during disposal", cancellationToken);
+        Task waitEnded = warnings.WaitForAsync("Timed out waiting for an in-progress connection operation to complete during disposal", cancellationToken);
+        await timeProvider.AdvanceUntilCompletedAsync(waitEnded, transport.ShutdownTimeout + TimeSpan.FromMilliseconds(1), cancellationToken);
+        await waitEnded;
+        Assert.False(disconnectTask.IsCompleted);
 
         releaseDisconnect.SetResult();
-        await disconnectTask;
+        await disconnectTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        await disposeTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        Assert.True(connection.Disposed);
 
         Task HoldStop()
         {
@@ -2554,8 +2566,7 @@ public class TransportTests
     public async Task TestDisposeDuringStuckConnectTimesOutAndProceeds()
     {
         // When the in-flight connect attempt never completes, disposal must not deadlock:
-        // after ShutdownTimeout it logs a warning and proceeds with the teardown, exactly
-        // as disposal behaved before the serialization was added.
+        // the connection gives the attempt up after its ShutdownTimeout and logs a warning, and disposal proceeds.
         TaskCompletionSource startBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestTimeProvider timeProvider = new();
         TestWebSocketConnection connection = new(timeProvider)
@@ -2579,13 +2590,13 @@ public class TransportTests
         await disposeTask;
 
         Assert.True(transport.IsDisposed);
-        await logs.WaitForAsync(log => log.Message.Contains("Timed out waiting for an in-progress connection operation to complete during disposal") && log.Level == WebDriverBiDiLogLevel.Warn, TestContext.Current.CancellationToken);
 
-        // Release the stuck attempt. It finds the transport disposed before publishing
-        // Connected, so it fails and rolls back rather than connecting a disposed transport.
-        startBarrier.SetResult();
+        // The attempt fails without waiting for the stuck call, and rolls back.
+        await timeProvider.AdvanceUntilCompletedAsync(connectTask, transport.ShutdownTimeout, TestContext.Current.CancellationToken);
         await Assert.ThrowsAnyAsync<ObjectDisposedException>(async () => await connectTask);
         Assert.Equal(TransportState.Disconnected, transport.State);
+        await logs.WaitForAsync(log => log.Message.Contains("StartConnectionAsync was given up") && log.Level == WebDriverBiDiLogLevel.Warn, TestContext.Current.CancellationToken);
+        startBarrier.SetResult();
     }
 
     [Fact]
@@ -2600,8 +2611,8 @@ public class TransportTests
         TestTimeProvider timeProvider = new();
         TestWebSocketConnection connection = new(timeProvider)
         {
-            // The connection waits for the attempt too, so its own bound must elapse on the same clock.
-            ShutdownTimeout = TimeSpan.FromMilliseconds(1),
+            // The connection never gives the attempt up, so only the lock timeout can end the wait for it.
+            ShutdownTimeout = Timeout.InfiniteTimeSpan,
             StartBarrier = startBarrier,
         };
         TestTransport transport = new(connection, timeProvider)
@@ -2617,16 +2628,19 @@ public class TransportTests
         // A zero lock timeout is armed as an already-elapsed timer, so the disposal completes without
         // the shutdown timeout ever being reached on the virtual clock.
         Task disposeTask = transport.DisposeAsync().AsTask();
-        await timeProvider.AdvanceUntilCompletedAsync(disposeTask, TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
-        await disposeTask;
+        Task waitEnded = logs.WaitForAsync(log => log.Message.Contains("Timed out waiting for an in-progress connection operation to complete during disposal") && log.Level == WebDriverBiDiLogLevel.Warn, TestContext.Current.CancellationToken);
+        await timeProvider.AdvanceUntilCompletedAsync(waitEnded, TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
+        await waitEnded;
+        Assert.False(connectTask.IsCompleted);
+
+        startBarrier.SetResult();
+        await disposeTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.True(transport.IsDisposed);
         Assert.True(connection.Disposed);
-        await logs.WaitForAsync(log => log.Message.Contains("Timed out waiting for an in-progress connection operation to complete during disposal") && log.Level == WebDriverBiDiLogLevel.Warn, TestContext.Current.CancellationToken);
 
         // The stuck attempt finds the transport disposed and fails, as in the shutdown-timeout
         // case above.
-        startBarrier.SetResult();
         await Assert.ThrowsAnyAsync<ObjectDisposedException>(async () => await connectTask);
         Assert.Equal(TransportState.Disconnected, transport.State);
     }
@@ -2641,8 +2655,8 @@ public class TransportTests
         TestTimeProvider timeProvider = new();
         TestWebSocketConnection connection = new(timeProvider)
         {
-            // The connection waits for the attempt too, so its own bound must elapse on the same clock.
-            ShutdownTimeout = TimeSpan.FromMilliseconds(1),
+            // The connection never gives the attempt up, so only the lock timeout can end the wait for it.
+            ShutdownTimeout = Timeout.InfiniteTimeSpan,
             StartBarrier = startBarrier,
         };
         TestTransport transport = new(connection, timeProvider)
@@ -2658,14 +2672,17 @@ public class TransportTests
         // Advance by the lock timeout only, which is well short of the shutdown timeout, so the wait
         // can only have ended on the lock-timeout path.
         Task disposeTask = transport.DisposeAsync().AsTask();
-        await timeProvider.AdvanceUntilCompletedAsync(disposeTask, transport.ConnectionLockTimeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
-        await disposeTask;
+        Task waitEnded = logs.WaitForAsync(log => log.Message.Contains("Timed out waiting for an in-progress connection operation to complete during disposal") && log.Level == WebDriverBiDiLogLevel.Warn, TestContext.Current.CancellationToken);
+        await timeProvider.AdvanceUntilCompletedAsync(waitEnded, transport.ConnectionLockTimeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
+        await waitEnded;
+        Assert.False(connectTask.IsCompleted);
+
+        startBarrier.SetResult();
+        await disposeTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.True(transport.IsDisposed);
         Assert.True(connection.Disposed);
-        await logs.WaitForAsync(log => log.Message.Contains("Timed out waiting for an in-progress connection operation to complete during disposal") && log.Level == WebDriverBiDiLogLevel.Warn, TestContext.Current.CancellationToken);
 
-        startBarrier.SetResult();
         await Assert.ThrowsAnyAsync<ObjectDisposedException>(async () => await connectTask);
         Assert.Equal(TransportState.Disconnected, transport.State);
     }
@@ -3197,13 +3214,10 @@ public class TransportTests
     }
 
     [Fact]
-    public async Task TestDoubleDisposeDoesNotThrowWhenTheFirstDisposalLeftAConnectAttemptInFlight()
+    public async Task TestDoubleDisposeDoesNotThrowWhenTheFirstDisposalGaveUpAConnectAttempt()
     {
-        // A connect attempt that does not complete within ShutdownTimeout leaves the transport in the
-        // Connecting state after disposal, because disposal gives up waiting for it and proceeds. That
-        // attempt still holds the connection lock, so a second disposal that repeated the teardown would
-        // wait for it again, although IAsyncDisposable requires repeated calls to be ignored. Disposal is
-        // therefore performed once and once only.
+        // The start of the connection never returns, so the first disposal gives it up. IAsyncDisposable requires
+        // repeated calls to be ignored, so a second disposal must not wait for that start again.
         TaskCompletionSource startBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource startReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestTimeProvider timeProvider = new();
@@ -3230,14 +3244,16 @@ public class TransportTests
         Task firstDisposeTask = transport.DisposeAsync().AsTask();
         await timeProvider.AdvanceUntilCompletedAsync(firstDisposeTask, transport.ShutdownTimeout + TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
         await firstDisposeTask;
-        Assert.Equal(TransportState.Connecting, transport.State);
+        await timeProvider.AdvanceUntilCompletedAsync(connectTask, transport.ShutdownTimeout, TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await connectTask);
+        Assert.Equal(TransportState.Disconnected, transport.State);
 
         // The second disposal must do nothing at all, rather than repeat a teardown whose resources
         // are already gone.
-        await transport.DisposeAsync();
-
+        int timerCount = timeProvider.TimerCount;
+        await transport.DisposeAsync().AsTask().WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.Equal(timerCount, timeProvider.TimerCount);
         startBarrier.TrySetResult();
-        await Assert.ThrowsAnyAsync<Exception>(async () => await connectTask);
     }
 
     [Fact]
@@ -4603,8 +4619,9 @@ public class TransportTests
         // Stopping the connection fails partway through the teardown sequence.
         connection.ThrowOnStop = true;
         connection.BypassStop = false;
-        WebDriverBiDiException exception = await Assert.ThrowsAnyAsync<WebDriverBiDiException>(async () => await transport.DisconnectAsync(TestContext.Current.CancellationToken));
-        Assert.Contains("Simulated stop failure", exception.Message);
+        LogRecorder messages = new(transport.OnLogMessage);
+        await transport.DisconnectAsync(TestContext.Current.CancellationToken);
+        await messages.WaitForAsync(log => log.Message.Contains("Simulated stop failure") && log.Level == WebDriverBiDiLogLevel.Warn, TestContext.Current.CancellationToken);
 
         // The rest of the teardown must still have run: the pending command is canceled rather than left to wait
         // out its timeout.
@@ -4612,9 +4629,6 @@ public class TransportTests
 
         // The queue is closed too, so its reader has ended. Had it not, this disconnect would wait for the reader
         // and log that it gave up.
-        LogRecorder messages = new(transport.OnLogMessage);
-        connection.ThrowOnStop = false;
-        connection.BypassStop = true;
         await transport.DisconnectAsync(TestContext.Current.CancellationToken);
         Assert.DoesNotContain(messages.Messages, message => message.StartsWith("Timed out", StringComparison.Ordinal));
     }
@@ -4941,13 +4955,14 @@ public class TransportTests
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
         int writeCount = 0;
-        FirstStopConnection connection = new() { ThrowOnFirstStop = throwOnFirstStop };
+        TestTimeProvider timeProvider = new();
+        FirstStopConnection connection = new(timeProvider) { ThrowOnFirstStop = throwOnFirstStop };
         connection.WriteHandler = async cancellationToken =>
         {
             Interlocked.Increment(ref writeCount);
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         };
-        await using TestTransport transport = new(connection);
+        await using TestTransport transport = new(connection, timeProvider);
         LogRecorder warnings = new(transport.OnLogMessage, e => e.Level == WebDriverBiDiLogLevel.Warn);
         await transport.ConnectAsync("ws://localhost", testCancellationToken);
 
@@ -4956,34 +4971,45 @@ public class TransportTests
         Task<Command> waitingSend = transport.SendCommandAsync(new TestCommandParameters("module.waiting"), testCancellationToken);
         Assert.Equal(1, writeCount);
 
-        await transport.DisconnectAsync(testCancellationToken).WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+        // The send may finish for one shutdown timeout, and is then interrupted.
+        Task disconnectTask = transport.DisconnectAsync(testCancellationToken);
+        await timeProvider.AdvanceUntilCompletedAsync(disconnectTask, connection.ShutdownTimeout, testCancellationToken);
+        await disconnectTask;
 
         Assert.Equal(TransportState.Disconnected, transport.State);
         await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await blockedSend);
         await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await waitingSend);
         Assert.Equal(1, writeCount);
         await warnings.FlushAsync(connection.RaiseLogMessageEventAsync, testCancellationToken);
-        Assert.Equal(throwOnFirstStop ? 1 : 0, warnings.Messages.Count(message => message.Contains("to interrupt a send")));
+        Assert.Equal(throwOnFirstStop ? 1 : 0, warnings.Messages.Count(message => message.Contains("Simulated stop failure")));
     }
 
     [Fact]
     public async Task TestDisposeInterruptsSendInProgress()
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
-        TestReceiveLoopWebSocketConnection connection = new()
+        TestTimeProvider timeProvider = new();
+        TestReceiveLoopWebSocketConnection connection = new(timeProvider)
         {
             WriteHandler = cancellationToken => Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken),
         };
 
-        // The clock never advances, so no timeout can be what ends the send.
-        TestTransport transport = new(connection, new TestTimeProvider());
+        TestTransport transport = new(connection, timeProvider);
+        LogRecorder warnings = new(transport.OnLogMessage, e => e.Level == WebDriverBiDiLogLevel.Warn);
         await transport.ConnectAsync("ws://localhost", testCancellationToken);
         Task<Command> blockedSend = transport.SendCommandAsync(new TestCommandParameters("module.command"), testCancellationToken);
 
-        await transport.DisposeAsync().AsTask().WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
+        // The send may finish for one shutdown timeout, and is then interrupted.
+        Task disposeTask = transport.DisposeAsync().AsTask();
+        await timeProvider.AdvanceUntilCompletedAsync(disposeTask, connection.ShutdownTimeout, testCancellationToken);
+        await disposeTask;
 
         Assert.Equal(TransportState.Disconnected, transport.State);
         await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await blockedSend);
+
+        // The transport does not take its own stop of the connection for someone else's.
+        await warnings.FlushAsync(connection.RaiseLogMessageEventAsync, testCancellationToken);
+        Assert.DoesNotContain(warnings.Messages, message => message.Contains("something other than its transport"));
     }
 
     [Theory]
@@ -4995,7 +5021,7 @@ public class TransportTests
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
         TaskCompletionSource releaseWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestTimeProvider timeProvider = new();
-        TestReceiveLoopWebSocketConnection connection = new();
+        TestReceiveLoopWebSocketConnection connection = new(timeProvider);
         TestTransport transport = new(connection, timeProvider)
         {
             ConnectionLockTimeout = TimeSpan.FromMilliseconds(connectionLockTimeoutMilliseconds),
@@ -5015,16 +5041,15 @@ public class TransportTests
             Assert.Equal(TransportState.Disconnected, transport.State);
             Assert.False(connection.IsActive);
             Assert.True(unansweredCommand.IsCanceled);
-            Assert.False(blockedSend.IsCompleted);
+
+            // The write is still running, and no longer holds up its caller.
+            await timeProvider.AdvanceUntilCompletedAsync(blockedSend, connection.ShutdownTimeout + TimeSpan.FromMilliseconds(1), testCancellationToken);
+            await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(() => blockedSend);
         }
         finally
         {
             releaseWrite.TrySetResult();
         }
-
-        // The send still releases the lock cleanly, and its command was ended by the disposal.
-        Command blockedCommand = await blockedSend.WaitAsync(DeadlockDetectionTimeout, testCancellationToken);
-        Assert.True(blockedCommand.IsCanceled);
     }
 
     [Fact]
@@ -5033,7 +5058,7 @@ public class TransportTests
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
         TaskCompletionSource releaseStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestTimeProvider timeProvider = new();
-        FirstStopConnection connection = new() { FirstStopBarrier = releaseStop.Task };
+        FirstStopConnection connection = new(timeProvider) { FirstStopBarrier = releaseStop.Task };
         TestTransport transport = new(connection, timeProvider);
         await transport.ConnectAsync("ws://localhost", testCancellationToken);
         Command command = await transport.SendCommandAsync(new TestCommandParameters("module.command"), testCancellationToken);
@@ -5220,53 +5245,48 @@ public class TransportTests
         await transport.DisposeAsync();
     }
 
-    /// <summary>
-    /// Covers the inner <c>if (this.State != TransportState.Connected) return</c> re-check in
-    /// <c>HandleConnectionDisconnectionAsync</c> (the path where a connection-loss handler acquires
-    /// the connection lock and finds the transport already disconnected).
-    /// </summary>
-    /// <remarks>
-    /// A <see cref="Transport.DisconnectAsync(CancellationToken)"/> racing a loss handler is resolved
-    /// through the disconnect-ownership signal, so it no longer reaches this inner re-check (that path
-    /// is covered by <c>TestRemoteDisconnectWhenDisconnectRacesHitsDisconnectOwnershipBranch</c> and
-    /// <c>TestConnectionErrorWhenDisconnectRacesHitsDisconnectOwnershipBranch</c> elsewhere in this class). The
-    /// re-check is now reached only when two connection-loss events race each other: neither raises the
-    /// ownership signal, so the second handler waits for the lock, and by the time it acquires it the
-    /// first handler has already set the transport disconnected. The two acquisitions are choreographed
-    /// deterministically with <see cref="TestTransport.EnableConnectLockConcurrencyTesting"/> so that
-    /// both handlers pass their fast-path check before either takes the lock.
-    /// </remarks>
     [Fact]
-    public async Task TestConcurrentConnectionLossEventsHitInnerReturnBranch()
+    public async Task TestConnectionLossWaitingWhileADisconnectRunsDoesNotEndTheSessionAgain()
     {
+        // The loss handler is held on its way to the connection lock, past its check for a disconnect in progress,
+        // until a disconnect has ended the session.
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
-
         TestWebSocketConnection connection = new();
-        TestTransport transport = new(connection);
+        await using TestTransport transport = new(connection);
+        int lossCount = 0;
+        transport.OnConnectionLost.AddObserver(_ => Interlocked.Increment(ref lossCount));
+        LogRecorder warnings = new(transport.OnLogMessage, e => e.Level == WebDriverBiDiLogLevel.Warn);
         await transport.ConnectAsync("ws://localhost", testCancellationToken);
 
-        // Choreograph the two connection-lock acquisitions: the first loss handler enters the lock,
-        // and the second is held at its fast-path-passed / pre-lock point until the first has
-        // acquired the lock, guaranteeing both saw State == Connected before either tore down.
-        Task firstHandlerEnteredLockAcquisition = transport.EnableConnectLockConcurrencyTesting();
+        TaskCompletionSource lossHandlerEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseLossHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.BeforeAcquireLockCallback = () =>
+        {
+            if (lossHandlerEntered.TrySetResult())
+            {
+                // Holds the thread, so that the handler sees the lock granted and the disconnect at the same time.
+                releaseLossHandler.Task.GetAwaiter().GetResult();
+            }
 
-        // First loss event: acquires the lock and performs the teardown.
-        Task firstLossHandler = connection.RaiseConnectionErrorEventAsync(new Exception("first connection loss"));
-        await firstHandlerEnteredLockAcquisition;
+            return Task.CompletedTask;
+        };
 
-        // Second loss event: passes the fast-path while the first still holds the lock, then waits
-        // for the lock and, on acquiring it, hits the inner re-check with State already Disconnected.
-        Task secondLossHandler = connection.RaiseRemoteDisconnectedEventAsync();
+        Task lossTask = Task.Run(() => connection.RaiseConnectionErrorEventAsync(new InvalidOperationException("Simulated loss")), testCancellationToken);
+        await lossHandlerEntered.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        try
+        {
+            await transport.DisconnectAsync(testCancellationToken).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        }
+        finally
+        {
+            releaseLossHandler.TrySetResult();
+        }
 
-        await Task.WhenAll(firstLossHandler, secondLossHandler);
-
-        // The transport tore down exactly once and further commands fail fast.
-        TestCommandParameters commandParameters = new("module.command");
-        WebDriverBiDiConnectionException exception = await Assert.ThrowsAnyAsync<WebDriverBiDiConnectionException>(
-            async () => await transport.SendCommandAsync(commandParameters, testCancellationToken));
-        Assert.Contains("Transport must be connected", exception.Message);
-
-        await transport.DisposeAsync();
+        await lossTask.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        Assert.Equal(TransportState.Disconnected, transport.State);
+        Assert.Equal(0, lossCount);
+        await warnings.FlushAsync(connection.RaiseLogMessageEventAsync, testCancellationToken);
+        Assert.Empty(warnings.Messages);
     }
 
     // Completes when the transport begins to wait for the session's reader.
@@ -6420,29 +6440,31 @@ public class TransportTests
         Assert.Equal("connection log observer failure", exception.Message);
     }
 
-    [Fact]
-    public async Task TestObserverFaultOnConnectionLossEventsIsReported()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestObserverFaultOnConnectionLossEventsIsReported(bool isRemoteClose)
     {
         TestWebSocketConnection connection = new();
         await using Transport transport = new(connection);
-        TaskCompletionSource<EventObserverErrorInfo> errorEventFailure = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource<EventObserverErrorInfo> disconnectEventFailure = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        transport.OnEventHandlerErrorOccurred.AddObserver(e =>
-        {
-            TaskCompletionSource<EventObserverErrorInfo> failure = e.ErrorInfo.ObservableEventName == connection.OnConnectionError.EventName ? errorEventFailure : disconnectEventFailure;
-            failure.TrySetResult(e.ErrorInfo);
-        });
+        TaskCompletionSource<EventObserverErrorInfo> observerFailure = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.OnEventHandlerErrorOccurred.AddObserver(e => observerFailure.TrySetResult(e.ErrorInfo));
         EventObserver<ConnectionErrorEventArgs> errorObserver = connection.OnConnectionError.AddObserver(e => throw new InvalidOperationException("error observer failure"));
         EventObserver<ConnectionDisconnectedEventArgs> disconnectObserver = connection.OnRemoteDisconnected.AddObserver(e => throw new InvalidOperationException("disconnect observer failure"));
+        await transport.ConnectAsync("ws://localhost", TestContext.Current.CancellationToken);
 
-        await connection.RaiseConnectionErrorEventAsync(new WebDriverBiDiConnectionException("connection error"));
-        await connection.RaiseRemoteDisconnectedEventAsync();
+        if (isRemoteClose)
+        {
+            await connection.RaiseRemoteDisconnectedEventAsync();
+        }
+        else
+        {
+            await connection.RaiseConnectionErrorEventAsync(new WebDriverBiDiConnectionException("connection error"));
+        }
 
-        EventObserverErrorInfo errorInfo = await errorEventFailure.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-        Assert.Equal(errorObserver.Id, errorInfo.ObserverId);
-        errorInfo = await disconnectEventFailure.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-        Assert.Equal(disconnectObserver.Id, errorInfo.ObserverId);
-        Assert.Equal(connection.OnRemoteDisconnected.EventName, errorInfo.ObservableEventName);
+        EventObserverErrorInfo errorInfo = await observerFailure.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Assert.Equal(isRemoteClose ? disconnectObserver.Id : errorObserver.Id, errorInfo.ObserverId);
+        Assert.Equal(isRemoteClose ? connection.OnRemoteDisconnected.EventName : connection.OnConnectionError.EventName, errorInfo.ObservableEventName);
     }
 
     [Fact]
@@ -6735,7 +6757,7 @@ public class TransportTests
     /// <summary>
     /// A connection whose first stop can be made to fail, or to wait.
     /// </summary>
-    private sealed class FirstStopConnection : TestReceiveLoopWebSocketConnection
+    private sealed class FirstStopConnection(TimeProvider? timeProvider = null) : TestReceiveLoopWebSocketConnection(timeProvider)
     {
         public bool ThrowOnFirstStop { get; set; }
 

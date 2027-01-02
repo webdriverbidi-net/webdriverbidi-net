@@ -58,6 +58,7 @@ public class MessageBufferTests
     }
 
     [Fact]
+    [Trait("Rule", "C-21")]
     public void TestAppendGrowsGeometricallyAcrossManySmallFragments()
     {
         // Many fragments that together exceed the initial rent several times over exercise
@@ -78,6 +79,29 @@ public class MessageBufferTests
         using IMemoryOwner<byte> owner = messageBuffer.TakeOwnership(out int length);
         Assert.Equal(expected.Length, length);
         Assert.True(owner.Memory.Span.Slice(0, length).SequenceEqual(expected));
+    }
+
+    [Fact]
+    [Trait("Rule", "C-22")]
+    public void TestAppendRefusesAMessageTooLargeForMemory()
+    {
+        using MessageBuffer buffer = new();
+        buffer.Append("a"u8);
+
+        // Refused for its length alone, so the memory it claims to span is never read.
+        byte start = 0;
+        InvalidOperationException? exception = null;
+        try
+        {
+            buffer.Append(System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(ref start, Array.MaxLength));
+        }
+        catch (InvalidOperationException ex)
+        {
+            exception = ex;
+        }
+
+        Assert.Contains("too large to be held in memory", exception?.Message);
+        Assert.True(buffer.HasData);
     }
 
     [Fact]

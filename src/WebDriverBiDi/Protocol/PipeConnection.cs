@@ -479,6 +479,8 @@ public class PipeConnection : Connection
     /// </remarks>
     protected override ValueTask DisposeAsyncCore()
     {
+        // First, as a handle cannot be read from a disposed pipe.
+        this.AreConnectionPipesDisposed = true;
         this.pipeToProcess.Dispose();
         this.pipeFromProcess.Dispose();
         this.watchedProcess?.Dispose();

@@ -32,11 +32,22 @@ public sealed class TestTimeProvider : FakeTimeProvider
     /// </summary>
     /// <param name="observedTimerCount">The count the caller has already accounted for.</param>
     /// <returns>A task that completes when a further timer has been created.</returns>
-    public Task WaitForTimerCreatedAsync(int observedTimerCount)
+    public async Task WaitForTimerCreatedAsync(int observedTimerCount)
     {
-        lock (this.signalLock)
+        while (true)
         {
-            return this.timerCount > observedTimerCount ? Task.CompletedTask : this.timerCreatedSignal.Task;
+            Task timerCreated;
+            lock (this.signalLock)
+            {
+                if (this.timerCount > observedTimerCount)
+                {
+                    return;
+                }
+
+                timerCreated = this.timerCreatedSignal.Task;
+            }
+
+            await timerCreated.ConfigureAwait(false);
         }
     }
 

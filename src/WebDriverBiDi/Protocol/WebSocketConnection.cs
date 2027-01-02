@@ -155,95 +155,35 @@ public class WebSocketConnection : Connection
         // here and the null-forgiving operator is appropriate.
         Uri websocketUri = this.websocketUri!;
 
-        // The socket held here is the unconfigured placeholder created with this connection, or one left by an
-        // earlier failed start. Replacing it unconditionally is what applies an override's configuration to
-        // every start.
-        this.client.Dispose();
-        this.client = this.CreateClientWebSocket();
-
-        bool connected = false;
-        bool startupTimedOut = false;
+        // The token ends with the startup budget, as well as when the caller cancels or the connection is stopped.
         WebSocketException? lastConnectionFailure = null;
-        long startupTimestamp = this.TimeProvider.GetTimestamp();
-
-        // Canceled by the caller, or by the connection being stopped or disposed while it is connecting.
-        using CancellationTokenSource startCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, this.ConnectionCancellationToken);
-        CancellationToken startCancellationToken = startCancellationTokenSource.Token;
-        while (!connected && !startupTimedOut)
+        try
         {
-            startCancellationToken.ThrowIfCancellationRequested();
-
-            // Calculate the time remaining in the budget for startup. This is the only place the
-            // elapsed time is sampled, so the value that bounds an attempt cannot disagree with the
-            // value that decided to make it. Sampling once for a loop condition and again for the
-            // deadline allows the budget to lapse between the two, which hands the
-            // CancellationTokenSource constructor a negative delay: an ArgumentOutOfRangeException
-            // escaping StartAsync in place of the documented WebDriverBiDiTimeoutException or, at
-            // exactly -1 millisecond, an attempt that is never bounded at all.
-            TimeSpan remainingStartupTime = this.StartupTimeout - this.TimeProvider.GetElapsedTime(startupTimestamp);
-            if (remainingStartupTime <= TimeSpan.Zero)
+            while (true)
             {
-                break;
-            }
+                cancellationToken.ThrowIfCancellationRequested();
 
-            using CancellationTokenSource attemptTimeoutTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.TimeProvider, remainingStartupTime);
-            using CancellationTokenSource linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(startCancellationToken, attemptTimeoutTokenSource.Token);
-            try
-            {
-                await this.ConnectWebSocketAsync(websocketUri, linkedTokenSource.Token).ConfigureAwait(false);
-                connected = true;
-            }
-            catch (OperationCanceledException)
-            {
-                // Cancellation requested by the caller or by StopAsync/Dispose propagates
-                // unchanged. Any other cancellation came from the startup deadline above.
-                if (startCancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-
-                // A canceled connect leaves the socket in an unusable (aborted) state, so
-                // discard it. The startup budget is exhausted, so no further attempts are made.
+                // A failed attempt leaves its socket unusable, so each one has a new socket, which also applies an
+                // override's configuration to it.
                 this.client.Dispose();
                 this.client = this.CreateClientWebSocket();
-                startupTimedOut = true;
-            }
-            catch (WebSocketException ex)
-            {
-                lastConnectionFailure = ex;
-
-                // If the server-side socket is not yet ready, it leaves the client socket in a closed state,
-                // which sees the object as disposed, so we must create a new one to try again. Note that
-                // we will also explicitly call Dispose on the object, to make sure resources are disposed.
-                // Replacing the socket before the retry delay rather than after it means every exit from
-                // this loop, including a canceled delay, leaves a usable client behind.
-                this.client.Dispose();
-                this.client = this.CreateClientWebSocket();
-
-                // The pause before retrying comes out of the startup budget rather than being added
-                // to it, so it is clamped to whatever remains. Left unclamped, a remote end that
-                // refuses connections immediately holds startup open for the full retry interval
-                // past StartupTimeout.
-                TimeSpan remainingRetryTime = this.StartupTimeout - this.TimeProvider.GetElapsedTime(startupTimestamp);
-                if (remainingRetryTime <= TimeSpan.Zero)
+                try
                 {
-                    break;
+                    await this.ConnectWebSocketAsync(websocketUri, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                catch (WebSocketException ex)
+                {
+                    lastConnectionFailure = ex;
                 }
 
-                TimeSpan retryDelay = remainingRetryTime < ConnectionRetryInterval ? remainingRetryTime : ConnectionRetryInterval;
-                await TimeoutUtilities.DelayAsync(this.TimeProvider, retryDelay, startCancellationToken).ConfigureAwait(false);
+                await TimeoutUtilities.DelayAsync(this.TimeProvider, ConnectionRetryInterval, cancellationToken).ConfigureAwait(false);
             }
         }
-
-        if (!connected)
+        catch (OperationCanceledException ex)
         {
-            string message = $"Could not connect to remote WebSocket server within {this.StartupTimeout.TotalSeconds} seconds";
-            if (lastConnectionFailure is null)
-            {
-                throw new WebDriverBiDiTimeoutException(message);
-            }
-
-            throw new WebDriverBiDiTimeoutException($"{message}; the last attempt failed: {lastConnectionFailure.Message}", lastConnectionFailure);
+            // The base class says why the start was canceled, and takes the last failure from this exception.
+            throw new OperationCanceledException(ex.Message, lastConnectionFailure, cancellationToken);
         }
     }
 
@@ -269,10 +209,8 @@ public class WebSocketConnection : Connection
                 // The receive loop is answering the remote end's Close frame, and sends its answer with the
                 // connection's cancellation token, which the caller cancels as soon as this method returns.
                 // Returning now would abort the answer, and the remote end would see an abnormal closure; wait
-                // for the loop to finish instead, bounded as the wait for a close this end starts is.
-                using CancellationTokenSource timeoutTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.TimeProvider, this.ShutdownTimeout);
-                using CancellationTokenSource linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutTokenSource.Token);
-                await Task.WhenAny(this.DataReceiveTask, TimeoutUtilities.DelayAsync(this.TimeProvider, Timeout.InfiniteTimeSpan, linkedTokenSource.Token)).ConfigureAwait(false);
+                // for the loop to finish instead, until the time limit that cancels the token.
+                await Task.WhenAny(this.DataReceiveTask, TimeoutUtilities.DelayAsync(this.TimeProvider, Timeout.InfiniteTimeSpan, cancellationToken)).ConfigureAwait(false);
             }
         }
         else
@@ -615,14 +553,12 @@ public class WebSocketConnection : Connection
     private async Task CloseClientWebSocketAsync(CancellationToken cancellationToken)
     {
         // Close the socket first, because ReceiveAsync leaves an invalid socket (state = aborted) when the token is cancelled
-        using CancellationTokenSource timeoutTokenSource = TimeoutUtilities.CreateCancellationTokenSource(this.TimeProvider, this.ShutdownTimeout);
-        using CancellationTokenSource linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutTokenSource.Token);
         try
         {
             try
             {
                 // After this, the socket state will change to CloseSent
-                await this.SendWebSocketCloseFrameAsync(linkedTokenSource.Token).ConfigureAwait(false);
+                await this.SendWebSocketCloseFrameAsync(cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -636,12 +572,11 @@ public class WebSocketConnection : Connection
             // proceed anyway; StopAsync will cancel the token to abort the socket.
             //
             // The infinite delay is intentional: its sole purpose is to convert the CancellationToken defined
-            // earlier in this method into a Task that Task.WhenAny can race against DataReceiveTask. The delay
-            // itself never elapses; it completes only when the linked token fires (i.e., ShutdownTimeout expires
-            // or the external cancellation token is canceled), which is the desired fallback behavior.
+            // given to this method into a Task that Task.WhenAny can race against DataReceiveTask. The delay
+            // itself never elapses; it completes only when the token is canceled, as it is once ShutdownTimeout has elapsed.
             if (this.DataReceiveTask is not null)
             {
-                await Task.WhenAny(this.DataReceiveTask, TimeoutUtilities.DelayAsync(this.TimeProvider, Timeout.InfiniteTimeSpan, linkedTokenSource.Token)).ConfigureAwait(false);
+                await Task.WhenAny(this.DataReceiveTask, TimeoutUtilities.DelayAsync(this.TimeProvider, Timeout.InfiniteTimeSpan, cancellationToken)).ConfigureAwait(false);
             }
 
             await this.LogAsync($"Client state is {this.client.State}").ConfigureAwait(false);

@@ -15,6 +15,8 @@ using WebDriverBiDi.Protocol;
 public sealed class TestReportingConnection : Connection
 {
     private TaskCompletionSource<ReceiveLoopExit> loopExitSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource resourcesReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource stopEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int isOpenFlag;
     private int startConnectionCallCount;
     private int stopConnectionCallCount;
@@ -28,20 +30,7 @@ public sealed class TestReportingConnection : Connection
         }
     }
 
-    public override ConnectionKind ConnectionKind
-    {
-        get
-        {
-            this.ConnectionKindRead?.Invoke();
-            return ConnectionKind.WebSocket;
-        }
-    }
-
-    /// <summary>
-    /// Gets or sets a delegate called whenever <see cref="ConnectionKind"/> is read, which the base class does to
-    /// compose a log message. It lets a test act between two steps that have nothing else between them.
-    /// </summary>
-    public Action? ConnectionKindRead { get; set; }
+    public override ConnectionKind ConnectionKind => ConnectionKind.WebSocket;
 
     /// <summary>
     /// Gets a value indicating whether the connection's channel is open, which is what the connection reports as
@@ -86,6 +75,16 @@ public sealed class TestReportingConnection : Connection
     /// Gets or sets a task that the first stop waits for before it returns, as a stop waits for a close handshake.
     /// </summary>
     public Task? FirstStopBarrier { get; set; }
+
+    /// <summary>
+    /// Gets a task that completes when <see cref="DisposeAsyncCore"/> is called.
+    /// </summary>
+    public Task ResourcesReleased => this.resourcesReleased.Task;
+
+    /// <summary>
+    /// Gets a task that completes when <see cref="StopConnectionAsync"/> is called.
+    /// </summary>
+    public Task StopEntered => this.stopEntered.Task;
 
     protected override bool IsConnectionOpen => this.IsOpen;
 
@@ -169,6 +168,7 @@ public sealed class TestReportingConnection : Connection
     protected override async Task StopConnectionAsync(CancellationToken cancellationToken)
     {
         int callCount = Interlocked.Increment(ref this.stopConnectionCallCount);
+        this.stopEntered.TrySetResult();
         if (!this.KeepOpenWhenStopped)
         {
             Interlocked.Exchange(ref this.isOpenFlag, 0);
@@ -223,6 +223,7 @@ public sealed class TestReportingConnection : Connection
     protected override ValueTask DisposeAsyncCore()
     {
         Interlocked.Increment(ref this.disposeCoreCallCount);
+        this.resourcesReleased.TrySetResult();
         return default;
     }
 

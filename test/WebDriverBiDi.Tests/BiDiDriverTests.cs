@@ -674,7 +674,7 @@ public class BiDiDriverTests
         TestTimeProvider timeProvider = new();
         TaskCompletionSource writeCanceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TestReceiveLoopWebSocketConnection connection = new()
+        TestReceiveLoopWebSocketConnection connection = new(timeProvider)
         {
             WriteHandler = async writeToken =>
             {
@@ -699,7 +699,10 @@ public class BiDiDriverTests
             await Assert.ThrowsAsync<WebDriverBiDiTimeoutException>(async () => await commandTask);
             Assert.False(writeCanceled.Task.IsCompleted, "The command timeout canceled the write in progress.");
 
-            await driver.StopAsync(cancellationToken).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            // The send may finish for one shutdown timeout, and is then interrupted.
+            Task stopTask = driver.StopAsync(cancellationToken);
+            await timeProvider.AdvanceUntilCompletedAsync(stopTask, connection.ShutdownTimeout, cancellationToken);
+            await stopTask;
             await writeCanceled.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
             Assert.False(driver.IsStarted);
         }
@@ -714,15 +717,20 @@ public class BiDiDriverTests
     public async Task TestStopFailsCommandBeingSent()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        TestReceiveLoopWebSocketConnection connection = new()
+        TestTimeProvider timeProvider = new();
+        TestReceiveLoopWebSocketConnection connection = new(timeProvider)
         {
             WriteHandler = writeToken => Task.Delay(Timeout.InfiniteTimeSpan, writeToken),
         };
-        await using BiDiDriver driver = new(Timeout.InfiniteTimeSpan, new Transport(connection));
+        await using BiDiDriver driver = new(Timeout.InfiniteTimeSpan, new TestTransport(connection, timeProvider));
         await driver.StartAsync("ws://localhost:5555", cancellationToken);
 
         Task commandTask = driver.ExecuteCommandAsync(new TestCommandParameters("test.command"), cancellationToken: cancellationToken);
-        await driver.StopAsync(cancellationToken).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+
+        // The send may finish for one shutdown timeout, and is then interrupted.
+        Task stopTask = driver.StopAsync(cancellationToken);
+        await timeProvider.AdvanceUntilCompletedAsync(stopTask, connection.ShutdownTimeout, cancellationToken);
+        await stopTask;
         await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await commandTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
     }
 

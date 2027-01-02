@@ -4,7 +4,7 @@ using System.Text;
 using WebDriverBiDi.TestUtilities;
 
 /// <summary>
-/// Tests that each path on which the transport stops its connection does the rest of its work when the stop throws.
+/// Tests that each path on which the transport stops its connection does the rest of its work when closing the connection by agreement fails.
 /// </summary>
 [Collection("EventSourceTests")]
 public class FailedStopTests
@@ -40,9 +40,9 @@ public class FailedStopTests
         await pendingCommand.WaitForCompletionAsync(Timeout.InfiniteTimeSpan, cancellationToken).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         Assert.False(disconnectTask.IsCompleted);
         releaseHandler.TrySetResult();
-        WebDriverBiDiException exception = await Assert.ThrowsAsync<WebDriverBiDiException>(async () => await disconnectTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
+        await disconnectTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
-        Assert.Equal("Simulated stop failure", exception.Message);
+        await logMessages.WaitForAsync(log => log.Level == WebDriverBiDiLogLevel.Warn && log.Message.EndsWith("Simulated stop failure", StringComparison.Ordinal), cancellationToken);
         Assert.Single(listener.GetEventsForEventName("MessageStatistics"));
         await logMessages.WaitForAsync("Transport disconnected", cancellationToken);
         connection.ThrowOnStop = false;
@@ -69,6 +69,27 @@ public class FailedStopTests
         await logs.WaitForAsync(log => log.Level == WebDriverBiDiLogLevel.Warn && log.Message.EndsWith("Simulated stop failure", StringComparison.Ordinal), cancellationToken);
         Assert.Equal(TransportState.Disconnected, transport.State);
         connection.ThrowOnStop = false;
+    }
+
+    [Fact]
+    public async Task TestTerminatedSessionThrowsTheErrorThatEndedItWhenEndingItFails()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection) { EventHandlerExceptionBehavior = TransportErrorBehavior.Terminate };
+        transport.RegisterEventMessage<TestEventArgs>("protocol.event");
+        transport.OnEventReceived.AddObserver(new Action<EventReceivedEventArgs>(_ => throw new InvalidOperationException("handler failure")));
+        LogRecorder logs = new(transport.OnLogMessage);
+        await transport.ConnectAsync(Url, cancellationToken);
+        await connection.RaiseDataReceivedEventAsync(EventJson);
+        Assert.True(await transport.WaitForCollectedEventHandlerExceptionAsync(TestTimeouts.SafetyBound, TransportErrorBehavior.Terminate));
+        transport.ThrowOnDisconnect = true;
+
+        WebDriverBiDiException exception = await Assert.ThrowsAsync<WebDriverBiDiException>(async () => await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken));
+
+        Assert.Equal("handler failure", exception.InnerException!.Message);
+        await logs.WaitForAsync("Unexpected exception ending a terminated session: Simulated disconnect failure", cancellationToken);
+        transport.ThrowOnDisconnect = false;
     }
 
     [Fact]

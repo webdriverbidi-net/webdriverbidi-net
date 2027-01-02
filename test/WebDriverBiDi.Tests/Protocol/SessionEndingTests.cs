@@ -20,38 +20,44 @@ public class SessionEndingTests
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         TestTimeProvider timeProvider = new();
-        TestWebSocketConnection connection = new()
-        {
-            // The connection's own disposal waits on the real clock, which this test does not measure.
-            ShutdownTimeout = TimeSpan.Zero,
-            StartBarrierReached = new(TaskCreationOptions.RunContinuationsAsynchronously),
-            StartBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously),
-        };
-        TestTransport transport = new(connection, timeProvider)
+        TestTransport transport = new(new TestWebSocketConnection(timeProvider), timeProvider)
         {
             ConnectionLockTimeout = TimeSpan.FromMilliseconds(connectionLockTimeoutMilliseconds),
         };
         BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
+        await driver.StartAsync(Url, cancellationToken);
+
+        // Stands for an operation that holds the connection and never ends.
+        await transport.HoldConnectionLockAsync(cancellationToken);
+        int timerCount = timeProvider.TimerCount;
+        Task disposeTask = driver.DisposeAsync().AsTask();
+        await timeProvider.WaitForTimerCreatedAsync(timerCount).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        timeProvider.Advance(transport.ShutdownTimeout - TimeSpan.FromMilliseconds(1));
+        Assert.False(disposeTask.IsCompleted);
+        timeProvider.Advance(TimeSpan.FromMilliseconds(1));
+        await disposeTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        transport.LetGoOfConnectionLock();
+    }
+
+    [Fact]
+    public async Task TestDriverDisposalDuringAStartThatNeverEndsFailsTheStart()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TestTimeProvider timeProvider = new();
+        TestWebSocketConnection connection = new(timeProvider)
+        {
+            StartBarrierReached = new(TaskCreationOptions.RunContinuationsAsynchronously),
+            StartBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        BiDiDriver driver = new(TestTimeouts.SafetyBound, new TestTransport(connection, timeProvider));
         Task startTask = driver.StartAsync(Url, cancellationToken);
         await connection.StartBarrierReached.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
-        // The connection ignores the cancellation of its start, and so holds the lock until the barrier is released.
-        long startTimestamp = timeProvider.GetTimestamp();
         Task disposeTask = driver.DisposeAsync().AsTask();
-        try
-        {
-            await timeProvider.AdvanceUntilCompletedAsync(disposeTask, transport.ShutdownTimeout + TimeSpan.FromMilliseconds(1), cancellationToken);
-            await disposeTask;
-        }
-        finally
-        {
-            connection.StartBarrier.TrySetResult();
-        }
-
-        TimeSpan elapsed = timeProvider.GetElapsedTime(startTimestamp);
-
-        Assert.InRange(elapsed, transport.ShutdownTimeout, transport.ShutdownTimeout + TimeSpan.FromSeconds(1));
-        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await startTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
+        await timeProvider.AdvanceUntilCompletedAsync(Task.WhenAll(disposeTask, Task.WhenAny(startTask)), connection.ShutdownTimeout, cancellationToken);
+        await disposeTask;
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await startTask);
+        connection.StartBarrier.TrySetResult();
     }
 
     [Fact]
@@ -158,7 +164,8 @@ public class SessionEndingTests
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         int lossCount = 0;
-        StallingSendConnection connection = new() { IsLossReportedWhenStopped = true };
+        TestTimeProvider timeProvider = new();
+        StallingSendConnection connection = new(timeProvider) { IsLossReportedWhenStopped = true };
         Transport transport = new(connection);
         transport.OnConnectionLost.AddObserver(_ =>
         {
@@ -169,7 +176,10 @@ public class SessionEndingTests
         Task blockedSendTask = transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
         await connection.SendStalled.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
-        await transport.DisconnectAsync(cancellationToken).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        // The send may finish for one shutdown timeout, and is then interrupted.
+        Task disconnectTask = transport.DisconnectAsync(cancellationToken);
+        await timeProvider.AdvanceUntilCompletedAsync(disconnectTask, connection.ShutdownTimeout, cancellationToken);
+        await disconnectTask;
 
         await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await blockedSendTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
         await transport.DisposeAsync();
@@ -219,7 +229,7 @@ public class SessionEndingTests
         TaskCompletionSource allHandled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int handledCount = 0;
         TestTimeProvider timeProvider = new();
-        StallingStopConnection connection = new();
+        StallingStopConnection connection = new(timeProvider);
         TestTransport transport = new(connection, timeProvider);
         transport.RegisterEventMessage<TestEventArgs>("protocol.event");
         transport.OnEventReceived.AddObserver(async _ =>
@@ -241,7 +251,7 @@ public class SessionEndingTests
         Task stopTask = transport.DisconnectAsync(cancellationToken);
         await connection.StopEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
-        // The disposal gives up waiting for the stop, and closes the queue the stop has yet to look through.
+        // The disposal can close the queue before the stop has looked through it.
         TimeSpan step = transport.ShutdownTimeout + connection.ShutdownTimeout;
         Task disposeTask = transport.DisposeAsync().AsTask();
         await timeProvider.AdvanceUntilCompletedAsync(disposeTask, step, cancellationToken);
@@ -359,8 +369,6 @@ public class SessionEndingTests
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         TestTimeProvider timeProvider = new();
         TestWebSocketConnection connection = new();
-        TaskCompletionSource releaseLock = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource lockHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestTransport transport = new(connection, timeProvider)
         {
             EventHandlerExceptionBehavior = TransportErrorBehavior.Collect,
@@ -369,23 +377,18 @@ public class SessionEndingTests
         LogRecorder warnings = new(driver.OnLogMessage, e => e.Level == WebDriverBiDiLogLevel.Warn);
         await driver.StartAsync(Url, cancellationToken);
         transport.CaptureEventHandlerError(new InvalidOperationException("simulated handler failure"));
-        Task sendTask = Task.CompletedTask;
         if (isLockHeld)
         {
-            connection.SendWebSocketDataOverride = async _ =>
-            {
-                lockHeld.TrySetResult();
-                await releaseLock.Task;
-            };
-            sendTask = transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
-            await lockHeld.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            await transport.HoldConnectionLockAsync(cancellationToken);
         }
 
         Task disposeTask = driver.DisposeAsync().AsTask();
         await timeProvider.AdvanceUntilCompletedAsync(disposeTask, transport.ShutdownTimeout, cancellationToken);
         await disposeTask;
-        releaseLock.TrySetResult();
-        await Record.ExceptionAsync(async () => await sendTask).AsTask().WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        if (isLockHeld)
+        {
+            transport.LetGoOfConnectionLock();
+        }
 
         await warnings.FlushAsync(connection.RaiseLogMessageEventAsync, cancellationToken);
         Assert.Single(warnings.Messages, warning => warning.Contains("simulated handler failure", StringComparison.Ordinal));
@@ -415,7 +418,7 @@ public class SessionEndingTests
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         TestTimeProvider timeProvider = new();
-        StallingStopConnection connection = new();
+        StallingStopConnection connection = new(timeProvider);
         TestTransport transport = new(connection, timeProvider)
         {
             EventHandlerExceptionBehavior = TransportErrorBehavior.Collect,
@@ -426,7 +429,7 @@ public class SessionEndingTests
         Task stopTask = transport.DisconnectAsync(cancellationToken);
         await connection.StopEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
-        // The disposal gives up waiting for the stop, and finishes first.
+        // The connection gives up the stop that stalls, which lets the stop and the disposal both finish.
         TimeSpan step = transport.ShutdownTimeout + connection.ShutdownTimeout;
         Task disposeTask = transport.DisposeAsync().AsTask();
         await timeProvider.AdvanceUntilCompletedAsync(disposeTask, step, cancellationToken);
@@ -521,7 +524,7 @@ public class SessionEndingTests
         }
     }
 
-    private sealed class StallingStopConnection : TestWebSocketConnection
+    private sealed class StallingStopConnection(TimeProvider? timeProvider = null) : TestWebSocketConnection(timeProvider)
     {
         public TaskCompletionSource StopEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -540,6 +543,11 @@ public class SessionEndingTests
         private readonly TaskCompletionSource<bool> connectionLost = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource sendStalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private bool isOpen;
+
+        public StallingSendConnection(TimeProvider? timeProvider = null)
+        {
+            this.TimeProvider = timeProvider ?? TimeProvider.System;
+        }
 
         public override ConnectionKind ConnectionKind => ConnectionKind.WebSocket;
 

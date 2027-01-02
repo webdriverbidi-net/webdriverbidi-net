@@ -113,6 +113,7 @@ public class WebDriverBiDiConventionTests
     [
         "WebDriverBiDi.EventObserverPriority",
         "WebDriverBiDi.Internal.EventDeliveryKind",
+        "WebDriverBiDi.Protocol.Connection+ConnectionState",
 
         // The extension properties of these types keep the protocol's strings in additional data, not the enum.
         "WebDriverBiDi.Chromium.Network.CookiePriority",

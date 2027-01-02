@@ -31,6 +31,18 @@ public class TestReceiveLoopWebSocketConnection : WebSocketConnection
     private int stopCallCount;
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="TestReceiveLoopWebSocketConnection"/> class.
+    /// </summary>
+    /// <param name="timeProvider">The clock that measures the timeouts of the connection, or <see langword="null"/> for the system clock.</param>
+    public TestReceiveLoopWebSocketConnection(TimeProvider? timeProvider = null)
+    {
+        if (timeProvider is not null)
+        {
+            this.TimeProvider = timeProvider;
+        }
+    }
+
+    /// <summary>
     /// The way the simulated receive loop ends.
     /// </summary>
     public enum ReceiveLoopExit

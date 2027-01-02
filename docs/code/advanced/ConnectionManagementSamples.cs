@@ -624,11 +624,11 @@ public class ExamplePipeLauncher
 #region CustomConnectionImplementation
 public class CustomConnection : Connection
 {
-    private volatile bool isOpen;
+    private int isOpen;
 
     // Report the real state of your transport. This must be false before the connection is started and
     // after it is stopped.
-    protected override bool IsConnectionOpen => isOpen;
+    protected override bool IsConnectionOpen => Interlocked.CompareExchange(ref isOpen, 0, 0) == 1;
 
     public override ConnectionKind ConnectionKind => ConnectionKind.WebSocket;
 
@@ -654,11 +654,11 @@ public class CustomConnection : Connection
     {
         // Your startup logic. Connection.StartAsync provides the surrounding startup sequence, which is
         // the same for every connection: it rejects a connection that is disposed or has already
-        // been open, readies the connection's cancellation token for this attempt, records the
-        // connection string (readable here as ConnectionString), and starts the receive loop once this
-        // method returns. Return only once the connection is established, and throw if it cannot be.
+        // been open, records the connection string (readable here as ConnectionString), limits the
+        // attempt to StartupTimeout, and starts the receive loop once this method returns. Return only once
+        // the connection is established, and throw if it cannot be or if the token is canceled.
         await LogAsync($"Custom connection starting: {ConnectionString}");
-        isOpen = true;
+        Interlocked.Exchange(ref isOpen, 1);
     }
 
     protected override async Task StopConnectionAsync(CancellationToken cancellationToken)
@@ -666,10 +666,11 @@ public class CustomConnection : Connection
         // Your shutdown logic, which is only whatever this transport must exchange with the remote end
         // to close by agreement; it runs before the connection is canceled, because cancellation would
         // abort such an exchange. Connection.StopAsync then cancels the connection, waits for the
-        // receive loop to finish, and clears the connection string. This method is called on every
-        // stop, including when the connection is not active, so test for that if it matters.
+        // receive loop to finish, and releases the resources. This method is called once, including when
+        // the connection is not active, so test for that if it matters. The token is canceled when
+        // ShutdownTimeout has elapsed.
         await LogAsync("Custom connection stopping");
-        isOpen = false;
+        Interlocked.Exchange(ref isOpen, 0);
     }
 
     protected override async Task SendConnectionDataAsync(ReadOnlyMemory<byte> messageBuffer, CancellationToken cancellationToken = default)
@@ -710,9 +711,8 @@ public class CustomConnection : Connection
 
     protected override async ValueTask DisposeAsyncCore()
     {
-        // Your cleanup logic, for the resources this class owns. Connection.DisposeAsync records the
-        // disposal, stops the connection first if it is still active, and releases the resources the
-        // base class owns.
+        // Your cleanup logic, for the resources this class owns. It is called once, as the last step of
+        // closing the connection, whether that was stopped or disposed, and no other method is running.
     }
 }
 #endregion

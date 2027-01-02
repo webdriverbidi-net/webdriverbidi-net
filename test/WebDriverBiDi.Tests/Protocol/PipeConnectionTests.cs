@@ -46,6 +46,7 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-16")]
     public async Task TestCanSendData()
     {
         using TestPipeServer testPipeServer = new();
@@ -65,6 +66,7 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-17")]
     public async Task TestCanReceiveData()
     {
         TaskCompletionSource remoteDisconnectedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -93,6 +95,7 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-39")]
     public async Task TestReceivedDataTerminatedWithNullCharacter()
     {
         TaskCompletionSource remoteDisconnectedTaskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -121,6 +124,7 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-17")]
     public async Task TestReceivesMessageSpanningMultipleReadsLargerThanInitialBuffer()
     {
         // A single message delivered across three reads, each filling the read buffer, must be
@@ -181,6 +185,7 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-20")]
     public async Task TestConnectionDeliversNothingForZeroLengthMessage()
     {
         // A null terminator with no bytes before it frames a message with no content. Nothing may be
@@ -281,6 +286,8 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-33")]
+    [Trait("Rule", "C-40")]
     public async Task TestRemoteEndOfFileWhileProcessRunningMarksConnectionInactive()
     {
         // The remote end can close its end of the pipe while its process keeps running, so IsActive cannot rely
@@ -325,6 +332,42 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    public async Task TestTheChannelIsOpenOnlyBetweenStartAndStop()
+    {
+        using TestPipeServer testPipeServer = new();
+        await using TestPipeConnection connection = new(testPipeServer);
+        testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
+        Assert.False(connection.IsChannelOpen);
+        await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
+        Assert.True(connection.IsChannelOpen);
+
+        // The process is still running, so only the connection's own record can say that the channel is closed.
+        await connection.StopAsync(TestContext.Current.CancellationToken);
+        Assert.False(connection.IsChannelOpen);
+        testPipeServer.Stop();
+    }
+
+    [Fact]
+    [Trait("Rule", "C-41")]
+    public async Task TestClosingTheConnectionLeavesTheProcessRunning()
+    {
+        using TestPipeServer testPipeServer = new();
+        PipeConnection connection = new(testPipeServer);
+        testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
+        await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
+        await connection.StopAsync(TestContext.Current.CancellationToken);
+        await connection.DisposeAsync();
+
+        // The process writes this once it has seen the connection close its end of the pipe.
+        const string endOfPipe = "<end of pipe>";
+        string output = await testPipeServer.ReadSentDataAsync(endOfPipe.Length, TestContext.Current.CancellationToken);
+        Assert.Equal(endOfPipe, output);
+        Assert.NotNull(testPipeServer.ServerProcess);
+        Assert.False(testPipeServer.ServerProcess.HasExited);
+        testPipeServer.Stop();
+    }
+
+    [Fact]
     public async Task TestCanStopWithoutStarting()
     {
         await using PipeConnection connection = new(new TestPipeServer());
@@ -344,7 +387,7 @@ public class PipeConnectionTests
     [Fact]
     public async Task TestAFailedTransportShutdownStillCancelsTheConnection()
     {
-        // The failure is reported to the caller, but the connection must not be left with a receive
+        // The failure is logged, and the connection must not be left with a receive
         // loop running against a session its owner believes is finished with, so Connection.StopAsync
         // cancels and waits for the loop whether or not the transport-specific shutdown succeeded.
         using TestPipeServer testPipeServer = new();
@@ -354,8 +397,10 @@ public class PipeConnectionTests
 
         CancellationToken sessionToken = connection.ObservedConnectionCancellationToken;
         connection.ThrowOnStop = true;
+        LogRecorder logs = new(connection.OnLogMessage);
 
-        await Assert.ThrowsAnyAsync<WebDriverBiDiException>(async () => await connection.StopAsync(TestContext.Current.CancellationToken));
+        await connection.StopAsync(TestContext.Current.CancellationToken);
+        await logs.WaitForAsync(log => log.Level == WebDriverBiDiLogLevel.Warn && log.Message.Contains("Simulated stop failure"), TestContext.Current.CancellationToken);
         Assert.True(sessionToken.IsCancellationRequested);
         Assert.Equal(string.Empty, connection.ConnectionString);
 
@@ -363,12 +408,10 @@ public class PipeConnectionTests
     }
 
     [Fact]
-    public async Task TestStoppingWithoutStartingCancelsTheConnectionAndStillPermitsAStart()
+    public async Task TestStoppingWithoutStartingCancelsTheConnectionAndClosesItForGood()
     {
         // Connection.StopAsync cancels the connection whatever state it was in, including one that
-        // was never started, so that stopping always means the same thing. That is only safe because
-        // StartAsync replaces the cancellation source: a session that inherited the canceled one
-        // could never connect.
+        // was never started, so that stopping always means the same thing: the connection is Closed.
         using TestPipeServer testPipeServer = new();
         await using TestPipeConnection connection = new(testPipeServer);
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
@@ -379,11 +422,9 @@ public class PipeConnectionTests
         await connection.StopAsync(TestContext.Current.CancellationToken);
         Assert.True(tokenBeforeStop.IsCancellationRequested);
 
-        await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
-        Assert.True(connection.IsActive);
-        Assert.False(connection.ObservedConnectionCancellationToken.IsCancellationRequested);
-
-        await connection.StopAsync(TestContext.Current.CancellationToken);
+        WebDriverBiDiConnectionException exception = await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(() => connection.StartAsync("pipe://local", TestContext.Current.CancellationToken));
+        Assert.Contains("has already been closed", exception.Message);
+        Assert.Equal(string.Empty, connection.ReadPipeHandle);
         testPipeServer.Stop();
     }
 
@@ -505,6 +546,7 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-24")]
     public async Task TestReceiveLoopDiscardsDataReadAfterTheConnectionIsCanceled()
     {
         // A pipe read does not reliably observe cancellation, so a read can complete with data after the
@@ -567,6 +609,8 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-27")]
+    [Trait("Rule", "C-60")]
     public async Task TestStopHonorsShutdownTimeoutWhenReceiveLoopDoesNotRespondToCancellation()
     {
         TaskCompletionSource<int> receiveBlockSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -601,7 +645,7 @@ public class PipeConnectionTests
         await stopTask;
 
         Assert.False(connection.IsActive);
-        LogMessageEventArgs warning = await logs.WaitForAsync("Timed out waiting for Pipes connection receive loop to complete during shutdown", TestContext.Current.CancellationToken);
+        LogMessageEventArgs warning = await logs.WaitForAsync("Timed out waiting for Pipes connection receive loop to complete during shutdown; ReceiveDataAsync was given up", TestContext.Current.CancellationToken);
         Assert.Equal(WebDriverBiDiLogLevel.Warn, warning.Level);
         Assert.Equal(Connection.LoggerComponentName, warning.ComponentName);
 
@@ -615,6 +659,7 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-12")]
     public async Task TestCanOnlySendOneMessageAtATime()
     {
         using TestPipeServer testPipeServer = new();
@@ -789,7 +834,7 @@ public class PipeConnectionTests
         await connection.DisposeAsync();
         testPipeServer.Stop();
 
-        await logs.WaitForAsync(log => log.Message.Contains("Unexpected exception during disposal")
+        await logs.WaitForAsync(log => log.Message.Contains("Unexpected exception closing the Pipes connection")
                    && log.Message.Contains("Simulated stop failure")
                    && log.Level == WebDriverBiDiLogLevel.Warn
                    && log.ComponentName == Connection.LoggerComponentName, TestContext.Current.CancellationToken);
@@ -840,10 +885,10 @@ public class PipeConnectionTests
     [Fact]
     public async Task TestSendDataThrowsWhenCancellationTokenIsCanceled()
     {
-        await using TestPipeConnection connection = new(new TestPipeServer())
-        {
-            IsConnectionOpenOverride = () => true,
-        };
+        using TestPipeServer testPipeServer = new();
+        await using TestPipeConnection connection = new(testPipeServer);
+        testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
+        await connection.StartAsync("pipe://local", TestContext.Current.CancellationToken);
         using CancellationTokenSource cts = new();
         cts.Cancel();
 
@@ -907,6 +952,8 @@ public class PipeConnectionTests
     }
 
     [Theory]
+    [Trait("Rule", "C-32")]
+    [Trait("Rule", "C-40")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task TestServerProcessEndingWhileThePipeIsHeldOpenIsReportedAsADisconnect(bool isProcessDisposed)
@@ -947,11 +994,11 @@ public class PipeConnectionTests
             serverProcess.Kill();
         }
 
-        // The first timer is the wait for the pipe to go quiet. The process's last message ends it.
-        await timeProvider.WaitForTimerCreatedAsync(0).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        // The start armed the first timer, for StartupTimeout. The second is the wait for the pipe to go quiet. The process's last message ends it.
+        await timeProvider.WaitForTimerCreatedAsync(1).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         "last\0"u8.CopyTo(readBuffer);
         lastRead.SetResult(5);
-        await timeProvider.WaitForTimerCreatedAsync(1).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+        await timeProvider.WaitForTimerCreatedAsync(2).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
         Assert.Equal(["last"], received);
         Assert.False(disconnected.Task.IsCompleted);
 
@@ -962,6 +1009,7 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-31")]
     public async Task TestStopWhileWaitingForThePipeOfAnEndedProcessIsNotReportedAsADisconnect()
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
@@ -978,7 +1026,9 @@ public class PipeConnectionTests
         testPipeServer.Start(connection.ReadPipeHandle, connection.WritePipeHandle);
         await connection.StartAsync("pipe://local", testCancellationToken);
         testPipeServer.ServerProcess!.Kill();
-        await timeProvider.WaitForTimerCreatedAsync(0).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+
+        // The start armed the first timer, and the wait for the pipe to go quiet arms the second.
+        await timeProvider.WaitForTimerCreatedAsync(1).WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
 
         Task stopTask = connection.StopAsync(testCancellationToken);
         pendingRead.SetResult(0);
@@ -1144,6 +1194,7 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-33")]
     public async Task TestReceiveDataRaisesErrorEventOnIOException()
     {
         ConnectionErrorEventArgs? receivedErrorArgs = null;
@@ -1371,6 +1422,8 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-12")]
+    [Trait("Rule", "C-39")]
     public async Task TestAMessageAndItsTerminatorReachThePipeInOneWrite()
     {
         // The null terminator frames the message, so the two must not be separable. Written as two
@@ -1404,6 +1457,7 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-14")]
     public async Task TestAnAlreadyCanceledSendWritesNoPartialFrame()
     {
         // Cancellation is honored up to the first byte. What must never happen is a canceled send that
@@ -1424,6 +1478,7 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-39")]
     public async Task TestTheFrameSentToTheRemoteEndIsNullTerminated()
     {
         // The same invariant observed from the other side of a real pipe, so that the framing test above
@@ -1459,6 +1514,8 @@ public class PipeConnectionTests
     }
 
     [Fact]
+    [Trait("Rule", "C-13")]
+    [Trait("Rule", "C-57")]
     public async Task TestSendWithZeroDataTimeoutFailsImmediatelyWhileAnotherSendIsInProgress()
     {
         // A zero DataTimeout keeps its non-blocking meaning: send access is taken only if it is
@@ -1482,11 +1539,13 @@ public class PipeConnectionTests
         Task firstSendTask = Task.Run(() => connection.SendDataAsync(Encoding.UTF8.GetBytes("Hello"), TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
         await firstSendStarted.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
+        int timerCountBeforeRefusal = timeProvider.TimerCount;
+
         // The non-blocking refusal reports the same failure, in the same words, as the one that
         // waited out DataTimeout: what the caller could not get is access to send, and how long the
         // connection was willing to wait for it is not part of that.
         Assert.Equal("Timed out waiting to access connection for sending; only one send operation is permitted at a time.", (await Assert.ThrowsAnyAsync<WebDriverBiDiTimeoutException>(async () => await connection.SendDataAsync(Encoding.UTF8.GetBytes("World"), TestContext.Current.CancellationToken))).Message);
-        Assert.Equal(0, timeProvider.TimerCount);
+        Assert.Equal(timerCountBeforeRefusal, timeProvider.TimerCount);
 
         sendBarrier.SetResult();
         testPipeServer.Stop();
@@ -1567,6 +1626,7 @@ public class PipeConnectionTests
     }
 
     [Theory]
+    [Trait("Rule", "C-31")]
     [InlineData("io")]
     [InlineData("disposed")]
     [InlineData("other")]

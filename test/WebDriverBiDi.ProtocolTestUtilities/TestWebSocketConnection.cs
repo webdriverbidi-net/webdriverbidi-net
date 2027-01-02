@@ -11,6 +11,7 @@ public class TestWebSocketConnection : WebSocketConnection
     private readonly ObservableEventSource<TestWebSocketConnectionDataSentEventArgs> dataSendCompleteEventSource = new("connection.DataSendComplete");
     private readonly ObservableEventSource<WebDriverBiDiEventArgs> dataSendStartingEventSource = new("connection.dataSendStarting");
 
+    private readonly TaskCompletionSource resourcesReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int receiveCallCount;
     private int stopCallCount;
 
@@ -142,7 +143,7 @@ public class TestWebSocketConnection : WebSocketConnection
                 return true;
             }
 
-            return base.IsConnectionOpen;
+            return this.startBypassed || base.IsConnectionOpen;
         }
     }
 
@@ -294,19 +295,6 @@ public class TestWebSocketConnection : WebSocketConnection
         await base.ReceiveDataAsync().ConfigureAwait(false);
     }
 
-    public override Task SendDataAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
-    {
-        if (this.BypassStart)
-        {
-            // Bypass the check to see if the connection has been started,
-            // so that we can test the plumbing without needing an actual
-            // WebSocket server active.
-            return this.SendConnectionDataAsync(data, cancellationToken);
-        }
-
-        return base.SendDataAsync(data, cancellationToken);
-    }
-
     protected override async Task ConnectWebSocketAsync(Uri websocketUri, CancellationToken cancellationToken)
     {
         if (this.ConnectWebSocketOverride is not null)
@@ -349,6 +337,17 @@ public class TestWebSocketConnection : WebSocketConnection
         }
 
         await base.ConnectWebSocketAsync(websocketUri, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Gets a task that completes once the connection has released its resources, after every call into it has ended.
+    /// </summary>
+    public Task ResourcesReleased => this.resourcesReleased.Task;
+
+    protected override async ValueTask DisposeAsyncCore()
+    {
+        await base.DisposeAsyncCore().ConfigureAwait(false);
+        this.resourcesReleased.TrySetResult();
     }
 
     protected override async Task SendConnectionDataAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)

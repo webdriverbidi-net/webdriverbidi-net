@@ -161,6 +161,7 @@ public class LogLevelTests
         // The SEND message is composed by decoding the whole payload, so not raising it at the default
         // level is what keeps that decode from happening for every message.
         TestWebSocketConnection connection = CreateSendableConnection();
+        await connection.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         LogRecorder received = new(connection.OnLogMessage);
 
         await connection.SendDataAsync(Encoding.UTF8.GetBytes("{\"id\":1}"), TestContext.Current.CancellationToken);
@@ -173,6 +174,7 @@ public class LogLevelTests
     public async Task TestProtocolTrafficIsLoggedWhenTheLevelIsRaisedToTrace()
     {
         TestWebSocketConnection connection = CreateSendableConnection();
+        await connection.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
         LogRecorder received = new(connection.OnLogMessage);
         connection.LogLevel = WebDriverBiDiLogLevel.Trace;
 
@@ -285,7 +287,7 @@ public class LogLevelTests
     /// <returns>The connection.</returns>
     private static TestWebSocketConnection CreateSendableConnection()
     {
-        return new TestWebSocketConnection { BypassStart = false, IsConnectionOpenOverride = () => true };
+        return new TestWebSocketConnection();
     }
 
     [Fact]
