@@ -7,7 +7,6 @@ namespace WebDriverBiDi;
 
 using System.Threading.Channels;
 using WebDriverBiDi.Internal;
-using WebDriverBiDi.Protocol;
 
 /// <summary>
 /// Implementation of an observer in the Observer pattern for events.
@@ -77,7 +76,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <param name="priority">The priority with which the observer will be executed relative to other observers.</param>
     /// <remarks>
     /// The callback used to report handler errors is deliberately not captured
-    /// here; it is read from <see cref="ObservableEvent{T}.ObserverErrorReporter"/> when a fault
+    /// here; it is read from <see cref="EventSourceState.ObserverErrorReporter"/> when a fault
     /// is actually reported, so that a reporter installed after this observer was added still
     /// applies to it.
     /// </remarks>
@@ -509,17 +508,16 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// Notifies this observer that the observed event has occurred, and waits for a synchronously-run handler.
     /// </summary>
     /// <param name="notifyData">The object containing information about the event.</param>
-    /// <param name="deliveryKind">The reason the event is being delivered, which is passed on if the handler fails.</param>
+    /// <param name="reporter">The reporter of a failure of this call, or <see langword="null"/> to use that of the event.</param>
     /// <returns>A <see cref="Task"/> representing the result of the asynchronous operation.</returns>
-    internal async Task NotifyAsync(T notifyData, EventDeliveryKind deliveryKind = EventDeliveryKind.Ordinary)
+    internal async Task NotifyAsync(T notifyData, Func<EventObserverErrorInfo, Task>? reporter = null)
     {
         // An invocation belongs to the capture session active when it began, not to one started while it ran.
         CaptureSession? invocationSession = this.GetCaptureSession();
         Task executingTask = this.InvokeHandler(notifyData);
-        CapturedTask invocation = new(executingTask, GetObserverErrorEventName(notifyData, this.observableEvent.EventName), deliveryKind);
         if (this.IsHandlerRunAsynchronously)
         {
-            this.TrackInvocation(invocationSession, invocation);
+            this.TrackInvocation(invocationSession, this.DescribeInvocation(executingTask, notifyData, reporter));
             return;
         }
 
@@ -534,15 +532,22 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             exception = GetHandlerException(executingTask);
         }
 
+        // Nearly every call ends here, so nothing is done before this that only the others need.
+        if (exception is null && invocationSession is null)
+        {
+            return;
+        }
+
         // Whoever receives a captured task owns its failure.
+        CapturedTask invocation = this.DescribeInvocation(executingTask, notifyData, reporter);
         if (this.CaptureTask(invocationSession, invocation) || exception is null)
         {
             return;
         }
 
         // Without a reporter, the failure reaches the producer of the event.
-        Task reportingTask = this.observableEvent.ObserverErrorReporter is Func<EventObserverErrorInfo, Task> reporter
-            ? reporter(this.CreateErrorInfo(exception, invocation.ReportedEventName, deliveryKind, false))
+        Task reportingTask = this.GetReporter(reporter) is Func<EventObserverErrorInfo, Task> failureReporter
+            ? failureReporter(this.CreateErrorInfo(exception, invocation.ReportedEventName, false))
             : Task.FromException(exception);
         await reportingTask.ConfigureAwait(false);
     }
@@ -553,7 +558,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// </summary>
     /// <param name="notifyData">The object containing information about the event.</param>
     /// <returns>A task that completes when the handler has been started.</returns>
-    internal async Task StartAsync(T notifyData)
+    internal async Task StartHandlerAsync(T notifyData)
     {
         TaskCompletionSource<int> startedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         CaptureSession? invocationSession = this.GetCaptureSession();
@@ -562,7 +567,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             startedSource.SetResult(0);
             return this.InvokeHandler(notifyData);
         });
-        this.TrackInvocation(invocationSession, new CapturedTask(executingTask, this.observableEvent.EventName, EventDeliveryKind.Ordinary));
+        this.TrackInvocation(invocationSession, new CapturedTask(executingTask, this.observableEvent.EventName, null));
         await startedSource.Task.ConfigureAwait(false);
     }
 
@@ -573,8 +578,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <returns>A task that represents the asynchronous operation. It never fails.</returns>
     internal Task ReportSubscriberFailureAsync(Exception exception)
     {
-        EventDeliveryKind deliveryKind = this.observableEvent.IsDiagnostic ? EventDeliveryKind.Diagnostic : EventDeliveryKind.Ordinary;
-        return this.ReportFailureAsync(this.CreateErrorInfo(exception, this.observableEvent.EventName, deliveryKind, true));
+        return this.ReportFailureAsync(this.CreateErrorInfo(exception, this.observableEvent.EventName, true), null);
     }
 
     private static void ObserveFaultOf(Task whenAllTask)
@@ -608,16 +612,6 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         {
             return exception;
         }
-    }
-
-    private static string GetObserverErrorEventName(T notifyData, string observableEventName)
-    {
-        if (notifyData is EventReceivedEventArgs eventReceivedEventArgs)
-        {
-            return eventReceivedEventArgs.EventName;
-        }
-
-        return observableEventName;
     }
 
     /// <summary>
@@ -655,7 +649,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         using CancellationTokenSource linkedCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCancellationTokenSource.Token);
 
         // Ends only the wait for more tasks, and not the wait for another call to finish reading.
-        using CancellationTokenSource arrivalTokenSource = CancellationTokenSource.CreateLinkedTokenSource(linkedCancellationTokenSource.Token, this.observableEvent.EndedToken);
+        using CancellationTokenSource arrivalTokenSource = CancellationTokenSource.CreateLinkedTokenSource(linkedCancellationTokenSource.Token, this.observableEvent.SourceState.NoMoreEventsToken);
 
         CaptureSession session;
         lock (this.captureLock)
@@ -688,7 +682,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
                 while (collectedTasks.Count < count)
                 {
                     // Read first, so that everything captured before the event ended is taken.
-                    bool hasEventEnded = this.observableEvent.EndedToken.IsCancellationRequested;
+                    bool hasEventEnded = this.observableEvent.SourceState.NoMoreEventsToken.IsCancellationRequested;
                     while (collectedTasks.Count < count && session.TryTakeTask(out CapturedTask capturedTask))
                     {
                         collectedTasks.Add(capturedTask);
@@ -854,7 +848,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     {
         _ = capturedTask.Task.ContinueWith(
             this.HandlerCompletedContinuation,
-            new AsynchronousFaultState(capturedTask.ReportedEventName, capturedTask.DeliveryKind, shouldReport, decrementInFlightCount),
+            new AsynchronousFaultState(capturedTask.ReportedEventName, capturedTask.Reporter, shouldReport, decrementInFlightCount),
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
@@ -890,7 +884,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         }
 
         bool isAsynchronous = this.IsHandlerRunAsynchronously;
-        _ = this.ReportFailureAsync(this.CreateErrorInfo(exception, state.ReportedEventName, state.DeliveryKind, isAsynchronous));
+        _ = this.ReportFailureAsync(this.CreateErrorInfo(exception, state.ReportedEventName, isAsynchronous), state.Reporter);
     }
 
     private CaptureSession? GetCaptureSession()
@@ -911,6 +905,11 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         }
     }
 
+    private CapturedTask DescribeInvocation(Task executingTask, T notifyData, Func<EventObserverErrorInfo, Task>? reporter)
+    {
+        return new CapturedTask(executingTask, notifyData.HandlerFailureEventName ?? this.observableEvent.EventName, reporter);
+    }
+
     // Captures an invocation that nobody waits for, or has its failure reported when it ends. The choice never depends on
     // how soon it fails.
     private void TrackInvocation(CaptureSession? session, CapturedTask invocation)
@@ -926,7 +925,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
         this.AttachCompletionContinuation(invocation, !isCaptured, isCounted);
     }
 
-    private EventObserverErrorInfo CreateErrorInfo(Exception exception, string eventName, EventDeliveryKind deliveryKind, bool isAsynchronous)
+    private EventObserverErrorInfo CreateErrorInfo(Exception exception, string eventName, bool isAsynchronous)
     {
         return new EventObserverErrorInfo()
         {
@@ -936,16 +935,20 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             Exception = exception,
             IsAsynchronousHandler = isAsynchronous,
             FaultOccurredAfterHandlerReturned = isAsynchronous,
-            DeliveryKind = deliveryKind,
         };
     }
 
-    private async Task ReportFailureAsync(EventObserverErrorInfo errorInfo)
+    // The reporter of the event is read only now, as a producer may install it after this observer was added.
+    private Func<EventObserverErrorInfo, Task>? GetReporter(Func<EventObserverErrorInfo, Task>? deliveryReporter)
+    {
+        return deliveryReporter ?? this.observableEvent.SourceState.ObserverErrorReporter;
+    }
+
+    private async Task ReportFailureAsync(EventObserverErrorInfo errorInfo, Func<EventObserverErrorInfo, Task>? deliveryReporter)
     {
         try
         {
-            // Read from the event, as a producer may install the reporter after this observer was added.
-            await (this.observableEvent.ObserverErrorReporter?.Invoke(errorInfo) ?? Task.CompletedTask).ConfigureAwait(false);
+            await (this.GetReporter(deliveryReporter)?.Invoke(errorInfo) ?? Task.CompletedTask).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -956,22 +959,22 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <summary>
     /// Internal data structure pairing a captured handler task with its capture-time metadata:
     /// the event name under which a fault should be attributed when the raced-task drain
-    /// attaches a reporting continuation.
+    /// attaches a reporting continuation, and the reporter it goes to if that is not the event's.
     /// </summary>
     private readonly struct CapturedTask
     {
-        public CapturedTask(Task task, string reportedEventName, EventDeliveryKind deliveryKind)
+        public CapturedTask(Task task, string reportedEventName, Func<EventObserverErrorInfo, Task>? reporter)
         {
             this.Task = task;
             this.ReportedEventName = reportedEventName;
-            this.DeliveryKind = deliveryKind;
+            this.Reporter = reporter;
         }
 
         public Task Task { get; }
 
         public string ReportedEventName { get; }
 
-        public EventDeliveryKind DeliveryKind { get; }
+        public Func<EventObserverErrorInfo, Task>? Reporter { get; }
     }
 
     /// <summary>
@@ -1033,10 +1036,10 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// </summary>
     private class AsynchronousFaultState
     {
-        public AsynchronousFaultState(string reportedEventName, EventDeliveryKind deliveryKind, bool shouldReportAsyncFault, bool shouldDecrementInFlight)
+        public AsynchronousFaultState(string reportedEventName, Func<EventObserverErrorInfo, Task>? reporter, bool shouldReportAsyncFault, bool shouldDecrementInFlight)
         {
             this.ReportedEventName = reportedEventName;
-            this.DeliveryKind = deliveryKind;
+            this.Reporter = reporter;
             this.ShouldReportAsyncFault = shouldReportAsyncFault;
             this.ShouldDecrementInFlight = shouldDecrementInFlight;
         }
@@ -1045,7 +1048,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
 
         public string ReportedEventName { get; }
 
-        public EventDeliveryKind DeliveryKind { get; }
+        public Func<EventObserverErrorInfo, Task>? Reporter { get; }
 
         public bool ShouldReportAsyncFault { get; }
     }

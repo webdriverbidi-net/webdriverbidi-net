@@ -112,7 +112,6 @@ public class WebDriverBiDiConventionTests
     private static readonly HashSet<string> NonProtocolEnums =
     [
         "WebDriverBiDi.EventObserverPriority",
-        "WebDriverBiDi.Internal.EventDeliveryKind",
         "WebDriverBiDi.Protocol.Connection+ConnectionState",
         "WebDriverBiDi.Protocol.Transport+TransportPhase",
         "WebDriverBiDi.Protocol.TransportDisconnectReason",

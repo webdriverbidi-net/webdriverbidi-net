@@ -524,6 +524,43 @@ public partial class EventObserverTests
         }
     }
 
+    [Theory]
+    [InlineData(ObservableEventHandlerOptions.RunHandlerSynchronously)]
+    [InlineData(ObservableEventHandlerOptions.RunHandlerAsynchronously)]
+    [Trait("Rule", "E-17")]
+    [Trait("Rule", "E-24")]
+    public async Task TestACapturedFailureToHandleAReportIsNotReportedOnceItIsGivenBack(ObservableEventHandlerOptions handlerOptions)
+    {
+        ScriptedConnection connection = new();
+        await using Transport transport = new(connection) { EventHandlerExceptionBehavior = TransportErrorBehavior.Collect };
+        await transport.ConnectAsync(Url, TestToken);
+        LogRecorder logs = new(transport.OnLogMessage);
+        List<string> reportedFailures = [];
+        transport.OnLogMessage.AddObserver(e =>
+        {
+            if (e.Message == "logged")
+            {
+                throw new InvalidOperationException("log handler failure");
+            }
+        });
+        EventObserver<EventHandlerErrorOccurredEventArgs> failingObserver = transport.OnEventHandlerErrorOccurred.AddObserver(
+            _ => Task.FromException(new InvalidOperationException("report handler failure")),
+            handlerOptions);
+        transport.OnEventHandlerErrorOccurred.AddObserver(e => reportedFailures.Add(e.ErrorInfo.Exception.Message));
+        failingObserver.StartCapturingTasks();
+
+        // The first flush waits for the log message, and the second for the report that its failed handler added.
+        await connection.RaiseLogMessageEventAsync("logged", WebDriverBiDiLogLevel.Warn);
+        await logs.FlushAsync(connection.RaiseLogMessageEventAsync, TestToken);
+        await logs.FlushAsync(connection.RaiseLogMessageEventAsync, TestToken);
+        failingObserver.StopCapturingTasks();
+        await logs.FlushAsync(connection.RaiseLogMessageEventAsync, TestToken);
+
+        Assert.Equal(["log handler failure"], reportedFailures);
+        AggregateException exception = await Assert.ThrowsAsync<AggregateException>(() => transport.DisconnectAsync(TestToken));
+        Assert.Equal(["log handler failure", "report handler failure"], exception.InnerExceptions.Select(inner => inner.Message));
+    }
+
     private static Task FailAsync(Failure failure, Gate handler)
     {
         return failure switch

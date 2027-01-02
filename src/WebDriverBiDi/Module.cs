@@ -103,10 +103,9 @@ public abstract class Module
             eventSource.SetObserverErrorReporter(observerErrorReporter.EventObserverErrorReporter);
         }
 
-        if (this.Driver is IMessageProcessingMonitor monitor)
+        if (this.Driver is IEventLifetimeProvider lifetimeProvider)
         {
-            eventSource.Event.IsProcessingGivenUp = () => monitor.IsProcessingGivenUp;
-            eventSource.Event.EndWith(monitor.MessageEventsEndedToken);
+            eventSource.SetLifetime(lifetimeProvider.MessageEventsLifetime);
         }
     }
 }

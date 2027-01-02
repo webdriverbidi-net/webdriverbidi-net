@@ -79,7 +79,7 @@ public sealed class EventDataCollector<T> : IDisposable, IAsyncDisposable
         this.observer = observableEvent.AddDataCollectingEventObserver(this.CollectDataAsync, description);
 
         // What has been collected by then can still be read.
-        this.endedRegistration = observableEvent.EndedToken.Register(() => this.channel.Writer.TryComplete());
+        this.endedRegistration = observableEvent.SourceState.NoMoreEventsToken.Register(() => this.channel.Writer.TryComplete());
     }
 
     /// <summary>

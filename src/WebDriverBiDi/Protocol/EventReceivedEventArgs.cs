@@ -42,4 +42,7 @@ public record EventReceivedEventArgs : WebDriverBiDiEventArgs
     /// Gets the data associated with the event.
     /// </summary>
     public object? EventData { get; }
+
+    /// <inheritdoc/>
+    internal override string? HandlerFailureEventName => this.EventName;
 }

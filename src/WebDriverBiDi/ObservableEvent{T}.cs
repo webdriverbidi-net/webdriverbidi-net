@@ -5,7 +5,6 @@
 
 namespace WebDriverBiDi;
 
-using System.Runtime.ExceptionServices;
 using WebDriverBiDi.Internal;
 
 /// <summary>
@@ -39,9 +38,6 @@ public sealed class ObservableEvent<T>
     private readonly Dictionary<string, EventObserver<T>> observers = [];
     private readonly TimeProvider timeProvider;
 
-    // Canceled once the event can no longer occur. Never disposed, as it holds no timer or wait handle.
-    private readonly CancellationTokenSource endedTokenSource = new();
-
     // The observers in notification order, rebuilt whenever one is added or removed and published as
     // a whole. It is never mutated in place, so a notification can iterate it without a lock and
     // without copying: the array it read stays intact for the whole dispatch even as registration
@@ -51,13 +47,9 @@ public sealed class ObservableEvent<T>
     // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required.
     // The comparand equals the value being exchanged, so a read neither changes the field nor needs
     // a value to write, exactly as the int flags elsewhere in this library are read. The null! arguments of a
-    // read are for that reason never stored, as neither this field nor forwardingTargets is ever null.
+    // read are for that reason never stored, as this field is never null.
     private EventObserver<T>[] sortedObservers = [];
     private uint observerSequence = 0;
-
-    // The events that also receive what this one raises through a queue. Replaced rather than modified, like the
-    // observers, and guarded by the same lock.
-    private ObservableEvent<T>[] forwardingTargets = [];
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ObservableEvent{T}"/> class.
@@ -65,8 +57,10 @@ public sealed class ObservableEvent<T>
     /// <param name="eventName">The name of the event.</param>
     /// <param name="maxObserverCount">The maximum number of observers that may observe this event.</param>
     /// <param name="timeProvider">The <see cref="TimeProvider"/> used for time comparisons in observers.</param>
-    internal ObservableEvent(string eventName, uint maxObserverCount, TimeProvider timeProvider)
+    /// <param name="sourceState">What the producer of the event has decided about it, and whether it can still occur.</param>
+    internal ObservableEvent(string eventName, uint maxObserverCount, TimeProvider timeProvider, EventSourceState sourceState)
     {
+        this.SourceState = sourceState;
         this.EventName = eventName;
         this.MaxObserverCount = maxObserverCount;
         this.timeProvider = timeProvider;
@@ -86,43 +80,17 @@ public sealed class ObservableEvent<T>
     /// <summary>
     /// Gets the current number of observers, including data collectors, that are observing this event.
     /// </summary>
-    public int CurrentObserverCount => Interlocked.CompareExchange(ref this.sortedObservers, null!, null!).Length;
+    public int CurrentObserverCount => this.ObserversInCallOrder.Length;
 
     /// <summary>
-    /// Gets or sets the reporter through which observer failures are reported instead of propagating
-    /// to the caller, or <see langword="null"/> if no reporter is installed. It is set through
-    /// <see cref="ObservableEventSource{T}.SetObserverErrorReporter"/>.
+    /// Gets what the producer of this event has decided about it, and whether it can still occur.
     /// </summary>
-    /// <remarks>
-    /// <see cref="EventObserver{T}"/> reads this at the moment it reports a fault, rather than
-    /// capturing it when the observer is created, so that a producer which installs its reporter
-    /// after an observer has already been added still has that observer's faults reported. A
-    /// <see cref="Protocol.Transport"/> constructed around a <see cref="Protocol.Connection"/>
-    /// that already carries observers of its events is the case that requires this.
-    /// </remarks>
-    internal Func<EventObserverErrorInfo, Task>? ObserverErrorReporter { get; set; }
+    internal EventSourceState SourceState { get; }
 
     /// <summary>
-    /// Gets or sets a function that says whether the processing of messages was given up when the session ended, after which no
-    /// further observer is called; or <see langword="null"/> for an event that no message raises.
+    /// Gets the observers in notification order. The array is replaced, and never modified, when an observer is added or removed.
     /// </summary>
-    internal Func<bool>? IsProcessingGivenUp { get; set; }
-
-    /// <summary>
-    /// Gets or sets a value indicating whether this is a diagnostic event, which is delivered from a queue.
-    /// </summary>
-    internal bool IsDiagnostic { get; set; }
-
-    /// <summary>
-    /// Gets a token that is canceled once the event can no longer occur, which ends every wait for it. Only code of this
-    /// library may be registered on it, as the callbacks run while the transport holds a lock.
-    /// </summary>
-    internal CancellationToken EndedToken => this.endedTokenSource.Token;
-
-    /// <summary>
-    /// Gets a value indicating whether anyone observes this event, or an event it is forwarded to.
-    /// </summary>
-    internal bool HasObserversToQueueFor => this.CurrentObserverCount > 0 || Interlocked.CompareExchange(ref this.forwardingTargets, null!, null!).Any(target => target.HasObserversToQueueFor);
+    internal EventObserver<T>[] ObserversInCallOrder => Interlocked.CompareExchange(ref this.sortedObservers, null!, null!);
 
     /// <summary>
     /// Adds a function to observe the event that takes an argument of type T and returns void.
@@ -251,7 +219,7 @@ public sealed class ObservableEvent<T>
     public override string ToString()
     {
         // The published array is never mutated in place, so it can be read without the lock.
-        IEnumerable<EventObserver<T>> observerList = Interlocked.CompareExchange(ref this.sortedObservers, null!, null!);
+        IEnumerable<EventObserver<T>> observerList = this.ObserversInCallOrder;
         return $"ObservableEvent<{typeof(T).Name}> with observers:\n    {string.Join("\n    ", observerList)}";
     }
 
@@ -267,183 +235,6 @@ public sealed class ObservableEvent<T>
     }
 
     /// <summary>
-    /// Ends the waits for this event once a token is canceled, which can have happened already.
-    /// </summary>
-    /// <param name="endedToken">The token that is canceled once the event can no longer occur.</param>
-    internal void EndWith(CancellationToken endedToken)
-    {
-        endedToken.Register(this.endedTokenSource.Cancel);
-    }
-
-    /// <summary>
-    /// Passes every later occurrence that this event queues on to another event as well, after its own observers.
-    /// </summary>
-    /// <param name="target">The event to pass occurrences on to.</param>
-    internal void ForwardTo(ObservableEvent<T> target)
-    {
-        lock (this.observerLock)
-        {
-            Interlocked.Exchange(ref this.forwardingTargets, [.. this.forwardingTargets, target]);
-        }
-    }
-
-    /// <summary>
-    /// Adds an occurrence of a diagnostic event to a queue, for those who observe the event, or one it is forwarded
-    /// to, at the time of this call.
-    /// </summary>
-    /// <param name="queue">The queue that calls the observers.</param>
-    /// <param name="notifyData">The data of the event.</param>
-    /// <param name="deliveryKind">The reason for the occurrence.</param>
-    /// <param name="excludedObserverId">The ID of an observer not to call, or an empty string for none.</param>
-    internal void QueueNotification(DiagnosticEventQueue queue, T notifyData, EventDeliveryKind deliveryKind = EventDeliveryKind.Diagnostic, string excludedObserverId = "")
-    {
-        List<EventObserver<T>> recipients = [];
-        this.AddRecipients(recipients, excludedObserverId);
-        if (recipients.Count > 0)
-        {
-            queue.Add(() => NotifyRecipientsAsync(recipients, notifyData, deliveryKind));
-        }
-    }
-
-    /// <summary>
-    /// Asynchronously notifies observers when this observable event occurs. Each observer is
-    /// notified independently; an exception thrown by one observer does not prevent subsequent
-    /// observers from being notified.
-    /// </summary>
-    /// <param name="notifyData">The data of the event.</param>
-    /// <returns>A task whose result is <see langword="true"/> if there was an observer to notify; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="AggregateException">
-    /// Thrown, when no observer-error reporter is installed, if multiple observer handlers throw an exception.
-    /// </exception>
-    /// <remarks>
-    /// When an observer-error reporter is installed, as it is for every event the library creates, a failing
-    /// observer reports its own failure through it, identifying itself, and this method does not throw for it.
-    /// Without a reporter, a failure of a synchronously-run observer propagates to the caller: if exactly one
-    /// observer throws, the original exception is rethrown; if multiple observers throw, an
-    /// <see cref="AggregateException"/> containing all caught exceptions is thrown after all observers have been
-    /// notified. A failure of an asynchronously-run observer never propagates to the caller.
-    /// </remarks>
-    internal async Task<bool> NotifyObserversAsync(T notifyData)
-    {
-        // Read the observers without taking the lock. The array is replaced wholesale when the set
-        // changes and never written in place, so the one read here is a stable snapshot for the whole
-        // dispatch, and registration on another thread neither blocks nor is blocked by it. It arrives
-        // already in notification order, so there is nothing to copy and nothing to sort per event.
-        EventObserver<T>[] observersToNotify = Interlocked.CompareExchange(ref this.sortedObservers, null!, null!);
-
-        // Performance optimization: if there are no observers, we have nothing
-        // to notify, so we can return early.
-        if (observersToNotify.Length == 0)
-        {
-            return false;
-        }
-
-        // Performance optimization: if there is one and only one observer, we
-        // can notify it directly. Exceptions occurring during the notification
-        // should propagate properly.
-        if (observersToNotify.Length == 1)
-        {
-            if (this.IsProcessingGivenUp?.Invoke() != true)
-            {
-                await observersToNotify[0].NotifyAsync(notifyData).ConfigureAwait(false);
-            }
-
-            return true;
-        }
-
-        List<Exception>? exceptions = null;
-        foreach (EventObserver<T> observer in observersToNotify)
-        {
-            if (this.IsProcessingGivenUp?.Invoke() == true)
-            {
-                break;
-            }
-
-            try
-            {
-                await observer.NotifyAsync(notifyData).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                exceptions ??= [];
-                exceptions.Add(ex);
-            }
-        }
-
-        if (exceptions is not null)
-        {
-            // A lone collected exception is rethrown via ExceptionDispatchInfo to preserve
-            // the throwing handler's stack trace: rethrowing the caught object directly
-            // (throw exceptions[0]) would reset the trace at this site, degrading
-            // diagnostics exactly when a second observer is added (the single-observer
-            // fast path above preserves the trace through the await machinery).
-            //
-            // Some code coverage tools do not recognize full coverage when using
-            // ExceptionDispatchInfo.Throw() to throw the exception; they see a closing
-            // brace as unreachable. To work around this, we can omit the braces for the
-            // single-line if statement. However, this runs afoul of the coding style rules
-            // for this project, which require braces for all control blocks. Therefore, we
-            // disable those style rules for this block only.
-#pragma warning disable IDE0011, SA1503
-            if (exceptions.Count == 1)
-                ExceptionDispatchInfo.Capture(exceptions[0]).Throw();
-#pragma warning restore IDE0011, SA1503
-
-            throw new AggregateException("One or more observer handlers threw an exception.", exceptions);
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// Raises an event that the end of the session causes, for the observers of this event and of those it is forwarded
-    /// to. Each handler runs on the thread pool, so that one that blocks its thread holds up no other.
-    /// </summary>
-    /// <param name="notifyData">The data of the event.</param>
-    /// <returns>A task that completes when every collector has the occurrence and every handler has been started.</returns>
-    internal async Task StartObserversAsync(T notifyData)
-    {
-        List<EventObserver<T>> recipients = [];
-        this.AddRecipients(recipients, string.Empty);
-        foreach (EventObserver<T> recipient in recipients)
-        {
-            if (recipient.Priority == EventObserverPriority.DataCollectorObserverPriority)
-            {
-                // Its filter is the user's code. The handlers that follow rely on the occurrence having been collected.
-                await Task.Run(() => NotifyRecipientsAsync([recipient], notifyData, EventDeliveryKind.Ordinary)).ConfigureAwait(false);
-            }
-            else
-            {
-                await recipient.StartAsync(notifyData).ConfigureAwait(false);
-            }
-        }
-    }
-
-    private static async Task NotifyRecipientsAsync(List<EventObserver<T>> recipients, T notifyData, EventDeliveryKind deliveryKind)
-    {
-        foreach (EventObserver<T> recipient in recipients)
-        {
-            try
-            {
-                await recipient.NotifyAsync(notifyData, deliveryKind).ConfigureAwait(false);
-            }
-            catch (Exception)
-            {
-                // Only reporting the handler's failure can throw, if its exception has a Message property that does.
-            }
-        }
-    }
-
-    private void AddRecipients(List<EventObserver<T>> recipients, string excludedObserverId)
-    {
-        recipients.AddRange(Interlocked.CompareExchange(ref this.sortedObservers, null!, null!).Where(observer => observer.Id != excludedObserverId));
-        foreach (ObservableEvent<T> target in Interlocked.CompareExchange(ref this.forwardingTargets, null!, null!))
-        {
-            target.AddRecipients(recipients, excludedObserverId);
-        }
-    }
-
-    /// <summary>
     /// Rebuilds and publishes the array of observers in notification order. Must be called while
     /// holding <see cref="observerLock"/>, after the backing dictionary has been changed.
     /// </summary>
@@ -451,7 +242,7 @@ public sealed class ObservableEvent<T>
     /// A fresh array is built rather than the existing one being edited, so that a notification already
     /// iterating the previous array is unaffected by this change. The interlocked exchange that
     /// publishes it provides the barrier that pairs with the interlocked read in
-    /// <see cref="NotifyObserversAsync"/>, so a reader on another thread sees a fully built array.
+    /// <see cref="ObserversInCallOrder"/>, so a reader on another thread sees a fully built array.
     /// </remarks>
     private void UpdateSortedObserverList()
     {
