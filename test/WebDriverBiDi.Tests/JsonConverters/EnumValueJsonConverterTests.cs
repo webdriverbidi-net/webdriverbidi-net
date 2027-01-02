@@ -2,6 +2,7 @@ namespace WebDriverBiDi.JsonConverters;
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Newtonsoft.Json.Linq;
 
 public class EnumValueJsonConverterTests
 {
@@ -9,21 +10,26 @@ public class EnumValueJsonConverterTests
     public void ShouldSerializeValue()
     {
         string json = JsonSerializer.Serialize(BasicEnum.FirstValue);
-        Assert.Equal("\"firstvalue\"", json);
+        JToken serialized = JToken.Parse(json);
+        Assert.Equal(JTokenType.String, serialized.Type);
+        Assert.Equal("firstvalue", serialized.Value<string>());
     }
 
     [Fact]
     public void ShouldSerializeValueWithCustomSerializedValue()
     {
         string json = JsonSerializer.Serialize(BasicEnum.SecondValue);
-        Assert.Equal("\"second-value\"", json);
+        JToken serialized = JToken.Parse(json);
+        Assert.Equal(JTokenType.String, serialized.Type);
+        Assert.Equal("second-value", serialized.Value<string>());
     }
 
     [Fact]
     public void ShouldSerializeNullValueForSentinelValue()
     {
         string json = JsonSerializer.Serialize(EnumWithSentinelNullValue.Reset);
-        Assert.Equal("null", json);
+        JToken serialized = JToken.Parse(json);
+        Assert.Equal(JTokenType.Null, serialized.Type);
     }
 
     [Fact]

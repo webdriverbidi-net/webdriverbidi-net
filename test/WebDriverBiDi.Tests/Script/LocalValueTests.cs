@@ -3,6 +3,7 @@ namespace WebDriverBiDi.Script;
 using System.Globalization;
 using System.Text.Json;
 using Newtonsoft.Json.Linq;
+using WebDriverBiDi.TestUtilities;
 
 public class LocalValueTests
 {
@@ -324,7 +325,20 @@ public class LocalValueTests
     {
         // The milliseconds are written even when they are zero, as Date.prototype.toISOString() writes them.
         string json = JsonSerializer.Serialize(LocalValue.Date(new DateTime(2026, 8, 30, 12, 0, 0, DateTimeKind.Utc)));
-        Assert.Contains("\"2026-08-30T12:00:00.000Z\"", json);
+        JObject serialized = JsonExtensions.ParseKeepingDateText(json);
+        Assert.Equal(2, serialized.Count);
+
+        Assert.True(serialized.ContainsKey("type"));
+        JToken? type = serialized["type"];
+        Assert.NotNull(type);
+        Assert.Equal(JTokenType.String, type.Type);
+        Assert.Equal("date", type.Value<string>());
+
+        Assert.True(serialized.ContainsKey("value"));
+        JToken? value = serialized["value"];
+        Assert.NotNull(value);
+        Assert.Equal(JTokenType.String, value.Type);
+        Assert.Equal("2026-08-30T12:00:00.000Z", value.Value<string>());
     }
 
     [Fact]

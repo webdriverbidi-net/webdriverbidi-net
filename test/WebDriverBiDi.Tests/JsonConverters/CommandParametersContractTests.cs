@@ -72,7 +72,16 @@ public class CommandParametersContractTests
 
         JsonPropertyInfo hidingProperty = Assert.Single(typeInfo.Properties, property => property.Name == "MethodName");
         Assert.Null(hidingProperty.Get);
-        Assert.Equal("""{"value":"value"}""", JsonSerializer.Serialize(new HidingCommandParameters(), typeInfo));
+
+        string json = JsonSerializer.Serialize(new HidingCommandParameters(), typeInfo);
+        JObject serialized = JObject.Parse(json);
+        Assert.Single(serialized);
+
+        Assert.True(serialized.ContainsKey("value"));
+        JToken? value = serialized["value"];
+        Assert.NotNull(value);
+        Assert.Equal(JTokenType.String, value.Type);
+        Assert.Equal("value", value.Value<string>());
     }
 
     [Fact]
@@ -84,8 +93,14 @@ public class CommandParametersContractTests
         options.TypeInfoResolver = CommandParametersContractTestJsonContext.Default.WithAddedModifier(RemoveCommandDescriptionProperties);
 
         string json = JsonSerializer.Serialize(new UnannotatedCommandParameters(), options.GetTypeInfo(typeof(UnannotatedCommandParameters)));
+        JObject serialized = JObject.Parse(json);
+        Assert.Single(serialized);
 
-        Assert.Equal("""{"value":"value"}""", json);
+        Assert.True(serialized.ContainsKey("value"));
+        JToken? value = serialized["value"];
+        Assert.NotNull(value);
+        Assert.Equal(JTokenType.String, value.Type);
+        Assert.Equal("value", value.Value<string>());
     }
 
     [Fact]
@@ -94,8 +109,12 @@ public class CommandParametersContractTests
         // The rule is what keeps the member out: without it, System.Text.Json writes the override, because it does not
         // carry [JsonIgnore] onto an override from the member it overrides.
         string json = JsonSerializer.Serialize(new UnannotatedCommandParameters(), CommandParametersContractTestJsonContext.Default.UnannotatedCommandParameters);
-
-        Assert.Contains("\"methodName\":\"test.unannotated\"", json);
+        JObject serialized = JObject.Parse(json);
+        Assert.True(serialized.ContainsKey("methodName"));
+        JToken? methodName = serialized["methodName"];
+        Assert.NotNull(methodName);
+        Assert.Equal(JTokenType.String, methodName.Type);
+        Assert.Equal("test.unannotated", methodName.Value<string>());
     }
 
     private static async Task<JObject> SendAndCaptureParametersAsync(CommandParameters commandParameters)

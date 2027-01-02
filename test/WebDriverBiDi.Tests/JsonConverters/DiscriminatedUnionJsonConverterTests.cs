@@ -2,6 +2,7 @@ namespace WebDriverBiDi.JsonConverters;
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Newtonsoft.Json.Linq;
 
 public class DiscriminatedUnionJsonConverterTests
 {
@@ -156,7 +157,20 @@ public class DiscriminatedUnionJsonConverterTests
             PropertyB = 42
         };
         string json = JsonSerializer.Serialize(derivedB);
-        Assert.Equal("""{"propertyB":42,"type":"typeB"}""", json);
+        JObject serialized = JObject.Parse(json);
+        Assert.Equal(2, serialized.Count);
+
+        Assert.True(serialized.ContainsKey("type"));
+        JToken? type = serialized["type"];
+        Assert.NotNull(type);
+        Assert.Equal(JTokenType.String, type.Type);
+        Assert.Equal("typeB", type.Value<string>());
+
+        Assert.True(serialized.ContainsKey("propertyB"));
+        JToken? propertyB = serialized["propertyB"];
+        Assert.NotNull(propertyB);
+        Assert.Equal(JTokenType.Integer, propertyB.Type);
+        Assert.Equal(42, propertyB.Value<int>());
     }
 
     [Fact]

@@ -45,3 +45,16 @@ The tests of command parameters, command results and event arguments (`*CommandP
    names end in `Throws`.
 4. Anything else.
 5. Copy semantics, for record types.
+
+## Checking serialized JSON
+
+Serialize with System.Text.Json, as the library does, then parse the result with Newtonsoft.Json (`JObject.Parse`) and check its
+properties. A second JSON library checks the first one. Don't compare the JSON with a string: that fails when only the order of
+the properties or the escaping changes.
+
+* To check that a number is written with a decimal point, check that its type is `JTokenType.Float`.
+* To check how a date is written, parse with `JsonExtensions.ParseKeepingDateText`, because Newtonsoft.Json otherwise turns the
+  text into a date.
+
+Compare text only where the text itself is what is tested: escaping (`UnpairedSurrogateTests`), payloads that are kept exactly as
+received (the CDP payloads of the Chromium library), and what a connection sends and receives.

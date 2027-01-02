@@ -6,6 +6,7 @@
 namespace WebDriverBiDi;
 
 using System.Text.Json;
+using Newtonsoft.Json.Linq;
 using WebDriverBiDi.Emulation;
 using WebDriverBiDi.Log;
 
@@ -30,14 +31,21 @@ public class StringEnumAttributeTests
     [Fact]
     public void TestNullSentinelValueSerializesAsNull()
     {
-        Assert.Equal("null", JsonSerializer.Serialize(PrefersColorSchemeMediaFeatureValue.Reset));
-        Assert.Equal("\"dark\"", JsonSerializer.Serialize(PrefersColorSchemeMediaFeatureValue.Dark));
+        JToken reset = JToken.Parse(JsonSerializer.Serialize(PrefersColorSchemeMediaFeatureValue.Reset));
+        Assert.Equal(JTokenType.Null, reset.Type);
+
+        JToken dark = JToken.Parse(JsonSerializer.Serialize(PrefersColorSchemeMediaFeatureValue.Dark));
+        Assert.Equal(JTokenType.String, dark.Type);
+        Assert.Equal("dark", dark.Value<string>());
     }
 
     [Fact]
     public void TestEnumWithoutGenericAttributesRoundTrips()
     {
-        Assert.Equal("\"warn\"", JsonSerializer.Serialize(LogLevel.Warn));
+        JToken serialized = JToken.Parse(JsonSerializer.Serialize(LogLevel.Warn));
+        Assert.Equal(JTokenType.String, serialized.Type);
+        Assert.Equal("warn", serialized.Value<string>());
+
         Assert.Equal(LogLevel.Warn, JsonSerializer.Deserialize<LogLevel>("\"warn\""));
     }
 }

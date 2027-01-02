@@ -31,6 +31,14 @@ public class ContextTargetTests
     public void TestCanChangeBrowsingContextId()
     {
         Target target = new ContextTarget("first") { BrowsingContextId = "second" };
-        Assert.Equal("""{"context":"second"}""", JsonSerializer.Serialize(target));
+        string json = JsonSerializer.Serialize(target);
+        JObject serialized = JObject.Parse(json);
+        Assert.Single(serialized);
+
+        Assert.True(serialized.ContainsKey("context"));
+        JToken? context = serialized["context"];
+        Assert.NotNull(context);
+        Assert.Equal(JTokenType.String, context.Type);
+        Assert.Equal("second", context.Value<string>());
     }
 }

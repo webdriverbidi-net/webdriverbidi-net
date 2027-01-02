@@ -40,7 +40,6 @@ public class SimulateAdvertisementScanEntryTests
         // library sends is.
         SimulateAdvertisementScanEntry properties = new("08:08:08:08:08", -50);
         string json = JsonSerializer.Serialize(properties);
-        Assert.Contains("\"rssi\":-50.0", json);
         JObject serialized = JObject.Parse(json);
         JToken? rssi = serialized["rssi"];
         Assert.NotNull(rssi);

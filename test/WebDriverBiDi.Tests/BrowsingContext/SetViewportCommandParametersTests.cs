@@ -148,7 +148,6 @@ public class SetViewportCommandParametersTests
             DevicePixelRatio = 2
         };
         string json = JsonSerializer.Serialize(properties);
-        Assert.Contains("\"devicePixelRatio\":2.0", json);
         JObject serialized = JObject.Parse(json);
         Assert.Single(serialized);
 

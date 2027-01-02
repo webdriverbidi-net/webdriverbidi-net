@@ -255,7 +255,7 @@ public partial class CdpModuleTests
 
         await module.SendCommandAsync(parameters, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Contains($"\"params\":{parametersJson}", connection.DataSent);
+        Assert.True(connection.HasSent("goog:cdp.sendCommand", $$"""{"method":"Domain.method","params":{{parametersJson}}}"""), connection.DataSent);
     }
 
     [JsonSerializable(typeof(JsonElement))]

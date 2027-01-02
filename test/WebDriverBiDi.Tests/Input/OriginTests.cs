@@ -12,9 +12,9 @@ public class OriginTests
     {
         Origin origin = Origin.Viewport;
         string json = JsonSerializer.Serialize(origin.Value);
-        string? parsed = JsonSerializer.Deserialize<string>(json);
-        Assert.IsType<string>(parsed);
-        Assert.Equal("viewport", parsed);
+        JToken serialized = JToken.Parse(json);
+        Assert.Equal(JTokenType.String, serialized.Type);
+        Assert.Equal("viewport", serialized.Value<string>());
     }
 
     [Fact]
