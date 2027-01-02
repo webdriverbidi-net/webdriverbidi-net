@@ -1,5 +1,6 @@
 namespace WebDriverBiDi.Protocol;
 
+using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json.Serialization.Metadata;
@@ -916,8 +917,7 @@ public partial class TransportTests
     public async Task TestConnectCanBeRetriedOnlyUntilTheChannelHasOpened(ChannelKind kind)
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        using TestPipeServer pipeServer = new();
-        StartableConnection startable = CreateStartableConnection(kind, pipeServer);
+        StartableConnection startable = CreateStartableConnection(kind);
         Connection connection = startable.Connection;
         await using RegisteringTransport transport = new(connection);
 
@@ -946,8 +946,7 @@ public partial class TransportTests
     public async Task TestConnectCanBeRetriedAfterACanceledAttempt(ChannelKind kind)
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        using TestPipeServer pipeServer = new();
-        StartableConnection startable = CreateStartableConnection(kind, pipeServer);
+        StartableConnection startable = CreateStartableConnection(kind);
         startable.AllowStart();
         await using Transport transport = new(startable.Connection);
 
@@ -1078,17 +1077,19 @@ public partial class TransportTests
         }
     }
 
-    private static StartableConnection CreateStartableConnection(ChannelKind kind, TestPipeServer pipeServer)
+    private static StartableConnection CreateStartableConnection(ChannelKind kind)
     {
         if (kind == ChannelKind.Pipe)
         {
-            // Without its process, the connection cannot start. The reads are simulated, so a stop must not wait for one.
-            TestPipeConnection pipeConnection = new(pipeServer)
+            // Without its process, the connection cannot start. The reads are simulated, so a stop must not wait for one, and any
+            // process will do. Starting one would let it inherit the pipes of a test that runs at the same time.
+            SettableProcessProvider processProvider = new();
+            TestPipeConnection pipeConnection = new(processProvider)
             {
                 ReceiveBlockSignal = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously),
                 ShutdownTimeout = TimeSpan.Zero,
             };
-            return new StartableConnection(pipeConnection, () => pipeServer.Start(pipeConnection.ReadPipeHandle, pipeConnection.WritePipeHandle));
+            return new StartableConnection(pipeConnection, () => processProvider.PipeServerProcess = Process.GetCurrentProcess());
         }
 
         if (kind == ChannelKind.Custom)
@@ -1116,6 +1117,11 @@ public partial class TransportTests
                 isOpen = true;
                 return Task.CompletedTask;
             });
+    }
+
+    private sealed class SettableProcessProvider : IPipeServerProcessProvider
+    {
+        public Process? PipeServerProcess { get; set; }
     }
 
     /// <summary>

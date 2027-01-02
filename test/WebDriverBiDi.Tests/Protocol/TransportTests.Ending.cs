@@ -516,6 +516,12 @@ public partial class TransportTests
 
         // The send may finish for one shutdown timeout, and is then interrupted.
         Task disconnectTask = transport.DisconnectAsync(testCancellationToken);
+        if (throwOnFirstStop)
+        {
+            // The stop runs on the thread pool, so the clock could otherwise run out before it has failed.
+            await warnings.WaitForAsync(entry => entry.Message.Contains("Simulated stop failure"), testCancellationToken);
+        }
+
         await timeProvider.AdvanceUntilCompletedAsync(disconnectTask, connection.ShutdownTimeout, testCancellationToken);
         await disconnectTask;
 
