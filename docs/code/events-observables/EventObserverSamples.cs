@@ -1375,7 +1375,6 @@ public static class EventObserverSamples
             Console.WriteLine($"Observer ID: {info.ObserverId}");
             Console.WriteLine($"Observer description: {info.ObserverDescription}");
             Console.WriteLine($"Async handler: {info.IsAsynchronousHandler}");
-            Console.WriteLine($"Faulted after return: {info.FaultOccurredAfterHandlerReturned}");
             Console.WriteLine($"Exception: {info.Exception.Message}");
         });
         #endregion

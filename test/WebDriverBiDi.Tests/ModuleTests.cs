@@ -530,7 +530,6 @@ public class ModuleTests
         EventObserverErrorInfo errorInfo = await driver.ReportedFault.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Equal("protocol.event", errorInfo.ObservableEventName);
         Assert.True(errorInfo.IsAsynchronousHandler);
-        Assert.True(errorInfo.FaultOccurredAfterHandlerReturned);
         Assert.Equal("handler blew up", errorInfo.Exception.Message);
     }
 

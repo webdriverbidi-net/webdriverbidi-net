@@ -31,18 +31,13 @@ public sealed record EventObserverErrorInfo
     public required Exception Exception { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether the observer was configured to run asynchronously.
-    /// </summary>
-    public required bool IsAsynchronousHandler { get; init; }
-
-    /// <summary>
-    /// Gets a value indicating whether the fault occurred after control returned to the caller.
+    /// Gets a value indicating whether the handler was registered with
+    /// <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/>.
     /// </summary>
     /// <remarks>
-    /// This is always <see langword="true"/> for a handler registered with
-    /// <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/>: the caller raising the
-    /// event does not await such a handler, so its failure can only surface after control returned,
-    /// even when the task the handler returned was already faulted.
+    /// The code raising the event does not await such a handler, so its failure always surfaces after the handler
+    /// returned, even when the task it returned was already faulted. This is also <see langword="true"/> for the failure
+    /// of a subscriber to <see cref="ObservableEventExtensions.ToObservable{T}(ObservableEvent{T})"/>, which is not awaited either.
     /// </remarks>
-    public required bool FaultOccurredAfterHandlerReturned { get; init; }
+    public required bool IsAsynchronousHandler { get; init; }
 }

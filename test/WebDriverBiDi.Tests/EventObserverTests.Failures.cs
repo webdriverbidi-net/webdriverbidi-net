@@ -265,7 +265,6 @@ public partial class EventObserverTests
         InvalidOperationException exception = Assert.IsType<InvalidOperationException>(reportedErrorInfo.Exception);
         Assert.Equal("async reporter test failure", exception.Message);
         Assert.True(reportedErrorInfo.IsAsynchronousHandler);
-        Assert.True(reportedErrorInfo.FaultOccurredAfterHandlerReturned);
     }
 
     [Fact]
@@ -292,7 +291,7 @@ public partial class EventObserverTests
 
         EventObserverErrorInfo reportedErrorInfo = await reportedTaskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Same(cancellation, reportedErrorInfo.Exception);
-        Assert.True(reportedErrorInfo.FaultOccurredAfterHandlerReturned);
+        Assert.True(reportedErrorInfo.IsAsynchronousHandler);
     }
 
     [Fact]
@@ -324,7 +323,6 @@ public partial class EventObserverTests
         Assert.Equal(observer.Id, reportedErrorInfo.ObserverId);
         Assert.Equal("sync fault on async handler", reportedErrorInfo.Exception.Message);
         Assert.True(reportedErrorInfo.IsAsynchronousHandler);
-        Assert.True(reportedErrorInfo.FaultOccurredAfterHandlerReturned);
     }
 
     [Theory]
@@ -365,7 +363,6 @@ public partial class EventObserverTests
             bool isDetached = handlerOptions == ObservableEventHandlerOptions.RunHandlerAsynchronously;
             Assert.Equal(observer.Id, errorInfo.ObserverId);
             Assert.Equal(isDetached, errorInfo.IsAsynchronousHandler);
-            Assert.Equal(isDetached, errorInfo.FaultOccurredAfterHandlerReturned);
         }
 
         Assert.Equal(isReceived ? 0 : 1, reports.Count);

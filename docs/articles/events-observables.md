@@ -199,8 +199,7 @@ The `ErrorInfo` property is an `EventObserverErrorInfo` record with the followin
 | `ObserverId` | The `Id` of the observer that faulted, as returned by `AddObserver` |
 | `ObserverDescription` | The `Description` of the observer that faulted |
 | `Exception` | The exception thrown by the observer; each failing observer is reported separately |
-| `IsAsynchronousHandler` | `true` if the observer was registered with `RunHandlerAsynchronously` |
-| `FaultOccurredAfterHandlerReturned` | `true` for async handlers, whose failure always surfaces after their `Task` was returned |
+| `IsAsynchronousHandler` | `true` if the observer was registered with `RunHandlerAsynchronously`, whose failure always surfaces after its handler returned, or if a subscriber to `ToObservable()` failed |
 
 #### OnLogMessage
 

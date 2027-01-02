@@ -11,8 +11,7 @@ public class EventHandlerErrorOccurredEventArgsTests
             ObserverId = "observer1",
             ObserverDescription = "Test observer",
             Exception = new InvalidOperationException("Test exception"),
-            IsAsynchronousHandler = true,
-            FaultOccurredAfterHandlerReturned = false
+            IsAsynchronousHandler = true
         };
 
         EventHandlerErrorOccurredEventArgs eventArgs = new EventHandlerErrorOccurredEventArgs(errorInfo);
@@ -29,8 +28,7 @@ public class EventHandlerErrorOccurredEventArgsTests
             ObserverId = "observer1",
             ObserverDescription = "Test observer",
             Exception = new InvalidOperationException("Test exception"),
-            IsAsynchronousHandler = true,
-            FaultOccurredAfterHandlerReturned = false
+            IsAsynchronousHandler = true
         };
 
         EventHandlerErrorOccurredEventArgs eventArgs = new EventHandlerErrorOccurredEventArgs(errorInfo);
