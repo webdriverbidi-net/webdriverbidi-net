@@ -666,7 +666,7 @@ public static class NetworkModuleSamples
         navParams.Wait = ReadinessState.Complete;
         await driver.BrowsingContext.NavigateAsync(navParams);
 
-        IReadOnlyList<BeforeRequestSentEventArgs> allRequests = requestCollector.GetCollectedEventData();
+        IReadOnlyList<BeforeRequestSentEventArgs> allRequests = requestCollector.TakeCollectedEventData();
         Console.WriteLine($"Total requests: {allRequests.Count}");
         foreach (BeforeRequestSentEventArgs request in allRequests)
         {

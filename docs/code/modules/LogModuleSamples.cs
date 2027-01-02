@@ -176,7 +176,7 @@ public static class LogModuleSamples
         // Perform actions...
 
         // Later, analyze the logs collected so far
-        IReadOnlyList<EntryAddedEventArgs> logs = logCollector.GetCollectedEventData();
+        IReadOnlyList<EntryAddedEventArgs> logs = logCollector.TakeCollectedEventData();
         int errorCount = logs.Count(l => l.Level == LogLevel.Error);
         int warnCount = logs.Count(l => l.Level == LogLevel.Warn);
 

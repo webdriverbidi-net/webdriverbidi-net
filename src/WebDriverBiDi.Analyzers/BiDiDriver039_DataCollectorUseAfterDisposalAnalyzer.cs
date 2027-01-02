@@ -39,14 +39,14 @@ public class BiDiDriver039_DataCollectorUseAfterDisposalAnalyzer : DiagnosticAna
     /// </summary>
     private static readonly HashSet<string> DisposalGuardedCollectorMethods =
     [
-        "GetCollectedEventData",
+        "TakeCollectedEventData",
     ];
 
     private static readonly LocalizableString Title = "Data collector used after disposal";
 
     private static readonly LocalizableString MessageFormat = "'{0}' is called on '{1}' after it has been disposed. A disposed EventDataCollector cannot be reused; add a new data collector to the event instead.";
 
-    private static readonly LocalizableString Description = "Disposing an EventDataCollector<T> unsubscribes its observer from the event and completes the channel it collects into, and GetCollectedEventData throws ObjectDisposedException from that point on. A collector cannot be resubscribed, so code that needs to read collected events after disposing must add a new data collector to the event.";
+    private static readonly LocalizableString Description = "Disposing an EventDataCollector<T> unsubscribes its observer from the event and completes the channel it collects into, and TakeCollectedEventData throws ObjectDisposedException from that point on. A collector cannot be resubscribed, so code that needs to read collected events after disposing must add a new data collector to the event.";
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
@@ -100,7 +100,7 @@ public class BiDiDriver039_DataCollectorUseAfterDisposalAnalyzer : DiagnosticAna
     /// <returns>The collector variable's name, or <see langword="null"/>.</returns>
     /// <remarks>
     /// As for an observer, a collector guards only its own members, so nothing but a call on the
-    /// variable itself is judged. The receiver may still be wrapped -- <c>collector!.GetCollectedEventData()</c>.
+    /// variable itself is judged. The receiver may still be wrapped -- <c>collector!.TakeCollectedEventData()</c>.
     /// </remarks>
     private static string? GetCollectorVariableName(InvocationExpressionSyntax invocation, SyntaxNode body, SemanticModel semanticModel, out bool isDirectCall)
     {

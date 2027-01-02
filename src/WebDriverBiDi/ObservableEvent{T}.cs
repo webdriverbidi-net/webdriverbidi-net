@@ -175,7 +175,7 @@ public sealed class ObservableEvent<T>
     /// <param name="description">An optional human-readable description for this data collector.</param>
     /// <returns>
     /// An <see cref="EventDataCollector{T}"/> that queues each event raised on this observable.
-    /// Call <see cref="EventDataCollector{T}.GetCollectedEventData"/> to drain the queue.
+    /// Call <see cref="EventDataCollector{T}.TakeCollectedEventData"/> to drain the queue.
     /// Dispose the collector when collection is no longer needed.
     /// </returns>
     /// <exception cref="WebDriverBiDiException">
@@ -188,7 +188,7 @@ public sealed class ObservableEvent<T>
     ///
     /// await driver.BrowsingContext.NavigateAsync(navParams);
     ///
-    /// IReadOnlyList&lt;BeforeRequestSentEventArgs&gt; requests = collector.GetCollectedEventData();
+    /// IReadOnlyList&lt;BeforeRequestSentEventArgs&gt; requests = collector.TakeCollectedEventData();
     /// Console.WriteLine($"Page made {requests.Count} network requests");
     /// </code>
     /// </example>

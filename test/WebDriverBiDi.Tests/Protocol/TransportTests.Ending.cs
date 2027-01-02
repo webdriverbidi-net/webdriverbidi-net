@@ -1497,7 +1497,7 @@ public partial class TransportTests
             return true;
         });
         TaskCompletionSource<int> collectedWhenCalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        transport.OnDisconnected.AddObserver(_ => collectedWhenCalled.SetResult(collector.GetCollectedEventData().Count));
+        transport.OnDisconnected.AddObserver(_ => collectedWhenCalled.SetResult(collector.TakeCollectedEventData().Count));
         await transport.ConnectAsync(Url, TestToken);
 
         Task disposeTask = transport.DisposeAsync().AsTask();

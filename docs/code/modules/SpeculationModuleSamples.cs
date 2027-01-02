@@ -67,7 +67,7 @@ public static class SpeculationModuleSamples
             { Wait = ReadinessState.Complete });
 
         // Updates for prefetches still in flight keep arriving; read again to see them
-        foreach (PrefetchStatusUpdatedEventArgs evt in collector.GetCollectedEventData())
+        foreach (PrefetchStatusUpdatedEventArgs evt in collector.TakeCollectedEventData())
         {
             Console.WriteLine($"{evt.Url} -> {evt.Status}");
         }

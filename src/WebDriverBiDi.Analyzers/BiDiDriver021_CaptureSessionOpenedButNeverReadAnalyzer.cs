@@ -18,7 +18,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 /// Analyzer that detects <see cref="EventObserver{T}.StartCapturingTasks"/> calls that are never
 /// followed by a read method (<see cref="EventObserver{T}.WaitForCapturedTasksAsync"/>,
 /// <see cref="EventObserver{T}.WaitForCapturedTasksCompleteAsync"/>, or
-/// <see cref="EventObserver{T}.GetCapturedTasks"/>) in the same method body.
+/// <see cref="EventObserver{T}.TakeCapturedTasks"/>) in the same method body.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : DiagnosticAnalyzer
@@ -32,11 +32,11 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
 
     private static readonly LocalizableString Title = "Capture session opened but never read";
 
-    private static readonly LocalizableString MessageFormat = "'{0}' has StartCapturingTasks() called but its captured tasks are never retrieved in this method. Call WaitForCapturedTasksAsync(), WaitForCapturedTasksCompleteAsync(), or GetCapturedTasks() to consume the captured tasks.";
+    private static readonly LocalizableString MessageFormat = "'{0}' has StartCapturingTasks() called but its captured tasks are never retrieved in this method. Call WaitForCapturedTasksAsync(), WaitForCapturedTasksCompleteAsync(), or TakeCapturedTasks() to consume the captured tasks.";
 
-    private static readonly LocalizableString Description = "Starting a capture session without reading its results is likely a mistake. Call WaitForCapturedTasksAsync(), WaitForCapturedTasksCompleteAsync(), or GetCapturedTasks() to retrieve the captured handler tasks; otherwise the capture session serves no purpose and any handler task exceptions may go unobserved.";
+    private static readonly LocalizableString Description = "Starting a capture session without reading its results is likely a mistake. Call WaitForCapturedTasksAsync(), WaitForCapturedTasksCompleteAsync(), or TakeCapturedTasks() to retrieve the captured handler tasks; otherwise the capture session serves no purpose and any handler task exceptions may go unobserved.";
 
-    private static readonly string[] ReadMethodNames = ["WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "GetCapturedTasks"];
+    private static readonly string[] ReadMethodNames = ["WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "TakeCapturedTasks"];
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
@@ -125,7 +125,7 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
                     continue;
                 }
 
-                // The receiver may be wrapped: observer!.GetCapturedTasks() or observer?.GetCapturedTasks().
+                // The receiver may be wrapped: observer!.TakeCapturedTasks() or observer?.TakeCapturedTasks().
                 IdentifierNameSyntax? receiverIdentifier = AnalyzerSymbolHelpers.GetDirectReceiver(invocation);
                 if (receiverIdentifier is null
                     || pendingStartCapturingTasks.Count == 0
@@ -154,7 +154,7 @@ public class BiDiDriver021_CaptureSessionOpenedButNeverReadAnalyzer : Diagnostic
 
                     case "WaitForCapturedTasksAsync":
                     case "WaitForCapturedTasksCompleteAsync":
-                    case "GetCapturedTasks":
+                    case "TakeCapturedTasks":
                         if (insideNestedFunction)
                         {
                             hasDeferredRead[receiver] = true;

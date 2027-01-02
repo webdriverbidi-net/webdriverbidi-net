@@ -46,7 +46,7 @@ public class BiDiDriver038AnalyzerTests
     }
 
     [Fact]
-    public async Task GetCapturedTasksAfterDisposeAsync_ReportsError()
+    public async Task TakeCapturedTasksAfterDisposeAsync_ReportsError()
     {
         string testCode = """
             using System;
@@ -62,13 +62,13 @@ public class BiDiDriver038AnalyzerTests
                     {
                         EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
                         await observer.DisposeAsync();
-                        Task[] tasks = {|#0:observer.GetCapturedTasks()|};
+                        Task[] tasks = {|#0:observer.TakeCapturedTasks()|};
                     }
                 }
             }
             """;
 
-        await VerifyAsync(testCode, Expect("GetCapturedTasks", "observer"));
+        await VerifyAsync(testCode, Expect("TakeCapturedTasks", "observer"));
     }
 
     [Fact]
@@ -118,13 +118,13 @@ public class BiDiDriver038AnalyzerTests
                     {
                         EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
                         observer.Dispose();
-                        Task[] tasks = {|#0:observer!.GetCapturedTasks()|};
+                        Task[] tasks = {|#0:observer!.TakeCapturedTasks()|};
                     }
                 }
             }
             """;
 
-        await VerifyAsync(testCode, Expect("GetCapturedTasks", "observer"));
+        await VerifyAsync(testCode, Expect("TakeCapturedTasks", "observer"));
     }
 
     [Fact]
@@ -509,7 +509,7 @@ public class BiDiDriver038AnalyzerTests
                                 break;
                         }
 
-                        Task[] tasks = observer.GetCapturedTasks();
+                        Task[] tasks = observer.TakeCapturedTasks();
                     }
                 }
             }
@@ -540,13 +540,13 @@ public class BiDiDriver038AnalyzerTests
                         observer.StartCapturingTasks();
                     }
 
-                    {|#0:observer.GetCapturedTasks()|};
+                    {|#0:observer.TakeCapturedTasks()|};
                 }
             }
             """;
 
         await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver038_ObserverUseAfterDisposalAnalyzer>(
             testCode,
-            new DiagnosticResult(BiDiDriver038_ObserverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("GetCapturedTasks", "observer"));
+            new DiagnosticResult(BiDiDriver038_ObserverUseAfterDisposalAnalyzer.DiagnosticId, DiagnosticSeverity.Error).WithLocation(0).WithArguments("TakeCapturedTasks", "observer"));
     }
 }

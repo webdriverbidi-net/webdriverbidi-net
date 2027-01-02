@@ -26,10 +26,10 @@ internal static class AnalyzerSymbolHelpers
 
     // The methods an EventObserver<T> declares or inherits from object.
     private static readonly string[] ObserverMemberNames =
-        ["StartCapturingTasks", "StopCapturingTasks", "WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "GetCapturedTasks", "Unobserve", "Dispose", "DisposeAsync", "ToString", "Equals", "GetHashCode", "GetType"];
+        ["StartCapturingTasks", "StopCapturingTasks", "WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "TakeCapturedTasks", "Unobserve", "Dispose", "DisposeAsync", "ToString", "Equals", "GetHashCode", "GetType"];
 
     private static readonly string[] CaptureMethodNames =
-        ["StartCapturingTasks", "StopCapturingTasks", "WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "GetCapturedTasks"];
+        ["StartCapturingTasks", "StopCapturingTasks", "WaitForCapturedTasksAsync", "WaitForCapturedTasksCompleteAsync", "TakeCapturedTasks"];
 
     private static readonly string[] LibraryAssemblyNames =
         ["WebDriverBiDi", "WebDriverBiDi.Chromium", "WebDriverBiDi.Extensions", "WebDriverBiDi.Firefox"];

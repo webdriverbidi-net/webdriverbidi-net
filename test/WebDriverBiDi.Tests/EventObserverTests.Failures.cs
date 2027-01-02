@@ -352,7 +352,7 @@ public partial class EventObserverTests
         Assert.True(isOtherCalled);
         if (isReceived)
         {
-            Task handlerTask = Assert.Single(observer.GetCapturedTasks());
+            Task handlerTask = Assert.Single(observer.TakeCapturedTasks());
             Assert.NotNull(await Record.ExceptionAsync(() => WithinBoundAsync(handlerTask)));
         }
 

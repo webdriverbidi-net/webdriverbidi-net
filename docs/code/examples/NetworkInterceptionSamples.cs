@@ -340,7 +340,7 @@ public static class NetworkInterceptionSamples
         await driver.BrowsingContext.NavigateAsync(
             new NavigateCommandParameters(contextId, "https://jsonplaceholder.typicode.com/users")
             { Wait = ReadinessState.Complete });
-        await Task.WhenAll(responseObserver.GetCapturedTasks());
+        await Task.WhenAll(responseObserver.TakeCapturedTasks());
         responseObserver.StopCapturingTasks();
 
         Console.WriteLine($"\n✓ Captured {responseBodies.Count} JSON responses");

@@ -21,7 +21,7 @@ using Microsoft.CodeAnalysis.Testing;
 public class BiDiDriver039AnalyzerTests
 {
     [Fact]
-    public async Task GetCollectedEventDataAfterDispose_ReportsError()
+    public async Task TakeCollectedEventDataAfterDispose_ReportsError()
     {
         string testCode = """
             using System;
@@ -37,17 +37,17 @@ public class BiDiDriver039AnalyzerTests
                     {
                         EventDataCollector<EntryAddedEventArgs> collector = driver.Log.OnEntryAdded.AddDataCollector();
                         collector.Dispose();
-                        IReadOnlyList<EntryAddedEventArgs> entries = {|#0:collector.GetCollectedEventData()|};
+                        IReadOnlyList<EntryAddedEventArgs> entries = {|#0:collector.TakeCollectedEventData()|};
                     }
                 }
             }
             """;
 
-        await VerifyAsync(testCode, Expect("GetCollectedEventData", "collector"));
+        await VerifyAsync(testCode, Expect("TakeCollectedEventData", "collector"));
     }
 
     [Fact]
-    public async Task GetCollectedEventDataAfterDisposeAsync_ReportsError()
+    public async Task TakeCollectedEventDataAfterDisposeAsync_ReportsError()
     {
         string testCode = """
             using System;
@@ -64,13 +64,13 @@ public class BiDiDriver039AnalyzerTests
                     {
                         EventDataCollector<EntryAddedEventArgs> collector = driver.Log.OnEntryAdded.AddDataCollector();
                         await collector.DisposeAsync();
-                        IReadOnlyList<EntryAddedEventArgs> entries = {|#0:collector.GetCollectedEventData()|};
+                        IReadOnlyList<EntryAddedEventArgs> entries = {|#0:collector.TakeCollectedEventData()|};
                     }
                 }
             }
             """;
 
-        await VerifyAsync(testCode, Expect("GetCollectedEventData", "collector"));
+        await VerifyAsync(testCode, Expect("TakeCollectedEventData", "collector"));
     }
 
     [Fact]
@@ -90,13 +90,13 @@ public class BiDiDriver039AnalyzerTests
                     {
                         EventDataCollector<EntryAddedEventArgs> collector = driver.Log.OnEntryAdded.AddDataCollector();
                         collector.Dispose();
-                        IReadOnlyList<EntryAddedEventArgs> entries = {|#0:collector!.GetCollectedEventData()|};
+                        IReadOnlyList<EntryAddedEventArgs> entries = {|#0:collector!.TakeCollectedEventData()|};
                     }
                 }
             }
             """;
 
-        await VerifyAsync(testCode, Expect("GetCollectedEventData", "collector"));
+        await VerifyAsync(testCode, Expect("TakeCollectedEventData", "collector"));
     }
 
     [Fact]
@@ -148,7 +148,7 @@ public class BiDiDriver039AnalyzerTests
                     public void TestMethod(BiDiDriver driver)
                     {
                         EventDataCollector<EntryAddedEventArgs> collector = driver.Log.OnEntryAdded.AddDataCollector();
-                        IReadOnlyList<EntryAddedEventArgs> entries = collector.GetCollectedEventData();
+                        IReadOnlyList<EntryAddedEventArgs> entries = collector.TakeCollectedEventData();
                         collector.Dispose();
                     }
                 }
@@ -177,7 +177,7 @@ public class BiDiDriver039AnalyzerTests
                     public async Task TestMethod(BiDiDriver driver)
                     {
                         await using EventDataCollector<EntryAddedEventArgs> collector = driver.Log.OnEntryAdded.AddDataCollector();
-                        IReadOnlyList<EntryAddedEventArgs> entries = collector.GetCollectedEventData();
+                        IReadOnlyList<EntryAddedEventArgs> entries = collector.TakeCollectedEventData();
                         await Task.Yield();
                     }
                 }
@@ -209,7 +209,7 @@ public class BiDiDriver039AnalyzerTests
                             collector.Dispose();
                         }
 
-                        IReadOnlyList<EntryAddedEventArgs> entries = collector.GetCollectedEventData();
+                        IReadOnlyList<EntryAddedEventArgs> entries = collector.TakeCollectedEventData();
                     }
                 }
             }
@@ -230,7 +230,7 @@ public class BiDiDriver039AnalyzerTests
             {
                 public class EventDataCollector<T> : IDisposable
                 {
-                    public IReadOnlyList<T> GetCollectedEventData() => Array.Empty<T>();
+                    public IReadOnlyList<T> TakeCollectedEventData() => Array.Empty<T>();
 
                     public void Dispose()
                     {
@@ -243,7 +243,7 @@ public class BiDiDriver039AnalyzerTests
                     {
                         EventDataCollector<string> collector = new EventDataCollector<string>();
                         collector.Dispose();
-                        IReadOnlyList<string> entries = collector.GetCollectedEventData();
+                        IReadOnlyList<string> entries = collector.TakeCollectedEventData();
                     }
                 }
             }
@@ -271,7 +271,7 @@ public class BiDiDriver039AnalyzerTests
     }
 
     [Fact]
-    public async Task GetCollectedEventDataAfterDoLoopLeftByBreakBeforeDispose_ReportsNothing()
+    public async Task TakeCollectedEventDataAfterDoLoopLeftByBreakBeforeDispose_ReportsNothing()
     {
         // A break leaves the loop with the state it is reached with, so the disposal after it has not certainly run.
         string testCode = """
@@ -298,7 +298,7 @@ public class BiDiDriver039AnalyzerTests
                         }
                         while (false);
 
-                        IReadOnlyList<EntryAddedEventArgs> entries = collector.GetCollectedEventData();
+                        IReadOnlyList<EntryAddedEventArgs> entries = collector.TakeCollectedEventData();
                     }
                 }
             }

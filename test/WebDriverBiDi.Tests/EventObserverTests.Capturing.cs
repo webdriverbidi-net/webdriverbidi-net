@@ -69,7 +69,7 @@ public partial class EventObserverTests
         releaseHandler.TrySetResult();
         await notifyTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
-        Assert.Empty(observer.GetCapturedTasks());
+        Assert.Empty(observer.TakeCapturedTasks());
     }
 
     [Theory]
@@ -95,10 +95,10 @@ public partial class EventObserverTests
 
         await eventSource.NotifyObserversAsync(new TestEventArgs());
         Assert.True(observer.IsCapturing);
-        Assert.Empty(observer.GetCapturedTasks());
+        Assert.Empty(observer.TakeCapturedTasks());
 
         await eventSource.NotifyObserversAsync(new TestEventArgs());
-        _ = Assert.Single(observer.GetCapturedTasks());
+        _ = Assert.Single(observer.TakeCapturedTasks());
     }
 
     [Fact]
@@ -280,54 +280,54 @@ public partial class EventObserverTests
     }
 
     [Fact]
-    public async Task TestGetCapturedTasksWithWithoutStartCaptureReturnsEmptyArray()
+    public async Task TestTakeCapturedTasksWithWithoutStartCaptureReturnsEmptyArray()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
-        Task[] tasks = observer.GetCapturedTasks();
+        Task[] tasks = observer.TakeCapturedTasks();
         Assert.Empty(tasks);
     }
 
     [Fact]
     [Trait("Rule", "E-29")]
-    public async Task TestGetCapturedTasksWithActiveCaptureAndNoTasksReturnsEmptyArray()
+    public async Task TestTakeCapturedTasksWithActiveCaptureAndNoTasksReturnsEmptyArray()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
-        Task[] tasks = observer.GetCapturedTasks();
+        Task[] tasks = observer.TakeCapturedTasks();
         Assert.Empty(tasks);
         observer.StopCapturingTasks();
     }
 
     [Fact]
-    public async Task TestGetCapturedTasksWithActiveCaptureReturnsPendingTasks()
+    public async Task TestTakeCapturedTasksWithActiveCaptureReturnsPendingTasks()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue1");
         await testEventSource.RaiseTestEventAsync("myValue2");
-        Task[] tasks = observer.GetCapturedTasks();
+        Task[] tasks = observer.TakeCapturedTasks();
         Assert.Equal(2, tasks.Length);
         observer.StopCapturingTasks();
     }
 
     [Fact]
-    public async Task TestGetCapturedTasksCanBeCalledRepeatedlyDuringACapture()
+    public async Task TestTakeCapturedTasksCanBeCalledRepeatedlyDuringACapture()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
         EventObserver<TestObservableEventArgs> observer = testEventSource.TestObservableEvent.AddObserver(e => { });
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue1");
-        _ = Assert.Single(observer.GetCapturedTasks());
+        _ = Assert.Single(observer.TakeCapturedTasks());
 
         await testEventSource.RaiseTestEventAsync("myValue2");
         await testEventSource.RaiseTestEventAsync("myValue3");
 
         // Run on another thread, so that a first call that never released the capture buffer fails this test
         // instead of blocking it.
-        Task[] tasks = await Task.Run(observer.GetCapturedTasks, TestContext.Current.CancellationToken).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+        Task[] tasks = await Task.Run(observer.TakeCapturedTasks, TestContext.Current.CancellationToken).WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, tasks.Length);
         observer.StopCapturingTasks();
@@ -517,7 +517,7 @@ public partial class EventObserverTests
 
         EventObserverErrorInfo errorInfo = await reported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
         Assert.Same(fault, errorInfo.Exception);
-        Assert.Empty(observer.GetCapturedTasks());
+        Assert.Empty(observer.TakeCapturedTasks());
     }
 
     [Fact]
@@ -1520,7 +1520,7 @@ public partial class EventObserverTests
             ObservableEventHandlerOptions.RunHandlerSynchronously);
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue");
-        Task[] tasks = observer.GetCapturedTasks();
+        Task[] tasks = observer.TakeCapturedTasks();
         _ = Assert.Single(tasks);
         Assert.True(tasks[0].IsCompletedSuccessfully);
         observer.StopCapturingTasks();
@@ -1544,7 +1544,7 @@ public partial class EventObserverTests
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue");
         await taskCompletionSource.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-        Task[] tasks = observer.GetCapturedTasks();
+        Task[] tasks = observer.TakeCapturedTasks();
         _ = Assert.Single(tasks);
         Assert.False(tasks[0].IsCompleted);
         handlerGate.SetResult();
@@ -1568,7 +1568,7 @@ public partial class EventObserverTests
         observer.StartCapturingTasks();
         await testEventSource.RaiseTestEventAsync("myValue");
 
-        Task capturedTask = Assert.Single(observer.GetCapturedTasks());
+        Task capturedTask = Assert.Single(observer.TakeCapturedTasks());
         await WaitUntilFaultedAsync(capturedTask, TestContext.Current.CancellationToken);
 
         AggregateException? aggregateException = capturedTask.Exception;
@@ -1611,7 +1611,7 @@ public partial class EventObserverTests
             observer.StartCapturingTasks();
             await testEventSource.RaiseTestEventAsync("myValue");
 
-            Task capturedTask = Assert.Single(observer.GetCapturedTasks());
+            Task capturedTask = Assert.Single(observer.TakeCapturedTasks());
             await WaitUntilFaultedAsync(capturedTask, TestContext.Current.CancellationToken);
             observer.StopCapturingTasks();
             return new WeakReference<Task>(capturedTask);
@@ -1975,7 +1975,7 @@ public partial class EventObserverTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await observer.WaitForCapturedTasksAsync(1, TestTimeouts.SafetyBound, new CancellationToken(true)));
 
-        _ = Assert.Single(observer.GetCapturedTasks());
+        _ = Assert.Single(observer.TakeCapturedTasks());
         observer.StopCapturingTasks();
     }
 
@@ -2024,8 +2024,8 @@ public partial class EventObserverTests
             await testEventSource.RaiseTestEventAsync($"value{i}");
         }
 
-        // GetCapturedTasks should return nothing (no active capture) and not the extra events.
-        Task[] remaining = observer.GetCapturedTasks();
+        // TakeCapturedTasks should return nothing (no active capture) and not the extra events.
+        Task[] remaining = observer.TakeCapturedTasks();
 
         Assert.Equal(2, firstBatch.Length);
         Assert.Empty(remaining);
@@ -2116,7 +2116,7 @@ public partial class EventObserverTests
         observer.Dispose();
 
         Assert.Throws<ObjectDisposedException>(() => observer.StartCapturingTasks());
-        Assert.Throws<ObjectDisposedException>(() => observer.GetCapturedTasks());
+        Assert.Throws<ObjectDisposedException>(() => observer.TakeCapturedTasks());
         await Assert.ThrowsAsync<ObjectDisposedException>(async () => await observer.WaitForCapturedTasksAsync(1, TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<ObjectDisposedException>(async () => await observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken));
 
@@ -2149,7 +2149,7 @@ public partial class EventObserverTests
     [InlineData(true)]
     [Trait("Rule", "E-26")]
     [Trait("Rule", "E-29")]
-    public async Task TestGetCapturedTasksReturnsNoneWhileAnotherCallWaits(bool isCompletionAwaited)
+    public async Task TestTakeCapturedTasksReturnsNoneWhileAnotherCallWaits(bool isCompletionAwaited)
     {
         TestWebDriverBiDiEventSource source = new();
         EventObserver<TestObservableEventArgs> observer = source.TestObservableEvent.AddObserver(_ => { });
@@ -2159,7 +2159,7 @@ public partial class EventObserverTests
             : observer.WaitForCapturedTasksAsync(2, Timeout.InfiniteTimeSpan, TestToken);
 
         await source.RaiseTestEventAsync("first");
-        Assert.Empty(observer.GetCapturedTasks());
+        Assert.Empty(observer.TakeCapturedTasks());
         Assert.False(waitTask.IsCompleted);
         await source.RaiseTestEventAsync("second");
 
@@ -2187,7 +2187,7 @@ public partial class EventObserverTests
 
         Assert.Equal(2, (await WithinBoundAsync(firstWait)).Length);
         Assert.False(await WithinBoundAsync(secondWait));
-        Assert.Empty(observer.GetCapturedTasks());
+        Assert.Empty(observer.TakeCapturedTasks());
     }
 
     [Fact]

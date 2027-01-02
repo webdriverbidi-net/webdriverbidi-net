@@ -15,7 +15,7 @@ using WebDriverBiDi.Internal;
 /// <para>
 /// Capture methods (<see cref="StartCapturingTasks"/>, <see cref="StopCapturingTasks"/>,
 /// <see cref="WaitForCapturedTasksAsync"/>, <see cref="WaitForCapturedTasksCompleteAsync"/>, and
-/// <see cref="GetCapturedTasks"/>) are thread-safe. Only one capture session may be active
+/// <see cref="TakeCapturedTasks"/>) are thread-safe. Only one capture session may be active
 /// at a time per observer.
 /// </para>
 /// <para>
@@ -30,7 +30,7 @@ using WebDriverBiDi.Internal;
 /// <strong>Typical capture flow:</strong> Call <see cref="StartCapturingTasks"/> before triggering
 /// the action that produces events, then use <see cref="WaitForCapturedTasksAsync"/>
 /// to wait for a specific number of handler tasks, or <see cref="WaitForCapturedTasksCompleteAsync"/> to wait for
-/// handler tasks to complete, or <see cref="GetCapturedTasks"/> to collect whatever has arrived so far.
+/// handler tasks to complete, or <see cref="TakeCapturedTasks"/> to collect whatever has arrived so far.
 /// When <see cref="WaitForCapturedTasksAsync"/> or <see cref="WaitForCapturedTasksCompleteAsync"/>
 /// collects the full requested batch, the capture session ends automatically; <see cref="StopCapturingTasks"/>
 /// becomes a no-op and need not be called. Call <see cref="StopCapturingTasks"/> explicitly only when ending
@@ -128,7 +128,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// Begins an unbounded capture session on this observer. Every handler invocation
     /// that begins while the capture is active produces a <see cref="Task"/> that can be
     /// retrieved via <see cref="WaitForCapturedTasksAsync"/>, <see cref="WaitForCapturedTasksCompleteAsync"/>,
-    /// or <see cref="GetCapturedTasks"/>. The session ends automatically when
+    /// or <see cref="TakeCapturedTasks"/>. The session ends automatically when
     /// <see cref="WaitForCapturedTasksAsync"/> or <see cref="WaitForCapturedTasksCompleteAsync"/> collects the
     /// full requested batch; call <see cref="StopCapturingTasks"/> to end the session early.
     /// </summary>
@@ -140,7 +140,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// </para>
     /// <para>
     /// Ownership of each captured <see cref="Task"/> transfers to the caller when it is read via
-    /// <see cref="WaitForCapturedTasksAsync"/> or <see cref="GetCapturedTasks"/>.
+    /// <see cref="WaitForCapturedTasksAsync"/> or <see cref="TakeCapturedTasks"/>.
     /// The caller is responsible for observing the result of each task, including any exceptions, to
     /// avoid unobserved task exceptions.
     /// </para>
@@ -167,7 +167,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// Ends the active capture session. Any tasks still in the capture buffer can no longer
-    /// be retrieved via <see cref="WaitForCapturedTasksAsync"/> or <see cref="GetCapturedTasks"/> after this call,
+    /// be retrieved via <see cref="WaitForCapturedTasksAsync"/> or <see cref="TakeCapturedTasks"/> after this call,
     /// except by a wait already in progress, which still takes as many of them as it was asked for.
     /// </summary>
     /// <remarks>
@@ -177,7 +177,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <para>
     /// Tasks still in the buffer were never handed to a caller, so a fault of any of them is reported
     /// through the observer-error pipeline, exactly as it would be for an observer with no capture
-    /// session. To handle such faults yourself instead, retrieve the tasks with <see cref="GetCapturedTasks"/>
+    /// session. To handle such faults yourself instead, retrieve the tasks with <see cref="TakeCapturedTasks"/>
     /// before calling this method. Disposing the observer ends the session in the same way.
     /// </para>
     /// </remarks>
@@ -248,7 +248,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <summary>
     /// Asynchronously waits until the specified number of handler tasks have been captured and all of them have
     /// completed execution. This method discards the tasks after completion. If you need to inspect the tasks,
-    /// use either <see cref="WaitForCapturedTasksAsync"/> or <see cref="GetCapturedTasks"/> instead.
+    /// use either <see cref="WaitForCapturedTasksAsync"/> or <see cref="TakeCapturedTasks"/> instead.
     /// When the wait is fulfilled, exceptions from the captured handler tasks are owned by the caller and are
     /// propagated by this method through the returned task rather than being re-surfaced through transport-level
     /// event handler error behavior; when it is not, they are reported through that behavior instead (see the remarks).
@@ -330,7 +330,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
-    /// Synchronously gets all tasks currently available in the capture buffer and returns them.
+    /// Takes all tasks currently available in the capture buffer, so that a later call does not return them again.
     /// Does not wait for additional tasks to arrive. Ownership of the returned tasks transfers to the caller.
     /// </summary>
     /// <returns>
@@ -349,12 +349,12 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     /// <code>
     /// observer.StartCapturingTasks();
     /// await TriggerEventsAsync();
-    /// Task[] tasks = observer.GetCapturedTasks();
+    /// Task[] tasks = observer.TakeCapturedTasks();
     /// await Task.WhenAll(tasks);
     /// observer.StopCapturingTasks();
     /// </code>
     /// </example>
-    public Task[] GetCapturedTasks()
+    public Task[] TakeCapturedTasks()
     {
         return this.capture.TakeTasks();
     }

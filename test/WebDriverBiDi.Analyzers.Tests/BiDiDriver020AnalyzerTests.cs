@@ -277,9 +277,9 @@ public class BiDiDriver020AnalyzerTests
     }
 
     [Fact]
-    public async Task GetCapturedTasks_WithoutStartCapturing_NoDiagnostic()
+    public async Task TakeCapturedTasks_WithoutStartCapturing_NoDiagnostic()
     {
-        // GetCapturedTasks is synchronous and returns empty when no session is active — not an error.
+        // TakeCapturedTasks is synchronous and returns empty when no session is active — not an error.
         string testCode = """
             using System.Threading.Tasks;
             using WebDriverBiDi;
@@ -293,7 +293,7 @@ public class BiDiDriver020AnalyzerTests
                     {
                         BiDiDriver driver = new();
                         EventObserver<NavigationEventArgs> observer = driver.BrowsingContext.OnLoad.AddObserver(args => { });
-                        Task[] tasks = observer.GetCapturedTasks();
+                        Task[] tasks = observer.TakeCapturedTasks();
                     }
                 }
             }
@@ -2064,7 +2064,7 @@ public class BiDiDriver020AnalyzerTests
                     {
                         EventObserver<NavigationEventArgs> observer = driver.BrowsingContext.OnLoad.AddObserver(args => { });
                         observer.StartCapturingTasks();
-                        Task[] captured = observer.GetCapturedTasks();
+                        Task[] captured = observer.TakeCapturedTasks();
                         string text = observer.ToString();
                         await observer.WaitForCapturedTasksCompleteAsync(1, TimeSpan.FromSeconds(10));
                     }

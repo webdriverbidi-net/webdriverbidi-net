@@ -396,7 +396,7 @@ public static class EventObserverSamples
     }
 
     /// <summary>
-    /// Manual synchronization with GetCapturedTasks.
+    /// Manual synchronization with TakeCapturedTasks.
     /// </summary>
     public static async Task ManualSynchronization(
         BiDiDriver driver,
@@ -540,7 +540,7 @@ public static class EventObserverSamples
 
         // How many requests a page makes is not known in advance, so wait for the handlers of those it made.
         // When you do know how many events to expect, use WaitForCapturedTasksCompleteAsync instead.
-        await Task.WhenAll(goodObserver.GetCapturedTasks());
+        await Task.WhenAll(goodObserver.TakeCapturedTasks());
         goodObserver.StopCapturingTasks();
         #endregion
     }
@@ -973,7 +973,7 @@ public static class EventObserverSamples
         await driver.BrowsingContext.NavigateAsync(navParams);
 
         // Drain all events collected since the last call (empties the queue)
-        IReadOnlyList<BeforeRequestSentEventArgs> requests = collector.GetCollectedEventData();
+        IReadOnlyList<BeforeRequestSentEventArgs> requests = collector.TakeCollectedEventData();
         Console.WriteLine($"Captured {requests.Count} requests");
         foreach (BeforeRequestSentEventArgs e in requests)
         {
@@ -1002,13 +1002,13 @@ public static class EventObserverSamples
         await driver.BrowsingContext.NavigateAsync(nav1);
 
         // Returns the requests that have arrived so far, and removes them from the collector
-        IReadOnlyList<BeforeRequestSentEventArgs> requests1 = collector.GetCollectedEventData();
+        IReadOnlyList<BeforeRequestSentEventArgs> requests1 = collector.TakeCollectedEventData();
 
         // Second navigation
         await driver.BrowsingContext.NavigateAsync(nav2);
 
         // Returns the requests that arrived since, which may include late ones from page 1
-        IReadOnlyList<BeforeRequestSentEventArgs> requests2 = collector.GetCollectedEventData();
+        IReadOnlyList<BeforeRequestSentEventArgs> requests2 = collector.TakeCollectedEventData();
 
         Console.WriteLine($"First drain: {requests1.Count} requests, second drain: {requests2.Count} requests");
         #endregion
@@ -1034,7 +1034,7 @@ public static class EventObserverSamples
         navParams.Wait = ReadinessState.Complete;
         await driver.BrowsingContext.NavigateAsync(navParams);
 
-        IReadOnlyList<EntryAddedEventArgs> entries = collector.GetCollectedEventData();
+        IReadOnlyList<EntryAddedEventArgs> entries = collector.TakeCollectedEventData();
         Console.WriteLine($"Captured {entries.Count} log entries");
 
         // Collector automatically unregisters here — no memory leak
@@ -1074,7 +1074,7 @@ public static class EventObserverSamples
         await driver.BrowsingContext.NavigateAsync(navParams);
 
         // Inspect collected network data at a convenient time
-        IReadOnlyList<BeforeRequestSentEventArgs> requests = collector.GetCollectedEventData();
+        IReadOnlyList<BeforeRequestSentEventArgs> requests = collector.TakeCollectedEventData();
         Console.WriteLine($"Page made {requests.Count} network requests");
         #endregion
     }
@@ -1100,7 +1100,7 @@ public static class EventObserverSamples
         await driver.BrowsingContext.NavigateAsync(navParams);
 
         // Drain all responses collected during the navigation
-        IReadOnlyList<ResponseCompletedEventArgs> responses = collector.GetCollectedEventData();
+        IReadOnlyList<ResponseCompletedEventArgs> responses = collector.TakeCollectedEventData();
         Console.WriteLine($"Collected {responses.Count} responses");
         foreach (ResponseCompletedEventArgs e in responses)
         {
@@ -1189,7 +1189,7 @@ public static class EventObserverSamples
         await driver.BrowsingContext.NavigateAsync(navParams);
 
         // Only API responses are in the list — all others were discarded at collection time
-        IReadOnlyList<ResponseCompletedEventArgs> apiResponses = collector.GetCollectedEventData();
+        IReadOnlyList<ResponseCompletedEventArgs> apiResponses = collector.TakeCollectedEventData();
         Console.WriteLine($"API responses: {apiResponses.Count}");
         #endregion
     }
