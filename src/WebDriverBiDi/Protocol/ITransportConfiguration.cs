@@ -65,7 +65,7 @@ public interface ITransportConfiguration
     /// when they are not already owned by task capture. If the caller captures handler tasks using
     /// <see cref="EventObserver{T}.WaitForCapturedTasksAsync"/>,
     /// <see cref="EventObserver{T}.WaitForCapturedTasksCompleteAsync"/>, or
-    /// <see cref="EventObserver{T}.GetCapturedTasks"/>, those task exceptions remain owned by the caller
+    /// <see cref="EventObserver{T}.TakeCapturedTasks"/>, those task exceptions remain owned by the caller
     /// rather than being surfaced again through the transport error pipeline. When several handlers fail in
     /// one <see cref="EventObserver{T}.WaitForCapturedTasksCompleteAsync"/> call, the caller owns only the
     /// failure that call throws, and the others are subject to this behavior. What decides that ownership

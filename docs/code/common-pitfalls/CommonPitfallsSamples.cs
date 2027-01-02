@@ -410,7 +410,7 @@ public static class CommonPitfallsSamples
     }
 
     /// <summary>
-    /// Manual synchronization with GetCapturedTasks.
+    /// Manual synchronization with TakeCapturedTasks.
     /// </summary>
     public static async Task ManualSynchronization(
         BiDiDriver driver,
@@ -452,16 +452,16 @@ public static class CommonPitfallsSamples
     }
 
     /// <summary>
-    /// GetCapturedTasks for post-hoc inspection of handler tasks.
+    /// TakeCapturedTasks for post-hoc inspection of handler tasks.
     /// </summary>
-    public static async Task GetCapturedTasksExample(
+    public static async Task TakeCapturedTasksExample(
         BiDiDriver driver,
         SubscribeCommandParameters subscribeParams,
         NavigateCommandParameters navParams,
         Func<BeforeRequestSentEventArgs, Task> saveRequest)
     {
-        #region GetCapturedTasksExample
-        // ✅ GOOD: GetCapturedTasks for fine-grained control
+        #region TakeCapturedTasksExample
+        // ✅ GOOD: TakeCapturedTasks for fine-grained control
         EventObserver<BeforeRequestSentEventArgs> observer =
             driver.Network.OnBeforeRequestSent.AddObserver(
                 async (e) =>
@@ -477,7 +477,7 @@ public static class CommonPitfallsSamples
         await driver.BrowsingContext.NavigateAsync(navParams);
 
         // Drain whatever tasks have arrived so far
-        Task[] tasks = observer.GetCapturedTasks();
+        Task[] tasks = observer.TakeCapturedTasks();
         await Task.WhenAll(tasks);
 
         observer.StopCapturingTasks();

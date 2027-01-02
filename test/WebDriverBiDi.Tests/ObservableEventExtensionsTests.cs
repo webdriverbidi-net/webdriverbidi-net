@@ -393,7 +393,7 @@ public class ObservableEventExtensionsTests
         await WithinBoundAsync(source.RaiseTestEventAsync("first"));
         await slow.Reached;
         await WithinBoundAsync(source.RaiseTestEventAsync("second"));
-        Assert.Equal(2, other.GetCollectedEventData().Count);
+        Assert.Equal(2, other.TakeCollectedEventData().Count);
         Assert.Empty(slowReceived);
         slow.Open();
         subscription.Dispose();
@@ -489,7 +489,7 @@ public class ObservableEventExtensionsTests
         await logs.FlushAsync(connection.RaiseLogMessageEventAsync, TestToken);
 
         Assert.Equal(["terminal failure"], reported);
-        _ = Assert.Single(reports.GetCollectedEventData());
+        _ = Assert.Single(reports.TakeCollectedEventData());
     }
 
     [Theory]

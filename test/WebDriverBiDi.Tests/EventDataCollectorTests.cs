@@ -12,7 +12,7 @@ public class EventDataCollectorTests
         TestWebDriverBiDiEventSource testEventSource = new();
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         await testEventSource.RaiseTestEventAsync("myValue");
-        IReadOnlyList<TestObservableEventArgs> eventArgsList = collector.GetCollectedEventData();
+        IReadOnlyList<TestObservableEventArgs> eventArgsList = collector.TakeCollectedEventData();
         Assert.Single(eventArgsList);
         Assert.Equal("myValue", eventArgsList[0].EventValue);
     }
@@ -25,7 +25,7 @@ public class EventDataCollectorTests
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector((e) => e.EventValue == "myValue1");
         await testEventSource.RaiseTestEventAsync("myValue1");
         await testEventSource.RaiseTestEventAsync("myValue2");
-        IReadOnlyList<TestObservableEventArgs> eventArgsList = collector.GetCollectedEventData();
+        IReadOnlyList<TestObservableEventArgs> eventArgsList = collector.TakeCollectedEventData();
         Assert.Single(eventArgsList);
         Assert.Equal("myValue1", eventArgsList[0].EventValue);
     }
@@ -38,7 +38,7 @@ public class EventDataCollectorTests
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         await testEventSource.RaiseTestEventAsync("myValue1");
         await testEventSource.RaiseTestEventAsync("myValue2");
-        IReadOnlyList<TestObservableEventArgs> eventArgsList = collector.GetCollectedEventData();
+        IReadOnlyList<TestObservableEventArgs> eventArgsList = collector.TakeCollectedEventData();
 
         Assert.Equal(2, eventArgsList.Count);
         Assert.Equal("myValue1", eventArgsList[0].EventValue);
@@ -46,7 +46,7 @@ public class EventDataCollectorTests
 
         await testEventSource.RaiseTestEventAsync("myValue3");
         await testEventSource.RaiseTestEventAsync("myValue4");
-        eventArgsList = collector.GetCollectedEventData();
+        eventArgsList = collector.TakeCollectedEventData();
 
         Assert.Equal(2, eventArgsList.Count);
         Assert.Equal("myValue3", eventArgsList[0].EventValue);
@@ -59,7 +59,7 @@ public class EventDataCollectorTests
     {
         TestWebDriverBiDiEventSource testEventSource = new();
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
-        IReadOnlyList<TestObservableEventArgs> eventArgsList = collector.GetCollectedEventData();
+        IReadOnlyList<TestObservableEventArgs> eventArgsList = collector.TakeCollectedEventData();
         Assert.Empty(eventArgsList);
     }
 
@@ -70,14 +70,14 @@ public class EventDataCollectorTests
         EventDataCollector<TestObservableEventArgs> disposingCollector = testEventSource.TestObservableEvent.AddDataCollector();
         EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         await testEventSource.RaiseTestEventAsync("myValue1");
-        IReadOnlyList<TestObservableEventArgs> eventArgsList = disposingCollector.GetCollectedEventData();
+        IReadOnlyList<TestObservableEventArgs> eventArgsList = disposingCollector.TakeCollectedEventData();
         Assert.Single(eventArgsList);
 
         await disposingCollector.DisposeAsync();
         Assert.Equal(1, testEventSource.TestObservableEvent.CurrentObserverCount);
 
         await testEventSource.RaiseTestEventAsync("myValue2");
-        Assert.Equal(2, collector.GetCollectedEventData().Count);
+        Assert.Equal(2, collector.TakeCollectedEventData().Count);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public class EventDataCollectorTests
         TestWebDriverBiDiEventSource testEventSource = new();
         EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         collector.Dispose();
-        Assert.ThrowsAny<ObjectDisposedException>(() => collector.GetCollectedEventData());
+        Assert.ThrowsAny<ObjectDisposedException>(() => collector.TakeCollectedEventData());
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public class EventDataCollectorTests
         TestWebDriverBiDiEventSource testEventSource = new();
         EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
         await collector.DisposeAsync();
-        Assert.ThrowsAny<ObjectDisposedException>(() => collector.GetCollectedEventData());
+        Assert.ThrowsAny<ObjectDisposedException>(() => collector.TakeCollectedEventData());
     }
 
     [Fact]
@@ -227,7 +227,7 @@ public class EventDataCollectorTests
 
     [Fact]
     [Trait("Rule", "E-31")]
-    public async Task TestEventsAndGetCollectedEventDataShareBuffer()
+    public async Task TestEventsAndTakeCollectedEventDataShareBuffer()
     {
         TestWebDriverBiDiEventSource testEventSource = new();
         await using EventDataCollector<TestObservableEventArgs> collector = testEventSource.TestObservableEvent.AddDataCollector();
@@ -242,8 +242,8 @@ public class EventDataCollectorTests
             break;
         }
 
-        // GetCollectedEventData only sees the remaining item
-        IReadOnlyList<TestObservableEventArgs> fromDrain = collector.GetCollectedEventData();
+        // TakeCollectedEventData only sees the remaining item
+        IReadOnlyList<TestObservableEventArgs> fromDrain = collector.TakeCollectedEventData();
 
         Assert.Single(fromEvents);
         Assert.Single(fromDrain);
@@ -261,7 +261,7 @@ public class EventDataCollectorTests
         List<string> collectedWhenHandlerRan = [];
         testEventSource.TestObservableEvent.AddObserver(e =>
         {
-            foreach (TestObservableEventArgs args in collector!.GetCollectedEventData())
+            foreach (TestObservableEventArgs args in collector!.TakeCollectedEventData())
             {
                 collectedWhenHandlerRan.Add(args.EventValue);
             }
@@ -295,7 +295,7 @@ public class EventDataCollectorTests
         Assert.Equal("failing filter", errorInfo.ObserverDescription);
         Assert.False(errorInfo.IsAsynchronousHandler);
         Assert.Equal(1, reports.Count);
-        Assert.Equal("good", Assert.Single(collector.GetCollectedEventData()).EventValue);
+        Assert.Equal("good", Assert.Single(collector.TakeCollectedEventData()).EventValue);
         Assert.True(isHandlerCalled);
     }
 

@@ -114,7 +114,7 @@ public partial class ObservableEventSourceTests
 
         Assert.Equal(2, await WithinBoundAsync(streamTask));
         Assert.Equal(2, (await WithinBoundAsync(captureTask)).Length);
-        Assert.Equal(2, readLater.GetCollectedEventData().Count);
+        Assert.Equal(2, readLater.TakeCollectedEventData().Count);
 
         // The wait ended as it does when its time is up, so the capture goes on.
         Assert.True(observer.IsCapturing);
@@ -164,7 +164,7 @@ public partial class ObservableEventSourceTests
         Task<int> streamTask = CountAsync(collector);
         Assert.True(streamTask.IsCompleted);
         Assert.Equal(0, await streamTask);
-        Assert.Empty(collector.GetCollectedEventData());
+        Assert.Empty(collector.TakeCollectedEventData());
         await WithinBoundAsync(completed.Task);
         Task<Task[]> captureTask = observer.WaitForCapturedTasksAsync(1, Timeout.InfiniteTimeSpan, TestToken);
         Assert.True(captureTask.IsCompleted);

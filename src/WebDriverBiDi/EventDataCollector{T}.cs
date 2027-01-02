@@ -15,7 +15,7 @@ using System.Threading.Channels;
 /// <remarks>
 /// <para>
 /// Use <see cref="EventDataCollector{T}"/> when you want to accumulate event data and examine it
-/// at a convenient point in your code. Use <see cref="GetCollectedEventData"/> to drain all events
+/// at a convenient point in your code. Use <see cref="TakeCollectedEventData"/> to drain all events
 /// that have accumulated since the last call; the internal buffer is cleared on each drain so
 /// subsequent calls return only new events. Use <see cref="Events"/> to stream events one at a
 /// time via <see langword="await foreach"/>; the sequence ends when the collector is disposed, or
@@ -34,8 +34,8 @@ using System.Threading.Channels;
 /// </para>
 /// <para>
 /// <strong>Thread Safety:</strong>
-/// All public members are thread-safe. <see cref="GetCollectedEventData"/> and <see cref="Events"/>
-/// may be called concurrently with event notifications. Do not call <see cref="GetCollectedEventData"/>
+/// All public members are thread-safe. <see cref="TakeCollectedEventData"/> and <see cref="Events"/>
+/// may be called concurrently with event notifications. Do not call <see cref="TakeCollectedEventData"/>
 /// concurrently with <see cref="Events"/>; use one reading approach at a time.
 /// </para>
 /// </remarks>
@@ -46,7 +46,7 @@ using System.Threading.Channels;
 ///
 /// await driver.BrowsingContext.NavigateAsync(navParams);
 ///
-/// IReadOnlyList&lt;BeforeRequestSentEventArgs&gt; requests = collector.GetCollectedEventData();
+/// IReadOnlyList&lt;BeforeRequestSentEventArgs&gt; requests = collector.TakeCollectedEventData();
 /// Console.WriteLine($"Page made {requests.Count} network requests");
 /// </code>
 /// </example>
@@ -95,7 +95,7 @@ public sealed class EventDataCollector<T> : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
-    /// Returns all event data accumulated since the last call and clears the internal buffer.
+    /// Takes all event data accumulated since the last call, so that a later call does not return it again.
     /// </summary>
     /// <returns>
     /// A read-only list of all <typeparamref name="T"/> instances collected since the previous
@@ -103,7 +103,7 @@ public sealed class EventDataCollector<T> : IDisposable, IAsyncDisposable
     /// list when no events occurred in that interval.
     /// </returns>
     /// <exception cref="ObjectDisposedException">Thrown when calling this method after the collector is disposed.</exception>
-    public IReadOnlyList<T> GetCollectedEventData()
+    public IReadOnlyList<T> TakeCollectedEventData()
     {
         if (this.IsDisposed)
         {

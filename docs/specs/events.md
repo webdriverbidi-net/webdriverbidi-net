@@ -93,15 +93,15 @@ Between `StartCapturingTasks` and the end of the capture, an observer keeps the 
 | E-26 | Concurrent waits take turns. No task is given to two callers, and none is skipped. | G4 | Test |
 | E-27 | `WaitForCapturedTasksCompleteAsync` has one time limit for the arrival of the tasks and their completion. It throws the first failure in the order of arrival, and the others take the error path. | G1, G5 | Test |
 | E-28 | A wait that is canceled throws `OperationCanceledException`. One whose observer is disposed throws `ObjectDisposedException`. Both end at once, and give back the tasks they had taken. | G1, G5 | Test |
-| E-29 | `GetCapturedTasks` never waits. If another call is waiting for tasks, it returns none, because they belong to that call. | G1 | Test |
+| E-29 | `TakeCapturedTasks` never waits. If another call is waiting for tasks, it returns none, because they belong to that call. | G1 | Test |
 
 ## Collectors
 
 | Rule | Statement | Supports | Checked by |
 |---|---|---|---|
 | E-30 | A collector stores every occurrence raised while it is attached that its filter accepts, in order, without a limit on their number. | G4 | Test |
-| E-31 | Each stored occurrence is given out once, by `GetCollectedEventData` or by `Events`. | G4 | Test |
-| E-32 | `GetCollectedEventData` never waits. It returns what has been stored so far. | G1 | Test |
+| E-31 | Each stored occurrence is given out once, by `TakeCollectedEventData` or by `Events`. | G4 | Test |
+| E-32 | `TakeCollectedEventData` never waits. It returns what has been stored so far. | G1 | Test |
 | E-33 | `Events` gives out occurrences as they arrive. Once the collector is disposed, it gives out those still stored, and ends. | G4 | Test |
 | E-34 | An occurrence is stored before any handler of the same event is called, so a handler can signal that it has arrived. | G4 | Test |
 

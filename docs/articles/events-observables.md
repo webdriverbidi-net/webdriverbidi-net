@@ -299,7 +299,7 @@ Use an observer when you need to **react immediately** to each event (e.g., inte
 
 ### Drain and Reset Pattern
 
-`GetCollectedEventData()` drains the internal queue and returns the events that have arrived so far as a read-only list. An event that arrives during the call may be in that list or in the next one, but never in both:
+`TakeCollectedEventData()` drains the internal queue and returns the events that have arrived so far as a read-only list. An event that arrives during the call may be in that list or in the next one, but never in both:
 
 [!code-csharp[Data Collector Drain Pattern](../code/events-observables/EventObserverSamples.cs#DataCollectorDrainPattern)]
 
@@ -309,7 +309,7 @@ A drain separates events by when they arrived, not by the step that caused them,
 
 Pass a predicate to `AddDataCollector` to discard events at collection time rather than filtering the
 drained list after the fact. Only events for which the predicate returns `true` are enqueued; all others
-are silently dropped and never appear in `GetCollectedEventData()`.
+are silently dropped and never appear in `TakeCollectedEventData()`.
 
 [!code-csharp[Data Collector Filtering](../code/events-observables/EventObserverSamples.cs#DataCollectorFiltering)]
 
@@ -336,7 +336,7 @@ Use `break` to exit the loop early when a condition is met:
 
 A few things to be aware of when using `Events`:
 
-- **`Events` and `GetCollectedEventData()` share the same buffer.** Consuming an item via one removes it from the other. Use one reading approach at a time per collector.
+- **`Events` and `TakeCollectedEventData()` share the same buffer.** Consuming an item via one removes it from the other. Use one reading approach at a time per collector.
 - **The sequence ends when the collector is disposed, or when the session is over.** An active `await foreach` drains any remaining buffered items and then exits cleanly. See [When the Session Ends](#when-the-session-ends).
 - **The filter predicate applies to the stream.** Events that do not satisfy the predicate are never buffered, so they never appear in `Events` either.
 - **`await foreach` blocks the current async method** while waiting for the next event. If you need to both stream events and do other work concurrently, drive the `await foreach` from a separate `Task`.
@@ -348,7 +348,7 @@ A few things to be aware of when using `Events`:
 | | Observer | Data Collector |
 |---|---|---|
 | **Runs code on each event** | Yes — your handler runs immediately | No — events are queued |
-| **Access event data later** | Only if you capture it yourself | Yes — `GetCollectedEventData()` |
+| **Access event data later** | Only if you capture it yourself | Yes — `TakeCollectedEventData()` |
 | **Per-step isolation** | Manual (clear a list yourself) | Built-in (each drain is independent) |
 | **Built-in filtering** | Manual (if-check inside handler) | Yes — predicate passed to `AddDataCollector` |
 | **Thread safety** | Handler options control execution | Channel-based; always safe |
@@ -485,7 +485,7 @@ Capture API methods are thread-safe. Concurrent calls to `WaitForCapturedTasksAs
 `StartCapturingTasks`, `StopCapturingTasks`, and the observer's notification path are all safe to call from
 any thread.
 
-`GetCapturedTasks()` never waits. While another call is waiting for tasks, it returns none, because the tasks that
+`TakeCapturedTasks()` never waits. While another call is waiting for tasks, it returns none, because the tasks that
 arrive belong to that call.
 
 Every call of the handler that begins during the capture is captured, whether it succeeds or fails, and however the
@@ -735,7 +735,7 @@ The two-step design (add observer + subscribe) is intentional to prevent race co
 - Events require two steps: add an observer or data collector locally, then subscribe through the Session module
 - Recommended order: add observers/collectors first, then subscribe (ensures handlers are ready before events arrive)
 - Use **observers** (`AddObserver`) to react to each event immediately as it occurs
-- Use **data collectors** (`AddDataCollector`) to accumulate events and inspect them on demand — `GetCollectedEventData()` returns the events that have arrived so far and removes them from the buffer; use `Events` (`IAsyncEnumerable<T>`) to stream items one at a time via `await foreach`; pass an optional filter predicate to `AddDataCollector` to discard unwanted events at collection time
+- Use **data collectors** (`AddDataCollector`) to accumulate events and inspect them on demand — `TakeCollectedEventData()` returns the events that have arrived so far and removes them from the buffer; use `Events` (`IAsyncEnumerable<T>`) to stream items one at a time via `await foreach`; pass an optional filter predicate to `AddDataCollector` to discard unwanted events at collection time
 - Store the observer returned by `AddObserver` when you need to remove it or use the capture API
 - Use `await using` on `EventDataCollector<T>` for automatic cleanup; never leave a collector attached after you no longer need it
 - Use `ToObservable()` to adapt any `ObservableEvent<T>` to `IObservable<T>` — each `Subscribe` call is independent and counts as one observer; dispose the returned handle to stop delivery and trigger `OnCompleted`, and await its `CompletionTask` when you need to know delivery has ended

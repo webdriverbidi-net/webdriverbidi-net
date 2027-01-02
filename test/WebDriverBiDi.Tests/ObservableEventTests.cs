@@ -395,14 +395,14 @@ public class ObservableEventTests
         handler.Open();
         await WithinBoundAsync(raiseTask);
         Assert.Empty(calls);
-        Assert.Empty(collector.GetCollectedEventData());
+        Assert.Empty(collector.TakeCollectedEventData());
 
         await source.RaiseTestEventAsync("second");
         Assert.Equal(["added by handler: second", "added: second"], calls);
         added.Unobserve();
         await source.RaiseTestEventAsync("third");
         Assert.Equal(["added by handler: second", "added: second", "added by handler: third"], calls);
-        Assert.Equal(2, collector.GetCollectedEventData().Count);
+        Assert.Equal(2, collector.TakeCollectedEventData().Count);
     }
 
     [Fact]
@@ -431,7 +431,7 @@ public class ObservableEventTests
         Assert.Equal(["first", "second"], begun);
         Assert.Equal([firstThread, secondThread], threads);
 
-        Task[] tasks = observer.GetCapturedTasks();
+        Task[] tasks = observer.TakeCapturedTasks();
         releases["second"].SetResult();
         await WithinBoundAsync(tasks[1]);
         Assert.False(tasks[0].IsCompleted);

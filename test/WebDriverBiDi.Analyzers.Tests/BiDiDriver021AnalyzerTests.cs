@@ -99,7 +99,7 @@ public class BiDiDriver021AnalyzerTests
     }
 
     [Fact]
-    public async Task StartCapturing_FollowedByGetCapturedTasks_NoDiagnostic()
+    public async Task StartCapturing_FollowedByTakeCapturedTasks_NoDiagnostic()
     {
         string testCode = """
             using System.Threading.Tasks;
@@ -115,7 +115,7 @@ public class BiDiDriver021AnalyzerTests
                         BiDiDriver driver = new();
                         EventObserver<NavigationEventArgs> observer = driver.BrowsingContext.OnLoad.AddObserver(args => { });
                         observer.StartCapturingTasks();
-                        Task[] tasks = observer.GetCapturedTasks();
+                        Task[] tasks = observer.TakeCapturedTasks();
                     }
                 }
             }
@@ -547,7 +547,7 @@ public class BiDiDriver021AnalyzerTests
                 {
                     private static void Drain(EventObserver<NavigationEventArgs> target)
                     {
-                        target.GetCapturedTasks();
+                        target.TakeCapturedTasks();
                     }
 
                     public void TestMethod()
@@ -604,7 +604,7 @@ public class BiDiDriver021AnalyzerTests
                 {
                     private static void Drain(EventObserver<NavigationEventArgs> target)
                     {
-                        target.GetCapturedTasks();
+                        target.TakeCapturedTasks();
                     }
 
                     public void TestMethod()
@@ -722,7 +722,7 @@ public class BiDiDriver021AnalyzerTests
                     {
                         BiDiDriver driver = new BiDiDriver();
                         EventObserver<EntryAddedEventArgs> observer = driver.Log.OnEntryAdded.AddObserver(e => { });
-                        observer.GetCapturedTasks();
+                        observer.TakeCapturedTasks();
                         foreach (string url in urls)
                         {
                             {|#0:observer.StartCapturingTasks()|};
@@ -805,14 +805,14 @@ public class BiDiDriver021AnalyzerTests
                     {
                         EventObserver<NavigationEventArgs> created = navigated.AddObserver(args => { });
                         created.StartCapturingTasks();
-                        Task[] tasks = created!.GetCapturedTasks();
+                        Task[] tasks = created!.TakeCapturedTasks();
                     }
 
                     public void NullConditionalRead(ObservableEvent<NavigationEventArgs> navigated)
                     {
                         EventObserver<NavigationEventArgs>? created = navigated.AddObserver(args => { });
                         created.StartCapturingTasks();
-                        Task[]? tasks = created?.GetCapturedTasks();
+                        Task[]? tasks = created?.TakeCapturedTasks();
                     }
 
                     public void ReadThroughOtherName(ObservableEvent<NavigationEventArgs> navigated, EventObserver<NavigationEventArgs>? cached)
@@ -820,7 +820,7 @@ public class BiDiDriver021AnalyzerTests
                         EventObserver<NavigationEventArgs> created = navigated.AddObserver(args => { });
                         EventObserver<NavigationEventArgs> active = cached ?? created;
                         active.StartCapturingTasks();
-                        Task[] tasks = created.GetCapturedTasks();
+                        Task[] tasks = created.TakeCapturedTasks();
                     }
 
                     public void FieldAfterLocal(ObservableEvent<NavigationEventArgs> navigated)
@@ -1046,9 +1046,9 @@ public class BiDiDriver021AnalyzerTests
     /// <param name="statement">The statement under test, with what is reported marked, if anything is.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Theory]
-    [InlineData("if (flag) { observer.GetCapturedTasks(); {|#0:observer.StartCapturingTasks()|}; }")]
-    [InlineData("while (flag) { observer.GetCapturedTasks(); observer.StartCapturingTasks(); }")]
-    [InlineData("again: observer.GetCapturedTasks(); observer.StartCapturingTasks(); if (flag) { goto again; }")]
+    [InlineData("if (flag) { observer.TakeCapturedTasks(); {|#0:observer.StartCapturingTasks()|}; }")]
+    [InlineData("while (flag) { observer.TakeCapturedTasks(); observer.StartCapturingTasks(); }")]
+    [InlineData("again: observer.TakeCapturedTasks(); observer.StartCapturingTasks(); if (flag) { goto again; }")]
     [InlineData("again: if (flag) { return; } {|#0:observer.StartCapturingTasks()|}; goto again;")]
     public async Task ReadBeforeTheSessionIsOpened_ReportedOutsideALoop(string statement)
     {

@@ -41,7 +41,7 @@ public class BiDiDriver038_ObserverUseAfterDisposalAnalyzer : DiagnosticAnalyzer
         "StartCapturingTasks",
         "WaitForCapturedTasksAsync",
         "WaitForCapturedTasksCompleteAsync",
-        "GetCapturedTasks",
+        "TakeCapturedTasks",
     ];
 
     private static readonly LocalizableString Title = "Observer used after disposal";
@@ -103,7 +103,7 @@ public class BiDiDriver038_ObserverUseAfterDisposalAnalyzer : DiagnosticAnalyzer
     /// <remarks>
     /// Unlike a driver, whose modules carry its disposal guard into calls made one member deeper, an
     /// observer guards only its own members, so nothing but a call on the variable itself is judged.
-    /// The receiver may still be wrapped -- <c>observer!.GetCapturedTasks()</c>.
+    /// The receiver may still be wrapped -- <c>observer!.TakeCapturedTasks()</c>.
     /// </remarks>
     private static string? GetObserverVariableName(InvocationExpressionSyntax invocation, SyntaxNode body, SemanticModel semanticModel, out bool isDirectCall)
     {

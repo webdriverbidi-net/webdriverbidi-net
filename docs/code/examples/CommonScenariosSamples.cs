@@ -167,7 +167,7 @@ public static class CommonScenariosSamples
                 { Wait = ReadinessState.Complete });
 
             // Entries logged while the page loaded have arrived by now; later ones are collected too
-            IReadOnlyList<EntryAddedEventArgs> consoleMessages = logCollector.GetCollectedEventData();
+            IReadOnlyList<EntryAddedEventArgs> consoleMessages = logCollector.TakeCollectedEventData();
             foreach (EntryAddedEventArgs e in consoleMessages)
             {
                 Console.WriteLine($"[{e.Timestamp:HH:mm:ss}] {e.Level}: {e.Text}");
@@ -259,7 +259,7 @@ public static class CommonScenariosSamples
                 { Wait = ReadinessState.Complete });
 
             // Responses for the resources the page loaded have arrived by now
-            IReadOnlyList<ResponseCompletedEventArgs> responses = responseCollector.GetCollectedEventData();
+            IReadOnlyList<ResponseCompletedEventArgs> responses = responseCollector.TakeCollectedEventData();
             foreach (ResponseCompletedEventArgs e in responses)
             {
                 Console.WriteLine($"{e.Response.Status} - {e.Request.Method} {e.Request.Url}");

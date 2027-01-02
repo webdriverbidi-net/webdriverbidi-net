@@ -390,7 +390,7 @@ public static class PreloadScriptSamples
             { Wait = ReadinessState.Complete });
 
         // Fetches made while the page loaded have been reported by now; later ones are collected too
-        IReadOnlyList<MessageEventArgs> fetchCalls = fetchCollector.GetCollectedEventData();
+        IReadOnlyList<MessageEventArgs> fetchCalls = fetchCollector.TakeCollectedEventData();
         foreach (MessageEventArgs e in fetchCalls)
         {
             if (e.Data.As<KeyValuePairCollectionRemoteValue>().Value is RemoteValueDictionary data)

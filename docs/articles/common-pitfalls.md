@@ -198,11 +198,11 @@ When using `RunHandlerAsynchronously`, the handler runs on a background task. Yo
 
 [!code-csharp[Manual Synchronization](../code/common-pitfalls/CommonPitfallsSamples.cs#ManualSynchronization)]
 
-**The Solution - Option 3: GetCapturedTasks for Custom Control:**
+**The Solution - Option 3: TakeCapturedTasks for Custom Control:**
 
-[!code-csharp[Get Captured Tasks](../code/common-pitfalls/CommonPitfallsSamples.cs#GetCapturedTasksExample)]
+[!code-csharp[Take Captured Tasks](../code/common-pitfalls/CommonPitfallsSamples.cs#TakeCapturedTasksExample)]
 
-> **Note:** `GetCapturedTasks()` never waits. It returns the tasks that have arrived so far, or none while a concurrent `WaitForCapturedTasksAsync()` or `WaitForCapturedTasksCompleteAsync()` call is waiting for them.
+> **Note:** `TakeCapturedTasks()` never waits. It returns the tasks that have arrived so far, or none while a concurrent `WaitForCapturedTasksAsync()` or `WaitForCapturedTasksCompleteAsync()` call is waiting for them.
 
 **Key Takeaway:** With async handlers, use `WaitForCapturedTasksCompleteAsync()` or `WaitForCapturedTasksAsync()` with manual task management to ensure handlers complete before your code continues.
 
@@ -267,7 +267,7 @@ While many operations in WebDriverBiDi.NET are thread-safe, not all concurrent s
 - Adding and removing observers (`AddObserver`, `RemoveObserver`, `Unobserve`) on the same event
 - Transport message processing
 - EventObserver capture API (`StartCapturingTasks`, `StopCapturingTasks`, `WaitForCapturedTasksAsync`,
-`WaitForCapturedTasksCompleteAsync`, `GetCapturedTasks`) - individually thread-safe; only one
+`WaitForCapturedTasksCompleteAsync`, `TakeCapturedTasks`) - individually thread-safe; only one
 capture session per observer at a time; the channel queues captured tasks so that no events
 are missed even if they arrive before the consumer is ready
 
