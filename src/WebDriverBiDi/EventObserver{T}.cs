@@ -60,6 +60,8 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
     private readonly ObservableEventHandlerOptions handlerOptions;
     private readonly ObservableEvent<T> observableEvent;
     private readonly TimeProvider timeProvider;
+
+    // Written under the capture lock, and read without it by each notification.
     private CaptureSession? captureSession;
     private int isDisposedFlag = 0;
 
@@ -186,7 +188,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
                 throw new WebDriverBiDiException("This observer already has an active capture session. Call StopCapturingTasks before starting a new one.");
             }
 
-            this.captureSession = new CaptureSession();
+            Interlocked.Exchange(ref this.captureSession, new CaptureSession());
         }
     }
 
@@ -816,7 +818,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             return [];
         }
 
-        this.captureSession = null;
+        Interlocked.Exchange(ref this.captureSession, null);
         session.Close();
         return session.TakeUnclaimedTasks();
     }
@@ -860,9 +862,14 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
 
     private bool CaptureTask(CaptureSession? session, CapturedTask capturedTask)
     {
+        if (session is null)
+        {
+            return false;
+        }
+
         lock (this.captureLock)
         {
-            return session is not null && session.TryAddTask(capturedTask);
+            return session.TryAddTask(capturedTask);
         }
     }
 
@@ -888,10 +895,7 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
 
     private CaptureSession? GetCaptureSession()
     {
-        lock (this.captureLock)
-        {
-            return this.captureSession;
-        }
+        return Interlocked.CompareExchange(ref this.captureSession, null, null);
     }
 
     // Calls the handler. One that throws, or returns no task, is treated as having returned a faulted task.

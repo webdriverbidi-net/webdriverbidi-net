@@ -125,6 +125,35 @@ public class EventObserverTests
         Assert.Empty(observer.GetCapturedTasks());
     }
 
+    [Theory]
+    [InlineData(ObservableEventHandlerOptions.RunHandlerSynchronously)]
+    [InlineData(ObservableEventHandlerOptions.RunHandlerAsynchronously)]
+    [Trait("Rule", "E-21")]
+    public async Task TestInvocationIsNotCapturedByASessionItsHandlerStarts(ObservableEventHandlerOptions handlerOptions)
+    {
+        ObservableEventSource<TestEventArgs> eventSource = new("test.event");
+        EventObserver<TestEventArgs>? observer = null;
+        observer = eventSource.Event.AddObserver(
+            _ =>
+            {
+                // Before the handler returns its task, unlike a session started while that task runs.
+                if (!observer!.IsCapturing)
+                {
+                    observer.StartCapturingTasks();
+                }
+
+                return Task.CompletedTask;
+            },
+            handlerOptions);
+
+        await eventSource.NotifyObserversAsync(new TestEventArgs());
+        Assert.True(observer.IsCapturing);
+        Assert.Empty(observer.GetCapturedTasks());
+
+        await eventSource.NotifyObserversAsync(new TestEventArgs());
+        _ = Assert.Single(observer.GetCapturedTasks());
+    }
+
     [Fact]
     public async Task TestFailureOfTaskCapturedInASuppressedFlowIsReported()
     {
