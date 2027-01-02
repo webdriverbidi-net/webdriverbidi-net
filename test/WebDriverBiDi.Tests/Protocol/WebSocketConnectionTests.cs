@@ -965,6 +965,38 @@ public class WebSocketConnectionTests : IAsyncDisposable
     /// the stop cancels it.
     /// </summary>
     [Fact]
+    public async Task TestStopClosesTheSocketWhenTheReceiveLoopEndsBeforeItsCancellationCallbacksHaveRun()
+    {
+        CancellationToken testCancellationToken = TestContext.Current.CancellationToken;
+        await using Server server = this.CreateServer();
+        await server.StartAsync();
+        TaskCompletionSource receiveEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource receiveEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool hasLoopEndedFirst = false;
+        await using TestWebSocketConnection connection = new() { BypassStart = false };
+        connection.ReceiveHandler = async (buffer, cancellationToken, callCount) =>
+        {
+            // The callback registered last runs first. It holds up the others until the loop has ended. Its registration is
+            // not disposed, as that would wait for the callback.
+            _ = cancellationToken.Register(() =>
+            {
+                receiveEnded.TrySetResult();
+                hasLoopEndedFirst = connection.ReceiveLoopTask!.Wait(TestTimeouts.SafetyBound, CancellationToken.None);
+            });
+            receiveEntered.TrySetResult();
+            await receiveEnded.Task;
+            return new(0, WebSocketMessageType.Text, true);
+        };
+        await connection.StartAsync($"ws://127.0.0.1:{server.Port}", testCancellationToken);
+        await receiveEntered.Task.WaitAsync(TestTimeouts.SafetyBound, testCancellationToken);
+
+        await connection.StopAsync(testCancellationToken).WaitAsync(TestTimeouts.SafetyBound + TestTimeouts.SafetyBound, testCancellationToken);
+
+        Assert.True(hasLoopEndedFirst);
+        Assert.Equal(WebSocketState.Aborted, connection.CreatedClientWebSockets[0].State);
+    }
+
+    [Fact]
     public async Task TestStopClosesTheSocketOfAConnectThatCompletesDuringIt()
     {
         CancellationToken testCancellationToken = TestContext.Current.CancellationToken;

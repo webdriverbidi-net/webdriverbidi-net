@@ -418,6 +418,12 @@ public class WebSocketConnection : Connection
         }
         finally
         {
+            if (connectionCancellationToken.IsCancellationRequested)
+            {
+                // Ending the loop removes the callback registered above, which may not have run yet.
+                AbortIfOpen(receivingClient);
+            }
+
             await this.LogAsync($"Ending processing loop in state {this.client.State}").ConfigureAwait(false);
         }
     }
