@@ -129,7 +129,7 @@ event but only your module can raise it.
 > ```
 >
 > `EventObserverErrorInfo` names the event, the observer, and the exception, and says whether the
-> handler was asynchronous and whether the failure arrived after the handler returned.
+> handler was asynchronous.
 
 ### What the invoker receives
 

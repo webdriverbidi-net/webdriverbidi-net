@@ -267,7 +267,6 @@ public class ObservableEventTests
         InvalidOperationException exception = Assert.IsType<InvalidOperationException>(reportedErrorInfo.Exception);
         Assert.Equal("action handler failure", exception.Message);
         Assert.True(reportedErrorInfo.IsAsynchronousHandler);
-        Assert.True(reportedErrorInfo.FaultOccurredAfterHandlerReturned);
     }
 
     [Fact]
@@ -302,7 +301,6 @@ public class ObservableEventTests
                 Assert.Equal("first observer", report.ObserverDescription);
                 Assert.Equal("first failure", Assert.IsType<InvalidOperationException>(report.Exception).Message);
                 Assert.False(report.IsAsynchronousHandler);
-                Assert.False(report.FaultOccurredAfterHandlerReturned);
             },
             report =>
             {
@@ -338,7 +336,6 @@ public class ObservableEventTests
         Assert.Equal(observer.Id, reportedErrorInfo.ObserverId);
         Assert.Equal("thrown before returning", Assert.IsType<InvalidOperationException>(reportedErrorInfo.Exception).Message);
         Assert.True(reportedErrorInfo.IsAsynchronousHandler);
-        Assert.True(reportedErrorInfo.FaultOccurredAfterHandlerReturned);
     }
 
     [Fact]

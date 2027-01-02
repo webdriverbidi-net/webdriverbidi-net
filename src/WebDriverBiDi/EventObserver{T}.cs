@@ -569,7 +569,6 @@ public class EventObserver<T> : IDisposable, IAsyncDisposable
             ObserverDescription = this.Description,
             Exception = exception,
             IsAsynchronousHandler = isAsynchronous,
-            FaultOccurredAfterHandlerReturned = isAsynchronous,
         };
     }
 

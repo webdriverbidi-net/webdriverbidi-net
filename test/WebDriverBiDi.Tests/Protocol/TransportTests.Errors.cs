@@ -1062,7 +1062,6 @@ public partial class TransportTests
         Assert.Equal(throwingObserver.Id, eventArgs.ErrorInfo.ObserverId);
         Assert.Equal("throwing log observer", eventArgs.ErrorInfo.ObserverDescription);
         Assert.False(eventArgs.ErrorInfo.IsAsynchronousHandler);
-        Assert.False(eventArgs.ErrorInfo.FaultOccurredAfterHandlerReturned);
         Assert.IsType<WebDriverBiDiException>(eventArgs.ErrorInfo.Exception);
         Assert.Contains("Log message handler exception", eventArgs.ErrorInfo.Exception.Message);
     }
@@ -1365,7 +1364,6 @@ public partial class TransportTests
         Assert.Equal(observer.Id, reportedError.ErrorInfo.ObserverId);
         Assert.Equal(connection.OnLogMessage.EventName, reportedError.ErrorInfo.ObservableEventName);
         Assert.True(reportedError.ErrorInfo.IsAsynchronousHandler);
-        Assert.True(reportedError.ErrorInfo.FaultOccurredAfterHandlerReturned);
         InvalidOperationException exception = Assert.IsType<InvalidOperationException>(reportedError.ErrorInfo.Exception);
         Assert.Equal("connection log observer failure", exception.Message);
     }
