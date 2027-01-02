@@ -5,107 +5,118 @@ using TestUtilities;
 public class PendingCommandCollectionTests
 {
     [Fact]
-    public async Task TestCanAddCommand()
+    public void TestCanAddCommand()
     {
         Command testCommand = new(1, new TestCommandParameters("module.command"));
         PendingCommandCollection collection = new();
         Assert.Equal(0, collection.PendingCommandCount);
 
-        await collection.AddPendingCommandAsync(testCommand, TestContext.Current.CancellationToken);
+        collection.AddPendingCommand(testCommand);
         Assert.Equal(1, collection.PendingCommandCount);
         Assert.True(collection.RemovePendingCommand(1, out Command? removedCommand));
         Assert.Equal("module.command", removedCommand.CommandName);
     }
 
     [Fact]
-    public async Task TestCanRemoveCommand()
+    public void TestCanRemoveCommand()
     {
         Command testCommand = new(1, new TestCommandParameters("module.command"));
         PendingCommandCollection collection = new();
-        await collection.AddPendingCommandAsync(testCommand, TestContext.Current.CancellationToken);
+        collection.AddPendingCommand(testCommand);
 
         Assert.True(collection.RemovePendingCommand(1, out Command? removedCommand));
         Assert.Equal("module.command", removedCommand.CommandName);
     }
 
     [Fact]
-    public async Task TestCanClearCollection()
+    public void TestCanEndAllPendingCommandsByCancelingThem()
     {
         Command testCommand = new(1, new TestCommandParameters("module.command"));
         PendingCommandCollection collection = new();
-        await collection.AddPendingCommandAsync(testCommand, TestContext.Current.CancellationToken);
-        await collection.CloseAsync();
-        collection.Clear();
+        collection.AddPendingCommand(testCommand);
+        collection.Close();
+        collection.EndPendingCommands(new HashSet<long>(), command => command.Cancel());
         Assert.Equal(0, collection.PendingCommandCount);
     }
 
     [Fact]
-    public async Task TestCanAttemptToRemoveNonExistentCommand()
+    public void TestCanGetCommandWithoutRemovingIt()
+    {
+        Command testCommand = new(1, new TestCommandParameters("module.command"));
+        PendingCommandCollection collection = new();
+        collection.AddPendingCommand(testCommand);
+
+        Assert.True(collection.TryGetPendingCommand(1, out Command? foundCommand));
+        Assert.Same(testCommand, foundCommand);
+        Assert.Equal(1, collection.PendingCommandCount);
+        Assert.False(collection.TryGetPendingCommand(2, out _));
+    }
+
+    [Fact]
+    public void TestCanAttemptToRemoveNonExistentCommand()
     {
         PendingCommandCollection collection = new();
         Assert.False(collection.RemovePendingCommand(1, out Command? removedCommand));
     }
 
     [Fact]
-    public async Task TestCannotAddCommandToClosedCollection()
+    public void TestCannotAddCommandToClosedCollection()
     {
         PendingCommandCollection collection = new();
-        await collection.CloseAsync();
-        Assert.Equal("Cannot add command; pending command collection is closed", (await Assert.ThrowsAnyAsync<WebDriverBiDiException>(async () => await collection.AddPendingCommandAsync(new Command(1, new TestCommandParameters("test.command")), TestContext.Current.CancellationToken))).Message);
+        collection.Close();
+        Assert.Equal("Cannot add command; pending command collection is closed", Assert.ThrowsAny<WebDriverBiDiException>(() => collection.AddPendingCommand(new Command(1, new TestCommandParameters("test.command")))).Message);
     }
 
     [Fact]
-    public async Task TestCannotAddCommandWithDuplicateId()
+    public void TestCannotAddCommandWithDuplicateId()
     {
         Command testCommand = new(1, new TestCommandParameters("module.command"));
         PendingCommandCollection collection = new();
-        await collection.AddPendingCommandAsync(testCommand, TestContext.Current.CancellationToken);
-        Assert.Equal("Could not add command with id 1, as id already exists", (await Assert.ThrowsAnyAsync<WebDriverBiDiException>(async () => await collection.AddPendingCommandAsync(new Command(1, new TestCommandParameters("test.command")), TestContext.Current.CancellationToken))).Message);
+        collection.AddPendingCommand(testCommand);
+        Assert.Equal("Could not add command with id 1, as id already exists", Assert.ThrowsAny<WebDriverBiDiException>(() => collection.AddPendingCommand(new Command(1, new TestCommandParameters("test.command")))).Message);
     }
 
     [Fact]
-    public async Task TestCanRemoveCommandFromClosedCollection()
+    public void TestCanRemoveCommandFromClosedCollection()
     {
         Command testCommand = new(1, new TestCommandParameters("module.command"));
         PendingCommandCollection collection = new();
-        await collection.AddPendingCommandAsync(testCommand, TestContext.Current.CancellationToken);
-        await collection.CloseAsync();
+        collection.AddPendingCommand(testCommand);
+        collection.Close();
         Assert.Equal(1, collection.PendingCommandCount);
         Assert.True(collection.RemovePendingCommand(1, out Command? removedCommand));
         Assert.Equal("module.command", removedCommand.CommandName);
     }
 
     [Fact]
-    public async Task TestCanFailAllPendingCommands()
+    public void TestCanEndAllPendingCommandsWithAnException()
     {
         Command testCommand1 = new(1, new TestCommandParameters("module.command1"));
         Command testCommand2 = new(2, new TestCommandParameters("module.command2"));
         PendingCommandCollection collection = new();
-        await collection.AddPendingCommandAsync(testCommand1, TestContext.Current.CancellationToken);
-        await collection.AddPendingCommandAsync(testCommand2, TestContext.Current.CancellationToken);
-        await collection.CloseAsync();
+        collection.AddPendingCommand(testCommand1);
+        collection.AddPendingCommand(testCommand2);
+        collection.Close();
 
-        collection.FailAllPendingCommands(() => new Exception("connection lost"));
+        collection.EndPendingCommands(new HashSet<long>(), command => command.SetException(new Exception("connection lost")));
         Assert.Equal(0, collection.PendingCommandCount);
         Assert.Equal("connection lost", testCommand1.ThrownException?.Message);
         Assert.Equal("connection lost", testCommand2.ThrownException?.Message);
 
-        // Each command gets its own exception. A shared instance is rethrown on every awaiting caller,
-        // and each rethrow appends to that one object's stack trace.
-        Assert.NotSame(testCommand1.ThrownException, testCommand2.ThrownException);
+        Assert.Equal(2, collection.TrackedCanceledCommandCount);
     }
 
     [Fact]
-    public async Task TestCanFailPendingCommandsExceptThoseSpecified()
+    public void TestCanEndPendingCommandsWithAnExceptionExceptThoseSpecified()
     {
         Command failedCommand = new(1, new TestCommandParameters("module.command1"));
         Command excludedCommand = new(2, new TestCommandParameters("module.command2"));
         PendingCommandCollection collection = new();
-        await collection.AddPendingCommandAsync(failedCommand, TestContext.Current.CancellationToken);
-        await collection.AddPendingCommandAsync(excludedCommand, TestContext.Current.CancellationToken);
-        await collection.CloseAsync();
+        collection.AddPendingCommand(failedCommand);
+        collection.AddPendingCommand(excludedCommand);
+        collection.Close();
 
-        collection.FailPendingCommandsExcept(new HashSet<long> { 2 }, () => new Exception("connection lost"));
+        collection.EndPendingCommands(new HashSet<long> { 2 }, command => command.SetException(new Exception("connection lost")));
         Assert.Equal("connection lost", failedCommand.ThrownException?.Message);
         Assert.Null(excludedCommand.ThrownException);
         Assert.Equal(1, collection.PendingCommandCount);
@@ -114,95 +125,32 @@ public class PendingCommandCollectionTests
     }
 
     [Fact]
-    public async Task TestCannotFailAllPendingCommandsUnlessClosed()
+    public void TestCannotEndPendingCommandsUnlessClosed()
     {
         Command testCommand = new(1, new TestCommandParameters("module.command"));
         PendingCommandCollection collection = new();
-        await collection.AddPendingCommandAsync(testCommand, TestContext.Current.CancellationToken);
-        Assert.Equal("Cannot fail commands while the collection can accept new incoming commands; close it with CloseAsync first", Assert.ThrowsAny<InvalidOperationException>(() => collection.FailAllPendingCommands(() => new Exception("connection lost"))).Message);
+        collection.AddPendingCommand(testCommand);
+        Assert.Equal("Cannot end commands while the collection can accept new ones; close it with Close first", Assert.ThrowsAny<InvalidOperationException>(() => collection.EndPendingCommands(new HashSet<long>(), command => command.SetException(new Exception("connection lost")))).Message);
     }
 
     [Fact]
-    public async Task TestCannotClearCollectionUnlessClosed()
-    {
-        Command testCommand = new(1, new TestCommandParameters("module.command"));
-        PendingCommandCollection collection = new();
-        await collection.AddPendingCommandAsync(testCommand, TestContext.Current.CancellationToken);
-        Assert.Equal("Cannot clear the collection while it can accept new incoming commands; close it with CloseAsync first", Assert.ThrowsAny<InvalidOperationException>(() => collection.Clear()).Message);
-    }
-
-    [Fact]
-    public async Task TestIsAcceptingCommandsPropertyHasCorrectValue()
+    public void TestIsAcceptingCommandsPropertyHasCorrectValue()
     {
         PendingCommandCollection collection = new();
         Assert.True(collection.IsAcceptingCommands);
-        await collection.CloseAsync();
+        collection.Close();
         Assert.False(collection.IsAcceptingCommands);
     }
 
     [Fact]
-    public async Task TestCanDispose()
-    {
-        PendingCommandCollection collection = new();
-        collection.Dispose();
-    }
-
-    [Fact]
-    public async Task TestDoubleDisposeDoesNotThrow()
-    {
-        PendingCommandCollection collection = new();
-        collection.Dispose();
-        collection.Dispose();
-    }
-
-    [Fact]
-    public async Task TestCanDisposeAfterUse()
-    {
-        Command testCommand = new(1, new TestCommandParameters("module.command"));
-        PendingCommandCollection collection = new();
-        await collection.AddPendingCommandAsync(testCommand, TestContext.Current.CancellationToken);
-        collection.RemovePendingCommand(1, out _);
-        await collection.CloseAsync();
-        collection.Clear();
-        collection.Dispose();
-    }
-
-    [Fact]
-    public async Task TestAddPendingCommandThrowsWhenCancellationTokenIsCanceled()
-    {
-        Command testCommand = new(1, new TestCommandParameters("module.command"));
-        PendingCommandCollection collection = new();
-        using CancellationTokenSource cts = new();
-        cts.Cancel();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await collection.AddPendingCommandAsync(testCommand, cts.Token));
-        Assert.Equal(0, collection.PendingCommandCount);
-    }
-
-    [Fact]
-    public async Task TestDisposeFinalizerPathDoesNotThrow()
-    {
-        ExposedDisposeCollection collection = new();
-        collection.DisposeUnmanaged();
-    }
-
-    [Fact]
-    public async Task TestDisposeFinalizerPathAfterManagedDisposeDoesNotThrow()
-    {
-        ExposedDisposeCollection collection = new();
-        collection.Dispose();
-        collection.DisposeUnmanaged();
-    }
-
-    [Fact]
-    public async Task TestCancelingACommandDoesNotRemoveADifferentCommandWithTheSameId()
+    public void TestCancelingACommandDoesNotRemoveADifferentCommandWithTheSameId()
     {
         // Only the instance being canceled is removed and remembered. Another command pending under the same ID is
         // left pending, and is not recognized as canceled when its response arrives.
         PendingCommandCollection collection = new();
         Command pendingCommand = new(1, new TestCommandParameters("module.command"));
         Command otherCommand = new(1, new TestCommandParameters("module.command"));
-        await collection.AddPendingCommandAsync(pendingCommand, TestContext.Current.CancellationToken);
+        collection.AddPendingCommand(pendingCommand);
 
         bool canceled = collection.CancelPendingCommand(otherCommand, CommandCancellationReason.Canceled);
 
@@ -215,26 +163,21 @@ public class PendingCommandCollectionTests
         Assert.Same(pendingCommand, removedCommand);
     }
 
-    private sealed class ExposedDisposeCollection : PendingCommandCollection
-    {
-        public void DisposeUnmanaged() => this.Dispose(false);
-    }
-
     [Fact]
     public void TestDefaultCanceledCommandTrackingCapacity()
     {
-        using PendingCommandCollection collection = new();
+        PendingCommandCollection collection = new();
         Assert.Equal(PendingCommandCollection.DefaultMaxTrackedCanceledCommands, collection.MaxTrackedCanceledCommands);
         Assert.Equal(1024u, collection.MaxTrackedCanceledCommands);
         Assert.Equal(0, collection.TrackedCanceledCommandCount);
     }
 
     [Fact]
-    public async Task TestCancelPendingCommandRemovesAndTracksCommand()
+    public void TestCancelPendingCommandRemovesAndTracksCommand()
     {
         Command testCommand = new(1, new TestCommandParameters("module.command"));
-        using PendingCommandCollection collection = new();
-        await collection.AddPendingCommandAsync(testCommand, TestContext.Current.CancellationToken);
+        PendingCommandCollection collection = new();
+        collection.AddPendingCommand(testCommand);
 
         Assert.True(collection.CancelPendingCommand(testCommand, CommandCancellationReason.TimedOut));
 
@@ -258,7 +201,7 @@ public class PendingCommandCollectionTests
         // cannot be canceled, and can never produce a late response, so nothing is remembered.
         Command testCommand = new(1, new TestCommandParameters("module.command"));
         testCommand.SetResult(new TestCommandResult());
-        using PendingCommandCollection collection = new();
+        PendingCommandCollection collection = new();
 
         Assert.False(collection.CancelPendingCommand(testCommand, CommandCancellationReason.TimedOut));
 
@@ -270,13 +213,13 @@ public class PendingCommandCollectionTests
     }
 
     [Fact]
-    public async Task TestCancelPendingCommandReportsWhetherCancellationTookEffect()
+    public void TestCancelPendingCommandReportsWhetherCancellationTookEffect()
     {
         // The return value reports the cancellation outcome, not whether the command was tracked:
         // a second cancellation of the same command finds nothing to cancel and returns false.
         Command testCommand = new(1, new TestCommandParameters("module.command"));
-        using PendingCommandCollection collection = new();
-        await collection.AddPendingCommandAsync(testCommand, TestContext.Current.CancellationToken);
+        PendingCommandCollection collection = new();
+        collection.AddPendingCommand(testCommand);
 
         Assert.True(collection.CancelPendingCommand(testCommand, CommandCancellationReason.Canceled));
         Assert.False(collection.CancelPendingCommand(testCommand, CommandCancellationReason.Canceled));
@@ -284,11 +227,11 @@ public class PendingCommandCollectionTests
     }
 
     [Fact]
-    public async Task TestTryRemoveCanceledCommandIsOneShot()
+    public void TestTryRemoveCanceledCommandIsOneShot()
     {
         Command testCommand = new(1, new TestCommandParameters("module.command"));
-        using PendingCommandCollection collection = new();
-        await collection.AddPendingCommandAsync(testCommand, TestContext.Current.CancellationToken);
+        PendingCommandCollection collection = new();
+        collection.AddPendingCommand(testCommand);
         collection.CancelPendingCommand(testCommand, CommandCancellationReason.Canceled);
 
         Assert.True(collection.TryRemoveCanceledCommand(1, out _));
@@ -297,13 +240,13 @@ public class PendingCommandCollectionTests
     }
 
     [Fact]
-    public async Task TestCanceledCommandTrackingForgetsOldestBeyondCapacity()
+    public void TestCanceledCommandTrackingForgetsOldestBeyondCapacity()
     {
-        using PendingCommandCollection collection = new(2);
+        PendingCommandCollection collection = new(2);
         for (long id = 1; id <= 3; id++)
         {
             Command testCommand = new(id, new TestCommandParameters("module.command"));
-            await collection.AddPendingCommandAsync(testCommand, TestContext.Current.CancellationToken);
+            collection.AddPendingCommand(testCommand);
             collection.CancelPendingCommand(testCommand, CommandCancellationReason.Canceled);
         }
 
@@ -314,17 +257,17 @@ public class PendingCommandCollectionTests
     }
 
     [Fact]
-    public async Task TestCanceledCommandTrackingEvictsConsumedIdWithoutForgettingTrackedCommand()
+    public void TestCanceledCommandTrackingEvictsConsumedIdWithoutForgettingTrackedCommand()
     {
         // A consumed ID stays in the eviction order until it reaches the front. Evicting it removes nothing, and
         // must not be made up for by forgetting a command that is still tracked.
-        using PendingCommandCollection collection = new(2);
+        PendingCommandCollection collection = new(2);
         Command first = new(1, new TestCommandParameters("module.command"));
         Command second = new(2, new TestCommandParameters("module.command"));
         Command third = new(3, new TestCommandParameters("module.command"));
-        await collection.AddPendingCommandAsync(first, TestContext.Current.CancellationToken);
-        await collection.AddPendingCommandAsync(second, TestContext.Current.CancellationToken);
-        await collection.AddPendingCommandAsync(third, TestContext.Current.CancellationToken);
+        collection.AddPendingCommand(first);
+        collection.AddPendingCommand(second);
+        collection.AddPendingCommand(third);
 
         collection.CancelPendingCommand(first, CommandCancellationReason.Canceled);
         collection.CancelPendingCommand(second, CommandCancellationReason.Canceled);
@@ -337,18 +280,18 @@ public class PendingCommandCollectionTests
     }
 
     [Fact]
-    public async Task TestCanceledCommandTrackingForgetsByCancellationOrderEvenBelowCapacity()
+    public void TestCanceledCommandTrackingForgetsByCancellationOrderEvenBelowCapacity()
     {
         // The capacity is a window over recent cancellations. A consumed ID keeps its place in that window, so the
         // oldest command is forgotten when a new cancellation pushes it out, even though only two commands, within
         // a capacity of two, would otherwise be remembered.
-        using PendingCommandCollection collection = new(2);
+        PendingCommandCollection collection = new(2);
         Command first = new(1, new TestCommandParameters("module.command"));
         Command second = new(2, new TestCommandParameters("module.command"));
         Command third = new(3, new TestCommandParameters("module.command"));
-        await collection.AddPendingCommandAsync(first, TestContext.Current.CancellationToken);
-        await collection.AddPendingCommandAsync(second, TestContext.Current.CancellationToken);
-        await collection.AddPendingCommandAsync(third, TestContext.Current.CancellationToken);
+        collection.AddPendingCommand(first);
+        collection.AddPendingCommand(second);
+        collection.AddPendingCommand(third);
 
         collection.CancelPendingCommand(first, CommandCancellationReason.Canceled);
         collection.CancelPendingCommand(second, CommandCancellationReason.Canceled);
@@ -361,11 +304,11 @@ public class PendingCommandCollectionTests
     }
 
     [Fact]
-    public async Task TestZeroCapacityDisablesCanceledCommandTracking()
+    public void TestZeroCapacityDisablesCanceledCommandTracking()
     {
         Command testCommand = new(1, new TestCommandParameters("module.command"));
-        using PendingCommandCollection collection = new(0);
-        await collection.AddPendingCommandAsync(testCommand, TestContext.Current.CancellationToken);
+        PendingCommandCollection collection = new(0);
+        collection.AddPendingCommand(testCommand);
 
         Assert.True(collection.CancelPendingCommand(testCommand, CommandCancellationReason.Canceled));
 
@@ -375,16 +318,16 @@ public class PendingCommandCollectionTests
     }
 
     [Fact]
-    public async Task TestClearTracksCanceledCommandsWithConnectionClosedReason()
+    public void TestEndedCommandsAreTrackedWithConnectionClosedReason()
     {
         Command first = new(1, new TestCommandParameters("module.first"));
         Command second = new(2, new TestCommandParameters("module.second"));
-        using PendingCommandCollection collection = new();
-        await collection.AddPendingCommandAsync(first, TestContext.Current.CancellationToken);
-        await collection.AddPendingCommandAsync(second, TestContext.Current.CancellationToken);
-        await collection.CloseAsync();
+        PendingCommandCollection collection = new();
+        collection.AddPendingCommand(first);
+        collection.AddPendingCommand(second);
+        collection.Close();
 
-        collection.Clear();
+        collection.EndPendingCommands(new HashSet<long>(), command => command.Cancel());
 
         Assert.True(first.IsCanceled);
         Assert.True(second.IsCanceled);
@@ -396,16 +339,16 @@ public class PendingCommandCollectionTests
     }
 
     [Fact]
-    public async Task TestCanClearCommandsExceptThoseSpecified()
+    public void TestCanCancelPendingCommandsExceptThoseSpecified()
     {
         Command clearedCommand = new(1, new TestCommandParameters("module.command1"));
         Command excludedCommand = new(2, new TestCommandParameters("module.command2"));
-        using PendingCommandCollection collection = new();
-        await collection.AddPendingCommandAsync(clearedCommand, TestContext.Current.CancellationToken);
-        await collection.AddPendingCommandAsync(excludedCommand, TestContext.Current.CancellationToken);
-        await collection.CloseAsync();
+        PendingCommandCollection collection = new();
+        collection.AddPendingCommand(clearedCommand);
+        collection.AddPendingCommand(excludedCommand);
+        collection.Close();
 
-        collection.ClearExcept(new HashSet<long> { 2 });
+        collection.EndPendingCommands(new HashSet<long> { 2 }, command => command.Cancel());
 
         Assert.True(clearedCommand.IsCanceled);
         Assert.True(collection.TryRemoveCanceledCommand(1, out CanceledCommandInfo? canceledCommand));

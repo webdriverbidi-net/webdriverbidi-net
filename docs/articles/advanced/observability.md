@@ -75,7 +75,8 @@ A session is closed out the same way, however it ends: one that raised
 `TransportStopped`. A local stop raises `ConnectionClosing` first, with the termination reason, and raises the
 closing pair even if the connection's own stop fails. A session the remote end closes, or that ends in a
 connection error, raises no `ConnectionClosing`; its `TransportStopped` reason names the cause
-(`"Remote end closed the connection"`, or `"Connection error: "` followed by the error). Application code that
+(`"Remote end closed the connection"`, `"Connection error: "` followed by the error, or
+`"The connection was stopped by something other than its transport"`). Application code that
 needs to react to such a loss observes `driver.OnConnectionLost` (see
 [OnConnectionLost](../events-observables.md#onconnectionlost)). A connect attempt that
 fails after `ConnectionOpening` raises `ConnectionError` with the failure, and no `ConnectionOpened`.
@@ -100,7 +101,7 @@ by every driver.
 |-------|---:|-------|-------------|---------|
 | `CommandSending` | 6 | Verbose | Command being sent to remote end | `connectionId`, `sessionId`, `commandId`, `method` |
 | `CommandCompleted` | 7 | Info | Command completed successfully | `connectionId`, `sessionId`, `commandId`, `method`, `elapsedMilliseconds` |
-| `CommandTimeout` | 8 | Warning | Command timed out waiting for its response. A command that times out while still being sent raises this once the send finishes, unless its response has been processed by then, or `CommandSendFailed` if it never does. One that times out while waiting its turn, behind another send, a connect or a disconnect, raises neither, and only the caller sees the exception | `connectionId`, `sessionId`, `commandId`, `method`, `timeoutMilliseconds` |
+| `CommandTimeout` | 8 | Warning | Command timed out waiting for its response. A command that times out while still being sent raises this once the send finishes, unless its response has been processed by then, or `CommandSendFailed` if it never does. One that times out while waiting its turn, behind another send, raises neither, and only the caller sees the exception | `connectionId`, `sessionId`, `commandId`, `method`, `timeoutMilliseconds` |
 | `CommandError` | 9 | Error | Command failed with an error response, or its response could not be deserialized. In the second case `errorCode` is `UnsetErrorCode` and `errorType` is `invalid response json`, or `invalid error json` for an error response | `connectionId`, `sessionId`, `commandId`, `method`, `errorCode`, `errorType`, `errorMessage` |
 | `CommandSendFailed` | 22 | Warning | Command could not be transmitted to the remote end | `connectionId`, `sessionId`, `commandId`, `method`, `failureType`, `failureMessage`, `elapsedMilliseconds` |
 | `CanceledCommandResponseDiscarded` | 24 | Info | A response arrived for a command the local end had already stopped waiting for (timed out, canceled, or pending at connection close) and was discarded | `connectionId`, `sessionId`, `commandId`, `method`, `reason`, `millisecondsSinceCancellation` |
@@ -117,7 +118,7 @@ by every driver.
 | Event | ID | Level | Description | Payload |
 |-------|---:|-------|-------------|---------|
 | `UnknownMessageReceived` | 13 | Warning | Message that is not valid JSON, or not a command response, error response or registered event | `connectionId`, `sessionId`, `messageType`, `messageLength` |
-| `ProtocolError` | 14 | Error | Error response matching no pending command, or registered event, whose payload could not be deserialized, or a fault in the message processing loop | `connectionId`, `sessionId`, `errorMessage`, `messageSnippet` |
+| `ProtocolError` | 14 | Error | Error response matching no pending command, or registered event, whose payload could not be deserialized, or an unexpected failure to process a message | `connectionId`, `sessionId`, `errorMessage`, `messageSnippet` |
 
 ### Transport & Statistics
 

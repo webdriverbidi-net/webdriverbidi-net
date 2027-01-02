@@ -13,32 +13,6 @@ public class SessionEndingTests
     private const string EventJson = """{ "type": "event", "method": "protocol.event", "params": { "paramName": "paramValue" } }""";
     private const string Url = "ws://localhost";
 
-    [Theory]
-    [InlineData(-1)]
-    [InlineData(60000)]
-    public async Task TestDriverDisposalDoesNotWaitForTheConnectionBeyondShutdownTimeout(int connectionLockTimeoutMilliseconds)
-    {
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        TestTimeProvider timeProvider = new();
-        TestTransport transport = new(new TestWebSocketConnection(timeProvider), timeProvider)
-        {
-            ConnectionLockTimeout = TimeSpan.FromMilliseconds(connectionLockTimeoutMilliseconds),
-        };
-        BiDiDriver driver = new(TestTimeouts.SafetyBound, transport);
-        await driver.StartAsync(Url, cancellationToken);
-
-        // Stands for an operation that holds the connection and never ends.
-        await transport.HoldConnectionLockAsync(cancellationToken);
-        int timerCount = timeProvider.TimerCount;
-        Task disposeTask = driver.DisposeAsync().AsTask();
-        await timeProvider.WaitForTimerCreatedAsync(timerCount).WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
-        timeProvider.Advance(transport.ShutdownTimeout - TimeSpan.FromMilliseconds(1));
-        Assert.False(disposeTask.IsCompleted);
-        timeProvider.Advance(TimeSpan.FromMilliseconds(1));
-        await disposeTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
-        transport.LetGoOfConnectionLock();
-    }
-
     [Fact]
     public async Task TestDriverDisposalDuringAStartThatNeverEndsFailsTheStart()
     {
@@ -83,7 +57,7 @@ public class SessionEndingTests
         TaskCompletionSource stopGaveUp = new(TaskCreationOptions.RunContinuationsAsynchronously);
         transport.OnLogMessage.AddObserver(e =>
         {
-            if (e.Message == "Timed out waiting for message processing to complete during shutdown")
+            if (e.Message.StartsWith("Timed out waiting for message processing to complete", StringComparison.Ordinal))
             {
                 stopGaveUp.TrySetResult();
             }
@@ -155,8 +129,8 @@ public class SessionEndingTests
         Assert.True(await pendingCommand.WaitForCompletionAsync(TestTimeouts.SafetyBound, cancellationToken));
         Assert.IsType<WebDriverBiDiConnectionException>(pendingCommand.ThrownException);
         await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await blockedSendTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
-        Assert.Equal(TransportState.Disconnected, transport.State);
         await transport.DisposeAsync();
+        Assert.Equal(TransportState.Disconnected, transport.State);
     }
 
     [Fact]
@@ -220,13 +194,13 @@ public class SessionEndingTests
     }
 
     [Fact]
+    [Trait("Rule", "T-17")]
     public async Task TestDisposalDuringAStopLeavesReceivedMessagesToBeProcessed()
     {
         const int MessageCount = 5;
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         TaskCompletionSource handlerEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource allHandled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int handledCount = 0;
         TestTimeProvider timeProvider = new();
         StallingStopConnection connection = new(timeProvider);
@@ -236,10 +210,7 @@ public class SessionEndingTests
         {
             handlerEntered.TrySetResult();
             await releaseHandler.Task;
-            if (++handledCount == MessageCount)
-            {
-                allHandled.TrySetResult();
-            }
+            handledCount++;
         });
         await transport.ConnectAsync(Url, cancellationToken);
         for (int i = 0; i < MessageCount; i++)
@@ -250,18 +221,13 @@ public class SessionEndingTests
         await handlerEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
         Task stopTask = transport.DisconnectAsync(cancellationToken);
         await connection.StopEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
-
-        // The disposal can close the queue before the stop has looked through it.
-        TimeSpan step = transport.ShutdownTimeout + connection.ShutdownTimeout;
         Task disposeTask = transport.DisposeAsync().AsTask();
-        await timeProvider.AdvanceUntilCompletedAsync(disposeTask, step, cancellationToken);
-        await disposeTask;
         connection.ReleaseStop.TrySetResult();
-        await timeProvider.AdvanceUntilCompletedAsync(stopTask, step, cancellationToken);
-        await stopTask;
         releaseHandler.TrySetResult();
+        await disposeTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        await stopTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
 
-        await allHandled.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+        Assert.Equal(MessageCount, handledCount);
         Assert.Equal(0, transport.IncomingQueueDepth);
     }
 
@@ -321,6 +287,12 @@ public class SessionEndingTests
         int parseCount = 0;
         transport.ParseObserver = () =>
         {
+            if (command?.IsCanceled == true)
+            {
+                // The search is over, and the messages are being discarded.
+                return;
+            }
+
             // Parsing the first of the three queued messages takes all the time there is.
             parseCount++;
             timeProvider.Advance(transport.ShutdownTimeout);
@@ -342,29 +314,30 @@ public class SessionEndingTests
     }
 
     [Fact]
-    public async Task TestErrorCollectedAfterAStopHasThrownIsThrownByTheNextStop()
+    [Trait("Rule", "T-31")]
+    [Trait("Rule", "T-32")]
+    public async Task TestErrorThatArisesAfterAStopHasThrownIsLogged()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        await using TestTransport transport = new(new TestWebSocketConnection(), new TestTimeProvider())
+        TestWebSocketConnection connection = new();
+        await using TestTransport transport = new(connection, new TestTimeProvider())
         {
             EventHandlerExceptionBehavior = TransportErrorBehavior.Collect,
         };
+        LogRecorder logs = new(transport.OnLogMessage, entry => entry.Level == WebDriverBiDiLogLevel.Warn);
         await transport.ConnectAsync(Url, cancellationToken);
+        transport.CaptureEventHandlerError(new InvalidOperationException("first"));
+        AggregateException exception = await Assert.ThrowsAsync<AggregateException>(async () => await transport.DisconnectAsync(cancellationToken));
+        Assert.Equal("first", Assert.Single(exception.InnerExceptions).Message);
 
-        foreach (string message in new string[] { "first", "second" })
-        {
-            transport.CaptureEventHandlerError(new InvalidOperationException(message));
-            AggregateException exception = await Assert.ThrowsAsync<AggregateException>(async () => await transport.DisconnectAsync(cancellationToken));
-            Assert.Equal(message, Assert.Single(exception.InnerExceptions).Message);
-        }
+        transport.CaptureEventHandlerError(new InvalidOperationException("second"));
 
         await transport.DisconnectAsync(cancellationToken);
+        await logs.WaitForAsync("An error (EventHandlerException) arose after the session had ended: second", cancellationToken);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TestDisposalLogsAnErrorThatNoStopHasThrown(bool isLockHeld)
+    [Fact]
+    public async Task TestDisposalLogsAnErrorThatNoStopHasThrown()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         TestTimeProvider timeProvider = new();
@@ -377,25 +350,15 @@ public class SessionEndingTests
         LogRecorder warnings = new(driver.OnLogMessage, e => e.Level == WebDriverBiDiLogLevel.Warn);
         await driver.StartAsync(Url, cancellationToken);
         transport.CaptureEventHandlerError(new InvalidOperationException("simulated handler failure"));
-        if (isLockHeld)
-        {
-            await transport.HoldConnectionLockAsync(cancellationToken);
-        }
-
         Task disposeTask = driver.DisposeAsync().AsTask();
         await timeProvider.AdvanceUntilCompletedAsync(disposeTask, transport.ShutdownTimeout, cancellationToken);
         await disposeTask;
-        if (isLockHeld)
-        {
-            transport.LetGoOfConnectionLock();
-        }
 
         await warnings.FlushAsync(connection.RaiseLogMessageEventAsync, cancellationToken);
         Assert.Single(warnings.Messages, warning => warning.Contains("simulated handler failure", StringComparison.Ordinal));
 
-        // Left in place only for a stop that may hold the lock.
-        Exception? laterStopException = await Record.ExceptionAsync(async () => await transport.DisconnectAsync(cancellationToken));
-        Assert.Equal(isLockHeld, laterStopException is AggregateException);
+        // Each error is reported once.
+        await transport.DisconnectAsync(cancellationToken);
     }
 
     [Fact]
@@ -441,12 +404,12 @@ public class SessionEndingTests
     }
 
     [Fact]
+    [Trait("Rule", "T-21")]
     public async Task TestCanceledStopLeavesAnAnsweredCommandToItsReply()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         TaskCompletionSource handlerEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        using TestEventListener listener = new();
         StallingStopConnection connection = new();
         await using TestTransport transport = new(connection, new TestTimeProvider());
         transport.RegisterEventMessage<TestEventArgs>("protocol.event");
@@ -460,30 +423,21 @@ public class SessionEndingTests
         {
             Command answered = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
             Command unanswered = await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken);
-
-            // Written once the stop has given up its waits, and before it cancels the commands still pending.
-            bool? isUnansweredCanceledFirst = null;
-            listener.EventCaptured = e =>
-            {
-                if (e.EventName == "MessageStatistics")
-                {
-                    isUnansweredCanceledFirst = unanswered.IsCanceled;
-                    releaseHandler.TrySetResult();
-                    Task.WhenAny(answered.WaitForCompletionAsync(TestTimeouts.SafetyBound, cancellationToken)).GetAwaiter().GetResult();
-                }
-            };
             await connection.RaiseDataReceivedEventAsync(EventJson);
             await handlerEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
             await connection.RaiseDataReceivedEventAsync($$"""{ "type": "success", "id": {{answered.CommandId}}, "result": { "value": "answer" } }""");
 
+            // The command with no reply ends before the connection is stopped.
             using CancellationTokenSource stopCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             Task stopTask = transport.DisconnectAsync(stopCancellation.Token);
             await connection.StopEntered.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
+            Assert.True(unanswered.IsCanceled);
             stopCancellation.Cancel();
-            connection.ReleaseStop.TrySetResult();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await stopTask.WaitAsync(TestTimeouts.SafetyBound, cancellationToken));
 
-            Assert.True(isUnansweredCanceledFirst);
+            connection.ReleaseStop.TrySetResult();
+            releaseHandler.TrySetResult();
+            Assert.True(await answered.WaitForCompletionAsync(TestTimeouts.SafetyBound, cancellationToken));
             Assert.False(answered.IsCanceled);
             Assert.True(answered.TryGetResult(out _));
         }

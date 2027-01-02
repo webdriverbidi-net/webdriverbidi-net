@@ -604,7 +604,7 @@ internal static class CodeFixHelpers
         // Every member kind that can carry executable code is a stopping point, not only the ones that
         // can be async. A constructor, an accessor, an operator or a finalizer cannot be made async, so
         // stopping only at methods and lambdas would walk straight past them to some outer node and
-        // answer for that instead. BIDI010 is reported per operation and BIDI012 registers constructor
+        // answer for that instead. BIDI010 is reported per operation and BIDI043 registers constructor
         // declarations, so both do reach these members.
         SyntaxNode? enclosingMember = node.Ancestors().FirstOrDefault(ancestor =>
             ancestor is AnonymousFunctionExpressionSyntax

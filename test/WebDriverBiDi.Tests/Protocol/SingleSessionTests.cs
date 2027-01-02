@@ -159,8 +159,9 @@ public class SingleSessionTests
 
         await transport.DisconnectAsync(cancellationToken);
         Assert.False(connection.IsActive);
-        WebDriverBiDiConnectionException closedException = await Assert.ThrowsAsync<WebDriverBiDiConnectionException>(async () => await connection.StartAsync(ConnectionString, cancellationToken));
-        Assert.Contains("has already been closed; a connection serves one session", closedException.Message);
+
+        // The end of the session has released the connection.
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await connection.StartAsync(ConnectionString, cancellationToken));
     }
 
     [Theory]
@@ -318,11 +319,14 @@ public class SingleSessionTests
             using CancellationTokenSource stopTokenSource = new();
             TaskCompletionSource releaseStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
             connection.FirstStopBarrier = releaseStop.Task;
+            TaskCompletionSource disconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            transport.OnDisconnected.AddObserver(_ => disconnected.TrySetResult());
             Task disconnectTask = transport.DisconnectAsync(stopTokenSource.Token);
             await connection.StopEntered.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
             stopTokenSource.Cancel();
-            releaseStop.SetResult();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => disconnectTask);
+            releaseStop.SetResult();
+            await disconnected.Task.WaitAsync(TestTimeouts.SafetyBound, cancellationToken);
             return;
         }
 

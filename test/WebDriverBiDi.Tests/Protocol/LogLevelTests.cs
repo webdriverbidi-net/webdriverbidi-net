@@ -264,19 +264,17 @@ public class LogLevelTests
     [Fact]
     public async Task TestDriverDoesNotRaiseItsOwnMessagesBelowTheLevel()
     {
-        // The driver logs at Warn when disposal cannot stop cleanly. With the level at Off, not even
-        // that is raised.
         TestWebSocketConnection connection = new();
-        TestTransport transport = new(connection) { ThrowOnDisconnect = true };
-        BiDiDriver driver = new(TimeSpan.FromSeconds(1), transport);
-        driver.TransportConfiguration.LogLevel = WebDriverBiDiLogLevel.Off;
+        await using LoggingDriver driver = new(new Transport(connection));
+        driver.TransportConfiguration.LogLevel = WebDriverBiDiLogLevel.Warn;
         LogRecorder received = new(driver.OnLogMessage);
 
-        await driver.StartAsync("ws://localhost", TestContext.Current.CancellationToken);
-        await driver.DisposeAsync();
+        await driver.RaiseFilteredLogMessageAsync("below the level", WebDriverBiDiLogLevel.Info);
+        await driver.RaiseFilteredLogMessageAsync("at the level", WebDriverBiDiLogLevel.Warn);
         driver.TransportConfiguration.LogLevel = WebDriverBiDiLogLevel.Info;
         await received.FlushAsync(connection.RaiseLogMessageEventAsync, TestContext.Current.CancellationToken);
-        Assert.Empty(received);
+
+        Assert.Equal(["at the level"], received.Messages);
     }
 
     /// <summary>
@@ -288,30 +286,6 @@ public class LogLevelTests
     private static TestWebSocketConnection CreateSendableConnection()
     {
         return new TestWebSocketConnection();
-    }
-
-    [Fact]
-    public void TestACustomTransportCanKeepItsOwnLogLevel()
-    {
-        TestWebSocketConnection connection = new();
-        OwnLevelTransport transport = new(connection);
-        BiDiDriver driver = new(TimeSpan.FromSeconds(1), transport);
-        transport.OnLogMessage.AddObserver(e => Task.CompletedTask);
-
-        transport.LogLevel = WebDriverBiDiLogLevel.Trace;
-
-        // The override keeps its own storage, so the connection is left where it was.
-        Assert.Equal(WebDriverBiDiLogLevel.Trace, transport.LogLevel);
-        Assert.Equal(WebDriverBiDiLogLevel.Info, connection.LogLevel);
-
-        // The transport's own filtering follows the override, and so does the driver, which reads the
-        // property virtually.
-        Assert.True(transport.IsLogLevelEnabled(WebDriverBiDiLogLevel.Trace));
-        Assert.Equal(WebDriverBiDiLogLevel.Trace, driver.TransportConfiguration.LogLevel);
-
-        // The connection still filters its own messages, the protocol traffic among them, by its own
-        // level, which is the decoupling a derived transport takes on by overriding.
-        Assert.False(connection.IsLogLevelEnabled(WebDriverBiDiLogLevel.Trace));
     }
 
     [Theory]
@@ -390,19 +364,5 @@ public class LogLevelTests
         {
             await this.LogAsync(message, level);
         }
-    }
-
-    /// <summary>
-    /// A transport that keeps a log level of its own instead of sharing the connection's, which is what
-    /// the virtual property on <see cref="Transport"/> exists to allow.
-    /// </summary>
-    private sealed class OwnLevelTransport : Transport
-    {
-        public OwnLevelTransport(Connection connection)
-            : base(connection)
-        {
-        }
-
-        public override WebDriverBiDiLogLevel LogLevel { get; set; } = WebDriverBiDiLogLevel.Info;
     }
 }

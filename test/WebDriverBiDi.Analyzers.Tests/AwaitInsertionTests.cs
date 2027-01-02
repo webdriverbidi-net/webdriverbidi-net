@@ -65,12 +65,13 @@ public class AwaitInsertionTests
     [Fact]
     public async Task OtherFixesThatAwait_AreNotOfferedWhereAReferenceIsKept()
     {
-        await VerifyAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(
-            "await using BiDiDriver local = new BiDiDriver(); await local.StartAsync(text); Span<int> values = new int[2]; values[0] = 1;", true);
-        await VerifyAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(
-            "async Task<int> RunAsync() { await using BiDiDriver local = new BiDiDriver(); await local.StartAsync(text); Span<int> values = new int[2]; return values[0]; } await RunAsync();", false);
-        await VerifyAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver012_StopAsyncBeforeDisposeAsyncCodeFixProvider>(
-            "BiDiDriver local = new BiDiDriver(); await local.StartAsync(text); Span<int> values = new int[2]; local.DisposeAsync().AsTask().Wait(); values[0] = 1;", false);
+        const string collect = "driver.TransportConfiguration.ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect; ";
+        await VerifyAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver043_StopAsyncBeforeDisposeAsyncCodeFixProvider>(
+            collect + "await using BiDiDriver local = new BiDiDriver(); await local.StartAsync(text); Span<int> values = new int[2]; values[0] = 1;", true);
+        await VerifyAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver043_StopAsyncBeforeDisposeAsyncCodeFixProvider>(
+            collect + "async Task<int> RunAsync() { await using BiDiDriver local = new BiDiDriver(); await local.StartAsync(text); Span<int> values = new int[2]; return values[0]; } await RunAsync();", false);
+        await VerifyAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer, BiDiDriver043_StopAsyncBeforeDisposeAsyncCodeFixProvider>(
+            collect + "BiDiDriver local = new BiDiDriver(); await local.StartAsync(text); Span<int> values = new int[2]; local.DisposeAsync().AsTask().Wait(); values[0] = 1;", false);
         await VerifyAsync<BiDiDriver009_CommandExecutionBeforeStartAnalyzer, BiDiDriver009_CommandExecutionBeforeStartCodeFixProvider>(
             "BiDiDriver local = new BiDiDriver(); await local.Session.StatusAsync(); Span<int> values = new int[2]; local.StartAsync(text).Wait(); values[0] = 1;", false);
         await VerifyAsync<BiDiDriver023_ModuleCommandInEventHandlerAnalyzer, BiDiDriver023_ModuleCommandInEventHandlerCodeFixProvider>(

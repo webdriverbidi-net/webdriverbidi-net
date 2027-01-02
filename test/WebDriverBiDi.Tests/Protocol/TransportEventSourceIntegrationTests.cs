@@ -586,18 +586,16 @@ public class TransportEventSourceIntegrationTests
     public async Task TestTransportEmitsProtocolErrorEventWhenMessageProcessingFaults()
     {
         using TestEventListener listener = new();
-        InvalidOperationException fault = new("simulated processing fault");
         TestWebSocketConnection connection = new();
         await using TestTransport transport = new(connection)
         {
-            ReaderFault = fault,
             DeserializeThrowCount = 1,
         };
         await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
 
         await connection.RaiseDataReceivedEventAsync("{}");
 
-        Assert.True(listener.WaitForEvent(e => e.EventName == "ProtocolError" && (string?)e.Payload?[2] == fault.Message && (string?)e.Payload?[3] == "Message processing loop faulted", TestTimeouts.SafetyBound));
+        Assert.True(listener.WaitForEvent(e => e.EventName == "ProtocolError" && (string?)e.Payload?[2] == "Simulated deserialization failure" && (string?)e.Payload?[3] == "Unexpected error in message processing loop", TestTimeouts.SafetyBound));
     }
 
     [Fact]
@@ -795,10 +793,8 @@ public class TransportEventSourceIntegrationTests
         {
             await connection.RaiseRemoteDisconnectedEventAsync();
         }
-        else
-        {
-            await transport.DisconnectAsync(cancellationToken);
-        }
+
+        await transport.DisconnectAsync(cancellationToken);
 
         EventWrittenEventArgs statisticsEvent = Assert.Single(listener.GetEventsForEventName("MessageStatistics"));
         ReadOnlyCollection<object?>? payload = statisticsEvent.Payload;
@@ -866,6 +862,7 @@ public class TransportEventSourceIntegrationTests
         listener.ClearEvents();
 
         await connection.RaiseConnectionErrorEventAsync(new IOException("Simulated read failure"));
+        await transport.DisconnectAsync(TestContext.Current.CancellationToken);
 
         Assert.Single(listener.GetEventsForEventName("ConnectionClosed"));
         EventWrittenEventArgs stopped = Assert.Single(listener.GetEventsForEventName("TransportStopped"));
@@ -891,6 +888,33 @@ public class TransportEventSourceIntegrationTests
         Assert.Single(listener.GetEventsForEventName("ConnectionClosing"));
         Assert.Single(listener.GetEventsForEventName("ConnectionClosed"));
         Assert.Single(listener.GetEventsForEventName("TransportStopped"));
+    }
+
+    [Fact]
+    public async Task TestStopAsTheSessionBeginsIsAnnouncedAfterTheStart()
+    {
+        using TestEventListener listener = new();
+        await using Transport transport = new(new TestWebSocketConnection());
+        Task? stopTask = null;
+        listener.EventCaptured = e =>
+        {
+            if (e.EventName == "ConnectionOpened")
+            {
+                // The ending runs on the thread pool, while the start is held up here.
+                stopTask = transport.DisconnectAsync(TestContext.Current.CancellationToken);
+                for (int i = 0; i < 10; i++)
+                {
+                    Task.Run(static () => { }).Wait();
+                }
+            }
+        };
+
+        await transport.ConnectAsync("ws://localhost:9222", TestContext.Current.CancellationToken);
+        Assert.NotNull(stopTask);
+        await stopTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
+
+        string[] lifecycleEvents = ["ConnectionOpened", "TransportStarted", "ConnectionClosing", "ConnectionClosed", "TransportStopped"];
+        Assert.Equal(lifecycleEvents, listener.GetEventsForEventName(lifecycleEvents).Select(e => e.EventName));
     }
 
     [Fact]

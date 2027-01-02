@@ -13,8 +13,8 @@ public enum TransportState
 {
     /// <summary>
     /// The transport is not connected to a remote end. This is the initial state, and the state a failed connection
-    /// attempt rolls back to. It is also the final state, after a disconnect or the loss of an established
-    /// connection, from which the transport cannot be connected again.
+    /// attempt rolls back to. It is also the final state, once the session is over, from which the transport cannot be
+    /// connected again.
     /// </summary>
     Disconnected,
 
@@ -28,4 +28,11 @@ public enum TransportState
     /// The transport is connected to a remote end and able to exchange messages.
     /// </summary>
     Connected,
+
+    /// <summary>
+    /// The session is ending, whatever the cause: a disconnect, a disposal, a lost connection, or an error whose behavior is
+    /// <see cref="TransportErrorBehavior.Terminate"/>. Commands are refused, and messages already received are still
+    /// being processed.
+    /// </summary>
+    Disconnecting,
 }

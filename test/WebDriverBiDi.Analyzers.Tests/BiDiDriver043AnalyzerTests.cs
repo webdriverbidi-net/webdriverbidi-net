@@ -1,4 +1,4 @@
-// <copyright file="BiDiDriver012AnalyzerTests.cs" company="WebDriverBiDi.NET Committers">
+// <copyright file="BiDiDriver043AnalyzerTests.cs" company="WebDriverBiDi.NET Committers">
 // Copyright (c) WebDriverBiDi.NET Committers. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 // </copyright>
@@ -11,12 +11,12 @@ using Microsoft.CodeAnalysis.CSharp.Testing;
 using Microsoft.CodeAnalysis.Testing;
 
 /// <summary>
-/// Tests for the BiDiDriver012 analyzer.
+/// Tests for the BiDiDriver043 analyzer.
 /// </summary>
-public class BiDiDriver012AnalyzerTests
+public class BiDiDriver043AnalyzerTests
 {
     [Fact]
-    public async Task DisposeAsync_WithoutStopAsync_ReportsInfo()
+    public async Task DisposeAsync_WithoutStopAsync_ReportsWarning()
     {
         string testCode = """
             using WebDriverBiDi;
@@ -28,6 +28,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         IBiDiDriverLifecycleManager driver = new BiDiDriver();
                         await driver.StartAsync("ws://localhost:9222");
                         await driver.DisposeAsync();
@@ -37,12 +38,12 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
-            .WithSpan(12, 19, 12, 40)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
+            .WithSpan(13, 19, 13, 40)
             .WithArguments("driver");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     [Fact]
@@ -58,6 +59,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver driver = new();
                         await driver.StartAsync("ws://localhost:9222");
                         await driver.StopAsync();
@@ -67,7 +69,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
@@ -85,6 +87,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod(int mode)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver driver = new();
                         await driver.StartAsync("ws://localhost:9222");
 
@@ -100,7 +103,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
@@ -116,6 +119,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver driver = new();
                         try
                         {
@@ -131,7 +135,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
@@ -150,6 +154,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver driver = new();
                         await driver.StartAsync("ws://localhost:9222");
                         try
@@ -165,11 +170,11 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
-    public async Task DisposeAsync_InFinallyWithStopAsyncOnlyInCatchBlock_ReportsInfo()
+    public async Task DisposeAsync_InFinallyWithStopAsyncOnlyInCatchBlock_ReportsWarning()
     {
         // A StopAsync that appears only in a catch block runs only on the exceptional path;
         // on the normal path the driver is disposed without being stopped, so the
@@ -185,6 +190,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver driver = new();
                         try
                         {
@@ -204,12 +210,12 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");
 
-        RealAssemblyAnalyzerTest<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer> testState = new()
+        RealAssemblyAnalyzerTest<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer> testState = new()
         {
             TestCode = testCode,
         };
@@ -219,7 +225,7 @@ public class BiDiDriver012AnalyzerTests
     }
 
     [Fact]
-    public async Task DisposeAsync_InsideLambdaInsideFinally_ReportsInfo()
+    public async Task DisposeAsync_InsideLambdaInsideFinally_ReportsWarning()
     {
         // A DisposeAsync inside a nested function runs when the delegate is invoked, not at
         // its textual position, so the enclosing try block's ordering guarantees do not apply
@@ -236,6 +242,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver driver = new();
                         try
                         {
@@ -252,12 +259,12 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");
 
-        RealAssemblyAnalyzerTest<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer> testState = new()
+        RealAssemblyAnalyzerTest<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer> testState = new()
         {
             TestCode = testCode,
         };
@@ -267,7 +274,7 @@ public class BiDiDriver012AnalyzerTests
     }
 
     [Fact]
-    public async Task DisposeAsync_WithStopAsyncAfter_ReportsInfo()
+    public async Task DisposeAsync_WithStopAsyncAfter_ReportsWarning()
     {
         string testCode = """
             using WebDriverBiDi;
@@ -279,6 +286,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver driver = new();
                         await driver.StartAsync("ws://localhost:9222");
                         await driver.DisposeAsync();
@@ -289,12 +297,12 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
-            .WithSpan(12, 19, 12, 40)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
+            .WithSpan(13, 19, 13, 40)
             .WithArguments("driver");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     [Fact]
@@ -310,6 +318,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver driver1 = new();
                         BiDiDriver driver2 = new();
                         await driver1.StartAsync("ws://localhost:9222");
@@ -322,22 +331,22 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected1 = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
-            .WithSpan(14, 19, 14, 41)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
+            .WithSpan(15, 19, 15, 41)
             .WithArguments("driver1");
 
         DiagnosticResult expected2 = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
-            .WithSpan(15, 19, 15, 41)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
+            .WithSpan(16, 19, 16, 41)
             .WithArguments("driver2");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected1, expected2);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected1, expected2);
     }
 
     [Fact]
-    public async Task MultipleDrivers_OneWithStopAsync_ReportsInfoForOtherDriver()
+    public async Task MultipleDrivers_OneWithStopAsync_ReportsWarningForOtherDriver()
     {
         string testCode = """
             using WebDriverBiDi;
@@ -349,6 +358,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver driver1 = new();
                         BiDiDriver driver2 = new();
                         await driver1.StartAsync("ws://localhost:9222");
@@ -362,12 +372,12 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
-            .WithSpan(16, 19, 16, 41)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
+            .WithSpan(17, 19, 17, 41)
             .WithArguments("driver2");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     [Fact]
@@ -391,6 +401,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         CustomDisposable custom = new();
                         await custom.DisposeAsync();
                     }
@@ -398,7 +409,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
@@ -417,11 +428,11 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
-    public async Task DisposeAsync_InConditional_WithoutStopAsync_ReportsInfo()
+    public async Task DisposeAsync_InConditional_WithoutStopAsync_ReportsWarning()
     {
         string testCode = """
             using WebDriverBiDi;
@@ -433,6 +444,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod(bool shouldDispose)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver driver = new();
                         await driver.StartAsync("ws://localhost:9222");
 
@@ -446,12 +458,12 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
-            .WithSpan(15, 23, 15, 44)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
+            .WithSpan(16, 23, 16, 44)
             .WithArguments("driver");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     [Fact]
@@ -467,6 +479,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod(bool shouldDispose)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver driver = new();
                         await driver.StartAsync("ws://localhost:9222");
 
@@ -480,11 +493,11 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
-    public async Task DisposeAsync_StopAsyncOnDifferentDriver_ReportsInfo()
+    public async Task DisposeAsync_StopAsyncOnDifferentDriver_ReportsWarning()
     {
         string testCode = """
             using WebDriverBiDi;
@@ -496,6 +509,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver driver1 = new();
                         BiDiDriver driver2 = new();
                         await driver1.StartAsync("ws://localhost:9222");
@@ -508,12 +522,12 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
-            .WithSpan(15, 19, 15, 41)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
+            .WithSpan(16, 19, 16, 41)
             .WithArguments("driver1");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     /// <summary>
@@ -536,6 +550,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await GetDriver().DisposeAsync();
                     }
 
@@ -544,7 +559,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     /// <summary>
@@ -556,7 +571,7 @@ public class BiDiDriver012AnalyzerTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task DisposeAsync_InExpressionBodiedMethod_ReportsInfo()
+    public async Task DisposeAsync_InExpressionBodiedMethod_ReportsWarning()
     {
         // Expression-bodied method: HasStopAsyncBefore will find no containing BlockSyntax
         // or MethodDeclarationSyntax with a body → exercises GetStatements returning empty.
@@ -569,19 +584,21 @@ public class BiDiDriver012AnalyzerTests
                 public class TestClass
                 {
                     // Expression-bodied async method — method.Body is null
-                    public Task TestMethod(BiDiDriver driver) =>
-                        driver.DisposeAsync().AsTask();
+                    public Task TestMethod(BiDiDriver driver) => Dispose(new WebDriverBiDi.Protocol.Transport() { ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect },
+                        driver.DisposeAsync().AsTask());
+
+                    private static Task Dispose(object transport, Task disposal) => disposal;
                 }
             }
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
             .WithSpan(10, 13, 10, 34)
             .WithArguments("driver");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     /// <summary>
@@ -603,6 +620,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver driver = new BiDiDriver();
                         await driver.StartAsync("ws://localhost:9222");
                         await driver.StopAsync();
@@ -615,12 +633,12 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     /// <summary>
     /// Tests that when a Collect behavior is assigned on the driver in the same method and
-    /// DisposeAsync is called without StopAsync, BIDI043 is reported in place of BIDI012.
+    /// DisposeAsync is called without StopAsync, BIDI043 is reported.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
@@ -647,12 +665,12 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithSpan(14, 19, 14, 40)
             .WithMessage("Call StopAsync on 'driver' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     /// <summary>
@@ -689,12 +707,12 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithSpan(18, 19, 18, 40)
             .WithMessage("Call StopAsync on 'driver' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     /// <summary>
@@ -726,16 +744,15 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     /// <summary>
-    /// Tests that assigning a behavior other than Collect (Terminate) reports BIDI012
-    /// rather than BIDI043 — exercises the field-name check failing.
+    /// Tests that assigning a behavior other than Collect (Terminate) reports nothing — exercises the field-name check failing.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task DisposeAsync_WithTerminateBehavior_ReportsInfo()
+    public async Task DisposeAsync_WithTerminateBehavior_NoDiagnostic()
     {
         string testCode = """
             using WebDriverBiDi;
@@ -757,24 +774,18 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
-            .WithSpan(14, 19, 14, 40)
-            .WithArguments("driver");
-
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     /// <summary>
     /// Tests that a field named Collect on an unrelated enum, assigned to a same-named property on
-    /// an unrelated type, reports BIDI012 — exercises the containing-type check failing — and that
+    /// an unrelated type, reports nothing — exercises the containing-type check failing — and that
     /// assignments whose target is neither a member access nor an identifier (element access) and
     /// assignments to unrelated properties are skipped.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task DisposeAsync_WithUnrelatedCollectFieldAndOtherAssignments_ReportsInfo()
+    public async Task DisposeAsync_WithUnrelatedCollectFieldAndOtherAssignments_NoDiagnostic()
     {
         string testCode = """
             using WebDriverBiDi;
@@ -811,13 +822,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
-            .WithSpan(29, 19, 29, 40)
-            .WithArguments("driver");
-
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     /// <summary>
@@ -850,22 +855,22 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expectedFirst = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithSpan(14, 19, 14, 39)
             .WithMessage("Call StopAsync on 'first' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them");
 
         DiagnosticResult expectedSecond = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithSpan(15, 19, 15, 40)
             .WithMessage("Call StopAsync on 'second' before calling DisposeAsync; a TransportErrorBehavior is set to Collect, and DisposeAsync discards collected errors without throwing them");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expectedFirst, expectedSecond);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expectedFirst, expectedSecond);
     }
 
     [Fact]
-    public async Task AwaitUsingDeclaration_WithoutStopAsync_ReportsInfo()
+    public async Task AwaitUsingDeclaration_WithoutStopAsync_ReportsWarning()
     {
         string testCode = """
             using WebDriverBiDi;
@@ -878,6 +883,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await using BiDiDriver {|#0:driver|} = new();
                         await driver.StartAsync("ws://localhost:9222");
                     }
@@ -886,12 +892,12 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     [Fact]
@@ -908,6 +914,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await using BiDiDriver driver = new();
                         await driver.StartAsync("ws://localhost:9222");
                         if (driver.IsStarted)
@@ -919,7 +926,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
@@ -945,12 +952,12 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId,
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
             DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     [Fact]
@@ -967,6 +974,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await using System.IO.MemoryStream stream = new();
                         await stream.FlushAsync();
                     }
@@ -974,7 +982,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
@@ -993,6 +1001,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod(int mode)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         switch (mode)
                         {
                             case 1:
@@ -1004,11 +1013,11 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        RealAssemblyAnalyzerTest<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer> testState = new()
+        RealAssemblyAnalyzerTest<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer> testState = new()
         {
             TestCode = testCode,
         };
-        testState.ExpectedDiagnostics.Add(DiagnosticResult.CompilerError("CS8647").WithSpan(13, 21, 13, 59));
+        testState.ExpectedDiagnostics.Add(DiagnosticResult.CompilerError("CS8647").WithSpan(14, 21, 14, 59));
 
         await testState.RunAsync(TestContext.Current.CancellationToken);
     }
@@ -1036,11 +1045,11 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
-    public async Task AwaitUsingStatement_WithDeclaration_WithoutStopAsync_ReportsInfo()
+    public async Task AwaitUsingStatement_WithDeclaration_WithoutStopAsync_ReportsWarning()
     {
         string testCode = """
             using WebDriverBiDi;
@@ -1053,6 +1062,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await using (BiDiDriver {|#0:driver|} = new())
                         {
                             await driver.StartAsync("ws://localhost:9222");
@@ -1063,12 +1073,12 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     [Fact]
@@ -1085,6 +1095,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await using (BiDiDriver driver = new())
                         {
                             await driver.StartAsync("ws://localhost:9222");
@@ -1095,7 +1106,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
@@ -1112,6 +1123,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await using (System.IO.MemoryStream stream = new())
                         {
                             await stream.FlushAsync();
@@ -1121,11 +1133,11 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
-    public async Task AwaitUsingStatement_WithExpression_WithoutStopAsync_ReportsInfo()
+    public async Task AwaitUsingStatement_WithExpression_WithoutStopAsync_ReportsWarning()
     {
         string testCode = """
             using WebDriverBiDi;
@@ -1138,6 +1150,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver driver = new();
                         await using ({|#0:driver|})
                         {
@@ -1149,12 +1162,12 @@ public class BiDiDriver012AnalyzerTests
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     [Fact]
@@ -1171,6 +1184,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         System.IO.MemoryStream stream = new();
                         await using (stream)
                         {
@@ -1181,7 +1195,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
@@ -1198,6 +1212,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await using (CreateDriver())
                         {
                         }
@@ -1208,11 +1223,11 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
-    public async Task DisposeAsync_InTopLevelProgram_ReportsInfo()
+    public async Task DisposeAsync_InTopLevelProgram_ReportsWarning()
     {
         // The analysis must run over a top-level program's global statements: GetContainingBlock walks
         // up to the compilation unit, and the body statements come from the global statements.
@@ -1220,18 +1235,19 @@ public class BiDiDriver012AnalyzerTests
             using WebDriverBiDi;
             using System.Threading.Tasks;
 
+            new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
             BiDiDriver driver = new();
             await driver.StartAsync("ws://localhost:9222");
             await {|#0:driver.DisposeAsync()|};
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");
 
-        RealAssemblyAnalyzerTest<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer> testState = new()
+        RealAssemblyAnalyzerTest<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer> testState = new()
         {
             TestCode = testCode,
             TestState = { OutputKind = Microsoft.CodeAnalysis.OutputKind.ConsoleApplication },
@@ -1242,7 +1258,7 @@ public class BiDiDriver012AnalyzerTests
     }
 
     [Fact]
-    public async Task DisposeAsync_InExpressionBodiedConstructor_ReportsInfo()
+    public async Task DisposeAsync_InExpressionBodiedConstructor_ReportsWarning()
     {
         // An expression-bodied constructor: GetContainingBlock walks up to the constructor, and the
         // executable body is the arrow expression.
@@ -1254,19 +1270,21 @@ public class BiDiDriver012AnalyzerTests
             {
                 public class TestClass
                 {
-                    public TestClass(BiDiDriver driver) =>
-                        driver.DisposeAsync().AsTask();
+                    public TestClass(BiDiDriver driver) => Dispose(new WebDriverBiDi.Protocol.Transport() { ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect },
+                        driver.DisposeAsync().AsTask());
+
+                    private static Task Dispose(object transport, Task disposal) => disposal;
                 }
             }
             """;
 
         DiagnosticResult expected = new DiagnosticResult(
-            BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
-            DiagnosticSeverity.Info)
+            BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId,
+            DiagnosticSeverity.Warning)
             .WithSpan(9, 13, 9, 34)
             .WithArguments("driver");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     /// <summary>
@@ -1274,7 +1292,7 @@ public class BiDiDriver012AnalyzerTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task DisposeAsync_OnThisField_WithoutStopAsync_ReportsInfo()
+    public async Task DisposeAsync_OnThisField_WithoutStopAsync_ReportsWarning()
     {
         string testCode = """
             using WebDriverBiDi;
@@ -1288,6 +1306,7 @@ public class BiDiDriver012AnalyzerTests
 
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await this.driver.StartAsync("ws://localhost:9222");
                         await {|#0:this.driver.DisposeAsync()|};
                     }
@@ -1295,11 +1314,11 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info)
+        DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected0);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected0);
     }
 
     /// <summary>
@@ -1321,6 +1340,7 @@ public class BiDiDriver012AnalyzerTests
 
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await this.driver.StartAsync("ws://localhost:9222");
                         await this.driver.StopAsync();
                         await this.driver.DisposeAsync();
@@ -1329,7 +1349,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     /// <summary>
@@ -1337,21 +1357,22 @@ public class BiDiDriver012AnalyzerTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task AwaitUsingDeclaration_InTopLevelProgram_WithoutStopAsync_ReportsInfo()
+    public async Task AwaitUsingDeclaration_InTopLevelProgram_WithoutStopAsync_ReportsWarning()
     {
         string testCode = """
             using WebDriverBiDi;
             using System.Threading.Tasks;
 
+            new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
             await using BiDiDriver {|#0:driver|} = new();
             await driver.StartAsync("ws://localhost:9222");
             """;
 
-        DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info)
+        DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");
 
-        RealAssemblyAnalyzerTest<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer> testState = new()
+        RealAssemblyAnalyzerTest<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer> testState = new()
         {
             TestCode = testCode,
             TestState = { OutputKind = Microsoft.CodeAnalysis.OutputKind.ConsoleApplication },
@@ -1372,12 +1393,13 @@ public class BiDiDriver012AnalyzerTests
             using WebDriverBiDi;
             using System.Threading.Tasks;
 
+            new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
             await using BiDiDriver driver = new();
             await driver.StartAsync("ws://localhost:9222");
             await driver.StopAsync();
             """;
 
-        RealAssemblyAnalyzerTest<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer> testState = new()
+        RealAssemblyAnalyzerTest<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer> testState = new()
         {
             TestCode = testCode,
             TestState = { OutputKind = Microsoft.CodeAnalysis.OutputKind.ConsoleApplication },
@@ -1391,7 +1413,7 @@ public class BiDiDriver012AnalyzerTests
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Fact]
-    public async Task AwaitUsingStatement_WithThisFieldExpression_WithoutStopAsync_ReportsInfo()
+    public async Task AwaitUsingStatement_WithThisFieldExpression_WithoutStopAsync_ReportsWarning()
     {
         string testCode = """
             using WebDriverBiDi;
@@ -1405,6 +1427,7 @@ public class BiDiDriver012AnalyzerTests
 
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await using ({|#0:this.driver|})
                         {
                             await this.driver.StartAsync("ws://localhost:9222");
@@ -1414,11 +1437,11 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info)
+        DiagnosticResult expected0 = new DiagnosticResult(BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected0);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected0);
     }
 
     /// <summary>
@@ -1443,6 +1466,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod(Holder holder)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await using (holder.Driver)
                         {
                             await holder.Driver.StartAsync("ws://localhost:9222");
@@ -1452,7 +1476,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
@@ -1469,6 +1493,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod(BiDiDriver driver, bool disposed)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         if (!disposed)
                         {
                             await driver.StopAsync();
@@ -1485,7 +1510,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
 
@@ -1504,12 +1529,14 @@ public class BiDiDriver012AnalyzerTests
 
                     public async Task NullForgiving()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await this.driver!.StopAsync();
                         await this.driver.DisposeAsync();
                     }
 
                     public async Task Conditional(BiDiDriver? local)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await (local?.StopAsync() ?? Task.CompletedTask);
                         await local!.DisposeAsync();
                     }
@@ -1517,11 +1544,11 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
-    public async Task DisposeAsync_WithStopAsyncOnAnotherConditionalReceiver_ReportsInfo()
+    public async Task DisposeAsync_WithStopAsyncOnAnotherConditionalReceiver_ReportsWarning()
     {
         string testCode = """
             using System.Threading.Tasks;
@@ -1533,6 +1560,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod(BiDiDriver driver, BiDiDriver? other)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await (other?.StopAsync() ?? Task.CompletedTask);
                         await {|#0:driver!.DisposeAsync()|};
                     }
@@ -1540,9 +1568,9 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(
             testCode,
-            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(0).WithArguments("driver"));
+            new DiagnosticResult(BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("driver"));
     }
 
     [Fact]
@@ -1584,6 +1612,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod(FakeHost explicitlyDisposed)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await using FakeHost declared = new FakeHost();
                         await using (FakeHost statement = new FakeHost())
                         {
@@ -1599,11 +1628,38 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+    }
+
+    /// <summary>
+    /// Tests that a disposal without a stop is not reported where no error behavior is set, as it then loses nothing.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Fact]
+    public async Task DisposeAsync_WithNoErrorBehaviorSet_NoDiagnostic()
+    {
+        string testCode = """
+            using System.Threading.Tasks;
+            using WebDriverBiDi;
+
+            namespace TestNamespace
+            {
+                public class TestClass
+                {
+                    public async Task TestMethod(BiDiDriver driver)
+                    {
+                        await using BiDiDriver other = new();
+                        await driver.DisposeAsync();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Fact]
-    public async Task DisposeAsync_WithConsumerEnumNamedTransportErrorBehavior_ReportsInfo()
+    public async Task DisposeAsync_WithConsumerEnumNamedTransportErrorBehavior_NoDiagnostic()
     {
         // Only the library's TransportErrorBehavior.Collect makes DisposeAsync discard errors.
         string testCode = """
@@ -1628,15 +1684,13 @@ public class BiDiDriver012AnalyzerTests
                     public async Task TestMethod(BiDiDriver driver, Settings settings)
                     {
                         settings.ProtocolErrorBehavior = TransportErrorBehavior.Collect;
-                        await {|#0:driver.DisposeAsync()|};
+                        await driver.DisposeAsync();
                     }
                 }
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
-            testCode,
-            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(0).WithArguments("driver"));
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
 
@@ -1657,6 +1711,7 @@ public class BiDiDriver012AnalyzerTests
 
                     public async Task StoppedOutside()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         await this.driver.StopAsync();
                         Func<Task> expressionLambda = async () => await {|#0:this.driver.DisposeAsync()|};
                         Func<Task> blockLambda = async () => { await {|#1:this.driver.DisposeAsync()|}; };
@@ -1668,6 +1723,7 @@ public class BiDiDriver012AnalyzerTests
 
                     public async Task StoppedInside()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         Func<Task> cleanup = async () =>
                         {
                             await this.driver.StopAsync();
@@ -1679,11 +1735,11 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(
             testCode,
-            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(0).WithArguments("driver"),
-            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(1).WithArguments("driver"),
-            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(2).WithArguments("driver"));
+            new DiagnosticResult(BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("driver"),
+            new DiagnosticResult(BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(1).WithArguments("driver"),
+            new DiagnosticResult(BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(2).WithArguments("driver"));
     }
 
     /// <summary>
@@ -1697,7 +1753,7 @@ public class BiDiDriver012AnalyzerTests
     [InlineData("await ((IBiDiDriverLifecycleManager)this.driver).StopAsync();")]
     public async Task DisposeAsync_WithStopAsyncThroughWrappedReceiver_NoDiagnostic(string stop)
     {
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(
             CreateWrappedReceiverSource($"{stop} await this.driver.DisposeAsync();"));
     }
 
@@ -1709,11 +1765,11 @@ public class BiDiDriver012AnalyzerTests
     [Theory]
     [InlineData("await {|#0:(this.driver).DisposeAsync()|};")]
     [InlineData("await using ({|#0:(this.driver)|}) { }")]
-    public async Task DisposeAsync_ThroughWrappedReceiverWithoutStopAsync_ReportsInfo(string disposal)
+    public async Task DisposeAsync_ThroughWrappedReceiverWithoutStopAsync_ReportsWarning(string disposal)
     {
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(
             CreateWrappedReceiverSource(disposal),
-            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info).WithLocation(0).WithArguments("driver"));
+            new DiagnosticResult(BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning).WithLocation(0).WithArguments("driver"));
     }
 
     private static string CreateWrappedReceiverSource(string statements)
@@ -1730,6 +1786,7 @@ public class BiDiDriver012AnalyzerTests
 
                     public async Task TestMethod()
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         {{statements}}
                     }
                 }
@@ -1762,6 +1819,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod(bool useFirst, BiDiDriver other, string url)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver first = new();
                         await ({{receiver}}).StopAsync();
                         await first.DisposeAsync();
@@ -1770,7 +1828,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     /// <summary>
@@ -1790,6 +1848,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod(bool useFirst, BiDiDriver other, string url)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         BiDiDriver first = new();
                         await (useFirst ? other : null)!.StopAsync();
                         await {|#0:first.DisposeAsync()|};
@@ -1798,11 +1857,11 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        DiagnosticResult expected = new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Info)
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("first");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     /// <summary>
@@ -1823,6 +1882,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod(BiDiDriver other, string url)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         {
                             BiDiDriver driver = new();
                             await driver.StopAsync();
@@ -1843,11 +1903,11 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        DiagnosticResult expected = new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Info)
+        DiagnosticResult expected = new DiagnosticResult(BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Warning)
             .WithLocation(0)
             .WithArguments("driver");
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode, expected);
     }
 
     /// <summary>
@@ -1880,6 +1940,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod(string url)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         CustomDriver driver = new();
                         await driver.StartAsync(url);
                         await driver.DisposeAsync(true);
@@ -1888,7 +1949,7 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     [Theory]
@@ -1898,7 +1959,7 @@ public class BiDiDriver012AnalyzerTests
     [InlineData("await using ConfiguredAsyncDisposable resource = {|#0:driver|}.ConfigureAwait(false); await driver.StartAsync(url);")]
     [InlineData("await (driver?{|#0:.DisposeAsync()|} ?? default);")]
     [InlineData("await (this.field?{|#0:.DisposeAsync()|} ?? default);")]
-    public async Task ConfiguredOrConditionalDisposalWithoutStopAsync_ReportsInfo(string statements)
+    public async Task ConfiguredOrConditionalDisposalWithoutStopAsync_ReportsWarning(string statements)
     {
         string testCode = $$"""
             using System;
@@ -1913,6 +1974,7 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod(BiDiDriver driver, string url)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         {{statements}}
                     }
 
@@ -1921,9 +1983,9 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(
             testCode,
-            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Info).WithLocation(0));
+            new DiagnosticResult(BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithLocation(0));
     }
 
     [Theory]
@@ -1951,13 +2013,14 @@ public class BiDiDriver012AnalyzerTests
                 {
                     public async Task TestMethod(BiDiDriver driver, Stream stream)
                     {
+                        new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                         {{statements}}
                     }
                 }
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     /// <summary>
@@ -1975,12 +2038,13 @@ public class BiDiDriver012AnalyzerTests
             {
                 public async Task TestMethod(BiDiDriver driver)
                 {
+                    new WebDriverBiDi.Protocol.Transport().ProtocolErrorBehavior = WebDriverBiDi.Protocol.TransportErrorBehavior.Collect;
                     await driver.{|CS1501:DisposeAsync|}(1);
                 }
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(testCode);
     }
 
     /// <summary>
@@ -2007,8 +2071,8 @@ public class BiDiDriver012AnalyzerTests
             }
             """;
 
-        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer>(
+        await AnalyzerTestHelpers.VerifyAnalyzerAsync<BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer>(
             testCode,
-            new DiagnosticResult(BiDiDriver012_StopAsyncBeforeDisposeAsyncAnalyzer.CollectModeDiagnosticId, DiagnosticSeverity.Warning).WithSpan(12, 15, 12, 36).WithArguments("driver"));
+            new DiagnosticResult(BiDiDriver043_StopAsyncBeforeDisposeAsyncAnalyzer.DiagnosticId, DiagnosticSeverity.Warning).WithSpan(12, 15, 12, 36).WithArguments("driver"));
     }
 }

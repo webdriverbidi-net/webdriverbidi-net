@@ -140,7 +140,7 @@ public class BiDiDriverTests
     }
 
     [Fact]
-    public async Task TestConnectionLossIsForwardedToTheDriverUntilItIsDisposed()
+    public async Task TestConnectionLossIsForwardedToTheDriver()
     {
         TaskCompletionSource<ConnectionLostEventArgs> lost = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestWebSocketConnection connection = new();
@@ -151,14 +151,11 @@ public class BiDiDriverTests
 
         await connection.RaiseRemoteDisconnectedEventAsync();
         ConnectionLostEventArgs args = await lost.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
-        int forwarders = transport.OnConnectionLost.CurrentObserverCount;
         await driver.DisposeAsync();
 
         Assert.Equal("Remote end closed the connection", args.Exception.Message);
         Assert.False(driver.IsStarted);
         Assert.Equal("driver.connectionLost", driver.OnConnectionLost.EventName);
-        Assert.Equal(1, forwarders);
-        Assert.Equal(0, transport.OnConnectionLost.CurrentObserverCount);
     }
 
     [Fact]
@@ -167,7 +164,7 @@ public class BiDiDriverTests
         TaskCompletionSource firstHandlerStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseFirstHandler = new(TaskCreationOptions.RunContinuationsAsynchronously);
         List<string> receivedEvents = [];
-        bool isLossReported = false;
+        TaskCompletionSource lossReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TestWebSocketConnection connection = new();
         BiDiDriver driver = new(TestTimeouts.SafetyBound, new Transport(connection));
         driver.RegisterEvent<TestEventArgs>("module.event", e => Task.CompletedTask);
@@ -177,7 +174,7 @@ public class BiDiDriverTests
             firstHandlerStarted.TrySetResult();
             await releaseFirstHandler.Task;
         });
-        driver.OnConnectionLost.AddObserver(e => isLossReported = true);
+        driver.OnConnectionLost.AddObserver(e => lossReported.TrySetResult());
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
 
         string json = """{ "type": "event", "method": "module.event", "params": { "paramName": "paramValue" } }""";
@@ -192,7 +189,7 @@ public class BiDiDriverTests
         await disposeTask.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
 
         Assert.Equal(3, receivedEvents.Count);
-        Assert.True(isLossReported);
+        await lossReported.Task.WaitAsync(TestTimeouts.SafetyBound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -1297,8 +1294,8 @@ public class BiDiDriverTests
         driver.TransportConfiguration.ShutdownTimeout = TimeSpan.FromSeconds(3);
         Assert.Equal(TimeSpan.FromSeconds(3), transport.ShutdownTimeout);
 
-        transport.ConnectionLockTimeout = TimeSpan.FromSeconds(7);
-        Assert.Equal(TimeSpan.FromSeconds(7), driver.TransportConfiguration.ConnectionLockTimeout);
+        transport.MaxTrackedCanceledCommands = 7;
+        Assert.Equal(7u, driver.TransportConfiguration.MaxTrackedCanceledCommands);
     }
 
     [Fact]
@@ -1309,7 +1306,6 @@ public class BiDiDriverTests
         Transport transport = new(connection);
         await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(500), transport);
         Assert.Throws<ArgumentOutOfRangeException>(() => driver.TransportConfiguration.ShutdownTimeout = TimeSpan.FromSeconds(-1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => driver.TransportConfiguration.ConnectionLockTimeout = TimeSpan.FromSeconds(-1));
     }
 
     [Fact]
@@ -1623,19 +1619,19 @@ public class BiDiDriverTests
     }
 
     [Fact]
-    public async Task TestDisposeLogsExceptionFromStopAsync()
+    public async Task TestDisposeLogsExceptionFromReleasingResources()
     {
         TestWebSocketConnection connection = new();
         TestTransport transport = new(connection);
         await using BiDiDriver driver = new(TimeSpan.FromMilliseconds(500), transport);
         await driver.StartAsync("ws://localhost:5555", TestContext.Current.CancellationToken);
         LogRecorder logs = new(driver.OnLogMessage);
-        transport.ThrowOnDisconnect = true;
+        transport.ReleaseFailure = new WebDriverBiDiException("Simulated release failure");
         await driver.DisposeAsync();
-        await logs.WaitForAsync(log => log.Message.Contains("Unexpected exception during disposal")
-                   && log.Message.Contains("Simulated disconnect failure")
+        await logs.WaitForAsync(log => log.Message.Contains("Unexpected exception while the session was ending")
+                   && log.Message.Contains("Simulated release failure")
                    && log.Level == WebDriverBiDiLogLevel.Warn
-                   && log.ComponentName == BiDiDriver.LoggerComponentName, TestContext.Current.CancellationToken);
+                   && log.ComponentName == Transport.LoggerComponentName, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -1656,7 +1652,7 @@ public class BiDiDriverTests
             observerErrors.Add(e);
         });
         driver.OnLogMessage.AddObserver(e => throw new WebDriverBiDiException("Simulated log observer failure"));
-        transport.ThrowOnDisconnect = true;
+        transport.ReleaseFailure = new WebDriverBiDiException("Simulated release failure");
         await driver.DisposeAsync();
 
         Assert.True(transport.IsDisposed);

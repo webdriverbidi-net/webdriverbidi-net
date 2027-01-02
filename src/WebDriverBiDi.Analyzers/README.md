@@ -15,7 +15,7 @@ your own package only if you ask it to.
 
 ## What it checks
 
-Forty-two rules, in four groups:
+Forty-one rules, in four groups:
 
 - **Lifecycle (Error).** Registering modules, events or type-info resolvers after `StartAsync()`; executing a
   command before `StartAsync()` or after `StopAsync()`; using a driver after `DisposeAsync()`; calling

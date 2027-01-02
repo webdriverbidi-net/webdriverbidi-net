@@ -1272,7 +1272,7 @@ public static class EventObserverSamples
     }
 
     /// <summary>
-    /// All six driver-level observable events — no session.SubscribeAsync required.
+    /// All seven driver-level observable events — no session.SubscribeAsync required.
     /// </summary>
     public static void DriverLevelEventsListing(BiDiDriver driver)
     {
@@ -1283,7 +1283,21 @@ public static class EventObserverSamples
         _ = driver.OnUnknownMessageReceived;    // Message that did not match any protocol structure
         _ = driver.OnEventHandlerErrorOccurred; // An observer threw an exception
         _ = driver.OnLogMessage;                // A library-internal log message
+        _ = driver.OnTransportDisconnected;     // The session is over, however it ended
         _ = driver.OnConnectionLost;            // The connection ended without StopAsync
+        #endregion
+    }
+
+    /// <summary>
+    /// OnTransportDisconnected — learn that the session is over, and why.
+    /// </summary>
+    public static void OnTransportDisconnectedSample(BiDiDriver driver)
+    {
+        #region OnTransportDisconnected
+        driver.OnTransportDisconnected.AddObserver((TransportDisconnectedEventArgs e) =>
+        {
+            Console.WriteLine($"Session over: {e.Reason}");
+        });
         #endregion
     }
 

@@ -15,7 +15,7 @@ using System.Diagnostics.CodeAnalysis;
 /// <para>
 /// In addition to the commands that are awaiting a response, the collection remembers a bounded
 /// number of commands that were canceled while pending (see
-/// <see cref="CancelPendingCommand(Command, CommandCancellationReason)"/> and <see cref="Clear"/>).
+/// <see cref="CancelPendingCommand(Command, CommandCancellationReason)"/> and <see cref="EndPendingCommands"/>).
 /// The remote end does not know that the local end has stopped waiting, so it may still send a
 /// response for such a command; <see cref="TryRemoveCanceledCommand"/> lets the transport recognize
 /// that response and discard it, rather than treating it as an unknown message or an unexpected error.
@@ -31,7 +31,7 @@ using System.Diagnostics.CodeAnalysis;
 /// that was never sent.
 /// </para>
 /// </remarks>
-public class PendingCommandCollection : IDisposable
+public sealed class PendingCommandCollection
 {
     /// <summary>
     /// The default number of most recent cancellations within which canceled commands are remembered for
@@ -39,13 +39,13 @@ public class PendingCommandCollection : IDisposable
     /// </summary>
     public const uint DefaultMaxTrackedCanceledCommands = 1024;
 
-    private readonly SemaphoreSlim commandAdditionSemaphore = new(1, 1);
+    // Held while a command is added and while the collection is closed, so that none is added once it is closed.
+    private readonly object additionLock = new();
     private readonly ConcurrentDictionary<long, Command> pendingCommands = new();
     private readonly object canceledCommandsLock = new();
     private readonly Dictionary<long, CanceledCommandInfo> canceledCommands = [];
     private readonly Queue<long> canceledCommandOrder = new();
     private readonly uint maxTrackedCanceledCommands;
-    private int isDisposedFlag = 0;
 
     // Note: Interlocked operations provide necessary memory barriers; volatile keyword not required
     private int isAcceptingCommands = 1;
@@ -108,23 +108,17 @@ public class PendingCommandCollection : IDisposable
         }
     }
 
-    private bool IsDisposed => Interlocked.CompareExchange(ref this.isDisposedFlag, 0, 0) == 1;
-
     /// <summary>
-    /// Asynchronously adds a command to the collection.
+    /// Adds a command to the collection.
     /// </summary>
     /// <param name="command">The command to add to the collection.</param>
-    /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="WebDriverBiDiException">
     /// Thrown if the collection is no longer accepting commands, or the collection already
     /// contains a command with the ID of the command being added.
     /// </exception>
-    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
-    public virtual async Task AddPendingCommandAsync(Command command, CancellationToken cancellationToken = default)
+    public void AddPendingCommand(Command command)
     {
-        await this.commandAdditionSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        lock (this.additionLock)
         {
             if (!this.IsAcceptingCommands)
             {
@@ -136,10 +130,17 @@ public class PendingCommandCollection : IDisposable
                 throw new WebDriverBiDiException($"Could not add command with id {command.CommandId}, as id already exists");
             }
         }
-        finally
-        {
-            this.commandAdditionSemaphore.Release();
-        }
+    }
+
+    /// <summary>
+    /// Gets a pending command without removing it from the collection.
+    /// </summary>
+    /// <param name="commandId">The ID of the command to get.</param>
+    /// <param name="command">When this method returns <see langword="true"/>, the command.</param>
+    /// <returns><see langword="true"/> if a command with the specified ID is pending; otherwise, <see langword="false"/>.</returns>
+    public bool TryGetPendingCommand(long commandId, [NotNullWhen(true)] out Command? command)
+    {
+        return this.pendingCommands.TryGetValue(commandId, out command);
     }
 
     /// <summary>
@@ -148,7 +149,7 @@ public class PendingCommandCollection : IDisposable
     /// <param name="commandId">The ID of the command to remove.</param>
     /// <param name="removedCommand">The command object removed from the collection.</param>
     /// <returns><see langword="true"/> if a command with the specified ID exists in the collection to be removed; otherwise, <see langword="false"/>.</returns>
-    public virtual bool RemovePendingCommand(long commandId, [NotNullWhen(true)] out Command? removedCommand)
+    public bool RemovePendingCommand(long commandId, [NotNullWhen(true)] out Command? removedCommand)
     {
         return this.pendingCommands.TryRemove(commandId, out removedCommand);
     }
@@ -170,22 +171,10 @@ public class PendingCommandCollection : IDisposable
     /// Only this command instance is removed and remembered. A different command pending in this collection
     /// under the same ID, which a transport that issues its own IDs could produce, is left untouched.
     /// </remarks>
-    public virtual bool CancelPendingCommand(Command command, CommandCancellationReason reason)
+    public bool CancelPendingCommand(Command command, CommandCancellationReason reason)
     {
         bool canceled = command.Cancel();
-
-        // Hold the lock from the removal until the command is remembered, so that a response arriving between
-        // the two waits in TryRemoveCanceledCommand and is recognized rather than reported as unknown.
-        lock (this.canceledCommandsLock)
-        {
-            // Remove the entry only if it holds this instance: removal through the collection interface compares
-            // the value as well as the key.
-            if (((ICollection<KeyValuePair<long, Command>>)this.pendingCommands).Remove(new KeyValuePair<long, Command>(command.CommandId, command)))
-            {
-                this.TrackCanceledCommand(command, reason);
-            }
-        }
-
+        this.RemoveAndTrack(command, reason);
         return canceled;
     }
 
@@ -197,7 +186,7 @@ public class PendingCommandCollection : IDisposable
     /// <param name="commandId">The command ID carried by the response.</param>
     /// <param name="canceledCommand">When this method returns <see langword="true"/>, the information recorded when the command was canceled.</param>
     /// <returns><see langword="true"/> if the ID belongs to a remembered canceled command; otherwise, <see langword="false"/>.</returns>
-    public virtual bool TryRemoveCanceledCommand(long commandId, [NotNullWhen(true)] out CanceledCommandInfo? canceledCommand)
+    public bool TryRemoveCanceledCommand(long commandId, [NotNullWhen(true)] out CanceledCommandInfo? canceledCommand)
     {
         lock (this.canceledCommandsLock)
         {
@@ -213,136 +202,57 @@ public class PendingCommandCollection : IDisposable
     }
 
     /// <summary>
-    /// Clears the collection, canceling all pending tasks of commands in the collection. Each
-    /// cleared command is remembered with <see cref="CommandCancellationReason.ConnectionClosed"/>
-    /// so that a response still being processed while the connection shuts down is discarded
-    /// rather than reported as an unknown message.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">
-    /// Thrown if the collection has not been closed to the addition of new commands.
-    /// </exception>
-    public virtual void Clear()
-    {
-        this.ClearExcept(new HashSet<long>());
-    }
-
-    /// <summary>
-    /// Clears the collection of the commands other than those specified, which stay pending. Each cleared
-    /// command is canceled and remembered as described in <see cref="Clear"/>.
+    /// Ends the pending commands other than those specified, which stay pending. Each one ended is removed and remembered
+    /// with <see cref="CommandCancellationReason.ConnectionClosed"/>, so that a response still to be processed is
+    /// discarded rather than reported as an unknown message. The collection must have been closed before calling this method.
     /// </summary>
     /// <param name="excludedCommandIds">The IDs of the commands to leave pending.</param>
+    /// <param name="endCommand">Ends a command, by canceling it or by setting its exception; called once for each one.</param>
     /// <exception cref="InvalidOperationException">
     /// Thrown if the collection has not been closed to the addition of new commands.
     /// </exception>
-    public virtual void ClearExcept(ISet<long> excludedCommandIds)
+    public void EndPendingCommands(ISet<long> excludedCommandIds, Action<Command> endCommand)
     {
         if (this.IsAcceptingCommands)
         {
-            throw new InvalidOperationException($"Cannot clear the collection while it can accept new incoming commands; close it with {nameof(this.CloseAsync)} first");
+            throw new InvalidOperationException($"Cannot end commands while the collection can accept new ones; close it with {nameof(this.Close)} first");
         }
 
-        foreach (Command pendingCommand in this.pendingCommands.Values)
+        List<Command> commandsToEnd = [.. this.pendingCommands.Values.Where(command => !excludedCommandIds.Contains(command.CommandId))];
+        foreach (Command pendingCommand in commandsToEnd)
         {
-            if (!excludedCommandIds.Contains(pendingCommand.CommandId))
-            {
-                pendingCommand.Cancel();
-                this.TrackCanceledCommand(pendingCommand, CommandCancellationReason.ConnectionClosed);
-                this.pendingCommands.TryRemove(pendingCommand.CommandId, out _);
-            }
+            endCommand(pendingCommand);
+            this.RemoveAndTrack(pendingCommand, CommandCancellationReason.ConnectionClosed);
         }
     }
 
     /// <summary>
-    /// Fails all pending commands in the collection, giving each one its own exception.
-    /// The collection must have been closed before calling this method.
+    /// Closes the collection, disallowing addition of any further commands to it.
     /// </summary>
-    /// <param name="exceptionFactory">
-    /// Creates the exception for a pending command; invoked once per command. One instance shared
-    /// across commands is rethrown on every awaiting caller, and each rethrow appends to that one
-    /// object's stack trace, so concurrent callers would corrupt each other's diagnostics.
-    /// </param>
-    /// <exception cref="InvalidOperationException">
-    /// Thrown if the collection has not been closed to the addition of new commands.
-    /// </exception>
-    public virtual void FailAllPendingCommands(Func<Exception> exceptionFactory)
+    public void Close()
     {
-        this.FailPendingCommandsExcept(new HashSet<long>(), exceptionFactory);
-    }
-
-    /// <summary>
-    /// Fails the pending commands in the collection other than those specified, which stay pending, giving
-    /// each one its own exception. The collection must have been closed before calling this method.
-    /// </summary>
-    /// <param name="excludedCommandIds">The IDs of the commands to leave pending.</param>
-    /// <param name="exceptionFactory">
-    /// Creates the exception for a pending command; invoked once per command, for the reason described in
-    /// <see cref="FailAllPendingCommands"/>.
-    /// </param>
-    /// <exception cref="InvalidOperationException">
-    /// Thrown if the collection has not been closed to the addition of new commands.
-    /// </exception>
-    public virtual void FailPendingCommandsExcept(ISet<long> excludedCommandIds, Func<Exception> exceptionFactory)
-    {
-        if (this.IsAcceptingCommands)
-        {
-            throw new InvalidOperationException($"Cannot fail commands while the collection can accept new incoming commands; close it with {nameof(this.CloseAsync)} first");
-        }
-
-        foreach (Command pendingCommand in this.pendingCommands.Values)
-        {
-            if (!excludedCommandIds.Contains(pendingCommand.CommandId))
-            {
-                pendingCommand.SetException(exceptionFactory());
-                this.pendingCommands.TryRemove(pendingCommand.CommandId, out _);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Asynchronously closes the collection, disallowing addition of any further commands to it.
-    /// </summary>
-    /// <returns>The task object representing the asynchronous operation.</returns>
-    public virtual async Task CloseAsync()
-    {
-        await this.commandAdditionSemaphore.WaitAsync().ConfigureAwait(false);
-        try
+        lock (this.additionLock)
         {
             Interlocked.Exchange(ref this.isAcceptingCommands, 0);
         }
-        finally
-        {
-            this.commandAdditionSemaphore.Release();
-        }
     }
 
-    /// <summary>
-    /// Releases all resources used by this <see cref="PendingCommandCollection"/>.
-    /// </summary>
-    public void Dispose()
+    private void RemoveAndTrack(Command command, CommandCancellationReason reason)
     {
-        this.Dispose(true);
-        GC.SuppressFinalize(this);
-    }
-
-    /// <summary>
-    /// Releases the unmanaged resources used by this <see cref="PendingCommandCollection"/>
-    /// and optionally releases the managed resources.
-    /// </summary>
-    /// <param name="disposing"><see langword="true"/> to release both managed and unmanaged resources;
-    /// <see langword="false"/> to release only unmanaged resources.</param>
-    protected virtual void Dispose(bool disposing)
-    {
-        if (!this.IsDisposed)
+        // Hold the lock from the removal until the command is remembered, so that a response arriving between
+        // the two waits in TryRemoveCanceledCommand and is recognized rather than reported as unknown.
+        lock (this.canceledCommandsLock)
         {
-            if (disposing)
+            // Remove the entry only if it holds this instance: removal through the collection interface compares
+            // the value as well as the key.
+            if (((ICollection<KeyValuePair<long, Command>>)this.pendingCommands).Remove(new KeyValuePair<long, Command>(command.CommandId, command)))
             {
-                this.commandAdditionSemaphore.Dispose();
+                this.TrackCanceledCommand(command, reason);
             }
-
-            this.SetDisposed();
         }
     }
 
+    // Called with canceledCommandsLock held.
     private void TrackCanceledCommand(Command command, CommandCancellationReason reason)
     {
         if (this.maxTrackedCanceledCommands == 0)
@@ -350,25 +260,17 @@ public class PendingCommandCollection : IDisposable
             return;
         }
 
-        lock (this.canceledCommandsLock)
+        this.canceledCommands[command.CommandId] = new CanceledCommandInfo(command, reason);
+        this.canceledCommandOrder.Enqueue(command.CommandId);
+
+        // The order queue is the window of recent cancellations. An ID consumed by
+        // TryRemoveCanceledCommand deliberately keeps its place in it, as the class remarks
+        // document, so the queue alone decides what is forgotten; removing an already
+        // consumed ID from the dictionary is a harmless no-op.
+        while (this.canceledCommandOrder.Count > this.maxTrackedCanceledCommands)
         {
-            this.canceledCommands[command.CommandId] = new CanceledCommandInfo(command, reason);
-            this.canceledCommandOrder.Enqueue(command.CommandId);
-
-            // The order queue is the window of recent cancellations. An ID consumed by
-            // TryRemoveCanceledCommand deliberately keeps its place in it, as the class remarks
-            // document, so the queue alone decides what is forgotten; removing an already
-            // consumed ID from the dictionary is a harmless no-op.
-            while (this.canceledCommandOrder.Count > this.maxTrackedCanceledCommands)
-            {
-                long evictedCommandId = this.canceledCommandOrder.Dequeue();
-                this.canceledCommands.Remove(evictedCommandId);
-            }
+            long evictedCommandId = this.canceledCommandOrder.Dequeue();
+            this.canceledCommands.Remove(evictedCommandId);
         }
-    }
-
-    private void SetDisposed()
-    {
-        Interlocked.Exchange(ref this.isDisposedFlag, 1);
     }
 }

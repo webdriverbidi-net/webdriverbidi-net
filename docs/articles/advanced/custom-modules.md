@@ -272,7 +272,7 @@ Pass your custom transport to `BiDiDriver` via the constructor overload that acc
 | `SerializeCommand` | `protected virtual`. Turn a `Command` into the UTF-8 bytes put on the wire. Override to log or post-process the exact payload |
 | `ProcessMessageAsync` | `protected virtual`. Handle one inbound message after it is read from the queue. Override to observe or delay individual messages |
 | `CaptureUnhandledError` | `protected virtual`. The single point every non-command failure passes through, identified by its `UnhandledErrorKind`, before `TransportErrorBehavior` is applied. Override to observe failures without changing the behavior |
-| `AcquireConnectionLockAsync` / `ReleaseConnectionLock` | `protected virtual`. Take and release the exclusive access that connecting, disconnecting and sending each hold. Override to instrument contention |
+| `DisposeAsyncCore` | `protected virtual`. Release the resources of your transport. It is called once, when the session ends, whatever the cause, after the connection has stopped and the messages received have been processed. An exception from it is logged |
 | `PendingCommands` | `protected`, read-only. The session's pending-command collection. It is created when the transport connects, so the one read before then is not the one the session uses. The size of the window of recent cancellations within which it remembers canceled commands is set by the public `MaxTrackedCanceledCommands` setting |
 | `TimeProvider` | `protected` settable. The clock the transport's `ShutdownTimeout` waits and its commands' timeouts are measured on. Substitute one to drive those waits with virtual time in a test |
 | `UnhandledErrors` | `protected`, read-only. The `UnhandledErrorCollection` the transport records failures in under its `TransportErrorBehavior` settings; see [Pending commands and unhandled errors](#pending-commands-and-unhandled-errors) |
@@ -288,7 +288,7 @@ members below, and code that drives a transport directly uses the same ones:
 | `WaitForCompletionAsync(timeout, cancellationToken)` | Returns `true` once the command has completed in any way (with a result, a fault or a cancellation) within the timeout, and `false` if the timeout elapses first. Throws `OperationCanceledException` if the token is canceled while the command is still pending. A timed-out command is still pending: cancel it with `Transport.CancelCommand` if you stop waiting |
 | `TryGetResult(out CommandResult? result)` | Gets the result of a command that completed with one. An error response from the remote end is a result too: an `ErrorResult`, whose `IsError` is `true` |
 | `ThrownException` | The exception a command faulted with inside the library, such as a response that could not be deserialized or a lost connection; `null` otherwise. It is not how the remote end's errors arrive |
-| `IsCanceled` | Whether the command was canceled, by `Transport.CancelCommand` or by `DisconnectAsync` clearing the pending commands. `DisconnectAsync` leaves a command whose reply has already arrived to be completed by it, unless processing the reply outlasts `ShutdownTimeout`. A command with no reply when the connection is lost faults instead, with a connection exception in `ThrownException` |
+| `IsCanceled` | Whether the command was canceled, by `Transport.CancelCommand` or by the end of the session. A command whose reply has already arrived is left to be completed by it, unless processing the reply outlasts `ShutdownTimeout`. A command with no reply when the connection is lost faults instead, with a connection exception in `ThrownException` |
 | `ElapsedMilliseconds` | The time since the transport sent the command, frozen at the point a response, an error response or a send failure stopped it; it keeps running after a cancellation or a lost connection |
 | `WaitForOutcomeAsync(timeout, cancellationToken)` | `protected virtual`. The wait inside `WaitForCompletionAsync`, called only for a command that has not completed. Override it in a test double to fix the order in which the command completes and the wait ends |
 | `SetResult`, `SetException`, `Cancel` | Complete the command. The transport calls them; a test double can too. Each does nothing once the command has completed, and returns whether it took effect |
@@ -299,17 +299,14 @@ result with `ErrorResult.FromErrorInformation(errorType, errorMessage, stackTrac
 
 ### Pending commands and unhandled errors
 
-`PendingCommands` is a `PendingCommandCollection`. `AddPendingCommandAsync` adds a sent command and throws once the
-collection is closed or when the ID is already present. `RemovePendingCommand` takes out a command whose response
-arrived. `CancelPendingCommand` cancels one and remembers it, so that `TryRemoveCanceledCommand` can recognize its
-late response. `CloseAsync` stops the collection accepting commands. `Clear` and `FailAllPendingCommands` both throw
-`InvalidOperationException` unless `CloseAsync` has run first. `Clear` cancels the commands still pending and
-remembers each one with `CommandCancellationReason.ConnectionClosed`, while `FailAllPendingCommands` faults each
-with its own exception from the factory you pass. `FailPendingCommandsExcept` does the same but leaves the commands
-whose IDs you pass pending; the transport uses it when the connection is lost, for commands whose replies have already
-arrived. `ClearExcept` does what `Clear` does but leaves the commands
-whose IDs you pass pending; `DisconnectAsync` uses it so that a command whose reply is already being processed
-gets that reply. `TrackedCanceledCommandCount` reports how many canceled commands
+`PendingCommands` is a `PendingCommandCollection`. `AddPendingCommand` adds a command and throws once the
+collection is closed or when the ID is already present. `TryGetPendingCommand` finds a command and leaves it pending, and
+`RemovePendingCommand` takes out a command whose response arrived. `CancelPendingCommand` cancels one and remembers it, so that
+`TryRemoveCanceledCommand` can recognize its late response. `Close` stops the collection accepting commands.
+`EndPendingCommands` throws `InvalidOperationException` unless `Close` has run first. It ends the commands still pending, other than
+those whose IDs you pass, with the action you give it, and remembers each one with `CommandCancellationReason.ConnectionClosed`. The
+transport uses it when the session ends, leaving out the commands whose replies have already arrived.
+`TrackedCanceledCommandCount` reports how many canceled commands
 are remembered; how long they are remembered is set by `Transport.MaxTrackedCanceledCommands` (reached through
 `BiDiDriver.TransportConfiguration`), which defaults to `PendingCommandCollection.DefaultMaxTrackedCanceledCommands`
 (1,024), as the class remarks describe.

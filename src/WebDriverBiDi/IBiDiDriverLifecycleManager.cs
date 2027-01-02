@@ -44,7 +44,6 @@ public interface IBiDiDriverLifecycleManager : IAsyncDisposable
     /// <see cref="Protocol.ITransportConfiguration.ShutdownTimeout"/> elapses. Signal the code that owns the driver instead.
     /// </remarks>
     /// <exception cref="AggregateException">Thrown when errors were collected during the session under <see cref="Protocol.TransportErrorBehavior.Collect"/>.</exception>
-    /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the transport's connection is not obtained within <see cref="Protocol.ITransportConfiguration.ConnectionLockTimeout"/>.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
     Task StopAsync(CancellationToken cancellationToken = default);
 }

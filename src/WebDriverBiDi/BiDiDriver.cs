@@ -53,7 +53,7 @@ using WebDriverBiDi.WebExtension;
 /// <seealso cref="IBiDiDriverEvents"/>
 /// <seealso cref="IBiDiDriverLifecycleManager"/>
 /// <seealso cref="IEventObserverErrorReporter"/>
-public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDriverConfiguration, IBiDiDriverEvents, IEventObserverErrorReporter
+public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDriverConfiguration, IBiDiDriverEvents, IEventObserverErrorReporter, IMessageProcessingMonitor
 {
     /// <summary>
     /// Gets the component name for this class to use in log messages.
@@ -70,18 +70,19 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     private const string UnknownMessageReceivedEventName = "driver.unknownMessageReceived";
     private const string EventHandlerErrorOccurredEventName = "driver.eventHandlerErrorOccurred";
     private const string LogMessageEventName = "driver.logMessage";
+    private const string TransportDisconnectedEventName = "driver.transportDisconnected";
     private const string ConnectionLostEventName = "driver.connectionLost";
 
     private readonly EventObserver<EventReceivedEventArgs> transportEventReceivedObserver;
     private readonly EventObserver<ErrorReceivedEventArgs> transportErrorReceivedObserver;
     private readonly EventObserver<UnknownMessageReceivedEventArgs> transportUnknownMessageReceivedObserver;
-    private readonly EventObserver<ConnectionLostEventArgs> transportConnectionLostObserver;
 
     private readonly ObservableEventSource<EventReceivedEventArgs> eventReceivedEventSource;
     private readonly ObservableEventSource<ErrorReceivedEventArgs> errorReceivedEventSource;
     private readonly ObservableEventSource<UnknownMessageReceivedEventArgs> unknownMessageReceivedEventSource;
     private readonly ObservableEventSource<EventHandlerErrorOccurredEventArgs> eventHandlerErrorOccurredEventSource;
     private readonly ObservableEventSource<LogMessageEventArgs> logMessageEventSource;
+    private readonly ObservableEventSource<TransportDisconnectedEventArgs> transportDisconnectedEventSource;
     private readonly ObservableEventSource<ConnectionLostEventArgs> connectionLostEventSource;
 
     private readonly BuiltInModuleExecutor moduleExecutor;
@@ -213,16 +214,21 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         this.transportEventReceivedObserver = this.transport.OnEventReceived.AddObserver(this.OnTransportEventReceivedAsync, description: "driver dispatch of protocol events to modules and driver observers");
         this.transportErrorReceivedObserver = this.transport.OnUnexpectedErrorReceived.AddObserver(this.OnTransportErrorEventReceivedAsync, description: "driver dispatch of unexpected errors");
         this.transportUnknownMessageReceivedObserver = this.transport.OnUnknownMessageReceived.AddObserver(this.OnTransportUnknownMessageReceivedAsync, description: "driver dispatch of unknown messages");
-        this.transportConnectionLostObserver = this.transport.OnConnectionLost.AddObserver(this.OnTransportConnectionLostAsync, description: "driver dispatch of connection loss");
 
         this.eventReceivedEventSource = this.CreateEventSource<EventReceivedEventArgs>(EventReceivedEventName);
+        this.eventReceivedEventSource.Event.IsProcessingGivenUp = () => this.transport.IsProcessingGivenUp;
         this.errorReceivedEventSource = this.CreateEventSource<ErrorReceivedEventArgs>(UnexpectedErrorReceivedEventName);
+        this.errorReceivedEventSource.Event.IsProcessingGivenUp = () => this.transport.IsProcessingGivenUp;
         this.unknownMessageReceivedEventSource = this.CreateEventSource<UnknownMessageReceivedEventArgs>(UnknownMessageReceivedEventName);
+        this.unknownMessageReceivedEventSource.Event.IsProcessingGivenUp = () => this.transport.IsProcessingGivenUp;
         this.eventHandlerErrorOccurredEventSource = this.CreateEventSource<EventHandlerErrorOccurredEventArgs>(EventHandlerErrorOccurredEventName);
         this.logMessageEventSource = this.CreateEventSource<LogMessageEventArgs>(LogMessageEventName);
         this.transport.OnEventHandlerErrorOccurred.ForwardTo(this.OnEventHandlerErrorOccurred);
         this.transport.OnLogMessage.ForwardTo(this.OnLogMessage);
+        this.transportDisconnectedEventSource = this.CreateEventSource<TransportDisconnectedEventArgs>(TransportDisconnectedEventName);
         this.connectionLostEventSource = this.CreateEventSource<ConnectionLostEventArgs>(ConnectionLostEventName);
+        this.transport.OnDisconnected.ForwardTo(this.OnTransportDisconnected);
+        this.transport.OnConnectionLost.ForwardTo(this.OnConnectionLost);
 
         this.moduleExecutor = new(this);
 
@@ -319,17 +325,27 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     public ObservableEvent<LogMessageEventArgs> OnLogMessage => this.logMessageEventSource.Event;
 
     /// <summary>
+    /// Gets an observable event that notifies once when the session is over, however it ended, with the reason.
+    /// </summary>
+    /// <remarks>
+    /// It is raised after the events already received have been dispatched, or given up after
+    /// <see cref="ITransportConfiguration.ShutdownTimeout"/>, when <see cref="IsStarted"/> is <see langword="false"/> and every
+    /// command has ended. Nothing waits for its observers, so one can stop or dispose this driver, or create and start another
+    /// one, and may still be running when <see cref="StopAsync"/> returns. The failure of one is logged, whatever
+    /// <see cref="ITransportConfiguration.EventHandlerExceptionBehavior"/> says. The event is not raised for a start that did
+    /// not succeed.
+    /// </remarks>
+    public ObservableEvent<TransportDisconnectedEventArgs> OnTransportDisconnected => this.transportDisconnectedEventSource.Event;
+
+    /// <summary>
     /// Gets an observable event that notifies when an established connection ends without the client stopping
     /// it: the remote end closed it, as when the browser exits, or it failed.
     /// </summary>
     /// <remarks>
-    /// It is raised after the events received before the loss, once the session has been torn down:
-    /// <see cref="IsStarted"/> is <see langword="false"/> and commands with no reply have failed. A driver serves one
-    /// session, so to go on, create and start another one, which an observer may do. An observer that stops or
-    /// disposes this driver should be added with <see cref="ObservableEventHandlerOptions.RunHandlerAsynchronously"/>,
-    /// because both wait for the loop that runs it.
-    /// The event is not raised when the driver is stopped, nor for a
-    /// connection lost while it is being established, which fails <see cref="StartAsync(string, CancellationToken)"/> instead.
+    /// It is raised after <see cref="OnTransportDisconnected"/>, and what is said there of its observers is true of these. A
+    /// driver serves one session, so to go on, create and start another one. The event is not raised when the driver is
+    /// stopped, nor for a connection lost while it is being established, which fails
+    /// <see cref="StartAsync(string, CancellationToken)"/> instead.
     /// </remarks>
     public ObservableEvent<ConnectionLostEventArgs> OnConnectionLost => this.connectionLostEventSource.Event;
 
@@ -479,6 +495,11 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     Func<EventObserverErrorInfo, Task> IEventObserverErrorReporter.EventObserverErrorReporter => this.transport.ReportEventObserverErrorAsync;
 
     /// <summary>
+    /// Gets a value indicating whether the processing of messages was given up when the session ended.
+    /// </summary>
+    bool IMessageProcessingMonitor.IsProcessingGivenUp => this.transport.IsProcessingGivenUp;
+
+    /// <summary>
     /// Gets a value indicating whether this driver is disposed.
     /// Use this property to ensure thread-safe operations for checking disposal state.
     /// </summary>
@@ -524,24 +545,22 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <param name="cancellationToken">A cancellation token used to propagate notification that the operation should be canceled.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="AggregateException">
-    /// Thrown when <see cref="TransportErrorBehavior.Collect"/> is configured
-    /// for any error category and one or more errors were collected during
-    /// the session. The aggregated exceptions describe the collected errors.
+    /// Thrown when errors whose behavior is <see cref="TransportErrorBehavior.Collect"/> arose during the session. Each one is
+    /// thrown once, by the first call that is still waiting when the session is over, or by the first one that follows if the
+    /// session ended without a stop or a disposal.
     /// </exception>
-    /// <exception cref="WebDriverBiDiTimeoutException">Thrown when exclusive access to the transport's connection is not obtained within <see cref="ITransportConfiguration.ConnectionLockTimeout"/>.</exception>
+    /// <exception cref="WebDriverBiDiException">Thrown when the only error is one whose behavior is <see cref="TransportErrorBehavior.Terminate"/>, and no command has thrown it.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
     /// <remarks>
     /// If the driver is still starting, that start is ended, and <see cref="StartAsync"/> throws
-    /// <see cref="OperationCanceledException"/>.
-    /// Canceling <paramref name="cancellationToken"/> before the driver begins to stop leaves it started. Canceling it
-    /// later cuts short the wait for messages already received to be processed: the driver still stops, and this
-    /// method then throws. Errors collected during the session are not lost; a further call throws them.
-    /// If the session has already ended, because the connection was lost or an earlier call was canceled, this method
-    /// waits, for at most <see cref="ITransportConfiguration.ShutdownTimeout"/>, for the messages already received to be
-    /// processed, and then throws the errors collected.
+    /// <see cref="OperationCanceledException"/>. If the session is already ending, this method waits for it to end, whatever
+    /// the cause. If the driver has never been started, it can no longer be.
+    /// Called with <paramref name="cancellationToken"/> already canceled, this method changes nothing. Canceling the token
+    /// later ends only this caller's wait: the session still ends, within its time limits.
     /// Do not await this method, or disposal, in an event handler that runs synchronously. The stop waits for
     /// the handlers of the messages already received, so such a handler would wait for itself until
-    /// <see cref="ITransportConfiguration.ShutdownTimeout"/> elapses. Signal the code that owns the driver instead.
+    /// <see cref="ITransportConfiguration.ShutdownTimeout"/> elapses. Signal the code that owns the driver instead. Handlers of
+    /// <see cref="OnTransportDisconnected"/> and <see cref="OnConnectionLost"/> can await it.
     /// Last, this method waits, for at most one more <see cref="ITransportConfiguration.ShutdownTimeout"/>, for the
     /// occurrences of <see cref="OnLogMessage"/> and <see cref="OnEventHandlerErrorOccurred"/> raised so far to be delivered.
     /// </remarks>
@@ -658,7 +677,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
 
             if (command.IsCanceled)
             {
-                throw new WebDriverBiDiException($"Command {commandParameters.MethodName} with id {command.CommandId} was canceled before a result was received");
+                throw new WebDriverBiDiException(command.SessionEndDescription ?? $"Command {commandParameters.MethodName} with id {command.CommandId} was canceled before a result was received");
             }
         }
 
@@ -828,16 +847,20 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// </summary>
     /// <returns>A task that represents the asynchronous dispose operation.</returns>
     /// <remarks>
-    /// If any <see cref="TransportErrorBehavior"/> is <see cref="TransportErrorBehavior.Collect"/>,
-    /// the collected exceptions are thrown only by <see cref="StopAsync"/>. <see cref="DisposeAsync"/>
-    /// catches and logs them at <see cref="WebDriverBiDiLogLevel.Warn"/> level and does not rethrow.
-    /// Call <see cref="StopAsync"/> first to observe them.
+    /// Disposal ends the session as <see cref="StopAsync"/> does, without calling it, except that it logs the errors of the
+    /// session at <see cref="WebDriverBiDiLogLevel.Warn"/> instead of throwing them, and cannot be canceled. Call
+    /// <see cref="StopAsync"/> first to observe them.
     /// </remarks>
     public async ValueTask DisposeAsync()
     {
         if (this.SetDisposed())
         {
             await this.DisposeAsyncCore().ConfigureAwait(false);
+        }
+        else
+        {
+            // Another disposal may still be ending the session.
+            await this.transport.DisposeAsync().ConfigureAwait(false);
         }
 
         GC.SuppressFinalize(this);
@@ -870,28 +893,12 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// <returns>A task that represents the asynchronous dispose operation.</returns>
     protected virtual async ValueTask DisposeAsyncCore()
     {
-        // Otherwise an operation that has not finished holds the connection. A stop would wait for it, which the
-        // transport's own disposal does not.
-        if (await this.transport.BeginDisposalAsync().ConfigureAwait(false))
-        {
-            try
-            {
-                await this.StopAsync().ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                await this.LogAsync($"Unexpected exception during disposal: {ex.Message}", WebDriverBiDiLogLevel.Warn).ConfigureAwait(false);
-            }
-        }
-
-        // After a connection loss, it is this disposal that waits for the messages received before the loss, so
-        // the observers that forward them are removed only afterwards.
+        // The observers that forward the session's events are removed only once it is over.
         await this.transport.DisposeAsync().ConfigureAwait(false);
 
         await this.transportEventReceivedObserver.DisposeAsync().ConfigureAwait(false);
         await this.transportErrorReceivedObserver.DisposeAsync().ConfigureAwait(false);
         await this.transportUnknownMessageReceivedObserver.DisposeAsync().ConfigureAwait(false);
-        await this.transportConnectionLostObserver.DisposeAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -960,6 +967,12 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
             catch (TimeoutException)
             {
                 _ = this.AbandonSendAsync(sendTask, sendCancellationTokenSource, commandParameters, commandTimeout, CommandCancellationReason.TimedOut);
+                if (this.transport.TryGetTerminationException(out Exception? terminationException))
+                {
+                    // The command was waiting for the session that this error ends, rather than being sent.
+                    throw terminationException;
+                }
+
                 throw new WebDriverBiDiTimeoutException($"Timed out executing command {commandParameters.MethodName} after {commandTimeout.TotalMilliseconds} milliseconds, before it was sent. Either the remote end has stopped reading from the connection, or the command was issued from an observer invoked by an operation that must finish first; run such an observer asynchronously with ObservableEventHandlerOptions.RunHandlerAsynchronously.");
             }
             catch (OperationCanceledException)
@@ -1144,11 +1157,6 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         return this.unknownMessageReceivedEventSource.NotifyObserversAsync(e);
     }
 
-    private Task OnTransportConnectionLostAsync(ConnectionLostEventArgs e)
-    {
-        return this.connectionLostEventSource.NotifyObserversAsync(e);
-    }
-
     /// <summary>
     /// The module host the driver constructs its built-in modules with. It registers their events
     /// without calling the virtual <see cref="BiDiDriver.RegisterEvent{T}(string, Func{EventInfo{T}, Task})"/>,
@@ -1156,7 +1164,7 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
     /// constructor has run. Every other member forwards to the driver, including its virtual members, so
     /// overrides still apply to the modules' commands.
     /// </summary>
-    private sealed class BuiltInModuleExecutor : IBiDiModuleHost, IEventObserverErrorReporter
+    private sealed class BuiltInModuleExecutor : IBiDiModuleHost, IEventObserverErrorReporter, IMessageProcessingMonitor
     {
         private readonly BiDiDriver driver;
 
@@ -1164,6 +1172,8 @@ public class BiDiDriver : IBiDiDriverLifecycleManager, IBiDiModuleHost, IBiDiDri
         {
             this.driver = driver;
         }
+
+        public bool IsProcessingGivenUp => this.driver.transport.IsProcessingGivenUp;
 
         public Func<EventObserverErrorInfo, Task> EventObserverErrorReporter => ((IEventObserverErrorReporter)this.driver).EventObserverErrorReporter;
 

@@ -83,13 +83,12 @@ public class FailedStopTests
         await transport.ConnectAsync(Url, cancellationToken);
         await connection.RaiseDataReceivedEventAsync(EventJson);
         Assert.True(await transport.WaitForCollectedEventHandlerExceptionAsync(TestTimeouts.SafetyBound, TransportErrorBehavior.Terminate));
-        transport.ThrowOnDisconnect = true;
+        transport.ReleaseFailure = new WebDriverBiDiException("Simulated release failure");
 
         WebDriverBiDiException exception = await Assert.ThrowsAsync<WebDriverBiDiException>(async () => await transport.SendCommandAsync(new TestCommandParameters("module.command"), cancellationToken));
 
         Assert.Equal("handler failure", exception.InnerException!.Message);
-        await logs.WaitForAsync("Unexpected exception ending a terminated session: Simulated disconnect failure", cancellationToken);
-        transport.ThrowOnDisconnect = false;
+        await logs.WaitForAsync("Unexpected exception while the session was ending: Simulated release failure", cancellationToken);
     }
 
     [Fact]

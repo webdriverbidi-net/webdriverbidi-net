@@ -73,6 +73,11 @@ public interface IBiDiDriverEvents
     ObservableEvent<LogMessageEventArgs> OnLogMessage { get; }
 
     /// <summary>
+    /// Gets an observable event that notifies once when the session is over, however it ended, with the reason.
+    /// </summary>
+    ObservableEvent<TransportDisconnectedEventArgs> OnTransportDisconnected { get; }
+
+    /// <summary>
     /// Gets an observable event that notifies when an established connection ends without the client stopping
     /// it: the remote end closed it, or it failed.
     /// </summary>
