@@ -147,7 +147,12 @@ public class WebDriverClassicBrowserLauncher : BrowserLauncher
         await this.BrowserLocator.LocateBrowserAsync(cancellationToken).ConfigureAwait(false);
 
         Dictionary<string, object?> sessionCapabilities = new(this.DefaultCapabilities);
-        foreach (KeyValuePair<string, object?> capability in this.AdditionalCapabilities.Concat(this.CreateBrowserLaunchCapabilities()))
+        foreach (KeyValuePair<string, object?> capability in this.AdditionalCapabilities)
+        {
+            sessionCapabilities[capability.Key] = capability.Value;
+        }
+
+        foreach (KeyValuePair<string, object?> capability in this.CreateBrowserLaunchCapabilities())
         {
             sessionCapabilities[capability.Key] = capability.Value;
         }

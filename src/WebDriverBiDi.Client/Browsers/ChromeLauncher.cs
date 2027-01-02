@@ -343,7 +343,13 @@ public class ChromeLauncher : BrowserLauncher, IPipeServerProcessProvider
         // Chrome reads commands from file descriptor 3 and writes responses to 4, so a shell
         // duplicates the inherited pipe descriptors onto those, closes the originals, and
         // then replaces itself with the browser.
-        string browserCommand = string.Join(" ", new[] { browserExecutableLocation }.Concat(arguments).Select(CommandLine.QuotePosixShellArgument));
+        List<string> commandParts = [CommandLine.QuotePosixShellArgument(browserExecutableLocation)];
+        foreach (string argument in arguments)
+        {
+            commandParts.Add(CommandLine.QuotePosixShellArgument(argument));
+        }
+
+        string browserCommand = string.Join(" ", commandParts);
         return new LaunchCommand(GetShellPath(), ["-c", $"exec 3<&{readHandle} 4>&{writeHandle} {readHandle}<&- {writeHandle}>&-; exec {browserCommand}"]);
     }
 

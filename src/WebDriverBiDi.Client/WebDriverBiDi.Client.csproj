@@ -43,4 +43,9 @@
     </EmbeddedResource>
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The library does not use LINQ. -->
+    <Using Remove="System.Linq" />
+  </ItemGroup>
+
 </Project>

@@ -408,9 +408,12 @@ public class BrowserLauncherBuilder
         launcher.SessionCapabilities = new Dictionary<string, object?>(this.sessionCapabilities);
         if (launcher is WebDriverClassicBrowserLauncher classicLauncher)
         {
-            if (capabilities.Keys.FirstOrDefault(classicLauncher.LaunchCapabilityNames.Contains) is string launcherCapability)
+            foreach (string launcherCapability in classicLauncher.LaunchCapabilityNames)
             {
-                throw new BrowserLauncherConfigurationException($"The {launcherCapability} capability cannot be added; it is {DescribeLaunchCapability(launcherCapability)}.");
+                if (capabilities.ContainsKey(launcherCapability))
+                {
+                    throw new BrowserLauncherConfigurationException($"The {launcherCapability} capability cannot be added; it is {DescribeLaunchCapability(launcherCapability)}.");
+                }
             }
 
             classicLauncher.AdditionalCapabilities = capabilities;
@@ -451,7 +454,7 @@ public class BrowserLauncherBuilder
 
     private static string[] ValidateArguments(string[] arguments, string parameterName)
     {
-        if (arguments is null || arguments.Any(argument => argument is null))
+        if (arguments is null || Array.Exists(arguments, argument => argument is null))
         {
             throw new ArgumentNullException(parameterName, "Arguments cannot be null.");
         }

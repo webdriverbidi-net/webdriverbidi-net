@@ -299,10 +299,12 @@ internal class ChromeBrowserLocatorSettings : BrowserLocatorSettings, IBrowserDo
         ChromeAllVersionsBinaryDownloadInfo? downloadInfo =
             JsonSerializer.Deserialize(json, ChromeBrowserLocatorSettingsJsonSerializerContext.Default.ChromeAllVersionsBinaryDownloadInfo)
             ?? throw new InvalidOperationException($"Failed to deserialize Chrome binary download information from {this.AllVersionsDownloadInfoUrl}.");
-        List<BinaryVersionInfo> withDriver = [.. downloadInfo.Versions.Where(versionInfo => versionInfo.Downloads.ContainsKey("chromedriver"))];
-        string closest = CompatibleVersion.FindClosest(version, withDriver.Select(versionInfo => versionInfo.Version))
+        List<BinaryVersionInfo> withDriver = downloadInfo.Versions.FindAll(versionInfo => versionInfo.Downloads.ContainsKey("chromedriver"));
+        string closest = CompatibleVersion.FindClosest(version, withDriver.ConvertAll(versionInfo => versionInfo.Version))
             ?? throw new InvalidOperationException($"Failed to find a chromedriver for Chrome version '{version}'.");
-        return withDriver.First(versionInfo => versionInfo.Version == closest);
+
+        // FindClosest returns one of the versions it is given.
+        return withDriver.Find(versionInfo => versionInfo.Version == closest)!;
     }
 
     private string? GetPlatformIdentifierString()

@@ -57,7 +57,26 @@ public sealed class ObservableEventSource<T>
     /// <summary>
     /// Gets a value indicating whether anyone observes this event, or an event it is forwarded to.
     /// </summary>
-    internal bool HasAnyObservers => this.Event.CurrentObserverCount > 0 || this.ForwardingTargets.Any(target => target.HasAnyObservers);
+    internal bool HasAnyObservers
+    {
+        get
+        {
+            if (this.Event.CurrentObserverCount > 0)
+            {
+                return true;
+            }
+
+            foreach (ObservableEventSource<T> target in this.ForwardingTargets)
+            {
+                if (target.HasAnyObservers)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     private ObservableEventSource<T>[] ForwardingTargets => Interlocked.CompareExchange(ref this.forwardingTargets, null!, null!);
 
@@ -248,7 +267,14 @@ public sealed class ObservableEventSource<T>
 
     private void AddRecipients(List<EventObserver<T>> recipients, string excludedObserverId)
     {
-        recipients.AddRange(this.Event.ObserversInCallOrder.Where(observer => observer.Id != excludedObserverId));
+        foreach (EventObserver<T> observer in this.Event.ObserversInCallOrder)
+        {
+            if (observer.Id != excludedObserverId)
+            {
+                recipients.Add(observer);
+            }
+        }
+
         foreach (ObservableEventSource<T> target in this.ForwardingTargets)
         {
             target.AddRecipients(recipients, excludedObserverId);

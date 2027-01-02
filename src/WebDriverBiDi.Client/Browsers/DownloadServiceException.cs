@@ -69,6 +69,14 @@ internal sealed class DownloadServiceException : Exception
 
     private static string? GetHeader(HttpResponseMessage response, string name)
     {
-        return response.Headers.TryGetValues(name, out IEnumerable<string>? values) ? values.FirstOrDefault() : null;
+        if (response.Headers.TryGetValues(name, out IEnumerable<string>? values))
+        {
+            foreach (string value in values)
+            {
+                return value;
+            }
+        }
+
+        return null;
     }
 }

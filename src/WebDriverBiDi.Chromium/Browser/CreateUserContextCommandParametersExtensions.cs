@@ -22,8 +22,30 @@ public static class CreateUserContextCommandParametersExtensions
         /// </summary>
         public IReadOnlyList<string>? ProxyBypassList
         {
-            get => (AdditionalDataValues.Get(parameters.AdditionalData, "goog:proxyBypassList") as IEnumerable<object?>)?.OfType<string>().ToList();
-            set => AdditionalDataValues.Set(parameters.AdditionalData, "goog:proxyBypassList", value?.Cast<object?>().ToList());
+            get
+            {
+                if (AdditionalDataValues.Get(parameters.AdditionalData, "goog:proxyBypassList") is not IEnumerable<object?> values)
+                {
+                    return null;
+                }
+
+                List<string> hosts = [];
+                foreach (object? value in values)
+                {
+                    if (value is string host)
+                    {
+                        hosts.Add(host);
+                    }
+                }
+
+                return hosts;
+            }
+
+            set
+            {
+                List<object?>? hosts = value is null ? null : [.. value];
+                AdditionalDataValues.Set(parameters.AdditionalData, "goog:proxyBypassList", hosts);
+            }
         }
 
         /// <summary>

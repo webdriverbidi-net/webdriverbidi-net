@@ -6,6 +6,7 @@
 namespace WebDriverBiDi.Client.Browsers;
 
 using System.Security.Cryptography;
+using System.Text;
 
 /// <summary>
 /// Downloads files, reporting their progress.
@@ -75,12 +76,15 @@ internal sealed class FileDownloader
 
         if (response.Headers.TryGetValues("x-goog-hash", out IEnumerable<string>? values))
         {
-            foreach (string value in values.SelectMany(value => value.Split(',')))
+            foreach (string value in values)
             {
-                string hash = value.Trim();
-                if (hash.StartsWith(Md5Prefix, StringComparison.OrdinalIgnoreCase))
+                foreach (string entry in value.Split(','))
                 {
-                    return hash.Substring(Md5Prefix.Length);
+                    string hash = entry.Trim();
+                    if (hash.StartsWith(Md5Prefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return hash.Substring(Md5Prefix.Length);
+                    }
                 }
             }
         }
@@ -90,7 +94,13 @@ internal sealed class FileDownloader
 
     private static string ToHex(byte[] bytes)
     {
-        return string.Concat(bytes.Select(value => value.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
+        StringBuilder hex = new(bytes.Length * 2);
+        foreach (byte value in bytes)
+        {
+            hex.Append(value.ToString("x2", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        return hex.ToString();
     }
 
     private static async Task<int> ReadAsync(Stream stream, byte[] buffer, Uri url, CancellationToken cancellationToken)

@@ -20,7 +20,7 @@ internal static class CompatibleVersion
     public static string? FindClosest(string requested, IEnumerable<string> available)
     {
         List<string> versions = [.. available];
-        if (versions.FirstOrDefault(version => version.Equals(requested, StringComparison.OrdinalIgnoreCase)) is string exact)
+        if (versions.Find(version => version.Equals(requested, StringComparison.OrdinalIgnoreCase)) is string exact)
         {
             return exact;
         }
@@ -30,18 +30,30 @@ internal static class CompatibleVersion
             return null;
         }
 
-        List<CandidateVersion> sameMajor =
-        [
-            .. versions
-                .Select(version => System.Version.TryParse(version, out Version? parsed) ? new CandidateVersion(version, parsed) : null)
-                .OfType<CandidateVersion>()
-                .Where(candidate => candidate.Parsed.Major == parsedRequest.Major)
-                .OrderByDescending(candidate => candidate.Parsed),
-        ];
-        return sameMajor.Where(candidate => candidate.Parsed.Minor == parsedRequest.Minor && candidate.Parsed.Build == parsedRequest.Build)
-            .Concat(sameMajor)
-            .Select(candidate => candidate.Text)
-            .FirstOrDefault();
+        // The highest version of the same build, or else of the same major version.
+        CandidateVersion? sameBuild = null;
+        CandidateVersion? sameMajor = null;
+        foreach (string version in versions)
+        {
+            if (!System.Version.TryParse(version, out Version? parsed) || parsed.Major != parsedRequest.Major)
+            {
+                continue;
+            }
+
+            CandidateVersion candidate = new(version, parsed);
+            if (sameMajor is null || parsed > sameMajor.Parsed)
+            {
+                sameMajor = candidate;
+            }
+
+            bool isSameBuild = parsed.Minor == parsedRequest.Minor && parsed.Build == parsedRequest.Build;
+            if (isSameBuild && (sameBuild is null || parsed > sameBuild.Parsed))
+            {
+                sameBuild = candidate;
+            }
+        }
+
+        return (sameBuild ?? sameMajor)?.Text;
     }
 
     private sealed record CandidateVersion(string Text, Version Parsed);

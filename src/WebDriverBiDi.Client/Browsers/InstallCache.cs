@@ -108,17 +108,28 @@ internal sealed class InstallCache
     public IReadOnlyList<InstalledVersion> GetInstallations()
     {
         Dictionary<string, ResolvedVersion> resolvedVersions = this.LoadResolvedVersions();
-        return
-        [
-            .. Directory.GetDirectories(this.directory)
-                .Where(subdirectory => !Path.GetFileName(subdirectory).StartsWith(".", StringComparison.Ordinal) && File.Exists(Path.Combine(subdirectory, InstallationMarkerFileName)))
-                .Select(subdirectory =>
+        List<InstalledVersion> installations = [];
+        foreach (string subdirectory in Directory.GetDirectories(this.directory))
+        {
+            string version = Path.GetFileName(subdirectory);
+            if (version.StartsWith(".", StringComparison.Ordinal) || !File.Exists(Path.Combine(subdirectory, InstallationMarkerFileName)))
+            {
+                continue;
+            }
+
+            DateTimeOffset? lastResolved = null;
+            foreach (ResolvedVersion resolved in resolvedVersions.Values)
+            {
+                if (resolved.Version == version && (lastResolved is null || resolved.ResolvedAt > lastResolved))
                 {
-                    string version = Path.GetFileName(subdirectory);
-                    DateTimeOffset? lastResolved = resolvedVersions.Values.Where(resolved => resolved.Version == version).Select(resolved => (DateTimeOffset?)resolved.ResolvedAt).Max();
-                    return new InstalledVersion(version, subdirectory, lastResolved);
-                }),
-        ];
+                    lastResolved = resolved.ResolvedAt;
+                }
+            }
+
+            installations.Add(new InstalledVersion(version, subdirectory, lastResolved));
+        }
+
+        return installations;
     }
 
     /// <summary>
@@ -139,7 +150,15 @@ internal sealed class InstallCache
         }
 
         Dictionary<string, ResolvedVersion> resolvedVersions = this.LoadResolvedVersions();
-        List<string> requests = [.. resolvedVersions.Where(resolved => resolved.Value.Version == version).Select(resolved => resolved.Key)];
+        List<string> requests = [];
+        foreach (KeyValuePair<string, ResolvedVersion> resolved in resolvedVersions)
+        {
+            if (resolved.Value.Version == version)
+            {
+                requests.Add(resolved.Key);
+            }
+        }
+
         if (requests.Count > 0)
         {
             foreach (string request in requests)

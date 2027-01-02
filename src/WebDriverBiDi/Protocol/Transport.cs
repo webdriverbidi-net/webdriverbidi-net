@@ -905,10 +905,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         void RegistrationAction()
         {
             // Compared by reference, because an Equals of the caller's must not run under the lock this action holds.
-            if (!this.typeInfoResolvers.Any(registeredResolver => ReferenceEquals(registeredResolver, resolver)))
+            foreach (IJsonTypeInfoResolver registeredResolver in this.typeInfoResolvers)
             {
-                this.typeInfoResolvers.Add(resolver);
+                if (ReferenceEquals(registeredResolver, resolver))
+                {
+                    return;
+                }
             }
+
+            this.typeInfoResolvers.Add(resolver);
         }
 
         if (!this.TryExecuteBeforeSession(RegistrationAction))
@@ -1393,10 +1398,15 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
             return;
         }
 
-        IEnumerable<IJsonTypeInfoResolver> newResolvers = this.typeInfoResolvers.Skip(this.appliedTypeInfoResolverCount).Select(AddContractModifiers);
+        List<IJsonTypeInfoResolver?> resolvers = [this.options.TypeInfoResolver];
+        for (int i = this.appliedTypeInfoResolverCount; i < this.typeInfoResolvers.Count; i++)
+        {
+            resolvers.Add(AddContractModifiers(this.typeInfoResolvers[i]));
+        }
+
         this.options = new JsonSerializerOptions(this.options)
         {
-            TypeInfoResolver = JsonTypeInfoResolver.Combine([this.options.TypeInfoResolver, .. newResolvers]),
+            TypeInfoResolver = JsonTypeInfoResolver.Combine([.. resolvers]),
         };
         this.appliedTypeInfoResolverCount = this.typeInfoResolvers.Count;
         this.commandJsonTypeInfo = (JsonTypeInfo<Command>)this.options.GetTypeInfo(typeof(Command));
@@ -1893,7 +1903,7 @@ public class Transport : IAsyncDisposable, ITransportConfiguration, ITransportDi
         Exception? errorToLog = null;
         lock (this.stateLock)
         {
-            if (this.endRequests.FirstOrDefault(request => request.IsErrorThrown) is EndRequest firstRequest)
+            if (this.endRequests.Find(request => request.IsErrorThrown) is EndRequest firstRequest)
             {
                 firstRequest.Error = this.TakeErrors(false);
             }

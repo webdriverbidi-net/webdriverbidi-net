@@ -81,9 +81,21 @@ internal sealed class LaunchSettings
     /// <returns>The default arguments that are not omitted.</returns>
     public IEnumerable<string> FilterDefaultArguments(IEnumerable<string> defaultArguments)
     {
-        return this.OmitAllDefaultArguments
-            ? []
-            : defaultArguments.Where(argument => !this.OmittedDefaultArguments.Any(omitted => argument == omitted || argument.StartsWith(omitted + "=", StringComparison.Ordinal)));
+        List<string> filteredArguments = [];
+        if (this.OmitAllDefaultArguments)
+        {
+            return filteredArguments;
+        }
+
+        foreach (string argument in defaultArguments)
+        {
+            if (!this.OmittedDefaultArguments.Exists(omitted => argument == omitted || argument.StartsWith(omitted + "=", StringComparison.Ordinal)))
+            {
+                filteredArguments.Add(argument);
+            }
+        }
+
+        return filteredArguments;
     }
 
     /// <summary>
